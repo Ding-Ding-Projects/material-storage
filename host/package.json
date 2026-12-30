@@ -1,0 +1,10 @@
+{
+  "name": "@material-storage/host",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The web version of Material Storage: keeps accounts and locked files on your own machine.",
+  "main": "src/server.js",
+  "scripts": { "start": "node src/main.js", "test": "node --test test/*.test.mjs" },
+  "dependencies": { "@material-storage/core": "0.1.0" }
+}

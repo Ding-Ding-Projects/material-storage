@@ -8,10 +8,11 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Several storage places, copies made again when one is lost, tested with places in memory
 
 ## Accounts
-- [ ] A host people run themselves
-- [ ] Firebase, with its rules, on the emulator
+- [x] A host people run themselves: accounts, invitations, room for each person, locked files; tested over real connections on one computer
+- [x] Firebase, with its rules, tested on Firebase's own emulator
 - [ ] Firebase, for real
-- [ ] Recovery key and adding a device by QR code
+- [x] Recovery key, at both kinds of host
+- [ ] Adding a device by QR code
 
 ## Storage places
 - [ ] GitHub, against a stand-in
