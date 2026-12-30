@@ -1,0 +1,150 @@
+# Vault format, version 1
+
+This is the whole format, so another program can read a vault. `core/test/vectors.json` holds
+examples with fixed keys, and `core/test/second-reader.py` reads them without using our code.
+
+All numbers are little-endian. `||` joins bytes. Text is UTF-8. `b64` is base64url without padding.
+JSON has no required key order. The primitives are libsodium's:
+
+- `pwhash`: Argon2id, version 1.3 (`crypto_pwhash_ALG_ARGON2ID13`)
+- `aead`: XChaCha20-Poly1305-IETF, 24-byte nonce, 16-byte tag
+- `hash(n, key, data)`: BLAKE2b with `n` bytes of output and a key
+
+## 1. Keys
+
+`VK` is the vault key: 32 random bytes made on the first device. It never changes and never leaves a
+device unlocked. Every other key comes from it:
+
+| Key | Value | Use |
+| --- | --- | --- |
+| `K_obj` | `hash(32, VK, "ms1 objects")` | Keys of stored objects |
+| `K_id` | `hash(32, VK, "ms1 chunks")` | Names of chunks |
+| `K_rec` | `hash(32, VK, "ms1 record")` | The locked part of the account record |
+
+### 1.1 Password
+
+    P    = NFKC(password)
+    out  = pwhash(64, P, salt, ops, mem)
+    K_pw = out[0..32]      opens VK
+    A    = b64(out[32..64])  proves the password to the account host
+
+The host only gets `A`. It cannot work out `K_pw` from it. The host stores a hash of `A`, never `A`.
+
+    salt = hash(16, "", "ms1 salt" || 0x00 || lower(trim(NFKC(email))))
+
+The salt must be known before signing in, so it comes from the email address. A vault without an
+account uses a random salt. The defaults are `ops = 3` and `mem = 268435456` (256 MiB). A reader
+refuses less than 64 MiB or `ops` below 2, and more than 1 GiB or `ops` above 10.
+
+### 1.2 Recovery key
+
+20 random bytes `R`, written as 32 characters of `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` in 8 groups of 4.
+A reader ignores spaces, dashes and case.
+
+    K_r   = hash(32, "", "ms1 recovery" || R)
+    A_r   = b64(hash(32, "", "ms1 recovery proof" || R))
+
+`R` has 160 bits, so a slow hash is not needed.
+
+### 1.3 Slots
+
+A slot is `VK` locked with one of the keys above:
+
+    slot = nonce || aead(key, nonce, ad = "ms1 slot " || kind || " " || vault, VK)
+
+`kind` is `password` or `recovery`, and `vault` is the vault's id.
+
+## 2. Account record
+
+    { "v": 1, "vault": id, "rev": 7,
+      "kdf": { "alg": "argon2id13", "ops": 3, "mem": 268435456, "salt": b64 },
+      "slots": { "password": b64, "recovery": b64 },
+      "data": b64 }
+
+`data` is `nonce || aead(K_rec, nonce, ad = "ms1 record " || vault || " " || rev, JSON)`. The JSON holds
+storage places with their sign-ins, settings and device names. `rev` goes up by one with each change,
+and a host refuses a change that is not based on the newest one.
+
+**Where it is kept.** The full record is at the account host and on the person's devices. A storage
+place holds a copy *without the password slot and without sign-ins*. So a public copy cannot be used
+to guess a password, and the recovery key still opens the vault from any single place.
+
+## 3. Objects
+
+Everything at a storage place is an object with a random name: 26 characters of `a-z2-7` (16 random
+bytes in base32), with one letter in front. `p` holds file contents, `l` holds a list of changes, `r`
+is the record from section 2, `s` is something shared.
+
+    object = "MSV1" || 0x01 || 0 0 0 || N (16 random bytes) || frame 0 || frame 1 || ...
+    K      = hash(32, K_obj, name)
+    frame i = aead(K, N || i as 8 bytes, ad = last ? 0x01 : 0x00, up to 262144 bytes of plain)
+
+Only the last frame may be shorter, and it is the only one with `ad = 0x01`. So a part that was
+changed, moved, swapped, renamed or cut off does not open. Any frame can be read by itself.
+
+The plain bytes are:
+
+    length of content, 8 bytes || content || zeros
+
+The zeros fill the plain bytes up to the next of these sizes: 64 KiB, 256 KiB, 1, 4, 16 or 64 MiB.
+
+## 4. Files
+
+A file is cut into chunks of 1 MiB, or 4 MiB when it is larger than 256 MiB. The last one is shorter.
+
+- **Name of a chunk:** `b64(hash(16, K_id, chunk))`. Equal chunks are kept once in a vault. Nobody
+  without the key can test whether a vault holds a known file.
+- **Stored form:** raw DEFLATE when that is at least 3 percent smaller, else the chunk itself.
+
+Stored chunks are put one after another into `p` objects. The list of changes says where each one is.
+
+## 5. Changes
+
+An `l` object holds DEFLATE-compressed JSON:
+
+    { "v": 1, "dev": device id, "seq": 12, "ops": [ ... ] }
+
+`seq` counts up from 1 for each device. Each operation has a time `t`: `[milliseconds, counter, device]`,
+compared in that order. A device's next time is always later than every time it has seen.
+
+| Operation | Fields |
+| --- | --- |
+| `set` | `n` node id, `f` field, `x` value, `t` |
+| `ver` | `n` node id, `id`, `size`, `mtime`, `cs` chunk size, `c` list of chunk names, `t` |
+| `pack` | `p` object name, `c` list of `[chunk name, offset, stored length, plain length, compressed 0 or 1]` |
+| `idle` | `p` object name that no file needs at the moment, `t` |
+| `drop` | `p` object name that is no longer used, `t` |
+| `forget` | `n` node id removed for good, `t` |
+
+Node fields are `parent`, `name`, `kind` (`file` or `folder`), `trash`, `star`, `color`, `note`, `tags`
+and `cur` (the version shown). The top folder is the node `root`.
+
+**Merging.** For each field the value with the latest time wins. Versions are only added. The result is
+the same in whatever order lists arrive. Two rules settle what is left:
+
+- If moves made on two devices put folders inside each other, the one with the smallest id in the loop is
+  shown at the top.
+- If two items in a folder have the same name, the one made later is shown with ` (2)`, ` (3)` and so on.
+
+**Removing.** A `p` object is first marked `idle`. New files are never put onto an idle object. After 14 days,
+if still nobody needs it, it is dropped and removed. A device that finds a chunk missing that it still holds
+writes it again.
+
+**Snapshots.** `{ "v": 1, "snap": { device: seq, ... }, "ops": [ ... ] }` holds everything up to those
+numbers. The lists it covers may then be removed.
+
+## 6. Shared links
+
+A shared item is an `s` object. Its key is 32 new random bytes instead of `K`, and it is only in the link,
+after the `#`, which browsers do not send. The content is JSON with the name and type, one zero byte, and
+the file.
+
+## 7. What this does not hide
+
+- How many objects there are, their padded sizes, when they came, and which account put them there.
+- Which objects are lists of changes and which are contents.
+- A place can hide new objects or bring back old ones. A device notices when a list it has seen is gone or a
+  number is missing, and says so. A brand-new device cannot know.
+- Changing the password does not lock out a person who already has the vault key.
+- Someone who controls the account host can try passwords on its record. That is why the password has to be
+  long, and why people can run their own host.

@@ -1,0 +1,429 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-30T23:20:00Z"
+ },
+ "title": "Material Storage",
+ "launch": {
+  "view": "canvas",
+  "page": "Main"
+ },
+ "pages": [
+  {
+   "id": "Main",
+   "name": "My files"
+  },
+  {
+   "id": "Dark",
+   "name": "Recent, dark"
+  },
+  {
+   "id": "SignIn",
+   "name": "One screen to start"
+  },
+  {
+   "id": "Sheet",
+   "name": "Recovery sheet"
+  },
+  {
+   "id": "Connect",
+   "name": "Add free storage"
+  },
+  {
+   "id": "Places",
+   "name": "Storage places"
+  },
+  {
+   "id": "Drive",
+   "name": "Mounted as a drive"
+  },
+  {
+   "id": "Export",
+   "name": "Export"
+  },
+  {
+   "id": "Share",
+   "name": "Shared"
+  },
+  {
+   "id": "Back",
+   "name": "Back on a new device"
+  },
+  {
+   "id": "Host",
+   "name": "Web version, your own host"
+  },
+  {
+   "id": "Duck",
+   "name": "🐤"
+  },
+  {
+   "id": "Plain",
+   "name": "Plain look"
+  },
+  {
+   "id": "PhoneSignIn",
+   "name": "Phone: start"
+  },
+  {
+   "id": "PhoneFiles",
+   "name": "Phone: files"
+  },
+  {
+   "id": "PhonePhotos",
+   "name": "Phone: photos"
+  },
+  {
+   "id": "PhoneShare",
+   "name": "Phone: share"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1010,
+   "title": "My files",
+   "page": "Main",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Dark.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Recent, dark",
+   "page": "Dark",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SignIn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "One screen to start",
+   "page": "SignIn",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Sheet.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Recovery sheet",
+   "page": "Sheet",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Connect.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 940,
+   "title": "Add free storage",
+   "page": "Connect",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Places.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 940,
+   "title": "Storage places",
+   "page": "Places",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Drive.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 880,
+   "title": "Mounted as a drive",
+   "page": "Drive",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Export.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Export",
+   "page": "Export",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Share.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 940,
+   "title": "Shared",
+   "page": "Share",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Back.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 780,
+   "title": "Back on a new device",
+   "page": "Back",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Host.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Web version, your own host",
+   "page": "Host",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Duck.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 860,
+   "title": "🐤",
+   "page": "Duck",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Plain.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Plain look",
+   "page": "Plain",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "PhoneSignIn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: start",
+   "page": "PhoneSignIn",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneFiles.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: files",
+   "page": "PhoneFiles",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhonePhotos.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: photos",
+   "page": "PhonePhotos",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneShare.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: share",
+   "page": "PhoneShare",
+   "is_interactive": true,
+   "radius": 36
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Dark.dc.html",
+  "SignIn.dc.html",
+  "Sheet.dc.html",
+  "Connect.dc.html",
+  "Places.dc.html",
+  "Drive.dc.html",
+  "Export.dc.html",
+  "Share.dc.html",
+  "Back.dc.html",
+  "Host.dc.html",
+  "Duck.dc.html",
+  "Plain.dc.html",
+  "PhoneSignIn.dc.html",
+  "PhoneFiles.dc.html",
+  "PhonePhotos.dc.html",
+  "PhoneShare.dc.html"
+ ],
+ "notes": {
+  "n-Main": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Feels like a drive in the cloud, with more: places, versions and drives in one window. Every list opens with search and regex.",
+   "page": "Main",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Dark": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "The same window at night, as a list. Kept at says where each file really is.",
+   "page": "Dark",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SignIn": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "One form and one press. Make one for me gives a strong password. The account host is a choice, not a step.",
+   "page": "SignIn",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Sheet": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Shown once. Without it and without the password nobody can open the files.",
+   "page": "Sheet",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Connect": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "GitHub needs one approval with a code. Docker Hub needs one token to paste. Radicle needs no account.",
+   "page": "Connect",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Places": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "What free really means, how many copies there are, and what deleting can and cannot do.",
+   "page": "Places",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Drive": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "A drive letter on Windows, a folder on Linux.",
+   "page": "Drive",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Export": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Ten formats in a list with search and regex.",
+   "page": "Export",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Share": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "A link with its own key. It opens one thing only.",
+   "page": "Share",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Back": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "One name and one password bring back files, places and settings. The recovery sheet and a scan from another device are the other ways in.",
+   "page": "Back",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Host": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "The same app in a browser. It can keep accounts and files for a family.",
+   "page": "Host",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Duck": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "What the app is doing right now.",
+   "page": "Duck",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Plain": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "For people who want it generic. Nothing is missing.",
+   "page": "Plain",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignIn": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Same account. Scanning the code from the computer needs no typing.",
+   "page": "PhoneSignIn",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneFiles": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The same files on iPhone and Android.",
+   "page": "PhoneFiles",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhonePhotos": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Photos go out locked by themselves.",
+   "page": "PhonePhotos",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneShare": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The file itself, or a locked link.",
+   "page": "PhoneShare",
+   "fill": "blue",
+   "size": "m"
+  }
+ },
+ "designSystems": []
+}

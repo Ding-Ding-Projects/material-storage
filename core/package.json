@@ -1,0 +1,16 @@
+{
+  "name": "@material-storage/core",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./*": "./src/*.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "libsodium-wrappers-sumo": "^0.9.0"
+  }
+}
