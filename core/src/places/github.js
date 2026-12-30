@@ -7,6 +7,7 @@ import { PlaceError } from './memory.js';
 import { talker } from './web.js';
 
 const PER_RELEASE = 990, plainB64 = (b) => _b64(b).replace(/-/g, '+').replace(/_/g, '/');
+const full64 = (b) => plainB64(b) + '='.repeat((3 - (b.length % 3)) % 3);
 export const REPO = 'material-storage-files';
 const README = `# Locked files
 
@@ -58,11 +59,27 @@ export function githubPlace({ owner, repo = REPO, token, fetch = (...a) => globa
       const b = new Uint8Array(await res.arrayBuffer());
       return b.length === end - from ? b : b.slice(from, end); // a server that ignores the range sends all of it
     },
-    async remove(name, { signal } = {}) { const p = parts.get(name); if (!p) return true; await t.ask(`${at}/releases/assets/${p.id}`, { method: 'DELETE', headers: head(), signal, ok: [404] }); parts.delete(name); p.release.count--; return true; },
+    async remove(name, { signal } = {}) {
+      const p = parts.get(name);
+      if (!p && name[0] === 's') { const path = `${at}/contents/${name}.bin`, f = await t.ask(`${path}?ref=shared`, { headers: head(), signal, ok: [404] }); if (f.ok) await t.ask(path, { method: 'DELETE', headers: head(), signal, body: JSON.stringify({ message: 'Stop sharing', branch: 'shared', sha: (await f.json()).sha }) }); return true; }
+      if (!p) return true; await t.ask(`${at}/releases/assets/${p.id}`, { method: 'DELETE', headers: head(), signal, ok: [404] }); parts.delete(name); p.release.count--; return true;
+    },
+    /** Small shared files go where a browser may read them; larger ones where only the apps can. */
+    async putShared(name, bytes, { signal } = {}) {
+      if (bytes.length > 20 << 20) { await this.put(name, bytes, { signal }); return { where: { a: [owner, repo, String(parts.get(name).release.n)] } }; }
+      const send = () => t.ask(`${at}/contents/${name}.bin`, { method: 'PUT', headers: head(), signal, ms: 600_000, ok: [404, 422], body: JSON.stringify({ message: 'Share a locked file', branch: 'shared', content: full64(bytes) }) });
+      await t.pace(signal); let r = await send();
+      if (r.status === 404 || r.status === 422) { // the branch is not there yet: it starts with nothing in it but a line of text
+        const make = async (what, body) => (await t.ask(`${at}/git/${what}`, { method: 'POST', headers: head(), signal, body: JSON.stringify(body) })).json();
+        const tree = await make('trees', { tree: [{ path: 'README.md', mode: '100644', type: 'blob', content: 'Locked files that someone shared with a link.\n' }] }), c = await make('commits', { message: 'Shared files', tree: tree.sha, parents: [] });
+        await make('refs', { ref: 'refs/heads/shared', sha: c.sha }); r = await send(); if (!r.ok) throw new PlaceError('GitHub did not accept that.', { status: r.status });
+      }
+      return { where: { g: [owner, repo] } };
+    },
     async readRecord({ signal } = {}) { const res = await t.ask(`${at}/contents/record.json`, { headers: head({ accept: 'application/vnd.github.raw+json' }), signal, ok: [404] }); if (res.status === 404) return null; return JSON.parse(await res.text()); },
     async writeRecord(record, { signal } = {}) {
       const old = await t.ask(`${at}/contents/record.json`, { headers: head(), signal, ok: [404] }), sha = old.ok ? (await old.json()).sha : undefined; await t.pace(signal);
-      await t.ask(`${at}/contents/record.json`, { method: 'PUT', headers: head(), signal, body: JSON.stringify({ message: 'Update the locked record', content: plainB64(utf8(JSON.stringify(record))) + '='.repeat((3 - (utf8(JSON.stringify(record)).length % 3)) % 3), sha }) });
+      await t.ask(`${at}/contents/record.json`, { method: 'PUT', headers: head(), signal, body: JSON.stringify({ message: 'Update the locked record', content: full64(utf8(JSON.stringify(record))), sha }) });
     },
   };
 }
@@ -74,7 +91,7 @@ export async function prepareGithub({ token, repo = REPO, fetch = (...a) => glob
   if (have.status === 404) {
     await t.ask(`${api}/user/repos`, { method: 'POST', headers, body: JSON.stringify({ name: repo, private: false, auto_init: false, has_issues: false, has_wiki: false, has_projects: false, description: 'Locked files of Material Storage. They open only with their owner’s key.' }) });
     const b = utf8(README);
-    await t.ask(`${api}/repos/${me.login}/${repo}/contents/README.md`, { method: 'PUT', headers, body: JSON.stringify({ message: 'Say what this is', content: plainB64(b) + '='.repeat((3 - (b.length % 3)) % 3) }) });
+    await t.ask(`${api}/repos/${me.login}/${repo}/contents/README.md`, { method: 'PUT', headers, body: JSON.stringify({ message: 'Say what this is', content: full64(b) }) });
   } else { const r = await have.json(); if (r.private) throw new PlaceError(`Your repository ${repo} is private. Rename it or make it public, then connect again.`, { status: 409 }); if (!r.permissions?.push) throw new PlaceError('This sign-in may not write there.', { signIn: true }); }
   return { kind: 'github', owner: me.login, repo, token };
 }

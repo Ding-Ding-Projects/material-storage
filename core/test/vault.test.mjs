@@ -111,7 +111,7 @@ test('tidy removes what nobody needs, and the vault still opens elsewhere', asyn
 test('a part dropped by one device while another starts to use it is put back', async () => {
   const p = memoryPlace('p'), data = random(1_500_000), a = await make({ places: [p], copies: 1 }), id = await a.add(ROOT, 'x', src(data)); await a.sync();
   const b = await make({ dev: 'bbb', places: [p], copies: 1 }); await b.sync(); await b.read(id);
-  const b2 = await make({ dev: 'bbb', places: [p], copies: 1, local: memoryPlace('b2') }); await b2.sync(); const again = await b2.add(ROOT, 'y', src(data)); for (const [n, x] of p.m) if (n[0] === 'p') await b2.keep(n, x);
+  const b2 = await make({ dev: 'bbb', places: [p], copies: 1, local: memoryPlace('b2') }); await b2.sync(); const again = await b2.add(ROOT, 'y', src(data)); for (const [n, x] of p.m) if (n[0] === 'p') await b2.hold(n);
   await a.forget(id); await a.tidy({ grace: 0 }); await a.sync();
   await b2.sync(); await a.sync(); assert.deepEqual(await a.read(again), data);
 });

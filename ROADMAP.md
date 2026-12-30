@@ -21,7 +21,9 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [ ] Each of them for real
 
 ## Apps
-- [ ] Windows and Linux: explorer, export, drive
+- [x] The part behind the screens: files in and out, work that can be paused, places, shared links
+- [x] Export as it is, Zip, 7z, Tar with gzip, xz, bzip2, Zstandard, Brotli or LZ4, and Gzip
+- [ ] Windows and Linux: explorer and drive
 - [ ] Web version as a container
 - [ ] Android and iPhone, with sharing
 - [ ] Releases built by GitHub Actions

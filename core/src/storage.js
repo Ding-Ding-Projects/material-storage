@@ -1,0 +1,299 @@
+// The whole app behind its screens: one account, its vault, its storage places and the work going on.
+// Every app runs this same file away from its window (a helper process on a computer, a worker in a
+// browser) and talks to it with plain messages, so nothing here freezes a screen.
+import { b64, unb64 } from './bytes.js';
+import { newId, WrongPassword } from './keys.js';
+import { readData } from './record.js';
+import { publicCopy } from './record.js';
+import { openVault } from './vault.js';
+import { ROOT } from './tree.js';
+import { createWork, Stopped } from './work.js';
+import { AccountError, changePassword, createAccount, deviceHost, firebaseHost, hostAddress, moveAccount, ownHost, recover, saveData, signIn } from './accounts/index.js';
+import { PlaceError } from './places/memory.js';
+import { dockerPlace, DOCKER_REPO } from './places/dockerhub.js';
+import { githubCode, githubPlace, prepareGithub } from './places/github.js';
+import { hostPlace } from './places/host.js';
+import { exportAs, FORMATS } from './export.js';
+import { makeShare, openShare } from './share.js';
+
+const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
+const FIRST = 2_500, REST = 60_000;
+
+export async function createStorage(platform, { emit = () => {}, now = Date.now, cost } = {}) {
+  const { kv, config = {} } = platform, fetcher = platform.fetch ?? ((...a) => globalThis.fetch(...a));
+  const work = createWork({ emit: (list) => emit('work', list), now });
+  let device = await kv.get('device'); if (!device) { device = { id: newId(), name: platform.name ?? 'This device', kind: platform.kind ?? '' }; await kv.set('device', device); }
+  let me = null; // { host, session, email, vk, vault, record, data }
+  let vault = null, places = [], live = false, timer, code = null;
+  const sync = { state: 'idle', at: 0, done: 0, total: 0, errors: [], left: 0, holes: 0 }, trouble = new Map(); // place id -> error
+
+  // ---- Hosts ----
+  const DEVICE = deviceHost({ kv });
+  function hostOf(h) {
+    if (h?.kind === 'own') return ownHost({ base: h.base, fetch: fetcher });
+    if (h?.kind === 'device') return DEVICE;
+    const f = h?.apiKey ? h : config.firebase; if (!f) throw new AccountError('setup', 'The shared account host is not ready yet. Use this device or your own host for now.');
+    return firebaseHost({ ...f, fetch: fetcher });
+  }
+  const hostFacts = (h) => (h.kind === 'own' ? { kind: 'own', base: h.base } : h.kind === 'device' ? { kind: 'device' } : { kind: 'firebase' });
+  const need = () => { if (!me || !vault || me.hold) throw new AccountError('signed-out', 'Sign in first.'); return me; };
+
+  // ---- What this device remembers ----
+  async function remember() {
+    if (!me) return; const { email, vault: v, session, vk, record } = me;
+    await kv.set('me', { email, vault: v, host: hostFacts(me.host), record, locked: !!me.hold, secret: await platform.secret.put(JSON.stringify({ session, vk: b64(vk) })) });
+  }
+  async function forgetMe() { await kv.delete('me'); }
+
+  // ---- Places ----
+  const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: p.base, dir: p.dir, added: p.added, web: p.web });
+  const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.id0 ?? ''}` : p.kind);
+  /** null for a place that only another device can reach. */
+  function makePlace(p) {
+    if (platform.makePlace) { const own = platform.makePlace(p, { fetch: fetcher, device }); if (own !== undefined) return own; }
+    if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: fetcher, ...(config.github ?? {}) });
+    if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: fetcher, ...(config.docker ?? {}) });
+    if (p.kind === 'host') return hostPlace({ base: p.base, token: () => (me.session.kind === 'own' && me.session.base === p.base ? me.session.token : p.token), fetch: fetcher });
+    return null;
+  }
+  function usePlaces() {
+    places = (me.data.places ?? []).map((p) => { const x = makePlace(p); return x ? Object.assign(x, { id: p.id, info: p }) : { id: p.id, kind: p.kind, info: p, away: true }; });
+    vault.setPlaces(places.filter((p) => !p.away && !me.data.off?.includes(p.id)), me.data.copies ?? 2);
+  }
+
+  async function begin(o, host) {
+    me = { host, session: o.session, email: o.session.email ?? o.email, vk: o.vk, vault: o.vault, record: o.record, data: o.data ?? {} };
+    // A host of your own keeps files too, so it is a storage place from the start.
+    if (host.kind === 'own' && !(me.data.places ?? []).some((p) => p.kind === 'host' && p.base === host.base)) await change((d) => ({ ...d, places: [...(d.places ?? []), { id: `host ${host.base}`, kind: 'host', base: host.base, added: now() }] })).catch(() => {});
+    await openIt(); await remember();
+    void change((d) => ({ ...d, devices: [...(d.devices ?? []).filter((x) => x.id !== device.id), { ...device, seen: now() }].slice(-40) })).catch(() => {});
+    soon(200);
+  }
+  async function openIt() {
+    vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, emit: (e) => { if (e.type === 'changed') { changed(); soon(FIRST); } } });
+    usePlaces(); live = true; tellState(); changed();
+  }
+  /** Changes the locked record at the host. Works again by itself when another device was first. */
+  let writing = Promise.resolve();
+  function change(f) {
+    const r = writing.then(async () => { const n = await saveData(me.host, me.session, me.vk, f, me.record); me.record = n; me.data = readData(n, me.vk); await remember(); tellState(); return n; });
+    writing = r.catch(() => {}); return r;
+  }
+  async function fresh() {
+    const r = await me.host.load(me.session); if (!r || r.rev <= me.record.rev) return;
+    me.record = r; me.data = readData(r, me.vk); usePlaces(); await remember(); emit('settings', me.data.settings ?? null); tellState();
+  }
+
+  // ---- Telling the screens ----
+  let filesTimer;
+  function changed() { filesTimer ??= setTimeout(() => { filesTimer = undefined; emit('files', { stamp: vault?.tree.stamp ?? 0 }); }, 60); }
+  let stateTimer; const tellState = () => { stateTimer ??= setTimeout(() => { stateTimer = undefined; emit('state', state()); }, 40); };
+  function state() {
+    if (!me) return { signedIn: false, device, ready: { firebase: !!config.firebase, github: !!config.githubClient }, can: platform.can ?? {} };
+    if (me.hold || !vault) return { signedIn: true, locked: !!me.hold, opening: !me.hold, email: me.email, device, can: platform.can ?? {}, ready: {} };
+    const u = vault.usage(), off = me.data.off ?? [];
+    return {
+      signedIn: true, locked: false, email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, settings: me.data.settings ?? null,
+      can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient },
+      places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
+      here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5) }, code: code && { code: code.code, page: code.page, minutes: code.minutes },
+    };
+  }
+
+  // ---- Keeping the places up to date ----
+  let going = null, again = false, stop = new AbortController();
+  function soon(ms = FIRST) { clearTimeout(timer); if (!me || me.hold) return; timer = setTimeout(() => void syncNow().catch(() => {}), ms); timer.unref?.(); }
+  async function syncNow() {
+    need(); if (going) { again = true; return going; }
+    stop = new AbortController();
+    going = (async () => {
+      Object.assign(sync, { state: 'working', done: 0, total: 0 }); tellState();
+      try {
+        await fresh().catch((e) => { if (e.code === 'signed-out') trouble.set('account', plainError(e)); });
+        const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total }) => { Object.assign(sync, { done, total }); tellState(); } });
+        trouble.clear(); for (const e of r.errors) if (!trouble.has(e.place)) trouble.set(e.place, plainError(e.error));
+        Object.assign(sync, { at: now(), errors: r.errors.map((e) => ({ place: e.place, ...plainError(e.error) })), holes: r.holes.length, state: r.errors.length ? 'trouble' : 'idle' });
+        for (const p of vault.places) if (!trouble.has(p.id)) await copyRecord(p).catch(() => {});
+        if (!r.errors.length) await vault.tidy().catch(() => {});
+        return { sent: r.sent, errors: sync.errors };
+      } catch (e) { if (stop.signal.aborted) { sync.state = 'idle'; return { stopped: true }; } sync.state = 'trouble'; sync.errors = [plainError(e)]; throw e; }
+      finally { going = null; sync.total = 0; tellState(); const until = Math.max(0, ...vault?.places.map((p) => p.pausedUntil?.() ?? 0) ?? [0]); soon(again ? 50 : Math.max(REST, until - now())); again = false; }
+    })();
+    return going;
+  }
+  /** Each place also gets the copy that opens with the recovery key, for the day the host is gone. */
+  async function copyRecord(p) {
+    if (p.kind === 'host' || me.data.copied?.[p.id] === me.record.rev || copied.get(p.id) === me.record.rev) return;
+    await p.writeRecord(publicCopy(me.record, me.vk)); copied.set(p.id, me.record.rev);
+  }
+  const copied = new Map();
+
+  // ---- Files, as the screens want them ----
+  const dress = (it) => { if (!it) return null; const x = { ...it, kids: undefined }; if (it.kind === 'folder') x.count = vault.list(it.id).length; else if (it.size) { const w = vault.whereIs(it.id), n = Object.values(w.places); x.safe = n.filter((k) => k >= w.packs).length; x.here = w.here >= w.packs; } else { x.safe = vault.places.length; x.here = true; } return x; };
+  const path = (id) => { const out = []; for (let at = id; at && at !== ROOT; at = vault.tree.parentOf(at)) out.unshift({ id: at, name: vault.item(at)?.name ?? '' }); return out; };
+  const all = () => vault.tree.all().filter((x) => !vault.tree.inTrash(x.id));
+  const sizeOf = (id) => { const it = vault.item(id); return it.kind === 'file' ? { size: it.size, files: 1, folders: 0 } : vault.tree.under(id).map((k) => vault.item(k)).filter((k) => k && !vault.tree.inTrash(k.id)).reduce((s, k) => (k.kind === 'file' ? { ...s, size: s.size + k.size, files: s.files + 1 } : { ...s, folders: s.folders + 1 }), { size: 0, files: 0, folders: 0 }); };
+
+  /** Puts a list of entries into a folder. An entry is { path: [names], source, mtime }, or a folder. */
+  function takeIn(parent, entries, { title, total, items, clash = 'version' } = {}) {
+    return work.start('in', title ?? 'Files', async (w) => {
+      let done = 0, n = 0; const folders = new Map([['', parent]]), made = []; w.title = title;
+      const dir = async (names) => { const k = names.join('/'); if (!folders.has(k)) folders.set(k, await vault.folders(parent, names)); return folders.get(k); };
+      try {
+        for await (const e of entries) {
+          await w.step({ item: e.path.at(-1), items: { done: n, total: items } });
+          if (e.kind === 'folder') { await dir(e.path); continue; }
+          const at = await dir(e.path.slice(0, -1)), name = e.path.at(-1), had = vault.list(at).find((x) => x.kind === 'file' && x.name.toLowerCase() === name.normalize('NFC').toLowerCase());
+          if (had && clash === 'skip') { done += e.source.size; n++; continue; }
+          const base = done, tick = { v: Promise.resolve() }, o = { mtime: e.mtime, more: true, signal: w.signal, onPart: (d) => { tick.v = w.step({ done: base + d, total }); } };
+          const source = { size: e.source.size, read: async (a, b) => { await tick.v; return e.source.read(a, b); } };
+          try { made.push(had && clash === 'version' ? (await vault.write(had.id, source, o), had.id) : await vault.add(at, name, source, o)); } finally { await e.source.close?.(); }
+          done = base + e.source.size; n++;
+          if (n % 25 === 0) await vault.done();
+          await w.step({ done, total, items: { done: n, total: items } });
+        }
+      } finally { await vault.done(); }
+      return { items: made };
+    }, { total: total ?? 0, items: { done: 0, total: items }, more: { parent } });
+  }
+  /** Files and folders below these ids, as { path, id, size, mtime, read }. */
+  function* tree(ids) {
+    const used = new Set();
+    const go = function* (id, at, as) { const it = vault.item(id); if (!it) return; const p = [...at, as ?? it.name]; if (it.kind === 'folder') { yield { kind: 'folder', path: p, id, mtime: it.mtime }; for (const k of vault.list(id)) yield* go(k.id, p); } else yield { kind: 'file', path: p, id, size: it.size, mtime: it.mtime, read: (a, b) => vault.read(id, a, b - a), stream: () => vault.stream(id) }; };
+    // Two picked from different folders can have the same name.
+    for (const id of ids) { const it = vault.item(id); if (!it) continue; const dot = it.kind === 'file' ? it.name.lastIndexOf('.') : -1, a = dot > 0 ? it.name.slice(0, dot) : it.name, b = dot > 0 ? it.name.slice(dot) : ''; let n = it.name; for (let i = 2; used.has(n.toLowerCase()); i++) n = `${a} (${i})${b}`; used.add(n.toLowerCase()); yield* go(id, [], n); }
+  }
+
+  function addPlace(p) { const x = { ...p, id: p.id ?? idOf(p), added: now() }; return change((d) => ({ ...d, places: [...(d.places ?? []).filter((y) => y.id !== x.id), x], off: (d.off ?? []).filter((y) => y !== x.id) })).then(() => { usePlaces(); tellState(); soon(100); return { id: x.id }; }); }
+  const cleanSettings = (s) => { if (!s || typeof s !== 'object' || JSON.stringify(s).length > 200_000) throw new Error('Those settings are too large to keep.'); return s; };
+
+  const ops = {
+    state,
+    formats: () => FORMATS,
+    'host.about': async (h) => hostOf(h.kind === 'own' ? { ...h, base: hostAddress(h.base ?? '') } : h).about(),
+
+    // ---- Account ----
+    async create({ email, password, host, invite }) { const h = hostOf(host), o = await createAccount(h, { email, password, invite, cost, data: { made: now(), copies: 2 } }); await begin({ ...o, email }, h); return { sheet: o.sheet }; },
+    async signIn({ email, password, host }) {
+      const h = hostOf(host);
+      let o; try { o = await signIn(h, { email, password, cost }); } catch (e) { if (e.code === 'wrong-password') throw new AccountError('wrong', 'That email and password do not belong together.'); throw e; }
+      await begin({ ...o, email }, h); return {};
+    },
+    async recover({ email, sheet, password, link, host }) { const h = hostOf(host), o = await recover(h, { email, sheet, password, link, cost }); await begin({ ...o, email }, h); return {}; },
+    askMail: async ({ email, host }) => { const h = hostOf(host); if (h.needsMail) await h.askMail(email); return { mail: !!h.needsMail }; },
+    async changePassword({ old, password }) { need(); const r = await changePassword(me.host, me.session, { email: me.email, old, password, cost }).catch((e) => { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; }); me.session = r.session; me.record = r.record; await remember(); return {}; },
+    /** The same files and keys at another host. */
+    async rehost({ email, password, host, invite }) {
+      need(); const h = hostOf(host), old = me.host, was = me.session, r = await moveAccount(h, { email: email ?? me.email, password, vk: me.vk, vault: me.vault, data: me.data, invite, cost });
+      Object.assign(me, { host: h, session: r.session, record: r.record, email: r.session.email ?? email ?? me.email }); await remember(); if (old.kind === 'device') await old.remove(was); tellState(); soon(100); return { sheet: r.sheet };
+    },
+    async signOut({ wipe = true } = {}) {
+      if (!me) return {}; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
+      const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
+      if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
+      await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
+    },
+    /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
+    async lock() { need(); work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); me.hold = true; await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async unlock({ password }) {
+      if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
+      me.vk = o.vk; me.data = o.data; await openIt(); me.hold = false; tellState(); await remember(); soon(200); return {};
+    },
+    /** For a fingerprint or a face, after the device itself said yes. */
+    async unlockHere() { if (!me?.hold) return {}; const m = await kv.get('me'), s = JSON.parse(await platform.secret.get(m.secret)); me.vk = unb64(s.vk); me.data = readData(me.record, me.vk); await openIt(); me.hold = false; tellState(); await remember(); soon(200); return {}; },
+    settings: async (s) => { need(); await change((d) => ({ ...d, settings: cleanSettings(s) })); return {}; },
+    renameDevice: async ({ name }) => { device = { ...device, name: String(name).slice(0, 80) }; await kv.set('device', device); if (me) await change((d) => ({ ...d, devices: (d.devices ?? []).map((x) => (x.id === device.id ? { ...x, name: device.name } : x)) })); tellState(); return {}; },
+    dropDevice: async ({ id }) => { need(); await change((d) => ({ ...d, devices: (d.devices ?? []).filter((x) => x.id !== id) })); return {}; },
+
+    // ---- Looking ----
+    list: ({ id = ROOT } = {}) => { need(); if (!vault.item(id)) throw new Error('That folder is not there any more.'); return { folder: dress(vault.item(id)), path: path(id), items: vault.list(id).map(dress) }; },
+    item: ({ id }) => { need(); const it = vault.item(id); if (!it) return null; return { ...dress(it), path: path(id), where: it.kind === 'file' ? vault.whereIs(id) : undefined, inside: sizeOf(id), history: it.kind === 'file' ? vault.versions(id).map((v) => ({ id: v.id, size: v.size, mtime: v.mtime, at: v.t[0], device: (me.data.devices ?? []).find((d) => d.id === v.t[2])?.name, now: v.id === it.version })) : undefined }; },
+    recent: ({ limit = 200 } = {}) => { need(); return all().filter((x) => x.kind === 'file').sort((a, b) => b.mtime - a.mtime).slice(0, limit).map((x) => ({ ...dress(x), path: path(x.parent) })); },
+    starred: () => { need(); return all().filter((x) => x.star).map((x) => ({ ...dress(x), path: path(x.parent) })); },
+    bin: () => { need(); return vault.tree.all().filter((x) => x.trash && !vault.tree.inTrash(x.parent)).map((x) => ({ ...dress(x), path: path(x.parent) })); },
+    /** Everything, small: the page searches and sorts this itself, so typing never waits. */
+    everything: () => { need(); return { stamp: vault.tree.stamp, items: all().map((x) => ({ id: x.id, kind: x.kind, name: x.name, parent: x.parent, size: x.size, mtime: x.mtime, star: x.star, tags: x.tags, color: x.color, note: x.note, version: x.version, versions: x.versions })) }; },
+    folders: () => { need(); return all().filter((x) => x.kind === 'folder').map((x) => ({ id: x.id, name: x.name, parent: x.parent, color: x.color })); },
+    twins: () => { need(); const by = new Map(); for (const x of all()) if (x.kind === 'file' && x.size) { const k = `${x.size} ${vault.tree.version(x.id).c.join()}`; by.set(k, [...(by.get(k) ?? []), x]); } return [...by.values()].filter((l) => l.length > 1).map((l) => l.map((x) => ({ ...dress(x), path: path(x.parent) }))); },
+    clashes: ({ parent, names }) => { need(); const have = new Set(vault.list(parent).map((x) => x.name.toLowerCase())); return names.filter((n) => have.has(String(n).normalize('NFC').toLowerCase())); },
+    async read({ id, from = 0, length = Infinity, version }) { need(); return vault.read(id, from, length, version); },
+
+    // ---- Changing ----
+    folder: async ({ parent = ROOT, name }) => ({ id: await vaultNow().folder(parent, name) }),
+    write: async ({ id, parent = ROOT, name, text, bytes }) => { const { bytesSource } = await import('./vault.js'), b = bytes ?? new TextEncoder().encode(text ?? ''), s = bytesSource(new Uint8Array(b)); if (id) { await vaultNow().write(id, s, {}); return { id }; } return { id: await vaultNow().add(parent, name, s, {}) }; },
+    rename: async ({ id, name }) => { await vaultNow().rename(id, name); return {}; },
+    move: async ({ ids, parent }) => { const was = ids.map((id) => [id, vault.item(id)?.parent]); await vaultNow().move(ids, parent); return { was }; },
+    copy: async ({ ids, parent }) => { const out = []; for (const id of ids) out.push(await vaultNow().copy(id, parent)); return { ids: out }; },
+    mark: async ({ ids, field, value }) => { await vaultNow().mark(ids, field, value); return {}; },
+    trash: async ({ ids, on = true }) => { await vaultNow().trash(ids, on); return {}; },
+    bringBack: async ({ id, version }) => { await vaultNow().bringBack(id, version); return {}; },
+    forget: async ({ ids }) => { await vaultNow().forget(ids); return {}; },
+    emptyBin: async () => { const ids = ops.bin().map((x) => x.id); if (ids.length) await vault.forget(ids); return { count: ids.length }; },
+
+    // ---- In and out ----
+    async bring({ parent = ROOT, from, clash }) { need(); const l = await platform.look(from); if (!l.files && !l.folders) return { count: 0 }; const w = takeIn(parent, l.entries, { title: l.title, total: l.bytes, items: l.files, clash }); w.ended.catch(() => {}); return { work: w.id, count: l.files }; },
+    async send({ ids, to, format = 'plain', password, name, level }) {
+      need(); const list = [...tree(ids)], total = list.reduce((n, e) => n + (e.size ?? 0), 0), one = list.length === 1 && list[0].kind === 'file', title = name ?? vault.item(ids[0])?.name ?? 'Files';
+      const w = work.start('out', title, async (h) => { const out = await platform.target(to, { name: title, format, one }); try { const r = await exportAs(format, list, out, { password, level, total, step: (o) => h.step(o), signal: h.signal, load: platform.load }); return (await out.done(r)) ?? {}; } catch (e) { await out.abort?.(); throw e; } }, { total, more: { format } });
+      w.ended.then((r) => emit('sent', { work: w.id, ...r }), () => {}); return { work: w.id };
+    },
+    work: () => work.list(),
+    'work.pause': ({ id }) => work.pause(id), 'work.resume': ({ id }) => work.resume(id), 'work.stop': ({ id }) => work.stop(id), 'work.clear': () => work.clear(),
+
+    // ---- Storage places ----
+    sync: () => syncNow(),
+    copies: async ({ n }) => { if (![1, 2, 3].includes(n)) throw new Error('One, two or three copies.'); await change((d) => ({ ...d, copies: n })); usePlaces(); soon(100); return {}; },
+    'place.code': async () => {
+      need(); if (!config.githubClient) throw new PlaceError('Signing in with a code is not ready in this version. Use a token instead.', { code: 'setup' }); code?.stop.abort(); const stopIt = new AbortController(), c = await githubCode({ clientId: config.githubClient, fetch: fetcher, ...(config.githubSite ?? {}) }); code = { ...c, stop: stopIt }; tellState();
+      void c.done({ signal: stopIt.signal }).then((token) => prepareGithub({ token, fetch: fetcher, ...(config.github ?? {}) })).then(addPlace).then((r) => emit('place', { ok: true, id: r.id }), (e) => { if (!stopIt.signal.aborted) emit('place', { ok: false, error: plainError(e) }); }).finally(() => { if (code?.stop === stopIt) code = null; tellState(); });
+      return { code: c.code, page: c.page, minutes: c.minutes };
+    },
+    'place.stop': () => { code?.stop.abort(); code = null; tellState(); return {}; },
+    'place.github': async ({ token }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), fetch: fetcher, ...(config.github ?? {}) })); },
+    'place.docker': async ({ user, token }) => { need(); const p = { kind: 'dockerhub', user: String(user).trim().toLowerCase(), repo: DOCKER_REPO, token: String(token).trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); await dockerPlace({ ...p, fetch: fetcher, ...(config.docker ?? {}) }).check(); return addPlace(p); },
+    'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
+    'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: fetcher }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
+    'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. A computer can.'); return addPlace(await platform.radicle.prepare({ ...o, vault: me.vault })); },
+    'place.off': async ({ id, off }) => { need(); await change((d) => ({ ...d, off: off ? [...new Set([...(d.off ?? []), id])] : (d.off ?? []).filter((x) => x !== id) })); usePlaces(); tellState(); soon(100); return {}; },
+    /** Lets go of a place. What it holds is first copied to the others, unless `now`. */
+    'place.remove': async ({ id, clear = false, now: atOnce = false }) => {
+      need(); const p = places.find((x) => x.id === id); if (!p) return {};
+      if (!atOnce) { await change((d) => ({ ...d, off: [...new Set([...(d.off ?? []), id])] })); usePlaces(); const r = await syncNow(); if (r.errors?.length) throw new PlaceError('The copies at the other places are not finished, so this one stays for now.'); if (!safeWithout()) throw new PlaceError('Some files are only there. Add another place first, or keep them on this device.', { only: true }); }
+      if (clear && !p.away) for (const n of (await p.list()).keys()) await p.remove(n);
+      await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== id), off: (d.off ?? []).filter((x) => x !== id) })); trouble.delete(id); usePlaces(); tellState(); return {};
+    },
+    check: ({ deep = true } = {}) => { need(); const w = work.start('check', 'Checking every part', async (h) => { let last = Promise.resolve(); const bad = await vault.verify({ deep, onPart: ({ done, total }) => { last = h.step({ done, total, unit: 'parts' }); return last; } }); await last; emit('checked', { bad: bad.length }); if (bad.length) soon(50); return { bad: bad.length }; }, { unit: 'parts' }); w.ended.catch(() => {}); return { work: w.id }; },
+    makeRoom: async ({ keep = 0 } = {}) => { need(); return { freed: await vault.makeRoom(keep) }; },
+    /** Keeps files on this device, so they open without a connection. */
+    keepHere: ({ ids }) => { need(); const list = [...tree(ids)].filter((e) => e.kind === 'file'), names = new Set(list.flatMap((e) => (vault.tree.version(e.id)?.c ?? []).map((c) => vault.tree.where(c)[0]?.[0]).filter(Boolean))); const w = work.start('keep', list.length === 1 ? list[0].path.at(-1) : 'Files for this device', async (h) => { let n = 0; for (const p of names) { await h.step({ done: n++, total: names.size, unit: 'parts' }); await vault.hold(p); } tellState(); changed(); }, { unit: 'parts', total: names.size }); w.ended.catch(() => {}); return { work: w.id }; },
+
+    // ---- Shared links ----
+    share: async ({ id }) => { need(); const it = vault.item(id); if (it?.kind !== 'file') throw new Error('Pack a folder as a zip first, then share that.'); const s = await makeShare({ name: it.name, bytes: await vault.read(id) }, places.filter((p) => !p.away && !trouble.has(p.id))); await change((d) => ({ ...d, shares: [...(d.shares ?? []), { id: s.id, item: id, name: it.name, size: it.size, place: s.place, link: s.link, key: s.link, made: now() }] })); return { link: s.link, id: s.id }; },
+    shares: () => { need(); return (me.data.shares ?? []).map(({ key: _, ...x }) => x).reverse(); },
+    unshare: async ({ id }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s) return {}; const p = places.find((x) => x.id === s.place); const gone = p && !p.away ? await p.remove(s.id) : false; await change((d) => ({ ...d, shares: (d.shares ?? []).filter((x) => x.id !== id) })); return { gone }; },
+    openLink: async ({ link }) => { const s = await openShare(link, { fetch: fetcher, config }); return s; },
+    keepLink: async ({ link, parent = ROOT }) => { need(); const s = await openShare(link, { fetch: fetcher, config }), { bytesSource } = await import('./vault.js'); return { id: await vault.add(parent, s.name, bytesSource(s.bytes)) }; },
+  };
+  const vaultNow = () => { need(); return vault; };
+  const safeWithout = () => vault.tree.packs().every((n) => vault.places.some((p) => vault.holds(p.id, n)) || vault.holds('here', n));
+
+  // ---- Coming back after a restart ----
+  async function wake() {
+    const m = await kv.get('me'); if (!m) return;
+    try {
+      const host = hostOf(m.host);
+      if (m.locked) { me = { host, email: m.email, vault: m.vault, record: m.record, hold: true, session: JSON.parse(await platform.secret.get(m.secret)).session }; return; }
+      const s = JSON.parse(await platform.secret.get(m.secret)); me = { host, session: s.session, email: m.email, vk: unb64(s.vk), vault: m.vault, record: m.record }; me.data = readData(m.record, me.vk);
+      await openIt(); soon(400);
+    } catch (e) { me = null; vault = null; emit('trouble', plainError(e)); }
+  }
+  await wake();
+
+  return {
+    call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
+    get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
+    async close() { clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
+  };
+}
+/** Errors keep their plain words on the way to the page. */
+export const packError = plainError;

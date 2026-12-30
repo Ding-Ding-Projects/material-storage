@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, existsSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStorage } from '../src/storage.js';
+import { nodePlatform } from '../src/platform/node.js';
+import { FORMATS } from '../src/export.js';
+
+const cost = { ops: 2, mem: 64 << 20 }, PW = 'purple otters dance 41', tmp = (n) => mkdtempSync(join(tmpdir(), `ms-${n}-`));
+// Stands in for the key store of the system.
+const secret = { put: async (t) => Buffer.from(t).toString('base64'), get: async (t) => Buffer.from(t, 'base64').toString() };
+const open = []; test.afterEach(async () => { for (const x of open.splice(0)) await x.close?.(); });
+async function app(dir = tmp('app'), more = {}) { const events = []; const s = await createStorage(nodePlatform({ dir, secret, name: 'Test', ...more }), { cost, emit: (n, v) => events.push([n, v]) }); open.push(s); return Object.assign(s, { dir, events, ended: async (id) => { for (;;) { const w = (await s.call('work')).find((x) => x.id === id); if (!w || w.ended) return w; await new Promise((ok) => setTimeout(ok, 10)); } } }); }
+const own = (h) => { open.push(h); return h; };
+const local = (o = {}) => ({ email: 'a@b.co', password: PW, host: { kind: 'device' }, ...o });
+
+test('begins without a host, takes files in, and has them after a restart', async () => {
+  const a = await app(), src = tmp('src'); mkdirSync(join(src, 'Trip/deep'), { recursive: true }); writeFileSync(join(src, 'Trip/a.txt'), 'hello'); writeFileSync(join(src, 'Trip/deep/é 早晨.txt'), 'deep'); writeFileSync(join(src, 'Trip/empty'), '');
+  if (process.platform !== 'win32') symlinkSync('/etc/passwd', join(src, 'Trip/link'));
+  assert.equal((await a.call('state')).signedIn, false);
+  const { sheet } = await a.call('create', local()); assert.match(sheet, /^(\w{4} ){7}\w{4}$/);
+  const r = await a.call('bring', { from: { paths: [join(src, 'Trip')] } }); assert.equal(r.count, 3); assert.equal((await a.ended(r.work)).state, 'done');
+  const top = await a.call('list'); assert.deepEqual(top.items.map((x) => [x.name, x.count]), [['Trip', 3]]);
+  await a.close();
+  const b = await app(a.dir), id = b.vault.find('Trip/deep/é 早晨.txt'); assert.equal(Buffer.from(await b.call('read', { id })).toString(), 'deep');
+  await b.call('lock'); assert.equal((await b.call('state')).locked, true); await assert.rejects(b.call('list'), /Sign in/);
+  await assert.rejects(b.call('unlock', { password: 'not the one at all' }), /not the password/); await b.call('unlock', { password: PW }); assert.equal((await b.call('list')).items.length, 1);
+  await b.close(); assert.ok(!readdirSync(a.dir, { recursive: true }).some((f) => /Trip/.test(f)));
+});
+
+test('the same name again makes a new version, or is skipped, or both are kept', async () => {
+  const a = await app(), src = tmp('src'), f = join(src, 'n.txt'); await a.call('create', local());
+  const bring = async (text, clash) => { writeFileSync(f, text); const r = await a.call('bring', { from: { paths: [f] }, clash }); await a.ended(r.work); };
+  await bring('one'); await bring('two'); let l = (await a.call('list')).items; assert.equal(l.length, 1); assert.equal(l[0].versions, 2);
+  const it = await a.call('item', { id: l[0].id }); await a.call('bringBack', { id: it.id, version: it.history[1].id }); assert.equal(Buffer.from(await a.call('read', { id: it.id })).toString(), 'one');
+  await bring('three', 'skip'); assert.equal((await a.call('item', { id: it.id })).versions, 2);
+  await bring('four', 'both'); l = (await a.call('list')).items; assert.deepEqual(l.map((x) => x.name), ['n.txt', 'n (2).txt']);
+  assert.deepEqual(await a.call('clashes', { parent: 'root', names: ['N.TXT', 'z'] }), ['N.TXT']); await a.close();
+});
+
+test('every format comes out right, as other programs see it', async () => {
+  const a = await app(), src = tmp('src'), out = tmp('out'); await a.call('create', local()); mkdirSync(join(src, 'Box/in'), { recursive: true });
+  const big = Buffer.alloc(3_300_000, 'the same words again and again. '), long = `${'a long name '.repeat(9)}é.txt`; writeFileSync(join(src, 'Box/big.txt'), big); writeFileSync(join(src, 'Box/in', long), 'x'); writeFileSync(join(src, 'Box/none'), '');
+  await a.ended((await a.call('bring', { from: { paths: [join(src, 'Box')] } })).work); const id = a.vault.find('Box');
+  const check = (dir) => { assert.ok(readFileSync(join(dir, 'Box/big.txt')).equals(big)); assert.equal(readFileSync(join(dir, 'Box/in', long), 'utf8'), 'x'); assert.equal(readFileSync(join(dir, 'Box/none')).length, 0); };
+  const has = (p) => { try { execFileSync(p, ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } };
+  const py = process.platform === 'win32' ? 'python' : 'python3';
+  for (const f of FORMATS.filter((x) => !x.one)) {
+    const dir = join(out, f.id), w = await a.ended((await a.call('send', { ids: [id], to: { dir }, format: f.id })).work); assert.equal(w.state, 'done', `${f.id}: ${w.error}`);
+    if (f.id === 'plain') { check(dir); continue; }
+    const file = join(dir, `Box.${f.ext}`), into = join(dir, 'x'); assert.ok(existsSync(file), f.id); mkdirSync(into);
+    if (f.id === 'zip') { execFileSync(py, ['-I', '-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; z.extractall(sys.argv[2])', file, into]); check(into); }
+    if (['tar', 'tar.gz', 'tar.xz', 'tar.bz2'].includes(f.id)) { execFileSync(py, ['-I', '-c', 'import sys,tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter="data")', file, into]); check(into); }
+    if (f.id === 'tar.zst' && has('zstd')) { execFileSync('tar', ['--zstd', '-xf', file, '-C', into]); check(into); }
+    if (f.id === 'tar.lz4' && has('lz4')) { execFileSync('lz4', ['-dq', file, join(into, 't.tar')]); execFileSync('tar', ['-xf', join(into, 't.tar'), '-C', into]); check(into); }
+    if (f.id === '7z' && has('7z')) { execFileSync('7z', ['x', `-o${into}`, file]); check(into); }
+  }
+  for (const format of ['zip', '7z']) {
+    const dir = join(out, `locked-${format}`), w = await a.ended((await a.call('send', { ids: [id], to: { dir }, format, password: 'pw 12' })).work); assert.equal(w.state, 'done', w.error);
+    const { load } = await import('../src/platform/node.js'), z = await (await load('7z'))({ print: () => {}, printErr: () => {} }), b = readFileSync(join(dir, `Box.${format}`)); assert.ok(!b.includes('the same words'));
+    z.FS.writeFile('/a', b); let bad = 0; try { bad = z.callMain(['x', '-pwrong', '-o/no', '-y', '/a']) ?? 0; } catch { bad = 1; }
+    const y = await (await load('7z'))({ print: () => {}, printErr: () => {} }); y.FS.writeFile('/a', b); y.callMain(['x', '-ppw 12', '-o/yes', '-y', '/a']); assert.equal(y.FS.readFile('/yes/Box/big.txt').length, big.length); let n = 0; try { n = z.FS.stat('/no/Box/big.txt').size; } catch { n = 0; } assert.ok(bad || n !== big.length);
+  }
+  const one = join(out, 'one'); await a.ended((await a.call('send', { ids: [a.vault.find('Box/big.txt')], to: { dir: one }, format: 'gz' })).work); const { gunzipSync } = await import('node:zlib'); assert.ok(gunzipSync(readFileSync(join(one, 'big.txt.gz'))).equals(big));
+  await a.close();
+});
+
+test('nothing is written over, and work can be paused and stopped while other things go on', async () => {
+  const a = await app(), src = tmp('src'), out = tmp('out'); await a.call('create', local()); writeFileSync(join(src, 'v.bin'), Buffer.alloc(40 << 20, 7).map((_, i) => (i * 2654435761) >>> 13));
+  const r = await a.call('bring', { from: { paths: [join(src, 'v.bin')] } }); a.call('work.pause', { id: r.work }); await new Promise((ok) => setTimeout(ok, 60));
+  const { id } = await a.call('folder', { name: 'While it waits' }); assert.equal((await a.call('list')).items.length, 1); assert.equal((await a.call('work'))[0].state, 'paused');
+  await a.call('work.resume', { id: r.work }); assert.equal((await a.ended(r.work)).state, 'done'); await a.call('move', { ids: [a.vault.find('v.bin')], parent: id });
+  writeFileSync(join(out, 'v.bin'), 'mine'); const w = await a.call('send', { ids: [a.vault.find('While it waits/v.bin')], to: { dir: out } }); await a.ended(w.work); assert.equal(readFileSync(join(out, 'v.bin'), 'utf8'), 'mine'); assert.equal(readFileSync(join(out, 'v (2).bin')).length, 40 << 20);
+  const s = await a.call('bring', { from: { paths: [join(src, 'v.bin')] } }); await a.call('work.stop', { id: s.work }); assert.equal((await a.ended(s.work)).state, 'stopped'); assert.equal((await a.call('list')).items.length, 1); await a.close();
+});
+
+test('a folder as a storage place, a second device through a host, and what the host sees', async () => {
+  const { createHost } = await import('../../host/src/server.js'), dir = tmp('host'), h = own(await createHost({ dir })), { port } = await h.listen(0, '127.0.0.1'), host = { kind: 'own', base: `http://127.0.0.1:${port}` };
+  const a = await app(), disk = tmp('disk'); await a.call('create', local({ host })); await a.call('write', { name: 'note.txt', text: 'from the first' }); await a.call('place.folder', { dir: disk });
+  await a.call('settings', { theme: 'dark' }); await a.call('sync'); await a.call('sync'); const it = await a.call('item', { id: a.vault.find('note.txt') }); assert.equal(it.safe, 2);
+  const b = await app(); await assert.rejects(b.call('signIn', local({ host, password: 'something else 99' })), /do not belong/); await b.call('signIn', local({ host })); await b.call('sync');
+  assert.equal(Buffer.from(await b.call('read', { id: b.vault.find('note.txt') })).toString(), 'from the first'); const st = await b.call('state'); assert.equal(st.settings.theme, 'dark'); assert.equal(st.places.find((p) => p.kind === 'folder').away, true); assert.equal(st.devices.length, 2);
+  await b.call('write', { id: b.vault.find('note.txt'), text: 'from the second' }); await b.call('sync'); await a.call('sync'); assert.equal(Buffer.from(await a.call('read', { id: a.vault.find('note.txt') })).toString(), 'from the second');
+  const share = await a.call('share', { id: a.vault.find('note.txt') }), got = await b.call('openLink', { link: share.link }); assert.equal(got.name, 'note.txt'); assert.equal(Buffer.from(got.bytes).toString(), 'from the second');
+  await a.call('unshare', { id: share.id }); await assert.rejects(b.call('openLink', { link: share.link }), /switched off/);
+  await assert.rejects(b.call('openLink', { link: 'https://x/#1.e30.sabc.aaa' }), /whole link/);
+  for (const f of readdirSync(dir, { recursive: true, withFileTypes: true })) if (f.isFile()) assert.ok(!readFileSync(join(f.parentPath, f.name)).includes('note.txt'), f.name);
+  await b.call('signOut'); assert.equal((await b.call('state')).signedIn, false); 
+});
+
+test('an account that began on one device moves to a host with everything', async () => {
+  const { createHost } = await import('../../host/src/server.js'), h = own(await createHost({ dir: tmp('host') })), { port } = await h.listen(0, '127.0.0.1'), host = { kind: 'own', base: `http://127.0.0.1:${port}` };
+  const a = await app(); await a.call('create', local()); await a.call('write', { name: 'x', text: '1' }); const { sheet } = await a.call('rehost', { password: PW, host }); await a.call('place.host', { base: host.base, email: 'a@b.co', password: PW }); await a.call('sync');
+  const b = await app(); await b.call('recover', { ...local({ host }), sheet, password: 'a whole new one 77' }); await b.call('sync'); assert.ok(b.vault.find('x')); 
+});
