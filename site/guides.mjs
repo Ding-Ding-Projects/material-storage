@@ -1,0 +1,35 @@
+// Turns the guides and the documents of the project into pages of this site. A small part of Markdown is enough for them.
+import { readFileSync } from 'node:fs';
+import { esc, icon } from './src/ui.js';
+import { REPO } from './src/page.mjs';
+const here = new URL('./', import.meta.url), root = new URL('../', here);
+export const LIST = JSON.parse(readFileSync(new URL('guides/list.json', here), 'utf8'));
+const DOC = Object.fromEntries(LIST.filter((g) => g.file).map((g) => [g.file.split('/').pop(), g.id]));
+const to = (u, from) => { const f = u.split('#')[0].split('/').pop(); if (/^https:\/\//.test(u) || u[0] === '#') return u; if (DOC[f]) return `${DOC[f]}.html`; const p = new URL(u, 'https://x/' + (from ? from.replace(/[^/]*$/, '') : '')).pathname; return `${REPO}/blob/main${p}`; };
+function line(s, from) {
+  const keep = [], hold = (x) => `\u0001${keep.push(x) - 1}\u0001`;
+  return esc(s.replace(/`([^`]+)`/g, (m, c) => hold(`<code>${esc(c)}</code>`)).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, a, u) => hold(`<a href="${esc(to(u, from))}">${line(a.replace(/\u0001(\d+)\u0001/g, (x, i) => ''), from) || esc(u)}</a>`))).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>').replace(/\u0001(\d+)\u0001/g, (m, i) => keep[i]);
+}
+export const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export function render(md, from) {
+  const L = md.replace(/\r/g, '').split('\n'), out = []; let i = 0; const t = (s) => line(s, from);
+  const starts = (l) => /^(#{1,4} |```|> |\||\s{4}\S|\s*(?:[-*]|\d+\.) )/.test(l);
+  while (i < L.length) {
+    const l = L[i]; if (!l.trim()) { i++; continue; } let m;
+    if ((m = /^(#{1,4}) (.+)/.exec(l))) { out.push(`<h${m[1].length} id="${slug(m[2])}">${t(m[2])}</h${m[1].length}>`); i++; }
+    else if (/^```/.test(l)) { const c = []; while (++i < L.length && !/^```/.test(L[i])) c.push(L[i]); i++; out.push(`<pre tabindex="0"><code>${esc(c.join('\n'))}</code></pre>`); }
+    else if (/^> /.test(l)) { const c = []; while (/^> ?/.test(L[i] || '')) c.push(L[i++].replace(/^> ?/, '')); out.push(`<blockquote>${render(c.join('\n'), from)}</blockquote>`); }
+    else if (/^\|/.test(l)) { const r = []; while (/^\|/.test(L[i] || '')) r.push(L[i++].trim().slice(1, -1).split('|').map((x) => x.trim())); const [h, , ...b] = r; out.push(`<div class="g-tab" tabindex="0"><table><thead><tr>${h.map((x) => `<th scope="col">${t(x)}</th>`).join('')}</tr></thead><tbody>${b.map((x) => `<tr>${x.map((y, k) => (k ? `<td>${t(y)}</td>` : `<th scope="row">${t(y)}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`); }
+    else if (/^ {4}\S/.test(l)) { const c = []; while (i < L.length && (/^ {4}/.test(L[i]) || (!L[i].trim() && /^ {4}/.test(L[i + 1] || '')))) c.push(L[i++].slice(4)); out.push(`<pre tabindex="0"><code>${esc(c.join('\n'))}</code></pre>`); }
+    else if (/^\s*(?:[-*]|\d+\.) /.test(l)) { const tag = /^\s*\d/.test(l) ? 'ol' : 'ul', it = []; while (i < L.length && L[i].trim()) { const x = /^\s*(?:[-*]|\d+\.) (.*)/.exec(L[i]); if (x) it.push(x[1]); else it[it.length - 1] += ' ' + L[i].trim(); i++; } out.push(`<${tag}>${it.map((x) => `<li>${t(x)}</li>`).join('')}</${tag}>`); }
+    else { const c = [l.trim()]; while (++i < L.length && L[i].trim() && !starts(L[i])) c.push(L[i].trim()); out.push(`<p>${t(c.join(' '))}</p>`); }
+  }
+  return out.join('\n');
+}
+export const text = (g) => readFileSync(g.file ? new URL(g.file, root) : new URL(`guides/${g.id}.md`, here), 'utf8');
+export const plainText = (g) => text(g).replace(/[`*#>|\[\]()-]+/g, ' ').replace(/\s+/g, ' ');
+/** The middle of the page of one guide. */
+export function guide(g, t) {
+  const by = (id) => LIST.find((x) => x.id === id);
+  return `<main class="h-wrap g-main" id="top" lang="en"><nav class="g-side" aria-label="${esc(t.guideOn)}">${LIST.map((x) => `<a href="${x.id}.html"${x === g ? ' aria-current="page"' : ''}>${icon(x.icon)}<span>${esc(x.t)}</span></a>`).join('')}</nav><article class="g-text">${render(text(g), g.file)}<div class="g-next"><h2>${esc(t.guideNext)}</h2><ul class="m-gl">${g.next.map(by).map((x) => `<li><a href="${x.id}.html">${icon(x.icon)}<span><b>${esc(x.t)}</b><small>${esc(x.d)}</small></span></a></li>`).join('')}</ul></div></article></main>`;
+}
