@@ -18,6 +18,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - name: The registry program that Docker Hub is made from
+        if: runner.os == 'Linux'
+        run: |
+          go install github.com/distribution/distribution/v3/cmd/registry@v3.0.0
+          echo "REGISTRY_BIN=$(go env GOPATH)/bin/registry" >> "$GITHUB_ENV"
       - run: npm run check
       - name: A second program reads the example vault
         run: |

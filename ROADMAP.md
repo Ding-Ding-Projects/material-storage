@@ -15,8 +15,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [ ] Adding a device by QR code
 
 ## Storage places
-- [ ] GitHub, against a stand-in
-- [ ] Docker Hub, against a stand-in and a real registry program
+- [x] GitHub, against a stand-in: sign-in with a code, parts in releases, broken uploads, pauses
+- [x] Docker Hub, against the registry program it is made from
 - [ ] Radicle, between two nodes on one computer
 - [ ] Each of them for real
 
