@@ -17,6 +17,8 @@ export function icon(name: string): TemplateResult {
   return plain() ? html`<span class="plain-icon" aria-hidden="true"></span>` : html`<md-icon aria-hidden="true">${name}</md-icon>`;
 }
 
+// Material buttons send the form they sit in unless told otherwise. Every button made here has its own
+// handler, so none of them may send a form as well: a form is sent by Enter or by its own submit button.
 export function btn(label: string, onClick: (e: Event) => void, o: BtnOpts = {}): TemplateResult {
   const kind = o.kind ?? 'filled';
   label = zh(label);
@@ -28,10 +30,10 @@ export function btn(label: string, onClick: (e: Event) => void, o: BtnOpts = {})
   const content = html`${o.icon ? html`<md-icon slot="icon">${o.icon}</md-icon>` : nothing}${label}`;
   const wrap = (t: TemplateResult) => html`${t}${o.disabled && o.why ? disabledWhy(o.why) : nothing}`;
   switch (kind) {
-    case 'tonal': return wrap(html`<md-filled-tonal-button id=${o.id ?? nothing} class=${cls} ?disabled=${o.disabled} title=${title} @click=${onClick}>${content}</md-filled-tonal-button>`);
-    case 'outlined': return wrap(html`<md-outlined-button id=${o.id ?? nothing} class=${cls} ?disabled=${o.disabled} title=${title} @click=${onClick}>${content}</md-outlined-button>`);
-    case 'text': return wrap(html`<md-text-button id=${o.id ?? nothing} class=${cls} ?disabled=${o.disabled} title=${title} @click=${onClick}>${content}</md-text-button>`);
-    default: return wrap(html`<md-filled-button id=${o.id ?? nothing} class=${cls} ?disabled=${o.disabled} title=${title} @click=${onClick}>${content}</md-filled-button>`);
+    case 'tonal': return wrap(html`<md-filled-tonal-button type="button" id=${o.id ?? nothing} class=${cls} ?disabled=${o.disabled} title=${title} @click=${onClick}>${content}</md-filled-tonal-button>`);
+    case 'outlined': return wrap(html`<md-outlined-button type="button" id=${o.id ?? nothing} class=${cls} ?disabled=${o.disabled} title=${title} @click=${onClick}>${content}</md-outlined-button>`);
+    case 'text': return wrap(html`<md-text-button type="button" id=${o.id ?? nothing} class=${cls} ?disabled=${o.disabled} title=${title} @click=${onClick}>${content}</md-text-button>`);
+    default: return wrap(html`<md-filled-button type="button" id=${o.id ?? nothing} class=${cls} ?disabled=${o.disabled} title=${title} @click=${onClick}>${content}</md-filled-button>`);
   }
 }
 
@@ -47,7 +49,7 @@ export function setWayOut(fn: typeof wayOut): void { wayOut = fn; }
 export function iconBtn(iconName: string, label: string, onClick: (e: Event) => void, disabled = false): TemplateResult {
   label = zh(label);
   if (plain()) return html`<button class="plain-btn" aria-label=${label} title=${label} ?disabled=${disabled} @click=${onClick}>${label.split(/: |：/)[0]}</button>`;
-  return html`<md-icon-button aria-label=${label} title=${label} ?disabled=${disabled} @click=${onClick}><md-icon>${iconName}</md-icon></md-icon-button>`;
+  return html`<md-icon-button type="button" aria-label=${label} title=${label} ?disabled=${disabled} @click=${onClick}><md-icon>${iconName}</md-icon></md-icon-button>`;
 }
 
 export function toggle(label: string, checked: boolean, onChange: (v: boolean) => void, help?: string, id?: string): TemplateResult {
@@ -114,5 +116,5 @@ export function info(text: string, more: Omit<Guide, 'text'> = {}): TemplateResu
     toggleGuide(e.currentTarget as HTMLElement, { text, ...more });
   };
   if (plain()) return html`<button type="button" class="plain-btn info" aria-expanded="false" aria-label=${t('common.whatIsThis')} title=${text} @click=${show}>?</button>`;
-  return html`<md-icon-button class="info" aria-expanded="false" aria-label=${t('common.whatIsThis')} title=${text} @click=${show}><md-icon>info</md-icon></md-icon-button>`;
+  return html`<md-icon-button type="button" class="info" aria-expanded="false" aria-label=${t('common.whatIsThis')} title=${text} @click=${show}><md-icon>info</md-icon></md-icon-button>`;
 }

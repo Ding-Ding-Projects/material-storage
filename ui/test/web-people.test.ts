@@ -35,7 +35,8 @@ beforeAll(async () => {
   server = spawn(process.execPath, ['server.mjs'], { cwd: dir, env: { ...process.env, PORT: String(port), PEOPLE: '' } });
   await new Promise<void>((ok, no) => { server.stdout!.once('data', () => ok()); server.stderr!.once('data', (c) => no(new Error(String(c)))); });
 });
-afterAll(async () => { server?.kill(); await rm(dir, { recursive: true, force: true }); });
+// Windows keeps the folder until the server is really gone, so wait for it and let the removal try again.
+afterAll(async () => { if (server && server.exitCode === null) { const gone = new Promise((r) => { server.once('exit', r); }); server.kill(); await gone; } await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
 describe('closed pages of a site', () => {
   it('open pages stay open, and closed ones lead to the page to sign in', async () => {
