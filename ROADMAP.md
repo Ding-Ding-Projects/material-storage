@@ -24,9 +24,33 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] The part behind the screens: files in and out, work that can be paused, places, shared links
 - [x] Export as it is, Zip, 7z, Tar with gzip, xz, bzip2, Zstandard, Brotli or LZ4, and Gzip
 - [x] Linux: explorer and drive, tried for real as a packaged app
-- [x] Windows: explorer, tried by GitHub's Windows machine before each release
-- [x] Windows: the drive letter, tried on a real Windows 11 by GitHub Actions
+- [x] Windows: explorer, tried by GitHub's Windows machine before each release (the unpacked app: account, files in, export, restart)
+- [x] Windows: the drive letter, tried on a real Windows 11 by GitHub Actions (from the source, on ARM: it reads and writes)
 - [x] Web version as a container, with accounts, files and a way through to GitHub and Docker Hub (that way only against stand-ins)
 - [ ] Android and iPhone, with sharing: built, being tried on pretend phones by GitHub Actions
-- [x] Every page looked at in four widths, in English, Cantonese and the plain look, by GitHub Actions
+- [ ] Every page looked at in four widths, in English, Cantonese and the plain look: a third of the English ones so far, the rest is set up in GitHub Actions
 - [x] Releases for Windows and Linux built by GitHub Actions
+
+## Not tried for real yet
+
+For whoever goes on from here, on a computer of their own. Each of these has only its tests or a stand-in behind it.
+
+**On Windows**
+- Installing with `Setup.exe` and with the online installer, the Start menu entry, removing it again
+- The portable `.exe`
+- An installed older version updating itself
+- The drive letter from the installed app, files over 50 MB on it, sleep and waking up, and what programs such as Office do with it
+- Biometric or PIN unlock: there is none on Windows, only the password
+- The tools that came from a sister app: virtual disks, virtual machines, servers, the installer builder, the converter
+
+**Everywhere**
+- GitHub, with a real account: the code sign-in needs a registered app (its client ID goes into the repository variable `OAUTH_CLIENT_ID`), a token works without it
+- Docker Hub, with a real account
+- Radicle's public servers, and reading from them over the web
+- Firebase, which needs a project (`FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` as repository variables, then the rules in `firebase/`)
+- Shared links: the page that opens them in a browser is not online yet
+- Very large collections: the largest try had some 30 MB
+- The phone apps on a real phone
+
+Uploading to a real public place, creating accounts and accepting terms are decisions of the owner of the account.
+[docs/FEATURES.md](docs/FEATURES.md) lists what is missing among the features that all of our apps share.
