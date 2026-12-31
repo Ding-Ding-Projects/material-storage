@@ -1,12 +1,13 @@
 [
-  { "id": "start", "icon": "rocket", "t": "Start in three steps", "d": "One form, one key to keep, and your files.", "next": ["places", "passwords"] },
-  { "id": "passwords", "icon": "key", "t": "Passwords and the recovery key", "d": "What opens your files, and what nobody can do for you.", "next": ["accounts", "public"] },
-  { "id": "places", "icon": "cloud", "t": "Choosing storage places", "d": "What each one is good for, and why two is the least.", "next": ["public", "drive"] },
-  { "id": "public", "icon": "globe", "t": "What strangers can see", "d": "The honest list, and what it means for you.", "next": ["format", "passwords"] },
-  { "id": "drive", "icon": "data", "t": "Using it as a drive", "d": "Windows and Linux, with their limits.", "next": ["export", "places"] },
-  { "id": "export", "icon": "box", "t": "Getting everything out", "d": "Ten formats, and sharing one file.", "next": ["drive", "start"] },
-  { "id": "accounts", "icon": "user2", "t": "Where your account lives", "d": "The standard host, your own machine, or none.", "next": ["passwords", "plan"] },
-  { "id": "page", "icon": "palette", "t": "How this page works", "d": "Shortcuts, looks, the 🐤 tab and the Codex meter.", "next": ["start", "plan"] },
-  { "id": "plan", "icon": "list", "t": "The plan", "d": "Every decision with its reason.", "file": "docs/PLAN.md", "next": ["format", "places"] },
-  { "id": "format", "icon": "lock", "t": "The vault format", "d": "Exact enough to write your own reader.", "file": "docs/VAULT-FORMAT.md", "next": ["plan", "public"] }
+  {"id": "start", "icon": "rocket", "t": "Start in three steps", "d": "One form, one key to keep, and your files.", "next": ["places", "passwords"]},
+  {"id": "passwords", "icon": "key", "t": "Passwords and the recovery key", "d": "What opens your files, and what nobody can do for you.", "next": ["accounts", "public"]},
+  {"id": "places", "icon": "cloud", "t": "Choosing storage places", "d": "What each one is good for, and why two is the least.", "next": ["public", "drive"]},
+  {"id": "public", "icon": "globe", "t": "What strangers can see", "d": "The honest list, and what it means for you.", "next": ["format", "passwords"]},
+  {"id": "drive", "icon": "data", "t": "Using it as a drive", "d": "Windows and Linux, with their limits.", "next": ["export", "places"]},
+  {"id": "export", "icon": "box", "t": "Getting everything out", "d": "Many formats, and sharing one file.", "next": ["drive", "start"]},
+  {"id": "accounts", "icon": "user2", "t": "Where your account lives", "d": "The standard host, your own machine, or none.", "next": ["host", "passwords"]},
+  {"id": "host", "icon": "home", "t": "Your own host", "d": "The web version on a machine of yours.", "file": "docs/OWN-HOST.md", "next": ["accounts", "places"]},
+  {"id": "page", "icon": "palette", "t": "How this page works", "d": "Shortcuts, looks, the 🐤 tab and the Codex meter.", "next": ["start", "plan"]},
+  {"id": "plan", "icon": "list", "t": "The plan", "d": "Every decision with its reason.", "file": "docs/PLAN.md", "next": ["format", "places"]},
+  {"id": "format", "icon": "lock", "t": "The vault format", "d": "Exact enough to write your own reader.", "file": "docs/VAULT-FORMAT.md", "next": ["plan", "public"]}
 ]

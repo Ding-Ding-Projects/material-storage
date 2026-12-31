@@ -3,7 +3,7 @@ import * as Reset from './reset.js';
 import { small } from './meter.js';
 import { more, news } from './more-meter.js';
 import * as U from './ui.js';
-import { pick } from './releases.js';
+import { newest, pick } from './releases.js';
 import { setup } from './try.js';
 import { parts, html as alone, svg } from './export.js';
 import * as Jobs from './jobs.js';
@@ -56,19 +56,19 @@ if (start) setup({ t, lang: D.lang, core: D.core, still, wait, List, $, $$ });
 
 /* Files and versions. Until there is a release every row says that it is coming. */
 let rel = D.releases, version; const dayOf = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const versionList = () => rel.map((r, i) => ({ v: r.v, t: r.v + (i ? '' : yue ? `（${t.newest}）` : ` (${t.newest.toLowerCase()})`), s: dayOf.format(new Date(r.date)) }));
+const versionList = () => [{ v: '', t: t.eachNew, s: t.eachNewD }, ...rel.map((r) => ({ v: r.v, t: r.v, s: dayOf.format(new Date(r.date)) }))], chosen = () => rel.find((x) => x.v === version?.value) || newest(rel);
 const ua = navigator.userAgent, os = /Android/.test(ua) ? 'android' : /iPhone|iPad|Mobile/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? 'phone' : /Mac OS/.test(ua) ? 'mac' : /Linux|X11|CrOS/.test(ua) ? 'linux' : 'win';
-const mainFile = () => { const f = rel[0]?.files || {}; return (os === 'linux' ? ['appimage', 'deb', 'tar'] : os === 'android' ? ['apk'] : []).concat('setup', 'portable', 'appimage', 'apk', 'web').find((k) => f[k]); };
+const mainFile = () => { const f = newest(rel).files; return (os === 'linux' ? ['appimage', 'deb', 'tar'] : os === 'android' ? ['apk'] : []).concat('setup', 'portable', 'appimage', 'apk', 'web').find((k) => f[k]); };
 const wordOf = (k) => (['setup', 'online', 'portable'].includes(k) ? t.dlWin : ['appimage', 'deb', 'tar'].includes(k) ? t.dlLinux : k === 'apk' ? t.dlPhone : t.download);
 function showFiles() {
   if (!rel.length) return;
-  const r = rel.find((x) => x.v === version?.value) || rel[0], k = mainFile(), top = rel[0].files[k];
-  $$('[data-row]').forEach((li) => { const f = r.files[li.dataset.row], a = $('a', li); $('[data-size]', li).textContent = f ? U.mb(f.size) : t.notInVersion; a.hidden = !f; if (f) a.href = f.url; });
-  const s = $('#sums'); s.hidden = !r.files.sums; if (r.files.sums) s.href = r.files.sums.url;
+  const r = chosen(), k = mainFile(), top = newest(rel).files[k];
+  $$('[data-row]').forEach((li) => { const f = r.files[li.dataset.row], a = $('a', li); $('[data-size]', li).textContent = f ? `${f.v}, ${U.mb(f.size)}` : version?.value ? t.notInVersion : t.coming; a.hidden = !f; if (f) a.href = f.url; });
+  $$('[data-sums]').forEach((a) => { const f = r.files[a.dataset.sums]; a.hidden = !f; if (f) a.href = f.url; });
   $('#get-p').textContent = t.getPnow; $('#version-box').hidden = false; const q = $('#ask-now'); if (q) q.textContent = q.dataset.now;
-  if (top) { const p = $('#primary'); p.href = top.url; p.dataset.file = k; $('span', p).textContent = wordOf(k); $('#meta').textContent = fill(t.meta, { v: rel[0].v, size: U.mb(top.size), date: dayOf.format(new Date(rel[0].date)) }); }
+  if (top) { const p = $('#primary'); p.href = top.url; p.dataset.file = k; $('span', p).textContent = wordOf(k); $('#meta').textContent = fill(t.meta, { v: top.v, size: U.mb(top.size), date: dayOf.format(new Date(top.date)) }); }
 }
-function versions() { if (!version) version = new List({ id: 'version', label: t.version, find: t.findVersion, value: rel[0].v, all: versionList(), onpick: () => showFiles() }); }
+function versions() { if (!version) version = new List({ id: 'version', label: t.version, find: t.findVersion, value: '', all: versionList(), onpick: () => showFiles() }); }
 if (start) {
   if (os === 'linux' || os === 'android') { const ul = $('#files'), k = os === 'linux' ? 'linux' : 'phone'; $$(`[data-os=${k}]`, ul).reverse().forEach((li) => ul.prepend(li)); }
   $('#phone').hidden = !(os === 'phone' || os === 'mac' || os === 'android');
@@ -78,8 +78,8 @@ if (start) {
       let list; try { const c = JSON.parse(sessionStorage.getItem('ms.releases')); if (c && Date.now() - c.at < 6e5) list = c.list; } catch { /* no store */ }
       if (!list) { list = await Jobs.job('rel', async () => { const a = await fetch('https://api.github.com/repos/Ding-Ding-Projects/material-storage/releases?per_page=30', { headers: { accept: 'application/vnd.github+json' } }); if (!a.ok) throw new Error(a.status); return pick(await a.json()); }); try { sessionStorage.setItem('ms.releases', JSON.stringify({ at: Date.now(), list })); } catch { /* no store */ } }
       if (!list.length) return;
-      const was = !version || version.value === rel[0]?.v; rel = [...list, ...rel.filter((r) => !list.some((x) => x.v === r.v))];
-      versions(); version.all = versionList(); version.set(was ? rel[0].v : version.value); if (version.pop) version.draw(); showFiles();
+      rel = [...list, ...rel.filter((r) => !list.some((x) => x.v === r.v))];
+      versions(); version.all = versionList(); version.set(version.value); if (version.pop) version.draw(); showFiles();
     } catch { $('#offline').hidden = false; }
   })();
 }
@@ -100,7 +100,7 @@ async function leap(from, then) {
 }
 on('click', (e) => {
   const a = e.target.closest?.('a[data-file]'); if (!a || e.defaultPrevented || !rel.length) return;
-  const r = a.id === 'primary' ? rel[0] : rel.find((x) => x.v === version.value) || rel[0], f = r.files[a.dataset.file]; if (!f) return;
+  const r = a.id === 'primary' ? newest(rel) : chosen(), f = r.files[a.dataset.file]; if (!f) return;
   leap(a, () => snack(U.snack(t, f.name, U.mb(f.size)))); Jobs.note('dl', fill(t.startedD, { file: f.name, size: U.mb(f.size) }));
 });
 

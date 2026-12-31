@@ -28,7 +28,8 @@ guides), `core/src` (the first box to try) and `LICENSE`.
 
 The page asks GitHub for the releases and fills in the downloads by itself. A tag needs a version in the form
 `1.2.3`. Drafts and pre-releases are left out. File names decide what a file is: `…Setup.exe`, `…Online….exe`,
-`…Portable.exe`, `.deb`, `.AppImage`, `.tar.gz`, `.apk`, a compose file or `…web….zip`, and `SHA256SUMS`.
+`…Portable.exe`, `.deb`, `.AppImage`, `.tar.gz`, `.apk`, `.ipa`, and `SHA256SUMS`, `SHA256SUMS-linux` and `SHA256SUMS-phone`. Windows, Linux and the phones may
+come in releases of their own: the page offers the newest file of each kind.
 
 ## Going online
 

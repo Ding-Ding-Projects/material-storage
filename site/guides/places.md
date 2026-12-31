@@ -9,6 +9,8 @@ A storage place keeps locked blocks. It cannot open them. You use your own accou
 | Radicle | A few small files you starred | You may ever want to delete them |
 | Your own machine | What must never be public | It is your only copy |
 
+> [radicle] Radicle is in the app but was not tried between two computers yet.
+
 ## Why two
 
 A place can slow you down, change its rules or close an account. With two copies the app reads from the other one, and copies back what is missing. It is the default.

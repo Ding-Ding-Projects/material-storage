@@ -1,7 +1,5 @@
 # Using it as a drive
 
-> Planned. The designs show how it will look.
-
 ## On Windows
 
 The app shows your files under a drive letter. It uses the part of Windows that opens web folders, so there is no driver to install.

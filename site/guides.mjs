@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { esc, icon } from './src/ui.js';
 import { REPO } from './src/page.mjs';
+import { states } from './src/data.mjs';
 const here = new URL('./', import.meta.url), root = new URL('../', here);
 export const LIST = JSON.parse(readFileSync(new URL('guides/list.json', here), 'utf8'));
 const DOC = Object.fromEntries(LIST.filter((g) => g.file).map((g) => [g.file.split('/').pop(), g.id]));
@@ -26,7 +27,9 @@ export function render(md, from) {
   }
   return out.join('\n');
 }
-export const text = (g) => readFileSync(g.file ? new URL(g.file, root) : new URL(`guides/${g.id}.md`, here), 'utf8');
+// A line that starts with "> [name]" is there only until the roadmap has a tick for that name.
+const S = states();
+export const text = (g) => readFileSync(g.file ? new URL(g.file, root) : new URL(`guides/${g.id}.md`, here), 'utf8').replace(/^> \[(\w+)\] (.*)\n\n?/gm, (m, k, x) => { if (!(k in S)) throw new Error(`${g.id}.md asks about "${k}", which is not in src/data.mjs`); return S[k] === 'works' ? '' : `> ${x}\n\n`; });
 export const plainText = (g) => text(g).replace(/[`*#>|\[\]()-]+/g, ' ').replace(/\s+/g, ' ');
 /** The middle of the page of one guide. */
 export function guide(g, t) {

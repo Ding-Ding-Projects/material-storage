@@ -5,7 +5,7 @@ A public storage place can be opened by anyone. This is what they find.
 ## They see
 
 - How many locked blocks there are.
-- The size of each block, rounded up to one of six sizes.
+- The size of each block, rounded up to the next power of two, from 64 KiB to 64 MiB.
 - When a block came, and which account put it there.
 - Which blocks are lists of changes and which are contents.
 

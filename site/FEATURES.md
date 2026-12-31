@@ -2,7 +2,7 @@
 
 ## In
 - Its own designs and those of the app, on the page itself, searchable, usable, and downloadable one by one (HTML or SVG) or all in one zip
-- Downloads that follow the newest release by themselves, a list of versions, checksums, and "coming" until there is one
+- Downloads that follow the newest release by themselves, the newest file for each kind of computer, a list of versions, checksums, and "coming" for what is not there yet
 - A plain look, light and dark colours, and the system's choice
 - English and Hong Kong Cantonese
 - Every list is the page's own, with a search that also takes patterns
@@ -23,5 +23,5 @@
 - A lock for the page, and a school mode
 - A voice that reads the page aloud
 - The guide as a PDF, and the page as an app that works offline
-- Pictures and a recording of the app: there is no app to record yet
-- A list of changes for each version: it comes with the first release
+- Pictures and a recording of the app
+- A list of changes for each version

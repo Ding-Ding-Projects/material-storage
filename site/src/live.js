@@ -39,10 +39,10 @@ export const sheetKey = (byte) => Array.from({ length: 8 }, () => Array.from({ l
 export const keyRows = (k) => k.map((w) => `<span>${w}</span>`).join('');
 const EXAMPLE = ['K7QM', '2XPA', 'R9TD', 'HW4E', 'N3VB', '8SJC', 'Y6FG', 'M5ZK'];
 
+export const chip = (t, s, word) => `<span class="m-chip ${s}">${icon(s === 'planned' ? 'clock' : 'check')}${esc((s === 'planned' && word) || t[s])}</span>`;
 export function areas(t, o) {
   const open = (id, n) => `<a class="h-ib h-see" href="${o.designs}app/${id}.html" data-open="app/${id}" aria-label="${esc(F(t.seeDesign, { n }))}">${icon('arrow_ne')}</a>`;
-  const chip = (s) => `<span class="m-chip ${s}">${icon(s === 'planned' ? 'clock' : 'check')}${esc(t[s])}</span>`;
-  const tile = (id, cls, h, p, inner, d) => `<section class="h-tile ${cls}" id="try-${id}">${`<div class="h-tile-h"><div>${chip(o.state[id] || 'planned')}<h3 class="h-h3">${esc(h)}</h3></div>${d ? open(d, h) : ''}</div>`}<p class="h-tile-p">${esc(p)}</p>${inner}</section>`;
+  const tile = (id, cls, h, p, inner, d) => `<section class="h-tile ${cls}" id="try-${id}">${`<div class="h-tile-h"><div>${chip(t, o.state[id] || 'planned')}<h3 class="h-h3">${esc(h)}</h3></div>${d ? open(d, h) : ''}</div>`}<p class="h-tile-p">${esc(p)}</p>${inner}</section>`;
   const s = pace(t, 100, 50), d = drive(t, 'win', 30);
   return `<section class="h-areas" id="try"><div class="h-wrap"><h2 class="h-h2">${esc(t.areaH)}</h2><p class="h-sub">${esc(t.areaP)}</p><div class="h-bento">
 ${tile('lock', 'w7 t-ink', t.lockH, t.lockP, `<label class="h-ctl-l" for="lock-in">${esc(t.lockIn)}</label><textarea class="m-area" id="lock-in" rows="2" maxlength="600" spellcheck="false">${esc(t.lockEx)}</textarea><div class="h-row"><button type="button" class="h-btn h-pri" id="lock-go">${icon('lock')}<span>${esc(t.lockGo)}</span></button><button type="button" class="h-btn h-gho" id="lock-open" hidden>${icon('key')}<span>${esc(t.lockOpen)}</span></button><button type="button" class="h-btn h-gho" id="lock-bad" hidden>${icon('keyoff')}<span>${esc(t.lockBad)}</span></button></div><div class="m-block" id="lock-out"><div class="m-noise" aria-hidden="true">${noise(9, 44, 10)}</div><dl><div><dt>${esc(t.lockName)}</dt><dd id="lock-name">p…</dd></div><div><dt>${esc(t.lockSize)}</dt><dd id="lock-size">…</dd></div><div><dt>${esc(t.lockHead)}</dt><dd id="lock-head">…</dd></div></dl></div><p class="h-say" id="lock-say" role="status">${esc(t.lockIdle)}</p>`)}
@@ -52,6 +52,6 @@ ${tile('drive', 'w5 t-sun', t.drvH, t.drvP, `<div class="m-drv" id="drv" data-is
 ${tile('export', 'w4 t-green', t.expH, t.expP, `<div class="m-out" id="exp-out">${icon('box')}<b>${esc(exported(t, 0).file)}</b></div>${o.formatBox || formatBox(t)}<p class="h-say" id="exp-say" role="status">${esc(exported(t, 0).text)}</p>`, 'Export')}
 ${tile('recovery', 'w4 t-pink', t.recH, t.recP, `<div class="m-key" id="rec">${keyRows(EXAMPLE)}</div><div class="h-row"><button type="button" class="h-btn h-pri" id="rec-go">${icon('retry')}<span>${esc(t.recGo)}</span></button><small>${esc(t.recSay)}</small></div>`, 'Sheet')}
 ${tile('share', 'w4 t-sky', t.shrH, t.shrP, `<div class="m-link" id="shr" data-as="0"><span>…/s4kq2v7m</span><b>#Vf9x-Lr2TqN8</b></div>${seg('as', t.shrAs, t.shrWho.map((n, i) => [i, n]), 0)}<p class="h-say" id="shr-say" role="status">${esc(t.shrSay[0])}</p>`, 'Share')}
-${tile('account', 'w12 t-c2', t.accH, t.accP, `<ul class="m-acc">${t.acc.map((a, i) => `<li><span class="m-ac-i">${icon(a.i)}</span><b>${esc(a.t)}</b><small>${esc(a.s)}</small><p>${icon('info')}<span>${esc(a.a)}</span></p><p>${icon(i ? 'warn' : 'shield')}<span>${esc(a.b)}</span></p></li>`).join('')}</ul>`, 'SignIn')}
+${tile('account', 'w12 t-c2', t.accH, t.accP, `<ul class="m-acc">${t.acc.map((a, i) => `<li><span class="m-ac-i">${icon(a.i)}</span><b>${esc(a.t)}</b><small>${esc(!i && o.state.fire === 'planned' ? t.accNot : a.s)}</small><p>${icon('info')}<span>${esc(a.a)}</span></p><p>${icon(i ? 'warn' : 'shield')}<span>${esc(a.b)}</span></p></li>`).join('')}</ul>`, 'SignIn')}
 </div></div></section>`;
 }

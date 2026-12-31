@@ -14,12 +14,13 @@ import { sheet, listbox, viewer, context, snack, shape, icon, esc, match, say } 
 const here = new URL('./', import.meta.url), read = (p) => readFileSync(new URL(p, here), 'utf8');
 const css = tokenCss + read('src/site.css') + read('src/meter.css') + read('src/page.css'), plain = read('src/plain.css'), appCss = appBoard('Main').css, R = road(), S = states(R);
 // A made-up release, to show what the page looks like once there is one.
-const file = (name, size) => ({ name, size, url: `${P.REPO}/releases` }), SOON = [{ v: '1.0.0', date: '2027-02-01T12:00:00Z', files: { setup: file('Material-Storage-Setup.exe', 98e6), portable: file('Material-Storage-portable.exe', 94e6), deb: file('material-storage.deb', 88e6), appimage: file('Material-Storage.AppImage', 104e6), apk: file('material-storage.apk', 31e6), web: file('web-compose.yml', 1400), sums: file('SHA256SUMS', 900) } }, { v: '0.9.0', date: '2027-01-20T12:00:00Z', files: { setup: file('x.exe', 97e6) } }];
+const soon = (v, date, l) => ({ v, date, files: Object.fromEntries(l.map(([k, name, size]) => [k, { name, size, v, date, url: `${P.REPO}/releases` }])) });
+const SOON = [soon('1.0.0', '2027-02-01T12:00:00Z', [['setup', 'Material-Storage-1.0.0-Setup.exe', 175e6], ['online', 'Material-Storage-1.0.0-Online-Installer.exe', 117e3], ['portable', 'Material-Storage-1.0.0-portable.exe', 126e6], ['deb', 'Material-Storage-1.0.0-linux-amd64.deb', 119e6], ['appimage', 'Material-Storage-1.0.0-linux-x86_64.AppImage', 146e6], ['tar', 'Material-Storage-1.0.0-linux-x64-portable.tar.gz', 139e6], ['sumsWin', 'SHA256SUMS.txt', 900], ['sumsLinux', 'SHA256SUMS-linux.txt', 900]]), soon('0.9.0', '2027-01-20T12:00:00Z', [['setup', 'x.exe', 174e6]])];
 
 const live = (id, box, o = {}) => { const d = appBoard(id), w = o.w || d.w, k = box / w; return `<div class="h-live" style="width:${w}px;height:${Math.max(d.h, Math.round(2000 / k))}px;transform:scale(${k.toFixed(4)})">${d.html(o.dark).replace(/class="app /, 'class="still app ')}</div>`; };
 function base(lang, x = {}) {
   const t = T[lang], tag = LANGS.find((l) => l.id === lang).tag;
-  const o = { tag, releases: [], road: R, state: S, guides: LIST, designs: '#', openQ: 1, reset: { now: 187.8e6, last: 1, p24: 26, p48: 44 }, zip: 24e6, ...list(lang, boards.map((b) => ({ id: b.id, name: b.name, w: b.w, h: b.h }))), ...x };
+  const o = { tag, releases: SOON, road: R, state: S, guides: LIST, designs: '#', openQ: 1, reset: { now: 187.8e6, last: 1, p24: 26, p48: 44 }, zip: 24e6, ...list(lang, boards.map((b) => ({ id: b.id, name: b.name, w: b.w, h: b.h }))), ...x };
   o.versionBox = P.versionBox(t, o); o.groupBox = P.groupBox(t, o); return [t, o];
 }
 const wrap = (cls, inner) => `<div class="h ${cls}" style="position:relative;min-height:100%"><div class="h-body">${inner}</div></div>`;
@@ -35,7 +36,7 @@ const boards = [
   { id: 'PageDark', w: 1440, h: 11500, name: { en: 'The page, dark', yue: '成版，深色' }, draw: () => whole('en', 'dark') },
   { id: 'Phone', w: 390, h: 17760, name: { en: 'The page on a phone', yue: '手機版' }, draw: () => whole('en', 'light', true) },
   { id: 'Cantonese', w: 1440, h: 11180, name: { en: 'The page in Cantonese', yue: '廣東話版' }, draw: () => whole('yue', 'light') },
-  { id: 'Released', w: 1440, h: 1500, name: { en: 'Downloads, once there is a release', yue: '有咗版本之後嘅下載' }, draw: () => { const [t, o] = base('en', { releases: SOON }); return { css, html: wrap('light', `<div style="padding:32px 0">${P.get(t, o)}</div>`) }; } },
+  { id: 'Released', w: 1440, h: 1500, name: { en: 'Downloads', yue: '下載' }, draw: () => { const [t, o] = base('en', { releases: SOON }); return { css, html: wrap('light', `<div style="padding:32px 0">${P.get(t, o)}</div>`) }; } },
   { id: 'Seam', w: 1440, h: 750, name: { en: 'The line, almost all the way', yue: '條線差唔多拉到盡' }, draw: () => ({ css, html: wrap('light', `<div class="h-wrap" style="padding-top:20px">${seam(T.en, 16)}</div>`) }) },
   { id: 'Lists', w: 1440, h: 1210, name: { en: 'Lists with search', yue: '有搜尋嘅清單' }, draw: lists },
   { id: 'Menus', w: 1440, h: 930, name: { en: 'Page options and the right-click menu', yue: '版面選項同右鍵選單' }, draw: menus },

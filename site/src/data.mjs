@@ -8,10 +8,10 @@ export function road() {
   const g = out.filter((x) => x.items.length); if (!g.length) throw new Error('ROADMAP.md has no list the page can read.'); return g;
 }
 // The chip on each box to try follows the roadmap. A line that is reworded beyond these patterns counts as not built.
-const RULES = { lock: /^locking/i, copies: /several storage places/i, size: [/^each of them for real/i, /^github/i], drive: /windows and linux/i, export: /^export/i, recovery: /^recovery key/i, share: /shared links/i, account: [/^firebase, for real/i, /^firebase, with/i] };
+const RULES = { lock: /^locking/i, copies: [/^each of them for real/i, /several storage places/i], size: [/^each of them for real/i, /^github/i], drive: /drive letter|explorer and drive/i, export: /^export/i, recovery: /^recovery key/i, share: [/^each of them for real/i, /shared links/i], account: [/^firebase, for real/i, /^firebase, with/i], fire: /^firebase, for real/i, radicle: /^radicle/i, own: /^a host people run/i, docker: [/^each of them for real/i, /^docker hub/i], web: /^web version/i, qr: /qr code/i, phones: /^android/i };
 export function states(r = road()) {
-  const all = r.flatMap((g) => g.items), screens = all.find((i) => /windows and linux/i.test(i.t))?.done, hidden = ['export', 'recovery', 'share'];
-  return Object.fromEntries(Object.entries(RULES).map(([k, re]) => { const l = [re].flat().map((r) => all.find((i) => r.test(i.t))), x = l.find((i) => i?.done) || l.find(Boolean); if (!x) console.warn(`No line of ROADMAP.md fits "${k}".`); return [k, x?.done ? (k === 'copies' || /stand-in|memory|emulator/i.test(x.t) ? 'partly' : hidden.includes(k) && !screens ? 'behind' : 'works') : 'planned']; }));
+  const all = r.flatMap((g) => g.items), screens = all.find((i) => /\bexplorer\b/i.test(i.t))?.done, hidden = ['export', 'recovery', 'share'];
+  return Object.fromEntries(Object.entries(RULES).map(([k, re]) => { const l = [re].flat().map((r) => all.find((i) => r.test(i.t))), x = l.find((i) => i?.done) || l.find(Boolean); if (!x) console.warn(`No line of ROADMAP.md fits "${k}".`); return [k, x?.done ? (k === 'copies' && !/^each/i.test(x.t) || (k === 'share' && !/^each/i.test(x.t)) || (['docker', 'size'].includes(k) && !/^each/i.test(x.t)) || /stand-in|memory|emulator/i.test(x.t) ? 'partly' : hidden.includes(k) && !screens ? 'behind' : 'works') : 'planned']; }));
 }
 const ICON = { app: 'folder', phone: 'phone', page: 'globe' };
 export function list(lang, page = []) {
