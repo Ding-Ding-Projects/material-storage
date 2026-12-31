@@ -16,7 +16,7 @@ export function hero(t, o) {
   const v = o.releases.length > 0, s = v && (newest(o.releases).files.setup || Object.values(newest(o.releases).files)[0]);
   return `<section class="m-hero" id="top"><div class="h-wrap"><h1 class="h-h1">${[first(t.h1), t.h1.slice(first(t.h1).length)].filter(Boolean).map((l) => l[0] === '\uE000' ? esc(l) : l.split(/(?<=[.，]) ?/).map((x) => `<span>${esc(x)}</span>`).join(l.includes('，') ? '' : ' ')).join('')}</h1><p class="h-lead">${esc(t.lead)}</p>
 <div class="h-acts"><a class="h-btn h-pri h-big" id="primary" href="${esc(v ? s.url : '#get')}"${v ? ' data-file="setup"' : ''}>${icon('down')}<span>${esc(v ? t.dlWin : t.dlSoon)}</span></a><a class="h-btn h-ton h-big" href="#try">${esc(t.tryIt)}</a></div>
-<p class="h-meta" id="meta">${v ? esc(fill(t.meta, { v: s.v, size: mb(s.size), date: day(s.date, o.tag) })) : `${esc(t.soon)} <a class="h-link" href="${REPO}">${esc(t.soonLink)}</a>`}</p>
+<p class="h-meta" id="meta">${v ? esc(fill(t.meta, { v: s.v, size: mb(s.size), date: o.lang === 'both' ? join(day(s.date, o.tag), day(s.date, 'yue-Hant-HK')) : day(s.date, o.tag) })) : `${esc(t.soon)} <a class="h-link" href="${REPO}">${esc(t.soonLink)}</a>`}</p>
 ${seam(t, o.x)}</div></section>`;
 }
 export function free(t, o) {

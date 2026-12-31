@@ -61,7 +61,7 @@ on('pointerdown', (e) => { if (List.now && !List.now.el.contains(e.target)) List
 if (start) setup({ t, lang: D.lang, core: D.core, still, wait, List, $, $$ });
 
 /* Files and versions. Until there is a release every row says that it is coming. */
-let rel = D.releases, version; const dayOf = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+let rel = D.releases, version; const dayIn = (l) => new Intl.DateTimeFormat(l, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), dayOf = { format: (d) => (D.lang === 'both' ? Both.join(dayIn('en-GB').format(d), dayIn('zh-Hant-HK').format(d)) : dayIn(tag).format(d)) };
 const versionList = () => [{ v: '', t: t.eachNew, s: t.eachNewD }, ...rel.map((r) => ({ v: r.v, t: r.v, s: dayOf.format(new Date(r.date)) }))], chosen = () => rel.find((x) => x.v === version?.value) || newest(rel);
 const ua = navigator.userAgent, os = /Android/.test(ua) ? 'android' : /iPhone|iPad|Mobile/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? 'phone' : /Mac OS/.test(ua) ? 'mac' : /Linux|X11|CrOS/.test(ua) ? 'linux' : 'win';
 const mainFile = () => { const f = newest(rel).files; return (os === 'linux' ? ['appimage', 'deb', 'tar'] : os === 'android' ? ['apk'] : []).concat('setup', 'portable', 'appimage', 'apk', 'web').find((k) => f[k]); };
