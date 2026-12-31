@@ -1,4 +1,4 @@
-// Quick pack: one chosen folder becomes one zip, or one exe that unpacks it again. Files that look
+// Quick pack: one chosen folder becomes one zip, one exe that unpacks it again, or one virtual disk. Files that look
 // like they hold a secret are left out, and the person sees that list before packing.
 import { constants, copyFile, lstat, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,8 @@ import { problem } from './problem.mjs';
 
 export const MAX_FILES = 20_000;
 export const MAX_BYTES = 2 * 1024 ** 3 - 1024 ** 2;
+/** A disk has no such limit of its own; this keeps one press from filling a drive. */
+export const MAX_DISK_BYTES = 200 * 1024 ** 3;
 
 const FOLDERS = new Set(['.git', '.ssh', '.aws', '.azure', '.gnupg', '.kube']);
 const NAMES = /^(\.env(\..+)?|\.npmrc|\.netrc|_netrc|\.pypirc|\.git-credentials|credentials(\.[a-z]+)?|secrets?(\.[a-z]+)?|id_(rsa|dsa|ecdsa|ed25519)|.+\.(pem|key|pfx|p12|ppk|kdbx|jks|keystore))$/i;
@@ -25,7 +27,7 @@ async function holdsSecret(path) {
 }
 
 /** What would go in and what stays out, read fresh from the folder. Nothing is written. */
-export async function plan(folder) {
+export async function plan(folder, most = MAX_BYTES) {
   const root = fullPath(folder);
   if (!(await lstat(root)).isDirectory()) throw problem('Choose a folder.', '要揀一個資料夾。');
   if (dirname(root) === root) throw problem('Choose a folder, not a whole drive.', '揀一個資料夾，唔好揀成個磁碟機。');
@@ -50,7 +52,7 @@ export async function plan(folder) {
           files.push({ from, name, size: info.size, modified: info.mtime });
           bytes += info.size;
         } catch { out(name, 'unreadable'); }
-        if (files.length > MAX_FILES || bytes > MAX_BYTES) throw problem(`Quick pack takes up to ${MAX_FILES} files and 2 GB.`, `快速打包最多 ${MAX_FILES} 個檔案同 2 GB。`);
+        if (files.length > MAX_FILES || bytes > most) throw problem(`Quick pack takes up to ${MAX_FILES} files and ${Math.ceil(most / 1024 ** 3)} GB.`, `快速打包最多 ${MAX_FILES} 個檔案同 ${Math.ceil(most / 1024 ** 3)} GB。`);
       }
     }
   }
@@ -68,8 +70,8 @@ export async function freeName(folder, ext) {
 }
 
 export async function preview(folder, kind = 'zip') {
-  const p = await plan(folder);
-  return { folder: p.root, target: await freeName(p.root, kind === 'exe' ? '.exe' : '.zip'), count: p.files.length, bytes: p.bytes, files: p.files.slice(0, 200).map((f) => ({ name: f.name, size: f.size })), left: p.left.slice(0, 500), leftCount: p.left.length };
+  const p = await plan(folder, kind === 'vhdx' ? MAX_DISK_BYTES : undefined);
+  return { folder: p.root, target: await freeName(p.root, kind === 'exe' ? '.exe' : kind === 'vhdx' ? '.vhdx' : '.zip'), count: p.files.length, bytes: p.bytes, files: p.files.slice(0, 200).map((f) => ({ name: f.name, size: f.size })), left: p.left.slice(0, 500), leftCount: p.left.length };
 }
 
 // The program inside the exe. It only unpacks into a new folder beside itself and runs nothing.
@@ -112,11 +114,13 @@ export const compiler = (env) => join(env.SystemRoot || 'C:\\Windows', 'Microsof
 
 /** Writes the pack beside the folder. It never replaces a file and never changes the originals. */
 export async function pack(run, env, folder, kind) {
-  if (kind !== 'zip' && kind !== 'exe') throw problem('Choose zip or exe.', '揀 zip 或者 exe。');
-  const p = await plan(folder);
+  if (!['zip', 'exe', 'vhdx'].includes(kind)) throw problem('Choose zip, exe or a disk.', '揀 zip、exe 或者磁碟。');
+  const p = await plan(folder, kind === 'vhdx' ? MAX_DISK_BYTES : undefined);
   if (!p.files.length) throw problem('There is no file to pack.', '冇檔案可以打包。');
   const target = await freeName(p.root, `.${kind}`);
   const done = { target, count: p.files.length, leftCount: p.left.length };
+  // Fetched when it is asked for: a runner that only makes installers does not get this part.
+  if (kind === 'vhdx') return { ...done, ...await (await import('./pack-disk.mjs')).packDisk(run, p, target, env) };
   if (kind === 'zip') {
     try { await writeZip(target, p.files); } catch (e) { if (e.code !== 'EEXIST') await rm(target, { force: true }); throw e; }
     return done;

@@ -82,3 +82,22 @@ test('the exe unpacks into a new folder beside itself', { skip: process.platform
   assert.equal(await readFile(join(out, '香港.txt'), 'utf8'), 'x');
   assert.equal(existsSync(join(out, '.env')), false);
 });
+
+test('a disk that Windows does not allow, or cannot ready, leaves nothing behind', async (t) => {
+  const { dir, root } = await demo(t), { packDisk, diskGb, script } = await import('../src/machines/pack-disk.mjs'), { plan } = await import('../src/machines/pack.mjs'), { createVhd } = await import('../src/machines/disks.mjs');
+  assert.equal(diskGb(10, 1), 1); assert.ok(diskGb(3 * 1024 ** 3, 20) >= 6);
+  const p = await plan(root), before = (await readdir(dir)).sort(); let asked = 0;
+  // The disk is made for real by our own writer; Windows is played: the prompt is refused, then the disk cannot be readied.
+  for (const [says, why] of [[undefined, /did not allow/], [{ ok: false, error: 'This disk is not empty.' }, /not empty/]]) {
+    const played = async (file, args) => {
+      const text = Buffer.from(args.at(-1), 'base64').toString('utf16le');
+      if (text.includes('CreateVirtualDisk')) { const made = await createVhd(dir, 'made', 1); await (await import('node:fs/promises')).rename(made.path, join(dir, 'new.vhdx')); return { ok: true, output: '{}' }; }
+      if (text.includes('RunAs')) { asked++; const inner = Buffer.from(/'-EncodedCommand','([^']+)'/.exec(text)[1], 'base64').toString('utf16le'); if (says) await writeFile(/Move\('[^']*', '([^']+)'\)/.exec(inner)[1], JSON.stringify(says)); return { ok: !!says, output: '' }; }
+      return { ok: true, output: 'False' };
+    };
+    await assert.rejects(packDisk(played, p, join(dir, 'new.vhdx'), { ProgramData: dir }), why);
+    assert.deepEqual((await readdir(dir)).sort(), before);
+  }
+  assert.equal(asked, 2);
+  const s = script({ target: "C:\\it's here.vhdx", label: 'Tea', answer: 'C:\\a', over: 'C:\\o', pid: 5 }); assert.ok(s.includes("'C:\\it''s here.vhdx'") && s.includes('Get-Process -Id 5'));
+});
