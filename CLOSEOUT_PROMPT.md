@@ -32,11 +32,19 @@ cannot be pressed by a script. GitHub and Docker Hub were tried against stand-in
 (Also done: 0.1.26 was installed with its Setup on this computer and passed scripts/start-check.mjs --drive.
  The storage engine ran against the real GitHub, through the gh command and a private test repository:
  11 MB sent, opened on a second device with the recovery key, and came back the same.)
-1. Let the installed app update itself once a newer version is out, and try the portable app.
+(Also done on 31 December: the installed 0.1.26 updated itself to 0.1.30 on this computer. It opened by itself
+ afterwards, and an account with a text file and a 5 MB file was still there and the same.)
+1. Try the portable app.
 2. Press "Raise it" on the drive page (Windows asks the owner for permission), then open a file over 50 MB there.
    Without it: 45 MB read and written the same, a 60 MB write went in whole, opening 60 MB was refused by Windows.
 
-Not tried on this computer: the portable app, updating, connecting GitHub from the app's own form, Docker Hub and
+Sharing through a container and a tunnel is being built by another session, in core/src/share.js, core/src/storage.js,
+share/ and design/. What the owner asked for and the code does not do yet, as of 72e4066: a share ends after 6 hours
+unless it is made longer (shareLive in core/src/storage.js still says 24).
+The three test pages have no computer yet. On this one Docker Desktop is open but its engine does not answer, and
+cloudflared is not on PATH.
+
+Not tried on this computer: the portable app, connecting GitHub from the app's own form, Docker Hub and
 Firebase for real, and "Raise it" for large files on the drive.
 Connecting real accounts needs the owner to sign in.
 ```

@@ -30,6 +30,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Linux: explorer and drive, tried for real as a packaged app
 - [x] Windows: explorer, tried by GitHub's Windows machine before each release (the unpacked app: account, files in, export, restart)
 - [x] Windows: the published installer, its Start menu entry, the command, an older version updating itself, the portable `.exe`, the one-command setup and removing it all, on a fresh Windows Server after each release (`setup-check.yml`)
+- [x] Windows 11 on a person's own computer: the installed app with its drive letter, and 0.1.26 updating itself to 0.1.30 with its files kept
 - [x] Windows: the tiny online installer: no internet, cancelling, one press to install, and the app starts
 - [x] Linux: the published `.deb` through the one-command setup, used with the drive, on a fresh Ubuntu
 - [x] Windows: the drive letter, tried on a real Windows 11 by GitHub Actions (from the source, on ARM: it reads and writes)
@@ -44,7 +45,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 For whoever goes on from here, on a computer of their own. Each of these has only its tests or a stand-in behind it.
 
 **On Windows**
-- The drive letter from the installed app, files over 50 MB on it, sleep and waking up, and what programs such as Office do with it
+- Files over 50 MB on the drive letter, sleep and waking up, and what programs such as Office do with it
 - Biometric or PIN unlock: there is none on Windows, only the password
 - The tools that came from a sister app: virtual disks, virtual machines, servers, the installer builder, the converter
 
