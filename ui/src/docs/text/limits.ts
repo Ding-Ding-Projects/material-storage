@@ -10,5 +10,6 @@ export const LIMITS = {
 export class DocError extends Error {
   constructor(en: string, yue: string) { super(tp(en, yue)); this.name = 'DocError'; }
 }
-export const damaged = (what: string) => new DocError(`This document is damaged: ${what}.`, `呢份文件壞咗：${what}。`);
-export const tooBig = (what: string) => new DocError(`This document is refused because ${what} is over the limit.`, `呢份文件唔開得：${what}超出上限。`);
+/* Each reason is given in both languages, so a message is in one language throughout. */
+export const damaged = (en: string, yue: string) => new DocError(`This document is damaged: ${en}.`, `呢份文件壞咗：${yue}。`);
+export const tooBig = (en: string, yue: string) => new DocError(`This document is refused because ${en} is over the limit.`, `呢份文件唔開得：${yue}超出上限。`);

@@ -24,7 +24,7 @@ function parse(s: string): Tok {
   const word = /\\([a-z]+)(-?\d{1,10})? ?/iy, plain = /[^\\{}\r\n]+/y;
   let count = 0, at = 0;
   const add = (t: 'word' | 'sym' | 'text' | 'group', end: number, name = '', arg?: number) => {
-    if (++count > LIMITS.elements) throw tooBig('the number of parts in it');
+    if (++count > LIMITS.elements) throw tooBig('the number of parts in it', '入面嘅部件數目');
     const tok: Tok = { t, start: at, end, name, arg, kids: [] };
     stack[stack.length - 1].kids.push(tok);
     at = end;
@@ -32,9 +32,9 @@ function parse(s: string): Tok {
   };
   while (at < s.length) {
     const c = s[at];
-    if (c === '{') { if (stack.length > LIMITS.depth) throw tooBig('how deeply it is nested'); stack.push(add('group', at + 1)); }
+    if (c === '{') { if (stack.length > LIMITS.depth) throw tooBig('how deeply it is nested', '巢狀層數'); stack.push(add('group', at + 1)); }
     else if (c === '}') {
-      if (stack.length === 1) throw damaged('it closes a group that was never opened');
+      if (stack.length === 1) throw damaged('it closes a group that was never opened', '閂咗一個冇開過嘅組');
       const g = stack.pop()!;
       g.end = ++at;
       const first = g.kids[0];
@@ -48,7 +48,7 @@ function parse(s: string): Tok {
         const arg = w[2] === undefined ? undefined : Number(w[2]);
         if (w[1] === 'bin') {
           const end = word.lastIndex + (arg ?? 0);
-          if (!(arg! >= 0) || end > s.length) throw damaged('it says it holds more data than it does');
+          if (!(arg! >= 0) || end > s.length) throw damaged('it says it holds more data than it does', '報稱嘅資料多過實際有嘅');
           add('word', end, 'bin', arg);
         } else add('word', word.lastIndex, w[1], arg);
       } else if (s[at + 1] === "'") add('sym', at + 4, "'", parseInt(s.substr(at + 2, 2), 16) || 0);
@@ -56,7 +56,7 @@ function parse(s: string): Tok {
       else add('sym', Math.min(s.length, at + 2), s[at + 1] ?? '');
     } else { plain.lastIndex = at; plain.exec(s); add('text', plain.lastIndex); }
   }
-  if (stack.length !== 1 || root.kids[0]?.t !== 'group' || root.kids[0].start !== 0 || root.kids[0].name !== 'rtf') throw damaged('it is not one complete rich text document');
+  if (stack.length !== 1 || root.kids[0]?.t !== 'group' || root.kids[0].start !== 0 || root.kids[0].name !== 'rtf') throw damaged('it is not one complete rich text document', '唔係一份完整嘅富文字文件');
   return root.kids[0];
 }
 
@@ -90,7 +90,7 @@ function lookOf(src: Source, c: Words): Look {
 }
 
 export function openRtf(bytes: Uint8Array, name: string): DocModel {
-  if (bytes.length > LIMITS.rtf) throw tooBig('its size');
+  if (bytes.length > LIMITS.rtf) throw tooBig('its size', '檔案大小');
   const raw = latin1(bytes), root = parse(raw);
   const source: Source = { raw, head: '', tail: '', restores: [], colors: [], fonts: new Map(), page: 1252, headings: new Map(), bullets: new Map() };
   tables(source, root);

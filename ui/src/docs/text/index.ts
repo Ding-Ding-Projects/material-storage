@@ -10,9 +10,10 @@ import { DocError, LIMITS, tooBig } from './limits';
 export * from './model';
 export { DocError, LIMITS } from './limits';
 export { mount } from './mount';
+export type { Editor, Options } from './mount';
 
 export function open(bytes: Uint8Array, name: string): DocModel {
-  if (bytes.length > LIMITS.file) throw tooBig('its size');
+  if (bytes.length > LIMITS.file) throw tooBig('its size', '檔案大小');
   if (bytes[0] === 0x7b && bytes[1] === 0x5c && bytes[2] === 0x72 && bytes[3] === 0x74) return openRtf(bytes.slice(), name);
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new DocError('This is an old Word file or a locked one, which this editor cannot open.', '呢個係舊式 Word 檔或者上咗鎖嘅檔，呢個編輯器開唔到。');
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new DocError('This is not a Word, OpenDocument or rich text file.', '呢個唔係 Word、OpenDocument 或者富文字檔。');

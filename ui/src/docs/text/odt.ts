@@ -1,5 +1,5 @@
 // OpenDocument text. The same rule as for Word: only changed blocks of content.xml are written again.
-import { Align, Block, Cell, DocModel, Inline, Look, Paragraph, Picture, Row, Table, print, safeLink, sealed, unchanged } from './model';
+import { Align, Block, Cell, DocModel, Inline, Look, Paragraph, Picture, Row, Table, print, safeLink, sealed, tableWidth, unchanged } from './model';
 import { damaged, DocError } from './limits';
 import { part, readZip, writeZip, Zip } from './zip';
 import { declare, El, esc, guard, kid, parseXml, pieces, slice, textOf, xmlText } from './xml';
@@ -11,7 +11,7 @@ const SPACES = {
   fo: oasis('xsl-fo-compatible:1.0'), svg: oasis('svg-compatible:1.0'), xlink: 'http://www.w3.org/1999/xlink',
 };
 
-interface Style { parent: string; text: Record<string, string>; para: Record<string, string> }
+interface Style { master?: string; parent: string; text: Record<string, string>; para: Record<string, string> }
 interface Unit { src: string; before: string; ids: number[]; style: string }
 interface Source { zip: Zip; text: string; head: string; tail: string; auto: Map<string, Style>; named: Set<string>; lists: Map<string, string[]>; units: Unit[] }
 
@@ -20,7 +20,7 @@ export function openOdt(bytes: Uint8Array, name: string, zip = readZip(bytes)): 
   const manifest = part(zip, 'META-INF/manifest.xml');
   if (manifest && /encryption-data/.test(new TextDecoder().decode(manifest))) throw new DocError('This document is locked with a password, so it cannot be opened.', '呢份文件有密碼鎖住，開唔到。');
   const data = part(zip, 'content.xml');
-  if (!data) throw damaged('it has no main text');
+  if (!data) throw damaged('it has no main text', '冇正文');
   const text = xmlText(data, 'content.xml'), root = parseXml(text, 'content.xml');
   const body = kid(kid(root, 'office:body'), 'office:text');
   if (!body) throw new DocError('This OpenDocument file is not a text document.', '呢個 OpenDocument 檔唔係文字文件。');
@@ -34,7 +34,7 @@ export function openOdt(bytes: Uint8Array, name: string, zip = readZip(bytes)): 
     lists(kid(top, 'office:automatic-styles'));
   }
   const autos = kid(root, 'office:automatic-styles');
-  for (const s of autos?.kids ?? []) if (s.name === 'style:style') source.auto.set(s.at['style:name'], { parent: s.at['style:parent-style-name'] ?? '', text: { ...kid(s, 'style:text-properties')?.at }, para: { ...kid(s, 'style:paragraph-properties')?.at } });
+  for (const s of autos?.kids ?? []) if (s.name === 'style:style') source.auto.set(s.at['style:name'], { master: s.at['style:master-page-name'], parent: s.at['style:parent-style-name'] ?? '', text: { ...kid(s, 'style:text-properties')?.at }, para: { ...kid(s, 'style:paragraph-properties')?.at } });
   lists(autos);
   const model: DocModel = { kind: 'odt', name, blocks: [], notes: notes(zip, text), nextId: 1, source };
   let at = body.open;
@@ -42,7 +42,7 @@ export function openOdt(bytes: Uint8Array, name: string, zip = readZip(bytes)): 
     const before = text.slice(at, e.start);
     at = e.end;
     const items: Block[] = [];
-    if (e.name === 'text:list' && flatten(model, text, e, 0, e.at['text:style-name'] ?? '', items)) {
+    if (e.name === 'text:list' && flatten(model, text, e, 0, e.at['text:style-name'] ?? '', [], items)) {
       const unit = source.units.length;
       source.units.push({ src: slice(text, e), before, ids: items.map((b) => b.id), style: e.at['text:style-name'] ?? '' });
       for (const b of items) b.keep!.unit = unit;
@@ -63,18 +63,29 @@ function notes(zip: Zip, content: string): string[] {
   return out;
 }
 
+const openTag = (s: string, e: El) => s.slice(e.start, e.open).replace(/\/>$/, '>');
+
 /** A list becomes its paragraphs, each with its level. False when it holds something that is not a list item. */
-function flatten(model: DocModel, s: string, list: El, level: number, style: string, out: Block[]): boolean {
+function flatten(model: DocModel, s: string, list: El, level: number, style: string, above: string[], out: Block[]): boolean {
   if (list.at['text:style-name']) style = list.at['text:style-name'];
-  return list.kids.every((item) => item.name === 'text:list-item' && item.kids.every((k) => {
-    if (k.name === 'text:list') return flatten(model, s, k, level + 1, style, out);
-    if (k.name !== 'text:p' && k.name !== 'text:h') return false;
-    const p = paragraphOf(model, s, k, '');
-    p.list = { level, kind: (source(model).lists.get(style)?.[level] ?? 'bullet') as 'bullet' };
-    p.keep!.was.list = { ...p.list };
-    out.push(sealed(p));
-    return true;
-  }));
+  const lists = [...above, openTag(s, list)];
+  return list.kids.every((item) => {
+    if (item.name !== 'text:list-item') return false;
+    let inside = false;
+    return item.kids.every((k) => {
+      // Only the first paragraph of an item begins it; the others carry it on.
+      const cont = inside;
+      inside = true;
+      if (k.name === 'text:list') return flatten(model, s, k, level + 1, style, lists, out);
+      if (k.name !== 'text:p' && k.name !== 'text:h') return false;
+      const p = paragraphOf(model, s, k, '');
+      p.list = { level, kind: (source(model).lists.get(style)?.[level] ?? 'bullet') as 'bullet' };
+      Object.assign(p.keep!, { lists, cont, item: cont ? undefined : openTag(s, item) });
+      p.keep!.was.list = { ...p.list };
+      out.push(sealed(p));
+      return true;
+    });
+  });
 }
 const source = (m: DocModel) => m.source as Source;
 
@@ -136,7 +147,8 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
     }
   };
   walk(p, {}, '', undefined, 0);
-  return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, style, was: { ...props }, id: p.at['xml:id'] } });
+  const attrs = Object.entries(p.at).filter(([k]) => !['text:style-name', 'text:outline-level', 'xml:id'].includes(k)).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
+  return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, style, was: { ...props }, id: p.at['xml:id'], attrs, ...(auto?.master && { starts: true }) } });
 }
 
 const PX: Record<string, number> = { px: 1, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72 };
@@ -157,19 +169,31 @@ function tableOf(model: DocModel, s: string, t: El, before: string): Table {
   const walk = (e: El, wraps: El[]) => { for (const k of e.kids) if (k.name === 'table:table-row') found.push({ tr: k, wraps }); else if (WRAPS.includes(k.name)) walk(k, [...wraps, k]); };
   walk(t, []);
   const head = t.kids.filter((k) => k.name !== 'table:table-row' && !WRAPS.includes(k.name)).map((k) => slice(s, k)).join('');
+  const number = (e: El, name: string) => Math.min(1000, Math.max(1, Number(e.at[name] ?? 1) || 1));
   const rows: Row[] = found.map(({ tr, wraps }) => {
     const cells: Cell[] = [];
-    let between = '';
+    // A covered cell belongs to the wide cell before it, or else to the tall one above.
+    let between = '', lead: string[] = [];
     for (const tc of tr.kids) {
+      if (tc.name === 'table:covered-table-cell') {
+        const one = slice(s, tc).replace(/\stable:number-columns-repeated="[^"]*"/, ''), last = cells[cells.length - 1];
+        for (let i = number(tc, 'table:number-columns-repeated'); i > 0; i--) if (!lead.length && last && !last.keep!.repeat && last.keep!.tail.length < (last.span ?? 1) - 1) last.keep!.tail.push(one); else lead.push(one);
+        continue;
+      }
       if (tc.name !== 'table:table-cell') { between += slice(s, tc); continue; }
       let at = tc.open;
       const blocks: Block[] = tc.kids.map((k) => { const own = s.slice(at, k.start); at = k.end; return k.name === 'text:list' ? sealed({ type: 'kept', id: model.nextId++, label: 'List', text: textOf(s, k), keep: { src: slice(s, k), before: own } }) : block(model, s, k, own); });
-      cells.push({ blocks, keep: { open: s.slice(tc.start, tc.open).replace(/\/>$/, '>'), before: between } });
+      const repeat = tc.at['table:number-columns-repeated'] !== undefined;
+      const span = number(tc, repeat ? 'table:number-columns-repeated' : 'table:number-columns-spanned'), down = number(tc, 'table:number-rows-spanned');
+      cells.push({ blocks, ...(span > 1 && { span }), ...(down > 1 && { down }), ...(lead.length && { skip: lead.length }), keep: { open: openTag(s, tc), before: between, lead, tail: [], repeat, span, down } });
       between = '';
+      lead = [];
     }
-    return { cells, keep: { open: s.slice(tr.start, tr.open).replace(/\/>$/, '>'), after: between, wraps: wraps.map((w) => [s.slice(w.start, w.open), w.name]) } };
+    return { cells, ...(lead.length && { skip: lead.length }), keep: { open: openTag(s, tr), after: between, lead, wraps: wraps.map((w) => [s.slice(w.start, w.open), w.name]) } };
   });
-  return sealed({ type: 'table', id: model.nextId++, rows, keep: { src: slice(s, t), before, open: s.slice(t.start, t.open).replace(/\/>$/, '>'), head, cols: Math.max(0, ...rows.map((r) => r.cells.length)) } });
+  const table: Table = sealed({ type: 'table', id: model.nextId++, rows, keep: { src: slice(s, t), before, open: openTag(s, t), head } });
+  table.keep!.cols = tableWidth(table);
+  return table;
 }
 
 /* ---------- writing ---------- */
@@ -177,6 +201,8 @@ function tableOf(model: DocModel, s: string, t: El, before: string): Table {
 class Extra {
   changes = new Map<string, Uint8Array>();
   styles = '';
+  /** List tags already written, so an id is not written twice. */
+  opened = new Set<string>();
   private made = 0;
   private cache = new Map<string, string>();
   private headings = new Set<number>();
@@ -278,7 +304,7 @@ function inlineOf(i: Inline, extra: Extra, state: { spaced: boolean }): string {
   if (i.type === 'break') return '<text:line-break/>';
   const xml: string = i.keep?.xml ?? '';
   if (!xml) return extra.picture(i);
-  const root = parseXml(xml, 'a picture'), now = { width: i.width, height: i.height, alt: i.alt };
+  const root = parseXml(xml, ['a picture', '一張圖片']), now = { width: i.width, height: i.height, alt: i.alt };
   const was = { width: pixels(root.at['svg:width']), height: pixels(root.at['svg:height']), alt: ((a) => (a ? textOf(xml, a) : ''))(kid(root, 'svg:desc') ?? kid(root, 'svg:title')) };
   if (print(now) === print(was)) return xml;
   let out = xml;
@@ -317,13 +343,15 @@ function inlines(list: Inline[], extra: Extra): string {
 
 function paragraphXml(p: Paragraph, extra: Extra): string {
   const k = p.keep, was = k?.was ?? { heading: 0, align: '', pageBreakBefore: false };
+  // The second half of a split paragraph does not start the page style again.
+  const restyle = k?.starts === false;
   // A page break inside a paragraph is, here, a second paragraph that starts a new page.
   const groups: Inline[][] = [[]];
   for (const i of p.inlines) if (i.type === 'break' && i.page) groups.push([]); else groups[groups.length - 1].push(i);
   return groups.map((group, n) => {
     const breakBefore = n > 0 || p.pageBreakBefore;
     let style: string = k?.style ?? '';
-    if (p.heading !== was.heading || p.align !== was.align || breakBefore !== was.pageBreakBefore) {
+    if (restyle || p.heading !== was.heading || p.align !== was.align || breakBefore !== was.pageBreakBefore) {
       const old = extra.s.auto.get(style);
       const base = p.heading !== was.heading ? (p.heading ? extra.heading(Math.min(6, p.heading)) : 'Standard') : old ? old.parent : style || 'Standard';
       const para: Record<string, string> = { ...old?.para };
@@ -333,19 +361,28 @@ function paragraphXml(p: Paragraph, extra: Extra): string {
     }
     const tag = p.heading ? 'text:h' : 'text:p';
     const attrs = `${style ? ` text:style-name="${esc(style)}"` : ''}${p.heading ? ` text:outline-level="${Math.min(6, p.heading)}"` : ''}${k?.id && !k.copy && !n ? ` xml:id="${esc(k.id)}"` : ''}`;
-    return `<${tag}${attrs}>${inlines(group, extra)}</${tag}>`;
+    let other: string = k?.attrs ?? '';
+    if (k?.copy || n) other = other.replace(/\s(text:id|text:start-value|text:restart-numbering)="[^"]*"/g, '');
+    return `<${tag}${attrs}${other}>${inlines(group, extra)}</${tag}>`;
   }).join('');
 }
 
 function tableXml(t: Table, extra: Extra): string {
-  const k = t.keep, cols = Math.max(0, ...t.rows.map((r) => r.cells.length));
+  const k = t.keep, cols = tableWidth(t);
   const column = `<table:table-column table:number-columns-repeated="${cols}"/>`;
   let head: string = k?.head ?? column;
   if (k && cols !== k.cols) head = head.replace(/<table:table-column(s)?\b[^>]*(\/>|>[\s\S]*?<\/table:table-column(s)?>)/g, '') + column;
+  const covered = (kept: string[] | undefined, n: number) => (kept ?? []).slice(0, n).join('') + '<table:covered-table-cell/>'.repeat(Math.max(0, n - (kept?.length ?? 0)));
   const cell = (c: Cell) => {
-    let open: string = c.keep?.open ?? '<table:table-cell office:value-type="string">';
-    if (c.keep?.copy) open = open.replace(/\s(table:number-(columns|rows)-spanned|xml:id)="[^"]*"/g, '');
-    return `${c.keep && !c.keep.copy ? c.keep.before : ''}${open}${c.blocks.map((b) => blockXml(b, extra)).join('') || '<text:p/>'}</table:table-cell>`;
+    const span = c.span ?? 1, down = c.down ?? 1, keep = c.keep;
+    let open: string = keep?.open ?? '<table:table-cell office:value-type="string">';
+    if (keep?.copy) open = open.replace(/\sxml:id="[^"]*"/g, '');
+    if (span !== (keep?.span ?? 1) || down !== (keep?.down ?? 1) || (keep?.copy && down > 1)) {
+      const set = (name: string, n: number) => (n > 1 ? ` table:number-${name}="${n}"` : '');
+      open = open.replace(/\stable:number-(columns-spanned|rows-spanned|columns-repeated)="[^"]*"/g, '').replace(/>$/, `${set(keep?.repeat ? 'columns-repeated' : 'columns-spanned', span)}${set('rows-spanned', down)}>`);
+    }
+    const own = keep && !keep.copy;
+    return `${own ? keep.before : ''}${covered(own ? keep.lead : undefined, c.skip ?? 0)}${open}${c.blocks.map((b) => blockXml(b, extra)).join('') || '<text:p/>'}</table:table-cell>${keep?.repeat ? '' : covered(own ? keep.tail : undefined, span - 1)}`;
   };
   let out = '', open: [string, string][] = [];
   const close = (to: number) => { while (open.length > to) out += `</${open.pop()![1]}>`; };
@@ -355,7 +392,7 @@ function tableXml(t: Table, extra: Extra): string {
     while (same < open.length && same < wraps.length && open[same][0] === wraps[same][0]) same++;
     close(same);
     for (const w of wraps.slice(same)) { out += w[0]; open.push(w); }
-    out += `${r.keep?.open ?? '<table:table-row>'}${r.cells.map(cell).join('')}${r.keep && !r.keep.copy ? r.keep.after : ''}</table:table-row>`;
+    out += `${r.keep?.open ?? '<table:table-row>'}${r.cells.map(cell).join('')}${covered(r.keep && !r.keep.copy ? r.keep.lead : undefined, r.skip ?? 0)}${r.keep && !r.keep.copy ? r.keep.after : ''}</table:table-row>`;
   }
   close(0);
   return `${k?.open ?? '<table:table>'}${head}${out}</table:table>`;
@@ -375,17 +412,30 @@ function listXml(run: Paragraph[], extra: Extra): string {
   if (unit && run.length === unit.ids.length && run.every((p, i) => p.id === unit.ids[i] && unchanged(p))) return unit.before + unit.src;
   let at = 0;
   const level = (p: Paragraph) => Math.min(8, Math.max(0, p.list!.level));
+  const xml = (p: Paragraph) => (p.keep?.src && unchanged(p) ? p.keep.src : paragraphXml(p, extra));
   const nest = (depth: number, style: string): string => {
+    // The list and item tags as they were read, so numbering and the like stay.
+    let open: string = run[at].keep?.lists?.[depth] ?? '<text:list>';
+    if (style && !open.includes(` text:style-name="${esc(style)}"`)) open = open.replace(/\stext:style-name="[^"]*"/, '').replace(/>$/, ` text:style-name="${esc(style)}">`);
+    if (extra.opened.has(open)) open = open.replace(/\sxml:id="[^"]*"/, '');
+    extra.opened.add(open);
     let items = '';
     while (at < run.length && level(run[at]) >= depth) {
-      let item = '';
-      if (level(run[at]) === depth) { const p = run[at++]; item = p.keep?.src && unchanged(p) ? p.keep.src : paragraphXml(p, extra); }
-      if (at < run.length && level(run[at]) > depth) item += nest(depth + 1, '');
-      items += `<text:list-item>${item}</text:list-item>`;
+      let item = '', tag = '<text:list-item>';
+      if (level(run[at]) === depth) { const p = run[at++]; tag = p.keep?.item ?? tag; item = xml(p); }
+      while (at < run.length) {
+        if (level(run[at]) > depth) item += nest(depth + 1, '');
+        else if (level(run[at]) === depth && run[at].keep?.cont) item += xml(run[at++]);
+        else break;
+      }
+      items += `${tag}${item}</text:list-item>`;
     }
-    return `<text:list${style ? ` text:style-name="${esc(style)}"` : ''}>${items}</text:list>`;
+    return `${open}${items}</text:list>`;
   };
-  return (unit?.before ?? '') + nest(0, extra.list(run[0].list!.kind, unit?.style ?? ''));
+  const kind = run[0].list!.kind;
+  // A list that already reads as the kind wanted keeps its style, or its lack of one.
+  const style = unit && kind === (extra.s.lists.get(unit.style)?.[0] ?? 'bullet') ? unit.style : extra.list(kind, unit?.style ?? '');
+  return (unit?.before ?? '') + nest(0, style);
 }
 
 export function saveOdt(model: DocModel): Uint8Array {
@@ -419,7 +469,7 @@ export function saveOdt(model: DocModel): Uint8Array {
         text = text.slice(0, at) + block_ + text.slice(autos ? autos.end : at);
       }
     }
-    parseXml(text, 'the written text');
+    parseXml(text, ['the written text', '寫出嚟嘅文字']);
     extra.changes.set('content.xml', new TextEncoder().encode(text));
   }
   return writeZip(s.zip, extra.changes);

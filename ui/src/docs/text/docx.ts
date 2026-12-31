@@ -1,6 +1,6 @@
 // Word documents. Only the body of the main part is ever written again, and in it only the blocks that were changed;
 // an edited paragraph keeps every property and mark that the editor has no name for.
-import { Block, Cell, DocModel, Inline, List, Look, Paragraph, Picture, Row, Table, print, safeLink, sealed, unchanged } from './model';
+import { Block, Cell, DocModel, Inline, List, Look, Paragraph, Picture, Row, Table, print, safeLink, sealed, tableWidth, unchanged } from './model';
 import { damaged, DocError } from './limits';
 import { part, readZip, writeZip, Zip } from './zip';
 import { append, declare, deep, El, esc, every, guard, kid, parseXml, slice, textOf, xmlText } from './xml';
@@ -11,6 +11,7 @@ const W = `${NS}/wordprocessingml/2006/main`, R = `${NS}/officeDocument/2006/rel
 const REL = `${NS}/officeDocument/2006/relationships/`;
 const EMU = 9525;
 const HIGHLIGHT: Record<string, string> = { yellow: 'FFFF00', green: '00FF00', cyan: '00FFFF', magenta: 'FF00FF', blue: '0000FF', red: 'FF0000', darkBlue: '00008B', darkCyan: '008B8B', darkGreen: '006400', darkMagenta: '8B008B', darkRed: '8B0000', darkYellow: '808000', darkGray: 'A9A9A9', lightGray: 'D3D3D3', black: '000000', white: 'FFFFFF' };
+const TCPR = 'cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText vAlign hideMark headers cellIns cellDel cellMerge tcPrChange';
 const order = (s: string) => new Map(s.split(' ').map((n, i) => [`w:${n}`, i]));
 const RPR = order('ins del moveFrom moveTo rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath rPrChange');
 const PPR = order('pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct autoSpaceDE autoSpaceDN bidi adjustRightInd snapToGrid spacing ind contextualSpacing mirrorIndents suppressOverlap jc textDirection textAlignment textboxTightWrap outlineLvl divId cnfStyle rPr sectPr pPrChange');
@@ -39,7 +40,7 @@ export function openDocx(bytes: Uint8Array, name: string, zip = readZip(bytes)):
   const start = [...readRels(zip, '_rels/.rels').values()].find((r) => r.type === 'officeDocument');
   const main = near('', start?.target ?? 'word/document.xml'), dir = main.replace(/[^/]*$/, '');
   const data = part(zip, main);
-  if (!data || !part(zip, '[Content_Types].xml')) throw damaged('it has no main text');
+  if (!data || !part(zip, '[Content_Types].xml')) throw damaged('it has no main text', '冇正文');
   const text = xmlText(data, main), root = parseXml(text, main), body = kid(root, 'w:body');
   if (!body || ![W, 'http://purl.oclc.org/ooxml/wordprocessingml/main'].includes(root.at['xmlns:w'])) throw new DocError('This Word document is written in a way this editor cannot change safely.', '呢份 Word 文件嘅寫法，呢個編輯器冇辦法安全咁改。');
   const source: Source = { zip, main, dir, text, head: '', tail: '', rels: readRels(zip, relsOf(main)), styles: new Map(), nums: new Map() };
@@ -154,7 +155,7 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
     }
     inlines.push(kept(s, slice(s, c), LABEL[c.name] ?? '', c));
   }
-  return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, open: tag(s, p), pPr: pPr ? slice(s, pPr) : '', was: { ...props }, numId, styleList } });
+  return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, open: tag(s, p), pPr: pPr ? slice(s, pPr) : '', sect: ((x) => (x ? slice(s, x) : ''))(kid(pPr, 'w:sectPr')), was: { ...props }, numId, styleList } });
 }
 
 function run(model: DocModel, s: string, r: El, out: Inline[]) {
@@ -199,17 +200,19 @@ function tableOf(model: DocModel, s: string, t: El, before: string): Table {
       const tcPr = kid(tc, 'w:tcPr');
       let at = tcPr?.end ?? tc.open;
       const blocks = tc.kids.filter((k) => k !== tcPr).map((k) => { const b = block(model, s, k, s.slice(at, k.start)); at = k.end; return b; });
-      cells.push({ blocks, keep: { open: tag(s, tc), tcPr: tcPr ? slice(s, tcPr) : '', before: between } });
+      const span = Number(val(kid(tcPr, 'w:gridSpan')) ?? 1) || 1;
+      cells.push({ blocks, ...(span > 1 && { span }), keep: { open: tag(s, tc), tcPr: tcPr ? slice(s, tcPr) : '', before: between, span } });
       between = '';
     }
-    rows.push({ cells, keep: { open: tag(s, tr), head: top, after: between, before: pending } });
+    const trPr = kid(tr, 'w:trPr'), front = Number(val(kid(trPr, 'w:gridBefore')) ?? 0) || 0, back = Number(val(kid(trPr, 'w:gridAfter')) ?? 0) || 0;
+    if (front && cells[0]) cells[0].skip = front;
+    rows.push({ cells, ...(back && { skip: back }), keep: { open: tag(s, tr), head: top, after: between, before: pending, front, back } });
     pending = '';
   }
-  return sealed({ type: 'table', id: model.nextId++, rows, keep: { src: slice(s, t), before, open: tag(s, t), head: rows.length ? head : pending, after: rows.length ? pending : '', cols: columns(rows) } });
+  const table: Table = sealed({ type: 'table', id: model.nextId++, rows, keep: { src: slice(s, t), before, open: tag(s, t), head: rows.length ? head : pending, after: rows.length ? pending : '' } });
+  table.keep!.cols = tableWidth(table);
+  return table;
 }
-const span = (c: Cell) => (c.keep?.copy ? 1 : Number(/<w:gridSpan w:val="(\d+)"/.exec(c.keep?.tcPr ?? '')?.[1] ?? 1));
-const columns = (rows: Row[]) => Math.max(0, ...rows.map((r) => r.cells.reduce((n, c) => n + span(c), 0)));
-
 /* ---------- writing ---------- */
 
 /** What a save adds to the package: relationships, pictures, styles and numbering, each only when needed. */
@@ -283,7 +286,7 @@ class Extra {
 
 /** The children of a property element, by name, so single ones can be swapped and the rest left as written. */
 function parts(raw: string): [string, string][] {
-  return raw ? parseXml(raw, 'a property').kids.map((k) => [k.name, slice(raw, k)]) : [];
+  return raw ? parseXml(raw, ['a property', '一項屬性']).kids.map((k) => [k.name, slice(raw, k)]) : [];
 }
 function joined(tagName: string, list: [string, string][], ranks: Map<string, number>) {
   const sorted = list.map((x, i) => [x, i] as const).sort((a, b) => (ranks.get(a[0][0]) ?? 999) - (ranks.get(b[0][0]) ?? 999) || a[1] - b[1]);
@@ -291,7 +294,7 @@ function joined(tagName: string, list: [string, string][], ranks: Map<string, nu
 }
 
 function rPrOf(raw: string, look: Look): string {
-  const was = lookOf(raw ? parseXml(raw, 'a property') : undefined);
+  const was = lookOf(raw ? parseXml(raw, ['a property', '一項屬性']) : undefined);
   let list = parts(raw), changed = false;
   const swap = (names: string[], xml: [string, string][]) => { list = list.filter(([n]) => !names.includes(n)).concat(xml); changed = true; };
   const flag = (k: 'bold' | 'italic' | 'strike', ...names: string[]) => { if (look[k] !== was[k]) swap(names, look[k] === undefined ? [] : names.map((n) => [n, look[k] ? `<${n}/>` : `<${n} w:val="0"/>`])); };
@@ -324,7 +327,8 @@ function pPrOf(p: Paragraph, extra: Extra): string {
   }
   if (p.align !== was.align) swap(['w:jc'], p.align ? [`<w:jc w:val="${p.align === 'justify' ? 'both' : ['left', 'center', 'right'].includes(p.align) ? p.align : 'left'}"/>`] : []);
   if (p.pageBreakBefore !== was.pageBreakBefore) swap(['w:pageBreakBefore'], p.pageBreakBefore ? ['<w:pageBreakBefore/>'] : []);
-  if (k?.noSection && list.some(([n]) => n === 'w:sectPr')) swap(['w:sectPr']);
+  const sect: string = k?.sect ?? '';
+  if (sect !== (list.find(([n]) => n === 'w:sectPr')?.[1] ?? '')) swap(['w:sectPr'], sect ? [sect] : []);
   return changed ? joined('w:pPr', list, PPR) : raw;
 }
 
@@ -367,24 +371,52 @@ function paragraphXml(p: Paragraph, extra: Extra): string {
   return `${out}</w:p>`;
 }
 
+/** The properties of a cell made to say how many columns it covers. */
+function spanned(raw: string, span: number): string {
+  const list = parts(raw).filter(([n]) => n !== 'w:gridSpan');
+  if (span > 1) list.push(['w:gridSpan', `<w:gridSpan w:val="${span}"/>`]);
+  return joined('w:tcPr', list, order(TCPR));
+}
+
 function tableXml(t: Table, extra: Extra): string {
-  const k = t.keep, cols = columns(t.rows);
+  const k = t.keep, cols = tableWidth(t);
   const width = Math.floor(9000 / Math.max(1, cols));
   const grid = `<w:tblGrid>${`<w:gridCol w:w="${width}"/>`.repeat(cols)}</w:tblGrid>`;
   const border = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((n) => `<w:${n} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('');
   let head: string = k?.head ?? `<w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${border}</w:tblBorders></w:tblPr>${grid}`;
   if (k && cols !== k.cols) head = head.replace(/<w:tblGrid(\s*\/>|>[\s\S]*<\/w:tblGrid>)/, grid);
-  const cell = (c: Cell) => {
-    let tcPr: string = c.keep?.tcPr ?? `<w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>`;
-    if (c.keep?.copy) tcPr = tcPr.replace(/<w:(gridSpan|vMerge|hMerge)\b[^>]*\/>/g, '');
-    const last = c.blocks[c.blocks.length - 1];
-    return `${c.keep && !c.keep.copy ? c.keep.before : ''}${c.keep?.open ?? '<w:tc>'}${tcPr}${c.blocks.map((b) => blockXml(b, extra)).join('')}${last?.type === 'paragraph' ? '' : '<w:p/>'}</w:tc>`;
+  // The columns where the row above has a cell merged downwards: only there can a cell carry one on.
+  let above = new Set<number>();
+  const filled = t.rows.filter((r) => r.cells.length);
+  /** Whether the cell of `row` at column `at` carries on a cell above it. */
+  const carries = (row: Row | undefined, at: number) => {
+    let x = 0;
+    return !!row?.cells.some((c) => { x += c.skip ?? 0; const own = x === at; x += c.span ?? 1; return own && /<w:vMerge\b(?![^>]*restart)[^>]*\/>/.test(c.keep?.tcPr ?? '') && !c.keep?.copy; });
   };
-  const rows = t.rows.map((r) => {
-    const own = r.keep && !r.keep.copy;
-    let open: string = r.keep?.open ?? '<w:tr>';
+  const rows = filled.map((r, n) => {
+    const own = r.keep && !r.keep.copy, merged = new Set<number>();
+    let x = 0;
+    const cells = r.cells.map((c) => {
+      x += c.skip ?? 0;
+      const span = c.span ?? 1;
+      let tcPr: string = c.keep?.tcPr ?? `<w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>`;
+      if (c.keep?.copy) tcPr = tcPr.replace(/<w:(vMerge|hMerge)\b[^>]*\/>/g, '');
+      // A new row in the middle of a tall cell is part of it.
+      if (c.keep?.copy && above.has(x) && carries(filled[n + 1], x)) tcPr = joined('w:tcPr', [...parts(tcPr).filter(([name]) => name !== 'w:vMerge'), ['w:vMerge', '<w:vMerge/>']], order(TCPR));
+      if (span !== (c.keep?.span ?? 1)) tcPr = spanned(tcPr, span);
+      const down = /<w:vMerge\b[^>]*\/>/.exec(tcPr)?.[0];
+      if (down) { merged.add(x); if (!down.includes('restart') && !above.has(x)) tcPr = tcPr.replace(down, '<w:vMerge w:val="restart"/>'); }
+      x += span;
+      const last = c.blocks[c.blocks.length - 1];
+      return `${c.keep && !c.keep.copy ? c.keep.before : ''}${c.keep?.open ?? '<w:tc>'}${tcPr}${c.blocks.map((b) => blockXml(b, extra)).join('')}${last?.type === 'paragraph' ? '' : '<w:p/>'}</w:tc>`;
+    }).join('');
+    above = merged;
+    let open: string = r.keep?.open ?? '<w:tr>', top: string = r.keep?.head ?? '';
     if (r.keep?.copy) open = open.replace(/\sw14:(paraId|textId)="[^"]*"/g, '');
-    return `${own ? r.keep!.before : ''}${open}${r.keep?.head ?? ''}${r.cells.map(cell).join('')}${own ? r.keep!.after : ''}</w:tr>`;
+    // The empty columns at either end of the row, where a column was taken from them.
+    for (const [name, now, was] of [['gridBefore', r.cells[0].skip ?? 0, r.keep?.front ?? 0], ['gridAfter', r.skip ?? 0, r.keep?.back ?? 0]] as const)
+      if (now !== was) top = top.replace(new RegExp(`<w:${name}\\b[^>]*/>`), now ? `<w:${name} w:val="${now}"/>` : '');
+    return `${own ? r.keep!.before : ''}${open}${top}${cells}${own ? r.keep!.after : ''}</w:tr>`;
   }).join('');
   return `${k?.open ?? '<w:tbl>'}${head}${rows}${k?.after ?? ''}</w:tbl>`;
 }
@@ -403,7 +435,7 @@ export function saveDocx(model: DocModel): Uint8Array {
   if (text !== s.text) {
     if (/<w:drawing|<w:hyperlink/.test(body) && /\sr:(id|embed)="/.test(body)) text = declare(text, { r: R });
     // What was written must read back as XML before it may replace the old text.
-    parseXml(text, 'the written text');
+    parseXml(text, ['the written text', '寫出嚟嘅文字']);
     extra.changes.set(s.main, new TextEncoder().encode(text));
   }
   return writeZip(s.zip, extra.changes);

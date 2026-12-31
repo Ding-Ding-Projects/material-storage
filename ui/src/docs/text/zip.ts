@@ -13,12 +13,12 @@ function inflate(packed: Uint8Array, size: number, name: string): Uint8Array {
   const out = new Uint8Array(size);
   let at = 0, done = false;
   const stream = new Inflate((chunk, final) => {
-    if (at + chunk.length > size) throw damaged(`${name} is larger than it says`);
+    if (at + chunk.length > size) throw damaged(`${name} is larger than it says`, `${name} 大過佢報稱嘅大小`);
     out.set(chunk, at); at += chunk.length; done ||= final;
   });
   try { for (let i = 0; i < packed.length || i === 0; i += 16384) stream.push(packed.subarray(i, i + 16384), i + 16384 >= packed.length); }
-  catch (e) { throw e instanceof DocError ? e : damaged(`${name} cannot be unpacked`); }
-  if (!done || at !== size) throw damaged(`${name} is cut short`);
+  catch (e) { throw e instanceof DocError ? e : damaged(`${name} cannot be unpacked`, `${name} 解唔到壓`); }
+  if (!done || at !== size) throw damaged(`${name} is cut short`, `${name} 斷咗、唔齊`);
   return out;
 }
 
@@ -26,40 +26,40 @@ export function readZip(bytes: Uint8Array): Zip {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = bytes.length - 22;
   while (end >= 0 && end > bytes.length - 22 - 65536 && v.getUint32(end, true) !== 0x06054b50) end--;
-  if (end < 0 || v.getUint32(end, true) !== 0x06054b50) throw damaged('it is not a complete ZIP package');
+  if (end < 0 || v.getUint32(end, true) !== 0x06054b50) throw damaged('it is not a complete ZIP package', '唔係完整嘅 ZIP 壓縮包');
   const count = v.getUint16(end + 10, true);
   let at = v.getUint32(end + 16, true);
-  if (count === 0xffff || at === 0xffffffff) throw tooBig('the ZIP64 package');
-  if (count > LIMITS.entries) throw tooBig('the number of files inside');
+  if (count === 0xffff || at === 0xffffffff) throw tooBig('the ZIP64 package', 'ZIP64 壓縮包');
+  if (count > LIMITS.entries) throw tooBig('the number of files inside', '入面嘅檔案數目');
   const entries: Entry[] = [], names = new Set<string>(), spans: [number, number][] = [];
   let total = 0;
   for (let i = 0; i < count; i++) {
-    if (at + 46 > bytes.length || v.getUint32(at, true) !== 0x02014b50) throw damaged('its list of files is wrong');
+    if (at + 46 > bytes.length || v.getUint32(at, true) !== 0x02014b50) throw damaged('its list of files is wrong', '入面嘅檔案清單有錯');
     const flags = v.getUint16(at + 8, true), method = v.getUint16(at + 10, true), n = v.getUint16(at + 28, true);
     const time = v.getUint32(at + 12, true), crc = v.getUint32(at + 16, true), csize = v.getUint32(at + 20, true), usize = v.getUint32(at + 24, true);
     const outer = v.getUint32(at + 38, true), local = v.getUint32(at + 42, true);
     const raw = bytes.subarray(at + 46, at + 46 + n), name = new TextDecoder().decode(raw);
     at += 46 + n + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
     if (flags & 1) throw new DocError('This document is locked with a password, so it cannot be opened.', '呢份文件有密碼鎖住，開唔到。');
-    if (method !== 0 && method !== 8) throw damaged('it is packed in a way that is not used in documents');
+    if (method !== 0 && method !== 8) throw damaged('it is packed in a way that is not used in documents', '用咗文件唔會用嘅壓縮方法');
     if (!name || name.startsWith('/') || name.includes('\\') || name.includes('\0') || /^[a-z]:/i.test(name) || name.split('/').includes('..')) throw new DocError(`This document is refused because it holds an unsafe file name: ${name}`, `呢份文件唔開得，入面有危險檔名：${name}`);
-    if (names.has(name.toLowerCase())) throw damaged(`it holds two files called ${name}`);
+    if (names.has(name.toLowerCase())) throw damaged(`it holds two files called ${name}`, `入面有兩個都叫 ${name} 嘅檔案`);
     names.add(name.toLowerCase());
     total += usize;
-    if (usize > LIMITS.part || total > LIMITS.total) throw tooBig('the unpacked size');
-    if (usize > 5_000_000 && usize > csize * LIMITS.ratio) throw tooBig(`how far ${name} grows when unpacked`);
-    if (local + 30 > bytes.length || v.getUint32(local, true) !== 0x04034b50) throw damaged(`${name} is not where the list says`);
+    if (usize > LIMITS.part || total > LIMITS.total) throw tooBig('the unpacked size', '解壓後嘅大小');
+    if (usize > 5_000_000 && usize > csize * LIMITS.ratio) throw tooBig(`how far ${name} grows when unpacked`, `${name} 解壓後脹大嘅倍數`);
+    if (local + 30 > bytes.length || v.getUint32(local, true) !== 0x04034b50) throw damaged(`${name} is not where the list says`, `${name} 唔喺清單講嘅位置`);
     const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
-    if (start + csize > bytes.length) throw damaged(`${name} is cut short`);
+    if (start + csize > bytes.length) throw damaged(`${name} is cut short`, `${name} 斷咗、唔齊`);
     spans.push([local, start + csize]);
     const packed = bytes.subarray(start, start + csize);
     const data = method ? inflate(packed, usize, name) : packed;
-    if (data.length !== usize || crc32(data) !== crc) throw damaged(`the checksum of ${name} does not match`);
+    if (data.length !== usize || crc32(data) !== crc) throw damaged(`the checksum of ${name} does not match`, `${name} 嘅校驗碼對唔上`);
     entries.push({ name, raw, method, flags, time, crc, packed, data, outer });
   }
   spans.sort((a, b) => a[0] - b[0]);
   // Files that share the same bytes are the trick behind the largest ZIP bombs.
-  for (let i = 1; i < spans.length; i++) if (spans[i][0] < spans[i - 1][1]) throw damaged('files inside it overlap');
+  for (let i = 1; i < spans.length; i++) if (spans[i][0] < spans[i - 1][1]) throw damaged('files inside it overlap', '入面嘅檔案互相重疊');
   return { bytes, entries };
 }
 

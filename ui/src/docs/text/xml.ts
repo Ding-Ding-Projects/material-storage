@@ -5,10 +5,14 @@ import { damaged, DocError, LIMITS, tooBig } from './limits';
 export interface El { name: string; at: Record<string, string>; start: number; open: number; close: number; end: number; kids: El[] }
 
 const NAMED: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+/** A part's name, or for text made here an English and a Cantonese name for it. */
+export type What = string | [string, string];
+const named = (w: What) => (typeof w === 'string' ? [w, w] : w);
+
 export const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (_, e: string) => {
   const n = e[0] === '#' ? (e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : NaN;
   const c = e[0] === '#' ? (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : undefined) : NAMED[e];
-  if (c === undefined) throw damaged(`it uses an entity that is not allowed (&${e};)`);
+  if (c === undefined) throw damaged(`it uses an entity that is not allowed (&${e};)`, `用咗唔准用嘅實體（&${e};）`);
   return c;
 });
 export const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, (c) => `&${{ '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot' }[c]};`);
@@ -17,9 +21,9 @@ const noDtd = () => new DocError('This document is refused because its XML decla
 
 /** The text of a part that is going to be read. A part that is only carried along is checked by `guard`. */
 export function xmlText(data: Uint8Array, name: string): string {
-  if (data.length > LIMITS.xml) throw tooBig(name);
+  if (data.length > LIMITS.xml) throw tooBig(name, name);
   try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); }
-  catch { throw damaged(`${name} is not UTF-8 text`); }
+  catch { throw damaged(`${name} is not UTF-8 text`, `${name} 唔係 UTF-8 文字`); }
 }
 /** Refuses a part that declares entities, whether or not this editor reads it: another program will. */
 export function guard(data: Uint8Array) {
@@ -29,12 +33,13 @@ export function guard(data: Uint8Array) {
 
 const TAG = /<([^\s/>!?<]+)/y, ATTR = /\s+([^\s=/><]+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/y, SHUT = /\s*(\/?)>/y;
 
-export function parseXml(s: string, what: string): El {
-  if (s.length > LIMITS.xml) throw tooBig(what);
+export function parseXml(s: string, what: What): El {
+  const [en, yue] = named(what);
+  if (s.length > LIMITS.xml) throw tooBig(en, yue);
   const root: El = { name: '', at: {}, start: 0, open: 0, close: s.length, end: s.length, kids: [] };
   const stack = [root];
   let count = 0;
-  const skip = (from: number, until: string) => { const i = s.indexOf(until, from); if (i < 0) throw damaged(`${what} ends too early`); return i + until.length; };
+  const skip = (from: number, until: string) => { const i = s.indexOf(until, from); if (i < 0) throw damaged(`${en} ends too early`, `${yue} 未完就斷咗`); return i + until.length; };
   for (let at = s.indexOf('<'); at >= 0; at = s.indexOf('<', at)) {
     if (s.startsWith('<!--', at)) { at = skip(at + 4, '-->'); continue; }
     if (s.startsWith('<![CDATA[', at)) { at = skip(at + 9, ']]>'); continue; }
@@ -42,27 +47,27 @@ export function parseXml(s: string, what: string): El {
     if (s.startsWith('<!', at)) throw noDtd();
     if (s[at + 1] === '/') {
       const end = skip(at + 2, '>'), name = s.slice(at + 2, end - 1).trim(), el = stack.pop()!;
-      if (el === root || el.name !== name) throw damaged(`${what} has tags that do not match`);
+      if (el === root || el.name !== name) throw damaged(`${en} has tags that do not match`, `${yue} 嘅標籤唔配對`);
       el.close = at; el.end = end; at = end;
       continue;
     }
     TAG.lastIndex = at;
     const tag = TAG.exec(s);
-    if (!tag) throw damaged(`${what} is not well formed`);
+    if (!tag) throw damaged(`${en} is not well formed`, `${yue} 嘅格式唔啱`);
     const el: El = { name: tag[1], at: Object.create(null), start: at, open: 0, close: 0, end: 0, kids: [] };
     let i = TAG.lastIndex;
     for (;;) { ATTR.lastIndex = i; const a = ATTR.exec(s); if (!a) break; el.at[a[1]] = decode(a[2] ?? a[3]); i = ATTR.lastIndex; }
     SHUT.lastIndex = i;
     const shut = SHUT.exec(s);
-    if (!shut) throw damaged(`${what} is not well formed`);
+    if (!shut) throw damaged(`${en} is not well formed`, `${yue} 嘅格式唔啱`);
     el.open = at = SHUT.lastIndex;
-    if (++count > LIMITS.elements) throw tooBig(`the number of elements in ${what}`);
+    if (++count > LIMITS.elements) throw tooBig(`the number of elements in ${en}`, `${yue} 入面嘅元素數目`);
     stack[stack.length - 1].kids.push(el);
     if (shut[1]) { el.close = el.end = el.open; continue; }
-    if (stack.length > LIMITS.depth) throw tooBig(`how deeply ${what} is nested`);
+    if (stack.length > LIMITS.depth) throw tooBig(`how deeply ${en} is nested`, `${yue} 嘅巢狀層數`);
     stack.push(el);
   }
-  if (stack.length !== 1 || root.kids.length !== 1) throw damaged(`${what} is not one complete document`);
+  if (stack.length !== 1 || root.kids.length !== 1) throw damaged(`${en} is not one complete document`, `${yue} 唔係一份完整文件`);
   return root.kids[0];
 }
 
@@ -86,7 +91,7 @@ export const textOf = (s: string, e: El): string => pieces(s, e).map((p) => (typ
 
 /** Adds name spaces that new elements need to the root, where the document does not have them yet. */
 export function declare(s: string, spaces: Record<string, string>): string {
-  const root = parseXml(s, 'a part');
+  const root = parseXml(s, ['a part', '一個部分']);
   const add = Object.entries(spaces).filter(([p]) => !(`xmlns:${p}` in root.at)).map(([p, u]) => ` xmlns:${p}="${u}"`).join('');
   if (!add) return s;
   const gt = s[root.open - 2] === '/' ? root.open - 2 : root.open - 1;
@@ -94,7 +99,7 @@ export function declare(s: string, spaces: Record<string, string>): string {
 }
 /** Puts `add` just inside the closing tag of the root. */
 export function append(s: string, add: string): string {
-  const root = parseXml(s, 'a part');
+  const root = parseXml(s, ['a part', '一個部分']);
   if (root.close === root.end) return `${s.slice(0, root.open - 2)}>${add}</${root.name}>${s.slice(root.end)}`;
   return s.slice(0, root.close) + add + s.slice(root.close);
 }
