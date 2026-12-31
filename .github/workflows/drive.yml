@@ -32,7 +32,6 @@ jobs:
           npx --yes firebase-tools@15 emulators:exec --project demo-material-storage --config firebase/firebase.json "FIREBASE=1 build/drive-test"
 
   windows:
-    concurrency: { group: drive-windows, cancel-in-progress: false }
     runs-on: windows-2025
     timeout-minutes: 60
     env:
