@@ -2,7 +2,7 @@
 // element nobody touched, so only the edited slide reads differently afterwards.
 import { Package, LIMITS, sniff } from './package';
 import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf } from './xml';
-import { Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, clamp, group, hex, length, restyle, retext, touched } from './model';
+import { Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, clamp, fail, group, hex, length, restyle, retext, touched, unchanged } from './model';
 import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf } from './odp-read';
 
 const cm = (pt: number) => `${Math.round(length(pt) * 25400 / 72) / 10000}cm`;
@@ -24,9 +24,12 @@ function encode(text: string, first: boolean): string {
     return escapeText(part);
   }).join('');
 }
+const sameFrom = (a: From, b: From) => a.field === b.field && a.wrap.length === b.wrap.length && a.wrap.every((w, i) => w === b.wrap[i]);
 function writeParagraph({ para, units }: ParaUnits<El, From>): El {
+  if (unchanged(units, unitsOf(para).units, sameFrom)) return copy(para);
   const made: El = { ...para, attrs: para.attrs.map((a) => ({ ...a })), kids: [] };
-  let start = true;
+  // Whether a space written next would be read as nothing.
+  let space = true;
   // Wrappers shared with the piece before stay one element.
   let open: { from: El; to: El }[] = [];
   for (const { text, from } of group(units)) {
@@ -39,16 +42,17 @@ function writeParagraph({ para, units }: ParaUnits<El, From>): El {
       open.push({ from: wrapper, to });
     }
     const holder = open.length ? open[open.length - 1].to : made;
+    if (from.held) { holder.kids.push(copy(from.field!)); continue; }
     if (from.field && text === textOf(from.field)) holder.kids.push(copy(from.field));
-    else holder.kids.push(...el(`<text:span>${encode(text, start)}</text:span>`).kids);
-    start = false;
+    else holder.kids.push(...el(`<text:span>${encode(text, space)}</text:span>`).kids);
+    space = /[ \v]$/.test(text);
   }
   return made;
 }
 
 /** New words in place of the old lines; new paragraphs sit beside the one they grew out of. */
 function setLines(holder: El, text: string): void {
-  if (text.length > 200_000) throw new Error('That is more text than a box can hold.');
+  if (text.length > 200_000) throw fail('That is more text than a box can hold.', '文字太多，一個框裝唔落。');
   let lines: Line[] = linesOf(holder);
   if (!lines.length) {
     const p = el('<text:p></text:p>');
@@ -57,7 +61,7 @@ function setLines(holder: El, text: string): void {
   }
   const made = retext<El, From>(lines.map((l) => unitsOf(l.p)), text.replace(/\u2028/g, '\v'), NO_FROM);
   const used = new Set<El>();
-  let after: { node: XNode; parent: El; line: Line } | undefined;
+  let after: { node: XNode; parent: El; line: Line; p: El } | undefined;
   const spot = (line: Line) => {
     // A paragraph in a list is moved and copied together with its list item.
     const item = find(holder, (e) => e.tag === 'text:list-item' && e.kids.includes(line.p));
@@ -68,17 +72,30 @@ function setLines(holder: El, text: string): void {
     const fresh = writeParagraph(m);
     if (!used.has(line.p)) {
       used.add(line.p);
-      line.parent.kids[line.parent.kids.indexOf(line.p)] = fresh;
-      after = { ...spot({ ...line, p: fresh }), line };
+      // A new list line before this one may have taken it into its own item.
+      const home = line.parent.kids.includes(line.p) ? line.parent : find(holder, (e) => e.kids.includes(line.p))!;
+      home.kids[home.kids.indexOf(line.p)] = fresh;
+      after = { ...spot({ ...line, p: fresh, parent: home }), line, p: fresh };
     } else {
       const where = after!;
       const isItem = isEl(where.node) && where.node.tag === 'text:list-item';
-      const node: El = isItem ? { ...(where.node as El), attrs: [], kids: [fresh], open: null, close: null } : fresh;
+      // What hangs under the line above, such as its sub-list, now comes after the new line.
+      const under = isItem ? (where.node as El).kids.splice((where.node as El).kids.indexOf(where.p) + 1) : [];
+      const node: El = isItem ? { ...(where.node as El), attrs: [], kids: [fresh, ...under], open: null, close: null } : fresh;
+      // Two paragraphs cannot share a name.
+      setAttr(fresh, 'xml:id', undefined);
+      setAttr(fresh, 'text:id', undefined);
       where.parent.kids.splice(where.parent.kids.indexOf(where.node) + 1, 0, node);
-      after = { node, parent: where.parent, line: where.line };
+      after = { node, parent: where.parent, line: where.line, p: fresh };
     }
   }
-  for (const line of lines) if (!used.has(line.p)) { const s = spot(line); remove(s.parent, s.node); }
+  for (const line of lines) {
+    if (used.has(line.p)) continue;
+    const s = spot(line);
+    // A list item that also holds other lines loses this one only.
+    if (s.node !== line.p && elements(s.node as El).some((k) => k !== line.p)) remove(s.node as El, line.p);
+    else remove(s.parent, s.node);
+  }
 }
 
 /* Styles of our own */
@@ -168,14 +185,14 @@ const PATHS: Record<string, [string, string]> = {
 export class Odp implements Format {
   constructor(private pkg: Package) {
     const manifest = pkg.xml(MANIFEST)?.root;
-    if (manifest && find(manifest, (e) => e.tag === 'manifest:encryption-data')) throw new Error('This presentation is locked with a password, so it cannot be read.');
-    if (!pkg.has(CONTENT) || !child(child(pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')) throw new Error('This is not an OpenDocument presentation, or it is damaged.');
+    if (manifest && find(manifest, (e) => e.tag === 'manifest:encryption-data')) throw fail('This presentation is locked with a password, so it cannot be read.', '呢份簡報用密碼鎖住咗，讀唔到。');
+    if (!pkg.has(CONTENT) || !child(child(pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')) throw fail('This is not an OpenDocument presentation, or it is damaged.', '呢個唔係 OpenDocument 簡報，或者已經壞咗。');
   }
   size() { return pageSize(this.pkg); }
   count() { return pagesOf(this.pkg).length; }
   private page(index: number): El {
     const page = pagesOf(this.pkg)[index];
-    if (!page) throw new Error('There is no such slide.');
+    if (!page) throw fail('There is no such slide.', '冇呢張投影片。');
     return page;
   }
   slide(index: number) { return readSlide(this.pkg, this.page(index)); }
@@ -198,10 +215,10 @@ export class Odp implements Format {
     // The names that were made up on reading are written down, so they stay with their shapes.
     for (const s of shapes) if (!ownId(s.node)) setAttr(s.node, 'draw:id', s.id);
     const found = shapes.find((s) => s.id === command.id);
-    if (!found) throw new Error('That box is not on the slide.');
+    if (!found) throw fail('That box is not on the slide.', '呢張投影片冇嗰個框。');
     const { node, parent, top } = found;
     if (command.type === 'text' || command.type === 'format' || command.type === 'paragraph') this.editText(doc, node, command);
-    else if (!top) throw new Error('A box inside a group is moved and sized with its group.');
+    else if (!top) throw fail('A box inside a group is moved and sized with its group.', '群組入面嘅框，要成個群組一齊移動同改大細。');
     else if (command.type === 'delete') {
       const gone = new Set([command.id, ...shapes.filter((s) => find(node, (e) => e === s.node)).map((s) => s.id)]);
       remove(parent, node);
@@ -215,7 +232,7 @@ export class Odp implements Format {
       if (command.type === 'move') next = { ...now, x: command.x, y: command.y };
       else if (command.type === 'resize') next = { ...now, w: Math.max(0, length(command.w)), h: Math.max(0, length(command.h)) };
       else {
-        if (['draw:g', 'draw:line', 'draw:connector', 'draw:measure'].includes(node.tag) || child(node, 'table:table')) throw new Error('This cannot be turned.');
+        if (['draw:g', 'draw:line', 'draw:connector', 'draw:measure'].includes(node.tag) || child(node, 'table:table')) throw fail('This cannot be turned.', '呢樣唔可以旋轉。');
         next = { ...now, rot: ((clamp(command.angle, -36000, 36000) % 360) + 360) % 360 };
       }
       if (node.tag === 'draw:g') regroup(node, now, next); else setPlace(node, next);
@@ -228,9 +245,9 @@ export class Odp implements Format {
     if (command.cell) {
       const row = all(child(node, 'table:table'), 'table:table-row')[command.cell[0]];
       holder = elements(row).filter((c) => c.tag === 'table:table-cell' || c.tag === 'table:covered-table-cell')[command.cell[1]];
-      if (!holder) throw new Error('There is no such cell.');
+      if (!holder) throw fail('There is no such cell.', '冇呢個儲存格。');
     } else {
-      if (node.tag === 'draw:g' || node.tag === 'draw:frame' && !child(node, 'draw:text-box')) throw new Error('This box holds no text.');
+      if (node.tag === 'draw:g' || node.tag === 'draw:frame' && !child(node, 'draw:text-box')) throw fail('This box holds no text.', '呢個框冇得放文字。');
       holder = textHolder(node)!;
     }
     if (command.type === 'text') {
@@ -242,7 +259,7 @@ export class Odp implements Format {
     const lines = linesOf(holder);
     const paras = lines.map((l) => unitsOf(l.p));
     if (command.type === 'paragraph') {
-      if (command.level !== undefined) throw new Error('Changing the level of a line is not possible in an OpenDocument presentation yet.');
+      if (command.level !== undefined) throw fail('Changing the level of a line is not possible in an OpenDocument presentation yet.', 'OpenDocument 簡報暫時改唔到行嘅層級。');
       if (!command.align) return;
       const align = { left: 'start', center: 'center', right: 'end', justify: 'justify' }[command.align];
       for (const i of touched(paras, command.range)) setAttr(lines[i].p, 'text:style-name', derive(doc, 'paragraph', attrOf(lines[i].p, 'text:style-name'), 'paragraph', { 'fo:text-align': align }));
@@ -256,9 +273,9 @@ export class Odp implements Format {
       for (const s of spans) styles.props('text', attrOf(s, 'text:style-name'), 'text', merged as Record<string, string>);
       const name = derive(doc, 'text', undefined, 'text', { ...merged, ...change });
       return { ...from, wrap: [...from.wrap.filter((w) => w.tag !== 'text:span'), el(`<text:span text:style-name="${name}"></text:span>`)] };
-    });
+    }, (from) => !!from.field);
     paras.forEach((p, i) => {
-      if (p.units.length) lines[i].parent.kids[lines[i].parent.kids.indexOf(lines[i].p)] = writeParagraph(p);
+      if (p.units.some((u) => u.ch)) lines[i].parent.kids[lines[i].parent.kids.indexOf(lines[i].p)] = writeParagraph(p);
       else if (!command.range) setAttr(lines[i].p, 'text:style-name', derive(doc, 'paragraph', attrOf(lines[i].p, 'text:style-name'), 'text', change));
     });
   }
@@ -302,8 +319,8 @@ export class Odp implements Format {
   }
   private media(bytes: Uint8Array): string {
     const kind = sniff(bytes);
-    if (!kind) throw new Error('Only PNG, JPEG, GIF, BMP and WebP pictures can be added.');
-    if (bytes.length > LIMITS.picture) throw new Error('This picture is too large.');
+    if (!kind) throw fail('Only PNG, JPEG, GIF, BMP and WebP pictures can be added.', '只可以加 PNG、JPEG、GIF、BMP 同 WebP 圖片。');
+    if (bytes.length > LIMITS.picture) throw fail('This picture is too large.', '呢張圖片太大。');
     let n = 1;
     while (this.pkg.names().some((x) => x.startsWith(`Pictures/ms${n}.`))) n++;
     const name = `Pictures/ms${n}.${kind.ext}`;
@@ -334,7 +351,7 @@ export class Odp implements Format {
       node = el(`<draw:frame draw:id="${id}" draw:style-name="${style}" ${at}><draw:text-box><text:p/></draw:text-box></draw:frame>`);
       setLines(child(node, 'draw:text-box')!, command.text);
     } else {
-      if (!SHAPES.includes(command.shape as ShapeName)) throw new Error('That shape is not known.');
+      if (!SHAPES.includes(command.shape as ShapeName)) throw fail('That shape is not known.', '唔識呢款圖形。');
       const fill = hex(command.fill) ?? (command.shape === 'line' ? '#000000' : '#4472c4');
       const style = derive(doc, 'graphic', undefined, 'graphic', command.shape === 'line' ? { 'draw:stroke': 'solid', 'svg:stroke-color': fill, 'svg:stroke-width': '0.053cm' } : { 'draw:fill': 'solid', 'draw:fill-color': fill, 'draw:stroke': 'none' });
       const head = `draw:id="${id}" draw:style-name="${style}"`;
@@ -360,7 +377,7 @@ export class Odp implements Format {
   private insert(page: El, at: number): number {
     const holder = child(child(this.pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')!;
     const pages = children(holder, 'draw:page');
-    if (pages.length >= LIMITS.slides) throw new Error('This deck has too many slides.');
+    if (pages.length >= LIMITS.slides) throw fail('This deck has too many slides.', '呢份簡報嘅投影片太多。');
     const index = Math.round(clamp(at, 0, pages.length, pages.length));
     const next = index < pages.length ? holder.kids.indexOf(pages[index]) : pages.length ? holder.kids.indexOf(pages[pages.length - 1]) + 1 : 0;
     holder.kids.splice(next, 0, page);
@@ -370,7 +387,7 @@ export class Odp implements Format {
     const pages = pagesOf(this.pkg);
     const near = pages[clamp(at - 1, 0, pages.length - 1)];
     const master = layout ? mastersOf(this.pkg).find((m) => attrOf(m, 'style:name') === layout) : (near && masterOf(this.pkg, near)) ?? mastersOf(this.pkg)[0];
-    if (!master) throw new Error('There is no such layout.');
+    if (!master) throw fail('There is no such layout.', '冇呢個版面配置。');
     const name = attrOf(master, 'style:name') ?? '';
     const styles = new Styles(this.pkg, STYLES);
     const taken = new Set<string>();
@@ -428,14 +445,14 @@ export class Odp implements Format {
     const page = this.page(index);
     const doc = this.pkg.xml(CONTENT)!;
     const solid = hex(colour);
-    if (colour !== undefined && !solid) throw new Error('That is not a colour.');
+    if (colour !== undefined && !solid) throw fail('That is not a colour.', '呢個唔係顏色。');
     let fillImage: string | undefined;
     if (picture) {
       const href = this.media(picture);
       const styles = this.pkg.edit(STYLES);
       declare(styles, 'draw', 'xlink');
       const holder = child(styles.root, 'office:styles');
-      if (!holder) throw new Error('This presentation has no place for a background picture.');
+      if (!holder) throw fail('This presentation has no place for a background picture.', '呢份簡報冇地方放背景圖片。');
       let n = 1;
       while (children(holder, 'draw:fill-image').some((e) => attrOf(e, 'draw:name') === `msfill${n}`)) n++;
       fillImage = `msfill${n}`;

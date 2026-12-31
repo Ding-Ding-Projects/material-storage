@@ -2,7 +2,7 @@
 import { Package, LIMITS, sniff } from './package';
 import { El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, frag, isEl, path, remove, setAttr, textOf, Doc } from './xml';
 import { addRel, byExtension, free, override, relative, rels, related, relsOf, setRels, typeOf, REL } from './opc';
-import { Box, Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, Unit, clamp, group, hex, length, restyle, retext, touched } from './model';
+import { Box, Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, Unit, clamp, fail, group, hex, length, restyle, retext, touched, unchanged } from './model';
 import { EMU, around, idOf, inherit, notesBody, presentationPart, properties, readSlide, readXfrm, slideRefs, tree, xfrmOf, Xfrm, phOf, SlideRef } from './pptx-read';
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -19,8 +19,11 @@ const textIn = (run: El) => textOf(child(run, 'a:t') ?? { text: '', raw: null })
 export function unitsOf(p: El): ParaUnits<El, El | null> {
   const units: Unit<El | null>[] = [];
   for (const r of elements(p)) {
-    if (r.tag === 'a:br') units.push({ ch: BREAK, from: r });
-    else if (r.tag === 'a:r' || r.tag === 'a:fld') for (const ch of textIn(r)) units.push({ ch, from: r });
+    if (r.tag === 'a:pPr' || r.tag === 'a:endParaRPr') continue;
+    const text = r.tag === 'a:br' ? BREAK : r.tag === 'a:r' || r.tag === 'a:fld' ? textIn(r) : '';
+    // Equations, empty fields and whatever else is not known here are held in their place.
+    if (!text) units.push({ ch: '', from: r });
+    else for (const ch of text) units.push({ ch, from: r });
   }
   return { para: p, units };
 }
@@ -35,12 +38,14 @@ function run(props: El | undefined, text: string): El {
   return made;
 }
 function writeParagraph({ para, units }: ParaUnits<El | undefined, El | null>): El {
+  if (para && unchanged(units, unitsOf(para).units)) return copy(para);
   const made = el('<a:p></a:p>');
   const pPr = child(para, 'a:pPr');
   if (pPr) made.kids.push(copy(pPr));
   for (const { text, from } of group(units)) {
-    // A field (a slide number, a date) stays one while its words are untouched.
-    if (from?.tag === 'a:fld' && text === textIn(from)) { made.kids.push(copy(from)); continue; }
+    // What is not text goes back as it was, and so does a run or a field (a slide number, a date)
+    // whose words are untouched.
+    if (from && (!text || (from.tag !== 'a:br' && text === textIn(from)))) { made.kids.push(copy(from)); continue; }
     text.split(BREAK).forEach((piece, i) => {
       if (i) { const br = el('<a:br></a:br>'); const props = runProps(para, from); if (props) br.kids.push(copy(props)); made.kids.push(br); }
       if (piece) made.kids.push(run(runProps(para, from), piece));
@@ -85,7 +90,7 @@ function setParagraphs(body: El, paras: El[]): void {
   body.kids.splice(first < 0 ? body.kids.length : first, 0, ...paras);
 }
 export function setText(body: El, text: string): void {
-  if (text.length > 200_000) throw new Error('That is more text than a box can hold.');
+  if (text.length > 200_000) throw fail('That is more text than a box can hold.', '文字太多，一個框裝唔落。');
   const old = children(body, 'a:p').map(unitsOf);
   setParagraphs(body, retext<El, El | null>(old, text.replace(/\u2028/g, BREAK), null).map(writeParagraph));
 }
@@ -105,7 +110,7 @@ function locate(doc: Doc, id: string): Found {
     return undefined;
   };
   const found = root && look(root, true);
-  if (!found) throw new Error('That box is not on the slide.');
+  if (!found) throw fail('That box is not on the slide.', '呢張投影片冇嗰個框。');
   return found;
 }
 
@@ -116,7 +121,7 @@ function newId(doc: Doc): number {
 /** Change the place of a box, writing one down when it only had the layout's. */
 function place(node: El, now: Xfrm, change: Partial<Xfrm>): void {
   if (node.tag === 'mc:AlternateContent') { for (const branch of elements(node)) for (const inner of elements(branch)) place(inner, now, change); return; }
-  if (node.tag === 'p:contentPart') throw new Error('This part cannot be moved here.');
+  if (node.tag === 'p:contentPart') throw fail('This part cannot be moved here.', '呢部分喺呢度郁唔到。');
   const next = { ...now, ...change };
   let x = xfrmOf(node);
   if (!x) {
@@ -166,7 +171,7 @@ function forget(root: El, ids: Set<string>): void {
 export class Pptx implements Format {
   constructor(private pkg: Package) {
     const pres = presentationPart(pkg);
-    if (!child(pkg.xml(pres)?.root, 'p:sldSz') || !pkg.has('[Content_Types].xml')) throw new Error('This is not a PowerPoint presentation, or it is damaged.');
+    if (!child(pkg.xml(pres)?.root, 'p:sldSz') || !pkg.has('[Content_Types].xml')) throw fail('This is not a PowerPoint presentation, or it is damaged.', '呢個唔係 PowerPoint 簡報，或者已經壞咗。');
   }
   private get pres() { return presentationPart(this.pkg); }
   size() {
@@ -176,7 +181,7 @@ export class Pptx implements Format {
   count() { return slideRefs(this.pkg).length; }
   private ref(index: number): SlideRef {
     const ref = slideRefs(this.pkg)[index];
-    if (!ref) throw new Error('There is no such slide.');
+    if (!ref) throw fail('There is no such slide.', '冇呢張投影片。');
     return ref;
   }
   slide(index: number) { return readSlide(this.pkg, this.ref(index)); }
@@ -205,7 +210,7 @@ export class Pptx implements Format {
     if (command.type === 'text' || command.type === 'format' || command.type === 'paragraph') {
       this.editText(node, command);
     } else if (!top) {
-      throw new Error('A box inside a group is moved and sized with its group.');
+      throw fail('A box inside a group is moved and sized with its group.', '群組入面嘅框，要成個群組一齊移動同改大細。');
     } else if (command.type === 'delete') {
       remove(parent, node);
       this.release(ref.part, doc.root, node);
@@ -221,7 +226,7 @@ export class Pptx implements Format {
       }
     } else {
       const item = readSlide(this.pkg, ref).items.find((i) => i.id === command.id);
-      if (!item) throw new Error('This box is hidden and cannot be changed here.');
+      if (!item) throw fail('This box is hidden and cannot be changed here.', '呢個框隱藏咗，喺呢度改唔到。');
       const now: Xfrm = { x: item.x, y: item.y, w: item.w, h: item.h, rot: item.rot, flipH: !!item.flipH, flipV: !!item.flipV };
       if (command.type === 'move') place(node, now, { x: command.x, y: command.y });
       else if (command.type === 'resize') {
@@ -229,7 +234,7 @@ export class Pptx implements Format {
         if (item.kind === 'table') this.sizeTable(node, item.w ? w / item.w : 1, item.h ? h / item.h : 1);
         place(node, now, { w, h });
       } else {
-        if (node.tag === 'p:graphicFrame') throw new Error('Tables and charts cannot be turned.');
+        if (node.tag === 'p:graphicFrame') throw fail('Tables and charts cannot be turned.', '表格同圖表唔可以旋轉。');
         place(node, now, { rot: ((clamp(command.angle, -36000, 36000) % 360) + 360) % 360 });
       }
     }
@@ -260,11 +265,11 @@ export class Pptx implements Format {
     if (command.cell) {
       const rows = children(path(node, 'a:graphic', 'a:graphicData', 'a:tbl'), 'a:tr');
       const cell = children(rows[command.cell[0]], 'a:tc')[command.cell[1]];
-      if (!cell) throw new Error('There is no such cell.');
+      if (!cell) throw fail('There is no such cell.', '冇呢個儲存格。');
       body = child(cell, 'a:txBody');
       if (!body) { body = el('<a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody>'); cell.kids.unshift(body); }
     } else {
-      if (node.tag !== 'p:sp') throw new Error('This box holds no text.');
+      if (node.tag !== 'p:sp') throw fail('This box holds no text.', '呢個框冇得放文字。');
       body = child(node, 'p:txBody');
       if (!body) {
         body = el('<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>');
@@ -283,11 +288,11 @@ export class Pptx implements Format {
         const props = patched(old, command.format);
         if (old) made.kids[made.kids.indexOf(old)] = props; else made.kids.unshift(props);
         return made;
-      });
+      }, (from) => from?.tag === 'a:fld');
       const inside = new Set(touched(paras, range));
       setParagraphs(body, paras.map((p, i) => {
         // The mark at the end holds the look of what is typed next, and of an empty line.
-        if (inside.has(i) && (!range || !p.units.length)) {
+        if (inside.has(i) && (!range || !p.units.some((u) => u.ch))) {
           const end = child(p.para, 'a:endParaRPr');
           const made = renamed(patched(renamed(end, 'rPr'), command.format), 'endParaRPr')!;
           const para = { ...p.para, kids: p.para.kids.filter((k) => k !== end) };
@@ -309,8 +314,8 @@ export class Pptx implements Format {
 
   private media(part: string, bytes: Uint8Array): string {
     const kind = sniff(bytes);
-    if (!kind) throw new Error('Only PNG, JPEG, GIF, BMP and WebP pictures can be added.');
-    if (bytes.length > LIMITS.picture) throw new Error('This picture is too large.');
+    if (!kind) throw fail('Only PNG, JPEG, GIF, BMP and WebP pictures can be added.', '只可以加 PNG、JPEG、GIF、BMP 同 WebP 圖片。');
+    if (bytes.length > LIMITS.picture) throw fail('This picture is too large.', '呢張圖片太大。');
     let n = 1;
     while (this.pkg.names().some((x) => x.startsWith(`ppt/media/image${n}.`))) n++;
     const name = `ppt/media/image${n}.${kind.ext}`;
@@ -324,7 +329,7 @@ export class Pptx implements Format {
     const doc = this.pkg.edit(ref.part);
     declare(doc, 'a', 'p', 'r');
     const spTree = tree(doc.root);
-    if (!spTree) throw new Error('This slide is damaged.');
+    if (!spTree) throw fail('This slide is damaged.', '呢張投影片壞咗。');
     const id = newId(doc);
     const b: Box = command.box;
     const at = `<a:xfrm><a:off x="${emu(b.x)}" y="${emu(b.y)}"/><a:ext cx="${size(b.w)}" cy="${size(b.h)}"/></a:xfrm>`;
@@ -336,7 +341,7 @@ export class Pptx implements Format {
       node = el(`<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="TextBox ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${at}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p/></p:txBody></p:sp>`);
       setText(child(node, 'p:txBody')!, command.text);
     } else {
-      if (!SHAPES.includes(command.shape as ShapeName)) throw new Error('That shape is not known.');
+      if (!SHAPES.includes(command.shape as ShapeName)) throw fail('That shape is not known.', '唔識呢款圖形。');
       const fill = hex(command.fill);
       const look = command.shape === 'line'
         ? `<a:ln w="19050"><a:solidFill>${fill ? `<a:srgbClr val="${fill.slice(1)}"/>` : '<a:schemeClr val="tx1"/>'}</a:solidFill></a:ln>`
@@ -360,7 +365,7 @@ export class Pptx implements Format {
       doc.root.kids.splice(before ? doc.root.kids.indexOf(before) + 1 : 0, 0, list);
     }
     const refs = children(list, 'p:sldId');
-    if (refs.length >= LIMITS.slides) throw new Error('This deck has too many slides.');
+    if (refs.length >= LIMITS.slides) throw fail('This deck has too many slides.', '呢份簡報嘅投影片太多。');
     const id = String(refs.reduce((n, e) => Math.max(n, Number(attrOf(e, 'id')) || 0), 255) + 1);
     const rid = addRel(this.pkg, this.pres, 'slide', part);
     const index = Math.round(clamp(at, 0, refs.length, refs.length));
@@ -381,9 +386,9 @@ export class Pptx implements Format {
 
   private addSlide(at: number, layout?: string): number {
     const layouts = this.layoutParts();
-    if (!layouts.length) throw new Error('This deck has no layouts to make a slide from.');
+    if (!layouts.length) throw fail('This deck has no layouts to make a slide from.', '呢份簡報冇版面配置，開唔到新投影片。');
     let from = layout;
-    if (from && !layouts.includes(from)) throw new Error('There is no such layout.');
+    if (from && !layouts.includes(from)) throw fail('There is no such layout.', '冇呢個版面配置。');
     if (!from) {
       const refs = slideRefs(this.pkg);
       const near = refs[clamp(at - 1, 0, refs.length - 1)];
@@ -423,7 +428,7 @@ export class Pptx implements Format {
       if (link.external || !this.pkg.has(link.target)) continue;
       // Layouts, masters and pictures are shared by every slide that uses them.
       if (['slideLayout', 'notesMaster', 'image', 'media', 'video', 'audio', 'slide', 'theme', 'tags'].includes(link.type) && !made.has(link.target)) continue;
-      if (made.size > 200) throw new Error('This slide is made of too many parts to copy.');
+      if (made.size > 200) throw fail('This slide is made of too many parts to copy.', '呢張投影片由太多部分組成，複製唔到。');
       const target = made.get(link.target) ?? this.twin(link.target, made);
       const entry = children(this.pkg.edit(relsOf(name)).root, 'Relationship').find((r) => attrOf(r, 'Id') === link.id)!;
       setAttr(entry, 'Target', relative(name, target));
@@ -521,7 +526,7 @@ export class Pptx implements Format {
     const body = notesBody(doc.root);
     let words = body && child(body, 'p:txBody');
     if (!words) {
-      if (!body) throw new Error('The notes of this slide have no place for words.');
+      if (!body) throw fail('The notes of this slide have no place for words.', '呢張投影片嘅備忘稿冇地方寫字。');
       words = el('<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>');
       body.kids.push(words);
     }
@@ -533,10 +538,10 @@ export class Pptx implements Format {
     const doc = this.pkg.edit(ref.part);
     declare(doc, 'a', 'p', 'r');
     const cSld = child(doc.root, 'p:cSld');
-    if (!cSld) throw new Error('This slide is damaged.');
+    if (!cSld) throw fail('This slide is damaged.', '呢張投影片壞咗。');
     for (const old of children(cSld, 'p:bg')) remove(cSld, old as XNode);
     const solid = hex(colour);
-    if (colour !== undefined && !solid) throw new Error('That is not a colour.');
+    if (colour !== undefined && !solid) throw fail('That is not a colour.', '呢個唔係顏色。');
     if (!solid && !picture) return;
     const fill = picture ? `<a:blipFill><a:blip r:embed="${this.media(ref.part, picture)}"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>` : `<a:solidFill><a:srgbClr val="${solid!.slice(1)}"/></a:solidFill>`;
     cSld.kids.unshift(el(`<p:bg><p:bgPr>${fill}<a:effectLst/></p:bgPr></p:bg>`));

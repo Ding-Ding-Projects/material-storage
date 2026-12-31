@@ -1,6 +1,7 @@
 // A small XML reader and writer that keeps what it read. Writing back a tree that nobody changed
 // gives the very same text, so an edit to one box leaves the rest of its part as it was.
 // Files are not trusted: a document type, and with it every entity of its own, is refused.
+import { fail } from './model';
 
 export interface Attr { n: string; c: string; v: string }
 export interface El { name: string; tag: string; attrs: Attr[]; kids: XNode[]; open: string | null; close: string | null }
@@ -30,17 +31,17 @@ const PREFIX: Record<string, string> = {
 };
 
 export const isEl = (n: XNode): n is El => 'kids' in n;
-const bad = (why: string) => new Error(`A part of this file is damaged or unsafe: ${why}.`);
+const bad = (en: string, yue: string) => fail(`A part of this file is damaged or unsafe: ${en}.`, `呢個檔案有部分壞咗或者唔安全：${yue}。`);
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 function decode(s: string): string {
   if (!s.includes('&')) return s;
   return s.replace(/&([^;&]{0,12});?/g, (all, name: string) => {
-    if (!all.endsWith(';')) throw bad('a mark that is not finished');
+    if (!all.endsWith(';')) throw bad('a mark that is not finished', '有個記號未寫完');
     if (Object.prototype.hasOwnProperty.call(NAMED, name)) return NAMED[name];
     const m = /^#(?:x([0-9a-fA-F]{1,6})|(\d{1,7}))$/.exec(name);
     const code = m ? parseInt(m[1] ?? m[2], m[1] ? 16 : 10) : -1;
-    if (code < 0 || code > 0x10ffff) throw bad('it names an entity of its own');
+    if (code < 0 || code > 0x10ffff) throw bad('it names an entity of its own', '佢用咗自己定義嘅實體');
     return String.fromCodePoint(code);
   });
 }
@@ -50,14 +51,14 @@ export const escapeText = (s: string) => clean(s).replace(/&/g, '&amp;').replace
 export const escapeAttr = (s: string) => escapeText(s).replace(/"/g, '&quot;').replace(/\n/g, '&#10;').replace(/\t/g, '&#9;');
 
 export function parseXml(source: string): Doc {
-  if (source.length > MAX_XML) throw bad('it is too large');
+  if (source.length > MAX_XML) throw bad('it is too large', '佢太大');
   const top: XNode[] = [];
   const stack: { el: El; ns: Map<string, string> }[] = [];
   let ns = new Map<string, string>([['xml', 'http://www.w3.org/XML/1998/namespace']]);
   let root: El | undefined;
   let count = 0;
-  const add = (n: XNode) => { if (++count > MAX_NODES) throw bad('it holds too many parts'); (stack.length ? stack[stack.length - 1].el.kids : top).push(n); };
-  const until = (mark: string, from: number) => { const e = source.indexOf(mark, from); if (e < 0) throw bad('it ends too early'); return e + mark.length; };
+  const add = (n: XNode) => { if (++count > MAX_NODES) throw bad('it holds too many parts', '佢入面嘅部分太多'); (stack.length ? stack[stack.length - 1].el.kids : top).push(n); };
+  const until = (mark: string, from: number) => { const e = source.indexOf(mark, from); if (e < 0) throw bad('it ends too early', '佢未完就斷咗'); return e + mark.length; };
   const canon = (name: string, map: Map<string, string>, attribute: boolean) => {
     const colon = name.indexOf(':');
     if (attribute && colon < 0) return name;
@@ -81,18 +82,18 @@ export function parseXml(source: string): Doc {
     } else if (source.startsWith('<!--', at)) { const e = until('-->', at + 4); add({ other: source.slice(at, e) }); at = e; }
     else if (source.startsWith('<![CDATA[', at)) { const e = until(']]>', at + 9); add({ text: source.slice(at + 9, e - 3), raw: source.slice(at, e) }); at = e; }
     else if (source.startsWith('<?', at)) { const e = until('?>', at + 2); add({ other: source.slice(at, e) }); at = e; }
-    else if (source.startsWith('<!', at)) throw bad('it declares a document type');
+    else if (source.startsWith('<!', at)) throw bad('it declares a document type', '佢宣告咗文件類型');
     else if (source[at + 1] === '/') {
       const e = until('>', at);
       const open = stack.pop();
-      if (!open || source.slice(at + 2, e - 1).trim() !== open.el.name) throw bad('its marks do not pair up');
+      if (!open || source.slice(at + 2, e - 1).trim() !== open.el.name) throw bad('its marks do not pair up', '啲記號唔成對');
       open.el.close = source.slice(at, e);
       ns = stack.length ? stack[stack.length - 1].ns : new Map();
       at = e;
     } else {
       tagName.lastIndex = at + 1;
       const name = tagName.exec(source)?.[0];
-      if (!name) throw bad('a mark has no name');
+      if (!name) throw bad('a mark has no name', '有個記號冇名');
       let i = at + 1 + name.length;
       const attrs: Attr[] = [];
       const seen = new Set<string>();
@@ -100,7 +101,7 @@ export function parseXml(source: string): Doc {
       for (attr.lastIndex = i; ; attr.lastIndex = i) {
         const m = attr.exec(source);
         if (!m) break;
-        if (seen.has(m[1]) || seen.size > 500) throw bad('a mark repeats itself');
+        if (seen.has(m[1]) || seen.size > 500) throw bad('a mark repeats itself', '有個記號重複');
         seen.add(m[1]);
         attrs.push({ n: m[1], c: m[1], v: decode(m[2] ?? m[3]) });
         i = attr.lastIndex;
@@ -109,15 +110,15 @@ export function parseXml(source: string): Doc {
       for (const a of attrs) if (!a.n.startsWith('xmlns')) a.c = canon(a.n, scope, true);
       tail.lastIndex = i;
       const t = tail.exec(source);
-      if (!t) throw bad('a mark is not closed');
+      if (!t) throw bad('a mark is not closed', '有個記號冇收尾');
       const el: El = { name, tag: canon(name, scope, false), attrs, kids: [], open: source.slice(at, tail.lastIndex), close: null };
-      if (!stack.length) { if (root) throw bad('it has two roots'); root = el; }
+      if (!stack.length) { if (root) throw bad('it has two roots', '佢有兩個根'); root = el; }
       add(el);
-      if (!t[1]) { if (stack.length >= MAX_DEPTH) throw bad('it is nested too deeply'); stack.push({ el, ns: scope }); }
+      if (!t[1]) { if (stack.length >= MAX_DEPTH) throw bad('it is nested too deeply', '佢一層套一層，太深'); stack.push({ el, ns: scope }); }
       at = tail.lastIndex;
     }
   }
-  if (stack.length || !root) throw bad('it ends too early');
+  if (stack.length || !root) throw bad('it ends too early', '佢未完就斷咗');
   return { kids: top, root };
 }
 

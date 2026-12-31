@@ -1,5 +1,9 @@
 // What a deck looks like to the rest of the app, whichever format it came from.
 // Every length is in points (1/72 inch), every angle in degrees, clockwise.
+import { tp } from '../../i18n';
+
+/** An error in the language the reader chose. */
+export const fail = (en: string, yue: string): Error => new Error(tp(en, yue));
 
 export interface Run { text: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; size?: number; color?: string; font?: string }
 export type Align = 'left' | 'center' | 'right' | 'justify';
@@ -101,7 +105,11 @@ export const plainText = (paras: Para[] | undefined): string => (paras ?? []).ma
 
 /* Editing text keeps the look of what was not touched. */
 
-/** One character and where it came from; `from` is whatever the format needs to write its look again. */
+/**
+ * One character and where it came from; `from` is whatever the format needs to write its look again.
+ * A unit with no character is something else the paragraph holds, such as an equation or a bookmark:
+ * it takes no place in the text and is written back where it was.
+ */
 export interface Unit<T> { ch: string; from: T }
 export interface ParaUnits<P, T> { para: P; units: Unit<T>[] }
 
@@ -131,8 +139,8 @@ function align(old: string[], next: string[]): number[] {
  * takes the look of what it replaced, or else of the place where it was typed.
  */
 export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): ParaUnits<P, T>[] {
-  type U = { ch: string; from: T; para: number };
-  const flat: U[] = old.flatMap((p, i) => [...(i ? [{ ch: '\n', from: empty, para: i - 1 }] : []), ...p.units.map((u) => ({ ...u, para: i }))]);
+  type U = { ch: string; from: T; para: number; was?: Unit<T> };
+  const flat: U[] = old.flatMap((p, i) => [...(i ? [{ ch: '\n', from: empty, para: i - 1 }] : []), ...p.units.filter((u) => u.ch).map((u) => ({ ch: u.ch, from: u.from, para: i, was: u }))]);
   const chars = [...next.replace(/\r\n?/g, '\n')];
   const same = align(flat.map((u) => u.ch), chars);
   const made: U[] = [];
@@ -158,20 +166,55 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): Pa
     made.push({ ch, from: look, para });
   });
   const out: ParaUnits<P, T>[] = [];
+  const owners: number[] = [];
+  /** Where each old character went: its new unit and the line that holds it. */
+  const kept = new Map<Unit<T>, { unit: Unit<T>; line: Unit<T>[] }>();
   let line: Unit<T>[] = [];
   // A paragraph takes its own look from the old one its first character was in.
   let own = old.length ? Math.min(made[0]?.para ?? 0, old.length - 1) : 0;
-  const push = () => out.push({ para: old[own]?.para as P, units: line });
+  const push = () => { owners.push(own); out.push({ para: old[own]?.para as P, units: line }); };
   for (let i = 0; i < made.length; i++) {
-    if (made[i].ch !== '\n') { line.push({ ch: made[i].ch, from: made[i].from }); continue; }
+    if (made[i].ch !== '\n') {
+      const { ch, from, was } = made[i];
+      const unit = { ch, from };
+      line.push(unit);
+      if (was) kept.set(was, { unit, line });
+      continue;
+    }
     push();
     line = [];
     const after = made[i + 1];
     own = Math.min(after && after.ch !== '\n' ? after.para : made[i].para + 1, Math.max(0, old.length - 1));
   }
   push();
+  putBack(old, out, owners, kept);
   return out;
 }
+
+/** What is not text stays at the end if it was there, else after the character before it or before the one after it. */
+function putBack<P, T>(old: ParaUnits<P, T>[], out: ParaUnits<P, T>[], owners: number[], kept: Map<Unit<T>, { unit: Unit<T>; line: Unit<T>[] }>): void {
+  old.forEach((p, i) => {
+    let last: { unit: Unit<T>; line: Unit<T>[] } | undefined;
+    let leading = 0;
+    p.units.forEach((u, at) => {
+      if (u.ch) { last = kept.get(u) ?? last; return; }
+      const held = { ch: '', from: u.from };
+      // What ended the paragraph still ends it, after anything typed there.
+      if (last && !p.units.slice(at + 1).some((x) => x.ch)) { last.line.push(held); last = { unit: held, line: last.line }; return; }
+      if (last) { last.line.splice(last.line.indexOf(last.unit) + 1, 0, held); last = { unit: held, line: last.line }; return; }
+      const next = p.units.slice(at + 1).map((x) => kept.get(x)).find(Boolean);
+      if (next) { next.line.splice(next.line.indexOf(next.unit), 0, held); return; }
+      // All its words were replaced: it stays with the paragraph, unless that was taken out whole.
+      const home = out[owners.indexOf(i)]?.units;
+      if (!home) return;
+      if (p.units.slice(0, at).some((x) => x.ch)) home.push(held); else home.splice(leading++, 0, held);
+    });
+  });
+}
+
+/** True when a paragraph still is what was read from it, so it can be written back as it was. */
+export const unchanged = <T>(now: Unit<T>[], read: Unit<T>[], same: (a: T, b: T) => boolean = (a, b) => a === b): boolean =>
+  now.length === read.length && now.every((u, i) => u.ch === read[i].ch && same(u.from, read[i].from));
 
 /** Neighbours with the same origin, joined again. */
 export function group<T>(units: Unit<T>[], same: (a: T, b: T) => boolean = (a, b) => a === b): { text: string; from: T }[] {
@@ -184,18 +227,25 @@ export function group<T>(units: Unit<T>[], same: (a: T, b: T) => boolean = (a, b
   return out;
 }
 
-/** Give a new look to the characters in a range of the whole text. */
-export function restyle<P, T>(paras: ParaUnits<P, T>[], range: [number, number] | undefined, change: (from: T) => T): void {
+/**
+ * Give a new look to the characters in a range of the whole text. What `whole` names, such as a
+ * field, changes all together or not at all.
+ */
+export function restyle<P, T>(paras: ParaUnits<P, T>[], range: [number, number] | undefined, change: (from: T) => T, whole: (from: T) => boolean = () => false): void {
   const [a, b] = range ?? [0, Infinity];
   const made = new Map<T, T>();
+  const chosen: Unit<T>[] = [];
+  const entire = new Set<T>();
   let at = 0;
   for (const p of paras) {
     for (const u of p.units) {
-      if (at >= a && at < b) { if (!made.has(u.from)) made.set(u.from, change(u.from)); u.from = made.get(u.from)!; }
+      if (u.ch && at >= a && at < b) { chosen.push(u); if (whole(u.from)) entire.add(u.from); }
       at += u.ch.length;
     }
     at++;
   }
+  if (entire.size) for (const p of paras) for (const u of p.units) if (u.ch && entire.has(u.from)) chosen.push(u);
+  for (const u of new Set(chosen)) { if (!made.has(u.from)) made.set(u.from, change(u.from)); u.from = made.get(u.from)!; }
 }
 
 /** Which paragraphs a range of the whole text touches. */

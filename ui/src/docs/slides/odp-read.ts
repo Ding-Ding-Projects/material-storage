@@ -47,7 +47,7 @@ export class Styles {
 
 /* Text */
 
-export interface From { wrap: El[]; field?: El }
+export interface From { wrap: El[]; field?: El; held?: boolean }
 export const NO_FROM: From = { wrap: [] };
 export interface Line { p: El; parent: El; depth: number; list?: string }
 
@@ -81,7 +81,12 @@ export function unitsOf(p: El): ParaUnits<El, From> {
       else if (k.tag === 'text:tab') { add('\t', own()); space = false; }
       else if (k.tag === 'text:line-break') { add('\v', own()); space = true; }
       else if (k.tag === 'text:span' || k.tag === 'text:a') walk(k, [...wrap, k]);
-      else if (k.tag !== 'office:annotation') { const t = textOf(k as XNode); if (t) { add(t, { wrap, field: k }); space = false; } }
+      else {
+        const t = k.tag === 'office:annotation' ? '' : textOf(k as XNode);
+        if (t) { add(t, { wrap, field: k }); space = false; }
+        // Comments, bookmarks and the like take no place in the text and are held where they are.
+        else if (units.length < 200_000) units.push({ ch: '', from: { wrap, field: k, held: true } });
+      }
     }
   };
   walk(p, []);
@@ -117,7 +122,7 @@ function readText(shape: El, holder: El | undefined, styles: Styles): Para[] {
     styles.props('paragraph', attrOf(shape, 'draw:text-style-name'), 'paragraph', para);
     styles.props('paragraph', name, 'paragraph', para);
     const text = styles.props('paragraph', name, 'text', base());
-    const { units } = unitsOf(p);
+    const units = unitsOf(p).units.filter((u) => u.ch);
     const runs: Run[] = [];
     let from: From | undefined, run: Run | undefined;
     for (const u of units) {

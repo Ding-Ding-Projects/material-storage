@@ -3,7 +3,7 @@ import { encodeBase64 } from '../../tools/bytes';
 import { Package, sniff, LIMITS } from './package';
 import { Pptx } from './pptx';
 import { Odp } from './odp';
-import { Command, Format, Result, Slide } from './model';
+import { Command, Format, Result, Slide, fail } from './model';
 
 export * from './model';
 export { LIMITS } from './package';
@@ -56,8 +56,8 @@ export class Deck {
 export function open(bytes: Uint8Array, name = ''): Deck {
   const pkg = new Package(bytes);
   const odp = pkg.has('content.xml') && pkg.has('mimetype');
-  if (odp && !/presentation/.test(new TextDecoder().decode(pkg.bytes('mimetype')))) throw new Error('This is an OpenDocument file, but not a presentation.');
-  if (!odp && !pkg.has('[Content_Types].xml')) throw new Error('This is not a presentation: it is neither a .pptx nor an .odp.');
+  if (odp && !/presentation/.test(new TextDecoder().decode(pkg.bytes('mimetype')))) throw fail('This is an OpenDocument file, but not a presentation.', '呢個係 OpenDocument 檔案，但唔係簡報。');
+  if (!odp && !pkg.has('[Content_Types].xml')) throw fail('This is not a presentation: it is neither a .pptx nor an .odp.', '呢個唔係簡報：唔係 .pptx，亦唔係 .odp。');
   const deck = new Deck(odp ? 'odp' : 'pptx', name, pkg, odp ? new Odp(pkg) : new Pptx(pkg));
   // A deck whose first slide cannot be read is refused now rather than half shown.
   if (deck.count) deck.slide(0);

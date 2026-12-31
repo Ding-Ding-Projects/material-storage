@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
+import { settings } from '../src/settings';
 import { open, draw, save, mount, plainText, type Deck, type Item } from '../src/docs/slides';
 import { readZip } from '../src/tools/convert/archive';
 import { parseXml, writeXml } from '../src/docs/slides/xml';
@@ -304,5 +305,195 @@ describe('groups, tables and animations', () => {
     expect(where(box(again, items[2].id))).toEqual([100, 100, 113.4, 56.7]);
     deck.run({ type: 'delete', slide: 0, id: items[1].id });
     expect(readZip(save(deck))['Object 1/content.xml']).toBeUndefined();
+  });
+});
+
+const MATH = '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14"><a14:m><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath></a14:m></mc:Choice></mc:AlternateContent>';
+
+describe('what a line holds besides words', () => {
+  const first = `<a:p><a:r><a:t>First</a:t></a:r>${MATH}</a:p>`;
+  const deckWith = (paras: string) => open(pptx((p) => { p['ppt/slides/slide1.xml'] = b(t(p['ppt/slides/slide1.xml']).replace('<a:p><a:r><a:t>First</a:t></a:r></a:p><a:p><a:r><a:t>Second &amp; last</a:t></a:r></a:p>', paras)); }));
+  const slide = (deck: Deck) => t(readZip(save(deck))['ppt/slides/slide1.xml']);
+
+  it('keeps an equation in a line nobody touched, byte for byte', () => {
+    const paras = `${first}<a:p><a:r><a:t>Second</a:t></a:r></a:p>`;
+    const typed = deckWith(paras);
+    typed.run({ type: 'text', slide: 0, id: '3', text: 'First\nSecond changed' });
+    expect(slide(typed)).toContain(first);
+    expect(plainText(box(typed, '3').text)).toBe('First\nSecond changed');
+    const bold = deckWith(paras);
+    bold.run({ type: 'format', slide: 0, id: '3', format: { bold: true }, range: [6, 12] });
+    expect(slide(bold)).toContain(first);
+    expect(box(bold, '3').text![1].runs[0].bold).toBe(true);
+  });
+
+  it('keeps it in its place when its own line is edited, formatted or split', () => {
+    const paras = `<a:p><a:r><a:t>ab</a:t></a:r>${MATH}<a:r><a:t>cd</a:t></a:r><a:extLst/></a:p>`;
+    const order = (xml: string) => [...xml.matchAll(/<a:t>([^<]*)<\/a:t>|<m:oMath|<a:extLst\/>|<\/a:p>/g)].map((m) => m[1] ?? m[0]);
+    const after = (change: (deck: Deck) => void) => { const d = deckWith(paras); change(d); const x = slide(d); return order(x.slice(x.indexOf('<a:t>', x.indexOf('<a:t>World')  + 5))); };
+    const run = (text: string) => after((d) => d.run({ type: 'text', slide: 0, id: '3', text })).slice(0, 8);
+    expect(run('aXb' + 'cdY').slice(0, 5)).toEqual(['aXb', '<m:oMath', 'cdY', '<a:extLst/>', '</a:p>']);
+    expect(run('ab\ncd').slice(0, 6)).toEqual(['ab', '<m:oMath', '</a:p>', 'cd', '<a:extLst/>', '</a:p>']);
+    expect(run('zz').slice(0, 4)).toContain('<m:oMath');
+    expect(after((d) => d.run({ type: 'format', slide: 0, id: '3', format: { italic: true }, range: [1, 3] })).slice(0, 7))
+      .toEqual(['a', 'b', '<m:oMath', 'c', 'd', '<a:extLst/>', '</a:p>']);
+  });
+
+  it('keeps an empty field and an equation on a line of its own', () => {
+    const paras = `<a:p>${MATH}</a:p><a:p><a:fld id="{1}" type="slidenum"><a:t></a:t></a:fld><a:r><a:t>Page</a:t></a:r></a:p>`;
+    const deck = deckWith(paras);
+    deck.run({ type: 'text', slide: 0, id: '3', text: '\nPages' });
+    expect(slide(deck)).toContain(`<a:p>${MATH}</a:p>`);
+    expect(slide(deck)).toContain('type="slidenum"');
+    deck.run({ type: 'format', slide: 0, id: '3', format: { bold: true } });
+    expect(slide(deck)).toContain('<m:oMath');
+  });
+
+  it('formats a whole field when a part of it is chosen, so it stays a field', () => {
+    const deck = deckWith('<a:p><a:fld id="{1}" type="slidenum"><a:t>12</a:t></a:fld></a:p>');
+    deck.run({ type: 'format', slide: 0, id: '3', format: { bold: true }, range: [0, 1] });
+    expect(slide(deck)).toContain('type="slidenum"');
+    expect(box(deck, '3').text![0].runs).toMatchObject([{ text: '12', bold: true }]);
+  });
+
+  const odpWith = (body: string) => open(odp((p) => { p['content.xml'] = b(t(p['content.xml']).replace('<text:p>Hello <text:span text:style-name="T1">World</text:span></text:p>', body)); }));
+  const content = (deck: Deck) => t(readZip(save(deck))['content.xml']);
+
+  it('keeps bookmarks and comments of an odp, touched line or not', () => {
+    const one = '<text:p><!-- k -->One<text:bookmark text:name="here"/></text:p>';
+    const two = '<text:p>Two <office:annotation><text:p>note</text:p></office:annotation><text:span text:style-name="T1"><text:soft-page-break/> end</text:span></text:p>';
+    const deck = odpWith(one + two);
+    const id = deck.slide(0).items[0].id;
+    deck.run({ type: 'text', slide: 0, id, text: 'One\nTwo  the end' });
+    expect(content(deck)).toContain(one);
+    expect(content(deck)).toContain('<office:annotation><text:p>note</text:p></office:annotation>');
+    expect(content(deck)).toContain('<text:soft-page-break/>');
+    expect(plainText(box(deck, id).text)).toBe('One\nTwo  the end');
+    deck.run({ type: 'format', slide: 0, id, format: { italic: true }, range: [4, 7] });
+    expect(content(deck)).toContain(one);
+    expect(content(deck)).toContain('<office:annotation>');
+    expect(plainText(box(deck, id).text)).toBe('One\nTwo  the end');
+  });
+
+  it('keeps the lines under an odp list line that was taken out, and their order', () => {
+    const list = '<text:list><text:list-item><text:p>Parent</text:p><text:list><text:list-item><text:p>Child</text:p></text:list-item></text:list></text:list-item></text:list>';
+    const gone = odpWith('<text:p>Top</text:p>' + list);
+    const id = gone.slide(0).items[0].id;
+    gone.run({ type: 'text', slide: 0, id, text: 'Top\nChild' });
+    expect(plainText(box(gone, id).text)).toBe('Top\nChild');
+    const grown = odpWith(list);
+    grown.run({ type: 'text', slide: 0, id, text: 'Parent\nNew\nChild' });
+    expect(plainText(box(grown, id).text)).toBe('Parent\nNew\nChild');
+  });
+});
+
+describe('the stage by keyboard', () => {
+  const start = (readOnly = false) => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const deck = open(pptx());
+    const stage = mount(host, deck, { readOnly });
+    const root = host.firstElementChild as HTMLElement;
+    const press = (key: string, more: KeyboardEventInit = {}) => { const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }); (document.activeElement && root.contains(document.activeElement) ? document.activeElement : root).dispatchEvent(e); return e.defaultPrevented; };
+    root.focus();
+    return { host, deck, stage, root, press, end: () => { stage.destroy(); host.remove(); } };
+  };
+
+  it('picks a box, goes from box to box and leaves again without trapping the focus', () => {
+    const k = start();
+    expect(k.press('Tab')).toBe(false);
+    expect(k.press('Enter')).toBe(true);
+    expect(k.stage.selected).toBe('2');
+    expect(k.root.querySelector('[aria-live]')!.textContent).toContain('Box 2');
+    expect(k.press('Tab')).toBe(true);
+    expect(k.stage.selected).toBe('3');
+    expect(k.press('Tab', { shiftKey: true })).toBe(true);
+    expect(k.stage.selected).toBe('2');
+    expect(k.press('Tab', { shiftKey: true })).toBe(false);
+    expect(k.stage.selected).toBeUndefined();
+    k.press(' ');
+    for (let i = 0; i < 4; i++) k.press('Tab');
+    expect(k.stage.selected).toBe('6');
+    expect(k.press('Tab')).toBe(false);
+    expect(k.stage.selected).toBeUndefined();
+    k.end();
+  });
+
+  it('moves, sizes, edits and deletes the box', () => {
+    const k = start();
+    k.press('Enter');
+    k.press('ArrowRight');
+    k.press('ArrowDown', { shiftKey: true });
+    k.press('ArrowRight', { altKey: true });
+    k.press('ArrowUp', { altKey: true, shiftKey: true });
+    expect(where(box(k.deck, '2'))).toEqual([41, 30, 641, 70]);
+    k.press('Enter');
+    const area = k.host.querySelector('textarea')!;
+    expect(document.activeElement).toBe(area);
+    area.value = 'By keys';
+    k.press('Enter', { ctrlKey: true });
+    expect(plainText(box(k.deck, '2').text)).toBe('By keys');
+    k.press('Delete');
+    expect(k.deck.slide(0).items).toHaveLength(4);
+    k.end();
+  });
+
+  it('walks the cells of a table and types into one', () => {
+    const k = start();
+    k.stage.select('6');
+    k.press('Enter');
+    expect(k.root.querySelector('[data-at="0,0"]')).not.toBeNull();
+    k.press('ArrowRight');
+    expect(k.root.querySelector('[data-at="0,1"]')).not.toBeNull();
+    k.press('F2');
+    const area = k.host.querySelector('textarea')!;
+    area.value = 'B1';
+    k.press('Enter', { ctrlKey: true });
+    expect(plainText(box(k.deck, '6').cells![0][1].text)).toBe('B1');
+    k.press('Escape');
+    expect([k.stage.selected, k.root.querySelector('[data-at]')]).toEqual(['6', null]);
+    expect(where(box(k.deck, '6'))).toEqual([10, 10, 200, 40]);
+    k.end();
+  });
+
+  it('lets a read-only deck be looked through and not changed', () => {
+    const k = start(true);
+    k.press('Enter');
+    expect(k.stage.selected).toBe('2');
+    for (const key of ['ArrowRight', 'Delete', 'F2']) k.press(key);
+    expect([k.deck.canUndo, k.host.querySelector('textarea')]).toEqual([false, null]);
+    k.end();
+  });
+});
+
+describe('error messages in Cantonese', () => {
+  const said = (work: () => unknown) => { try { work(); } catch (e) { return (e as Error).message; } return ''; };
+  const han = /[\u4e00-\u9fff]/;
+  afterEach(() => settings.set({ language: 'en' }));
+
+  it('are given in the chosen language, from opening, changing and saving', () => {
+    const deck = open(pptx()), other = open(odp());
+    settings.set({ language: 'yue' });
+    const messages = [
+      said(() => open(new Uint8Array([1, 2, 3]))),
+      said(() => open(new Uint8Array([0xd0, 0xcf]))),
+      said(() => open(pptx((p) => { p['../evil.xml'] = b('<a/>'); }))),
+      said(() => open(pptx((p) => { p['ppt/presentation.xml'] = b('<!DOCTYPE p><p/>'); }))),
+      said(() => open(pptx((p) => { delete p['[Content_Types].xml']; }))),
+      said(() => open(odp((p) => { p.mimetype = b('application/vnd.oasis.opendocument.text'); }))),
+      said(() => deck.run({ type: 'move', slide: 0, id: 'no', x: 0, y: 0 })),
+      said(() => deck.run({ type: 'move', slide: 9, id: '2', x: 0, y: 0 })),
+      said(() => deck.run({ type: 'addPicture', slide: 0, box: { x: 0, y: 0, w: 1, h: 1 }, bytes: b('<svg/>') })),
+      said(() => other.run({ type: 'addSlide', at: 0, layout: 'none' })),
+      said(() => parseXml('<r>&nope;</r>')),
+    ];
+    for (const m of messages) expect(m).toMatch(han);
+    settings.set({ language: 'both' });
+    expect(said(() => open(new Uint8Array([1, 2, 3])))).toMatch(/damaged.* · .*[\u4e00-\u9fff]/);
+  });
+
+  it('are never written as plain English in the engine', () => {
+    const sources = import.meta.glob('../src/docs/slides/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    expect(Object.keys(sources).length).toBeGreaterThan(8);
+    for (const [name, source] of Object.entries(sources)) expect(source.match(/new Error\(\s*['"`].*/g), name).toBeNull();
   });
 });

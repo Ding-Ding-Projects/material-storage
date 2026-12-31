@@ -2,9 +2,18 @@
 // taken back. A part that nobody edits is the same array of bytes from opening to saving.
 import { unzipSync, zipSync, Zippable } from 'fflate';
 import { readZip } from '../../tools/convert/archive';
+import { fail } from './model';
 import { Doc, parseXml, writeXml, MAX_XML } from './xml';
 
 export const LIMITS = { file: 300_000_000, unpacked: 500_000_000, parts: 20_000, slides: 2_000, items: 5_000, picture: 50_000_000, undo: 200 };
+
+/** The unpacker's reasons, said in the chosen language. */
+function unpacking({ message }: Error): Error {
+  if (/unsafe name/.test(message)) return fail('This file holds a part with an unsafe name.', '呢個檔案有部分用咗唔安全嘅名。');
+  if (/password/.test(message)) return fail('This file is locked with a password, so it cannot be read.', '呢個檔案用密碼鎖住咗，讀唔到。');
+  if (/500 MB/.test(message)) return fail('Unpacked, this file is over the 500 MB limit.', '解壓之後，呢個檔案超過 500 MB 上限。');
+  return fail('This file is damaged, or it is not a presentation.', '呢個檔案壞咗，或者唔係簡報。');
+}
 
 type Change = Map<string, { before?: Uint8Array; after?: Uint8Array }>;
 
@@ -16,15 +25,17 @@ export class Package {
   private undone: Change[] = [];
 
   constructor(bytes: Uint8Array) {
-    if (bytes.length > LIMITS.file) throw new Error('This file is too large to open.');
-    if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error('This file is locked with a password, or it is the old .ppt kind. Neither can be read.');
+    if (bytes.length > LIMITS.file) throw fail('This file is too large to open.', '呢個檔案太大，打唔開。');
+    if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw fail('This file is locked with a password, or it is the old .ppt kind. Neither can be read.', '呢個檔案用密碼鎖住咗，或者係舊式 .ppt。兩樣都讀唔到。');
     let count = 0, total = 0;
     // Only the list of files is read here, so an oversized file is refused before it is unpacked.
     // The unpacker itself refuses a size that packing could never have reached.
-    try { unzipSync(bytes, { filter: (f) => { count++; total += f.originalSize; return false; } }); } catch { throw new Error('This file is damaged, or it is not a presentation.'); }
-    if (count > LIMITS.parts) throw new Error('This file holds too many parts to open.');
-    if (total > LIMITS.unpacked) throw new Error('Unpacked, this file is over the 500 MB limit.');
-    for (const [name, data] of Object.entries(readZip(bytes))) this.parts.set(name, data);
+    try { unzipSync(bytes, { filter: (f) => { count++; total += f.originalSize; return false; } }); } catch { throw fail('This file is damaged, or it is not a presentation.', '呢個檔案壞咗，或者唔係簡報。'); }
+    if (count > LIMITS.parts) throw fail('This file holds too many parts to open.', '呢個檔案入面嘅部分太多，打唔開。');
+    if (total > LIMITS.unpacked) throw fail('Unpacked, this file is over the 500 MB limit.', '解壓之後，呢個檔案超過 500 MB 上限。');
+    let entries: ReturnType<typeof readZip>;
+    try { entries = readZip(bytes); } catch (e) { throw unpacking(e as Error); }
+    for (const [name, data] of Object.entries(entries)) this.parts.set(name, data);
   }
 
   has(name: string): boolean { return this.parts.has(name); }
@@ -37,7 +48,7 @@ export class Package {
     if (known) return known;
     const b = this.parts.get(name);
     if (!b) return undefined;
-    if (b.length > MAX_XML) throw new Error('A part of this file is too large to read.');
+    if (b.length > MAX_XML) throw fail('A part of this file is too large to read.', '呢個檔案有部分太大，讀唔到。');
     const wide = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : '';
     // The byte order mark stays in the text, so it is written back as it was.
     const doc = parseXml(new TextDecoder(wide || 'utf-8', { ignoreBOM: !wide }).decode(b));
@@ -46,13 +57,13 @@ export class Package {
   }
 
   private note(name: string): void {
-    if (!this.open) throw new Error('A part was changed outside a command.');
+    if (!this.open) throw fail('A part was changed outside a command.', '有部分喺指令以外被改咗。');
     if (!this.open.touched.has(name)) this.open.touched.set(name, this.parts.get(name));
   }
   /** A part to change. It is written again when the command ends. */
   edit(name: string): Doc {
     const doc = this.xml(name);
-    if (!doc) throw new Error(`The file has no part called ${name}.`);
+    if (!doc) throw fail(`The file has no part called ${name}.`, `檔案入面冇叫 ${name} 嘅部分。`);
     this.note(name);
     this.open!.edited.add(name);
     return doc;
