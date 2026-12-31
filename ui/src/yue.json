@@ -2452,5 +2452,13 @@
   "Vault format, version 1": "保險庫格式，第 1 版",
   "Writing an extension": "寫一個擴充功能",
   "Questions and answers": "問同答",
-  "A part did not arrive.": "有一份未到。"
+  "A part did not arrive.": "有一份未到。",
+  "Google sign-in: the plan": "Google 登入：計劃",
+  "The shared account host (Firebase)": "共用戶口主機（Firebase）",
+  "That is too many files for one link.": "一條連結放唔到咁多檔案。",
+  "There is nothing to share in there.": "入面冇嘢可以分享。",
+  "This works in the Windows and Linux app.": "Windows 同 Linux 版先做到。",
+  "A link at a storage place holds up to {} MB. Share it straight from this computer instead.": "放喺儲存地方嘅連結最多放到 {} MB。改為直接由呢部電腦分享啦。",
+  "Locked.": "鎖咗。",
+  "This runs on {}. Stop it there.": "呢個喺 {} 度行緊，去嗰度停佢。"
 }
