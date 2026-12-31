@@ -66,7 +66,7 @@ struct Box { std::string name; fs::path home; TheDisk* disk = nullptr; std::uniq
 #endif
     return str(view(readFile(root() / pathOf(p)))); }
   bool has(const std::string& p) { return disk->look(p).has_value(); } bool online(const std::string& p) { auto e = disk->look(p); return e && e->online; } };
-static void until(const char* what, const std::function<bool()>& f, int secs = 15) { for (int i = 0; i < secs * 50; i++) { try { if (f()) return; } catch (const std::exception&) {} std::this_thread::sleep_for(std::chrono::milliseconds(20)); } fail(std::string("never came: ") + what); }
+static void until(const char* what, const std::function<bool()>& f, int secs = 15) { for (int i = 0; i < secs * 50; i++) { try { if (f()) { std::cout << "good: " << what << std::endl; return; } } catch (const std::exception&) {} std::this_thread::sleep_for(std::chrono::milliseconds(20)); } fail(std::string("never came: ") + what); }
 
 int main() {
   startCrypto(); auto base = fs::canonical(fs::temp_directory_path()) / ("drive-" + hex(view(random(5)))); fs::create_directories(base); json config{{"cost", {{"ops", 2}, {"mem", 64 << 20}}}}; const char* h = std::getenv("HOST"); json host = h ? json{{"kind", "own"}, {"base", h}} : json{{"kind", "device"}}; bool fb = std::getenv("FIREBASE");
