@@ -14,7 +14,7 @@ export const EMOJI_NAMES: Record<string, string> = {
 export interface CleanText { html: string; removed: number }
 
 /** Sanitised HTML of a Markdown text. `base` turns relative links into real ones. */
-export function cleanMarkdown(src: string, o: { base?: string; pictures?: string; link?: (href: string) => string | null } = {}): CleanText {
+export function cleanMarkdown(src: string, o: { base?: string; pictures?: string; picture?: (src: string) => string | null; link?: (href: string) => string | null } = {}): CleanText {
   const raw = marked.parse(src, { async: false, gfm: true }) as string;
   const clean = DOMPurify.sanitize(raw, { FORBID_TAGS: ['style', 'iframe', 'form', 'input', 'button', 'select', 'textarea'], FORBID_ATTR: ['style', 'class'] });
   // Attributes DOMPurify drops on harmless input are not worth a warning, so only elements count.
@@ -44,14 +44,15 @@ export function cleanMarkdown(src: string, o: { base?: string; pictures?: string
   }
   for (const i of box.content.querySelectorAll('img[src]')) {
     const src = i.getAttribute('src')!;
-    if (o.pictures && !/^[a-z][a-z0-9+.-]*:/i.test(src)) { try { i.setAttribute('src', new URL(src, o.pictures).toString()); } catch { i.removeAttribute('src'); } }
+    const own = o.picture?.(src); if (own) i.setAttribute('src', own);
+    else if (o.pictures && !/^[a-z][a-z0-9+.-]*:/i.test(src)) { try { i.setAttribute('src', new URL(src, o.pictures).toString()); } catch { i.removeAttribute('src'); } }
     i.setAttribute('loading', 'lazy');
     i.setAttribute('referrerpolicy', 'no-referrer');
   }
   return { html: box.innerHTML, removed };
 }
 
-export function rendered(src: string, o: { label: string; base?: string; pictures?: string; link?: (href: string) => string | null }): TemplateResult {
+export function rendered(src: string, o: { label: string; base?: string; pictures?: string; picture?: (src: string) => string | null; link?: (href: string) => string | null }): TemplateResult {
   if (!src.trim()) return html`<p class="muted">${t('rendered.empty')}</p>`;
   const c = cleanMarkdown(src, o);
   return html`<article class="markdown" role="region" aria-label=${o.label}>${unsafeHTML(c.html)}</article>${c.removed ? html`<p class="help" role="note">${t('rendered.removed')}</p>` : ''}`;

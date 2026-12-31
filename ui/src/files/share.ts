@@ -34,7 +34,7 @@ export function linkCard(link: string, name: string): TemplateResult {
 export function askShare(l: Item[]): void {
   let ways: Ways | null = null, way = '', where = '', hours = '6', link = '', busy = false, wrong = '', adding = '', agree = false, total = l.reduce((n, x) => n + (x.kind === 'file' ? x.size : 0), 0); const title = tp('Share', '分享'), ids = l.map((x) => x.id), name = l.length === 1 ? l[0].name : tp(`${l.length} things`, `${l.length} 樣嘢`);
   const load = async (m: Modal) => {
-    try { ways = await call<Ways>('shareWays'); const s = await Promise.all(l.filter((x) => x.kind === 'folder').map((x) => call<any>('item', { id: x.id }))); total += s.reduce((n, x) => n + (x?.inside?.bytes ?? x?.inside?.size ?? x?.inside ?? 0), 0); agree = !!ways.live?.agreed;
+    try { ways = await call<Ways>('shareWays'); const s = await Promise.all(l.filter((x) => x.kind === 'folder').map((x) => call<any>('item', { id: x.id }))); total = l.reduce((n, x) => n + (x.kind === 'file' ? x.size : 0), 0) + s.reduce((n, x) => n + (x?.inside?.bytes ?? x?.inside?.size ?? x?.inside ?? 0), 0); agree = !!ways.live?.agreed;
       const v = ways.live; way = ways.most && total <= Math.min(ways.most, BIG) ? 'place' : v ? 'live' : ways.most ? 'place' : ''; where = v ? (v.last.run === 'ssh' ? v.last.where! : v.last.run === 'docker' && v.docker.version ? 'docker' : 'app') : ''; } catch (e) { wrong = zh((e as Error).message) ?? ''; } m.redraw();
   };
   const make = async (m: Modal) => {
@@ -42,6 +42,7 @@ export function askShare(l: Item[]): void {
     try { if (way === 'place') link = (await call<any>('share', { ids })).link; else { if (!ways!.live!.agreed) { await call('liveHost', { agree: true }); ways!.live!.agreed = true; } link = (await call<any>('shareLive', { ids, hours: Number(hours), run: ['app', 'docker'].includes(where) ? where : 'ssh', where: ['app', 'docker'].includes(where) ? undefined : where })).link; } sound('success'); again(); }
     catch (e) { wrong = zh((e as Error).message) ?? ''; } busy = false; m.redraw();
   };
+  const place = async (e: Event, m: Modal) => { const at = e.currentTarget as Element; (await import('./places-page')).connectHere(at, () => void load(m)); };
   const add = async (m: Modal) => { busy = true; wrong = ''; m.redraw(); try { await call('liveHost', { add: adding.trim() }); ways!.live!.hosts.push(adding.trim()); where = adding.trim(); adding = ''; } catch (e) { wrong = zh((e as Error).message) ?? ''; } busy = false; m.redraw(); };
   const pick = (id: string, ic: string, t: string, text: string, off: string, m: Modal) => html`<button class="f-way" role="radio" aria-checked=${String(way === id)} ?disabled=${!!off} @click=${() => { way = id; m.redraw(); }}>${plain() ? (way === id ? '(x) ' : '( ) ') : icon(ic)}<span><strong>${t}</strong><small>${off || text}</small></span></button>`;
   const m = openModal((mm) => {
@@ -57,7 +58,8 @@ export function askShare(l: Item[]): void {
         : where === 'app' ? html`<p class="muted">${tp('It ends when you close or lock this app. In Docker it goes on without the app.', '閂咗或者鎖咗程式就會完。用 Docker 就唔使開住程式。')}</p>` : html`<p class="muted">${tp('A small container of its own gets the locked files, never the key. All shares together use at most a quarter of that computer. It is gone when the time is over. Files over 64 MB that already lie at GitHub or Docker Hub are passed on from there without a second copy, and they stay there afterwards.', '會有個獨立嘅細容器收住鎖好嘅檔案，鎖匙永遠唔會去。所有分享加埋最多用嗰部電腦四分一，時間到就會消失。超過 64 MB 而又已經放咗喺 GitHub 或者 Docker Hub 嘅檔案，會直接由嗰度轉交，唔使抄多份，完咗之後都仲會留喺嗰度。')}</p>`}
         ${v.agreed ? nothing : html`<label class="f-agree"><input type="checkbox" .checked=${agree} @change=${(e: Event) => { agree = (e.target as HTMLInputElement).checked; mm.redraw(); }}><span>${tp('The address comes from Cloudflare’s free tunnel, and ', '個網址嚟自 Cloudflare 嘅免費隧道，')}<a href=${TERMS} target="_blank" rel="noopener">${tp('Cloudflare’s terms', 'Cloudflare 嘅條款')}</a>${tp(' apply to it. I agree to them.', '適用，我同意。')}</span></label>`}` : nothing}
       <p class="muted">${tp('What you share gets a lock of its own. Everyone with the link can open it until you stop. A copy that someone already took stays with them.', '分享嘅嘢會有把獨立嘅鎖。有連結嘅人都開到，直到你停止。人哋已經攞咗嘅副本就收唔返。')}</p>${wrong ? html`<p class="f-wrong" role="alert">${wrong}</p>` : nothing}
-      <div class="actions row">${btn(tp('Cancel', '取消'), () => mm.close(), { kind: 'text' })}${ways && !ways.most && !v ? btn(tp('Connect a storage place first', '先接駁個儲存地方'), () => { mm.close(); location.hash = '#/places'; }, { icon: 'add_link' }) : btn(busy ? tp('Making it', '整緊') : tp('Make the link', '整條連結'), () => void make(mm), { important: true, icon: 'link', disabled: busy || !can })}</div>`}`;
+      ${ways && !ways.most && v ? html`<div class="row">${btn(tp('Connect a storage place', '接駁個儲存地方'), (e) => void place(e, mm), { kind: 'text', icon: 'add_link' })}</div>` : nothing}
+      <div class="actions row">${btn(tp('Cancel', '取消'), () => mm.close(), { kind: 'text' })}${ways && !ways.most && !v ? btn(tp('Connect a storage place', '接駁個儲存地方'), (e) => void place(e, mm), { icon: 'add_link' }) : btn(busy ? tp('Making it', '整緊') : tp('Make the link', '整條連結'), () => void make(mm), { important: true, icon: 'link', disabled: busy || !can })}</div>`}`;
   }, { label: title, className: 'sheet f-mid' }); void load(m);
 }
 

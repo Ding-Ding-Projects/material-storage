@@ -172,7 +172,7 @@ describe('changelog', () => {
 
 describe('help and questions', () => {
   it('bundles every article under docs and resolves links between them', () => {
-    const count = (dir: string): number => readdirSync(dir, { withFileTypes: true }).reduce((n, d) => n + (d.isDirectory() ? count(`${dir}/${d.name}`) : d.name.endsWith('.md') ? 1 : 0), 0);
+    const count = (dir: string): number => readdirSync(dir, { withFileTypes: true }).reduce((n, d) => n + (d.isDirectory() ? count(`${dir}/${d.name}`) : d.name.endsWith('.md') && !d.name.endsWith('.yue.md') ? 1 : 0), 0);
     expect(ARTICLES.length).toBe(count(repo('docs')));
     for (const a of ARTICLES) { expect(a.title, a.path).not.toBe(a.id); expect(a.body.startsWith('---'), a.path).toBe(false); }
     const from = ARTICLES.find((a) => a.path === 'docs/PLAN.md')!;

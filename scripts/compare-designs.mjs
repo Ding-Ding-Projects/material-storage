@@ -24,6 +24,8 @@ async function connect(at, tries = 160) {
   const send = (method, params = {}) => new Promise((r, no) => { const id = ++n; waiting.set(id, r); setTimeout(() => no(new Error(`no answer to ${method} ${String(params.expression ?? '').slice(0, 90)}`)), 20_000).unref(); ws.send(JSON.stringify({ id, method, params })); });
   return { send, js: async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? expression); return r.result.result.value; } };
 }
+// With PICTURES=1 the pictures of the articles are taken on the way.
+const PICTURES = { SignIn: 'sign-in', Main: 'folder', Export: 'export', ShareWays: 'share', Downloads: 'downloads', DownloadStart: 'download-start', Vpn: 'vpn', Models: 'models', ModelsChat: 'models-chat' };
 const bad = []; let done = 0;
 try {
   const { send, js } = await connect('app://ui'); await wait(1500);
@@ -51,6 +53,7 @@ try {
       for (const s of b.steps ?? []) { const [, what, text] = /^(\w+):(.*)$/s.exec(fill(s)); await steps[what](text); }
       if (b.stage === 'sheet') made = true; const text = await page.js(SHOWN); if (dump) console.log(`\n${k} ${Math.round(performance.now() / 1000)}s: ${text.slice(0, Number(dump) || 1500)}`);
       const lost = missing(k, text); if (lost.length) bad.push(`${k}: the screen does not show ${lost.map((x) => `"${x}"`).join(', ')}`); done++;
+      if (process.env.PICTURES && PICTURES[k]) writeFileSync(join(root, 'docs', 'pictures', `${PICTURES[k]}.webp`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'webp', quality: 82 })).result.data, 'base64'));
       if (out) { writeFileSync(join(out, `${k}.txt`), text); writeFileSync(join(out, `${k}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); copyFileSync(join(root, 'design', 'boards', `${k}.dc.html`), join(out, `${k}.dc.html`)); }
       if (b.window) await page.js(`document.querySelector('.x').click(); 1`).catch(() => {}); else { for (let i = 0; i < 3; i++) await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.querySelector('.sheet-close')?.click(); 1`); await wait(300); }
     } catch (e) { bad.push(`${k}: ${e.message}`); if (out) writeFileSync(join(out, `${k}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); }
