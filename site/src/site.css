@@ -98,7 +98,7 @@
 
 /* Page options and the menu on a right click */
 .h-menu{background:var(--low);color:var(--on);border-radius:28px;box-shadow:var(--pop);padding:10px;box-sizing:border-box;font-size:16px;animation:h-open .38s var(--spring)}
-.h-sheet{position:absolute;z-index:40;top:calc(100% + 4px);inset-inline-end:32px;width:392px;max-width:calc(100vw - 32px);padding:20px;transform-origin:100% 0;display:flex;flex-direction:column;gap:20px;max-height:calc(100dvh - 100px);overflow:auto;box-sizing:border-box}
+.h-sheet{border:0;position:absolute;z-index:40;top:calc(100% + 4px);inset-inline-end:32px;width:392px;max-width:calc(100vw - 32px);padding:20px;transform-origin:100% 0;display:flex;flex-direction:column;gap:20px;max-height:calc(100dvh - 100px);overflow:auto;box-sizing:border-box}
 .h-sheet.has-pop{overflow:visible}
 .h-sheet h2{font-size:22px;font-weight:620;margin:0;font-variation-settings:'wdth' 112,'ROND' 100;flex:1}.h-sheet-h{display:flex;align-items:center;margin:-6px -8px -6px 4px}
 .h-sheet .h-seg{display:flex}.h-sheet .h-seg button{flex:1;padding:0 10px}
