@@ -14,9 +14,16 @@ function Do_($what) {
     'sweep' { Sweep }
     'old menu' { $r = & $ps -NoProfile -Command "try { Add-AppxPackage -Stage -Path '$((Resolve-Path build\menu-x64-old.msix).Path)' -AllowUnsigned -ErrorAction Stop; 'ok' } catch { `$_.Exception.Message }"; if ($r -ne 'ok') { return "$r" } }
     'let it in' { $exe = "C:\Users\$Who\AppData\Local\Programs\Material Storage Drive\Material Storage Drive.exe"; $p = Start-Process $exe '--menu-for-this-computer' -PassThru -Wait; if ($p.ExitCode) { return "it ended with $($p.ExitCode)" }; $left = Get-ChildItem $env:ProgramFiles -Filter 'Material Storage*'; if ($left) { return "it left $left" } }
+    { $_ -in 'vpn stop', 'vpn start' } { $w = $what.Substring(4); $vpn.StandardInput.WriteLine($w); do { $l = $vpn.StandardOutput.ReadLine() } until ($null -eq $l -or $l -eq "did $w"); if ($null -eq $l) { return 'the made-up server is gone' } }
     'nothing left' { "left on this computer: $(All)" | Out-Host }
     default { return "I do not know $what" }
   }; 'ok'
+}
+# A made-up VPN server, and behind it a host that takes files. Only this script can take the server away.
+if ($Story -eq 'vpn') {
+  $env:STORAGE_DIR = "$at\host"; $env:PORT = '8791'; $env:OPEN_ACCOUNTS = '1'; $env:ADDRESS = '127.0.0.1'; New-Item -ItemType Directory $env:STORAGE_DIR -Force | Out-Null; $behind = Start-Process node 'host/src/main.js' -NoNewWindow -PassThru -RedirectStandardOutput "$at\host.txt"
+  $i = [Diagnostics.ProcessStartInfo]::new($env:VPN_SERVER, '-test.run Serve -test.timeout 0'); $i.UseShellExecute = $false; $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.Environment['FORWARD'] = '127.0.0.1:8791'; $i.Environment['FILE'] = "$at\made-up.conf"; $vpn = [Diagnostics.Process]::Start($i); do { $l = $vpn.StandardOutput.ReadLine() } until ($null -eq $l -or $l -eq 'ready'); if ($null -eq $l) { throw 'the made-up server did not start' }; icacls "$at\made-up.conf" /grant 'Users:R' | Out-Null
+  $r = [Security.Cryptography.RSA]::Create(2048); $q = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Made up', $r, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1); $q.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true, $false, 0, $true)); $q.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddDays(9)).ExportCertificatePem() | Set-Content "$at\ca.crt"
 }
 Sweep; "== $Who, administrator: $Administrator. The menu before: $(All)"
 @"
@@ -26,4 +33,5 @@ Set-Location $at; .\node.exe app.mjs setup.exe portable.exe pictures; exit `$LAS
 $p = Start-Process $ps "-NoProfile -ExecutionPolicy Bypass -Command `"& $at\go.ps1 *> $at\log.txt; exit `$LASTEXITCODE`"" -Credential (New-Object PSCredential $Who, $s) -WorkingDirectory $at -LoadUserProfile -PassThru; $null = $p.Handle
 $end = (Get-Date).AddMinutes(10); while (-not $p.HasExited -and (Get-Date) -lt $end) { if (Test-Path $at\want) { Start-Sleep -Milliseconds 100; $w = Get-Content $at\want; Remove-Item $at\want; $r = Do_ $w | Select-Object -Last 1; Set-Content $at\did $r }; Start-Sleep -Milliseconds 200 }
 Do_ 'rules ask' | Out-Null; Get-Content $at\log.txt -Encoding Unicode; "The menu after: $(All)"
+if ($vpn) { $vpn.Kill(); $behind.Kill(); Get-Content "$at\host.txt" }
 New-Item -ItemType Directory pictures -Force | Out-Null; Get-ChildItem $at\pictures\*.png | ForEach-Object { Copy-Item $_ "pictures\$Who-$($_.Name)" }; if (-not (Select-String -Quiet -SimpleMatch 'app: good' $at\log.txt)) { exit 1 }

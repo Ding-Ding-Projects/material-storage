@@ -52,7 +52,7 @@ struct Box { std::string name; fs::path home; TheDisk* disk = nullptr; std::uniq
 #ifndef _WIN32
   std::shared_ptr<RealDisk::Kept> kept = std::make_shared<RealDisk::Kept>();
 #endif
-  void start() { Machine m; m.dir = home / "app"; m.name = name; m.config = config; m.facts = [this] { return facts; }; m.seal = [](View v) { return Bytes(v.rbegin(), v.rend()); }; m.open = m.seal; m.known = [this](const std::string& n) { return n == "home" ? home : home / n; }; m.shell = [](auto&, auto&) { return json(); }; m.notice = [this](auto& k, auto&) { notices.push_back(k); };
+  void start() { Machine m; m.dir = home / "app"; m.name = name; m.config = config; m.facts = [this] { return facts; }; m.seal = [](View v) { return Bytes(v.rbegin(), v.rend()); }; m.open = m.seal; m.known = [this](const std::string& n) { return n == "home" ? home : home / n; }; m.shell = [](auto&, auto&) { return json(); }; m.notice = [this](auto& k, auto&) { notices.push_back(k); }; if (auto v = std::getenv("VPN_PROGRAMS")) m.vpn = [v = fs::path(v)](const std::string& k) { auto p = v / (k == "openvpn" ? "material-storage-vpn" : "material-storage-wireguard"); if (fs::exists(p.string() + ".exe")) p += ".exe"; return p; };
 #ifdef _WIN32
     m.disk = [this](const fs::path& r) { auto x = std::make_unique<WinDisk>(r, hex(view(sha256(view(textOf(home))))).substr(0, 16), [this](auto& i, auto& v, uint64_t a, uint64_t n, const Stop* st) { return d->content(i, v, a, n, st); }, [this](auto& l) { if (d) d->touched(l); }); disk = x.get(); return x; }; m.leave = [this](const fs::path& r) { WinDisk::leave(r, hex(view(sha256(view(textOf(home))))).substr(0, 16)); };
 #else
@@ -84,11 +84,22 @@ static void smallDisk(const fs::path& base, const fs::path& there, const json& c
   b.d.reset(); std::error_code e; fs::remove_all(base, e); std::cout << "small disk: good" << std::endl; std::_Exit(0);
 }
 
+/// TALK is a folder: one drive that takes a JSON request a line, for vpn.test.mjs. Those that begin with @ are about its folder.
+static void talkWith(const fs::path& home, json config) {
+  Box a; a.name = "Desk"; a.home = home; a.config = config; if (auto c = std::getenv("CONFIG")) a.config.update(json::parse(c)); a.start(); std::string line; static std::mutex one;
+  auto run = [&](const std::string& op, const json& o) -> json {
+    if (op == "@write") { a.write(o.at("path"), str(view(readFile(pathOf(o.at("file").get<std::string>()))))); return nullptr; } if (op == "@read") return hex(view(sha256(view(a.read(o.at("path"))))));
+    if (op == "@look") { auto e = a.disk->look(o.at("path")); return e ? json{{"online", e->online}, {"inSync", e->inSync}, {"size", e->size}} : json(); } if (op == "@again") { a.start(); return nullptr; } return a.d->call(op, o);
+  };
+  while (std::getline(std::cin, line)) { json q = json::parse(line); std::thread([q, &run] { json r; try { r = {{"n", q["n"]}, {"ok", run(q.at("op"), q.value("o", json::object()))}}; } catch (const std::exception& e) { auto f = dynamic_cast<const Fault*>(&e); r = {{"n", q["n"]}, {"error", e.what()}, {"code", f ? f->code : ""}}; } std::lock_guard l(one); std::cout << r.dump(-1, ' ', false, json::error_handler_t::replace) << std::endl; }).detach(); }
+  a.d.reset(); std::_Exit(0);
+}
+
 int main() {
   std::set_terminate([] { try { std::rethrow_exception(std::current_exception()); } catch (const std::exception& e) { std::cout << "FAILED " << e.what() << std::endl; } catch (...) {} std::_Exit(3); });
   startCrypto(); auto base = fs::canonical(fs::temp_directory_path()) / ("drive-" + hex(view(random(5)))); fs::create_directories(base); json config{{"cost", {{"ops", 2}, {"mem", 64 << 20}}}}; const char* h = std::getenv("HOST"); json host = h ? json{{"kind", "own"}, {"base", h}} : json{{"kind", "device"}}; bool fb = std::getenv("FIREBASE");
   if (fb) { h = "firebase"; host = {{"kind", "firebase"}}; config["firebase"] = {{"apiKey", "demo"}, {"projectId", "demo-material-storage"}, {"auth", "http://127.0.0.1:9099"}, {"firestore", "http://127.0.0.1:8080"}}; }
-  if (auto s = std::getenv("SMALL")) smallDisk(base, s, config, host);
+  if (auto s = std::getenv("TALK")) talkWith(s, config); if (auto s = std::getenv("SMALL")) smallDisk(base, s, config, host);
   std::string pw = "three small boats at noon";
   Box a; a.name = "Desk"; a.home = base / "a"; a.config = config; Box b; more = [&] { for (auto* x : {&a, &b}) if (x->d) { json n = x->d->now(); for (auto k : {"safety", "device", "settings"}) n.erase(k); std::cout << x->name << ": " << n.dump().substr(0, 3000) << std::endl; std::function<void(const std::string&)> go = [&](const std::string& p) { for (auto& e : x->disk->list(p)) { auto q = p.empty() ? e.name : p + "/" + e.name; std::cout << "  " << q << (e.folder ? "/" : " " + std::to_string(e.size)) << (e.ours ? " ours" : "") << (e.inSync ? " in step" : "") << (e.online ? " online" : "") << (e.skip ? " skipped" : "") << std::endl; if (e.folder) go(q); } }; if (x->disk) go(""); } }; b.name = "New PC"; b.home = base / "b"; b.config = config; a.start();
   auto sheet = a.d->call("create", {{"email", "sam@example.com"}, {"password", pw}, {"host", host}, {"invite", std::getenv("INVITE") ? std::getenv("INVITE") : ""}})["sheet"].get<std::string>(); OK(a.d->now()["safety"]["online"] == (h != nullptr && !fb));

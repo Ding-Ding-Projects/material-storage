@@ -48,4 +48,8 @@ export const NOTES = {
   BothWords: ["Overview in both languages", "The line at the foot takes a second row when it needs one. Nothing runs off the edge."],
   ClockMenu: ["A menu on everything by the clock", "The small window has the same menu, language and accessibility as the large one."],
   ClockAsk: ["An answer by the clock", "The most urgent question can be answered without opening the large window."],
+  VpnOn: ['By the clock: through a VPN', 'Which file the transfers go through, and how much went. One press opens the page about it.'],
+  VpnWait: ['By the clock: waiting for the VPN', 'It says why nothing moves. The files stay here and go on by themselves.'],
+  VpnWrong: ['By the clock: the VPN said no', 'What is wrong, in one sentence, and the button that mends it.'],
+  VpnPage: ['Transfers through a VPN', 'The page both apps share. The files travel with the account, the choice is for this computer.'],
 };

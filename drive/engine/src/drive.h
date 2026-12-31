@@ -3,6 +3,7 @@
 #pragma once
 #include "account.h"
 #include "backup.h"
+#include "vpn.h"
 #include "work.h"
 
 namespace ms {
@@ -16,6 +17,7 @@ struct Machine {
   std::function<std::filesystem::path(const std::string& name)> known;    // home, Desktop, Documents, ...
   std::function<json(const std::string& what, const json& o)> shell;      // open a folder, pick one
   std::function<void(const std::string& kind, const json& o)> notice;
+  std::function<std::filesystem::path(const std::string& kind)> vpn;      // the small program for a kind of VPN file
 };
 class Drive {
  public:
@@ -37,12 +39,12 @@ class Drive {
   using S = std::shared_ptr<Session>;
   // drive.cpp
   void begin(Account a); void openIt(); void close(); S need() const; S have() const; void change(const std::function<json(json)>& f); void usePlaces(); PlacePtr make(const json& p); HostPtr hostOf(const json& h); void remember(); void wake(); void say(const char* name); void saveSettings(); void units(const S& s);
-  void passLoop(); void talkLoop(); void finish(); void bringLoop(); void backupLoop(); void tellLoop(); void talk(const S& s); void poke(int64_t in = 0); void post(std::function<void(const S&)> f); std::string pausedWhy(); void cleanFolder(const S& s, bool all);
+  void passLoop(); void talkLoop(); void finish(); void bringLoop(); void backupLoop(); void tellLoop(); void talk(const S& s); void poke(int64_t in = 0); void post(std::function<void(const S&)> f); std::string pausedWhy(Way w = Way::any); void useVpn(); json vpnState(); json vpnOp(const std::string& op, const json& o); void cleanFolder(const S& s, bool all);
   json put(const std::string& name, const json& v); json get(const std::string& name);
   // ops.cpp
   json op(const std::string& op, const json& o); json files(const std::string& op, const json& o, const S& s); json placesOp(const std::string& op, const json& o); json drive(const std::string& op, const json& o); json state(); json dress(const S& s, const Item& it); json path(const S& s, const std::string& id); json addPlace(json p); json safety(const S& s); json share(const S& s, const json& o); json opened(const std::string& link, Bytes* out); void putBackAll(); void letGo(S& s); json moveTo(const std::string& where);
 
-  Machine pc_; std::function<void(const std::string&, const json&)> emit_; Http http_; Work work_; Kdf* cost_ = nullptr;
+  Machine pc_; std::function<void(const std::string&, const json&)> emit_; Http http_; Vpn vpn_; bool bare_ = false;  /* a place in use that no VPN leads to */ Work work_; Kdf* cost_ = nullptr;
   mutable std::recursive_mutex m_; std::mutex writing_; std::optional<Account> me_; json meRow_, device_, settings_; bool hold_ = false; S s_; std::vector<std::pair<json, PlacePtr>> places_; std::map<std::string, json> trouble_; std::map<std::string, int64_t> copied_; std::string hostId_;
   json sync_; int64_t looked_ = 0; json questions_ = json::array(); std::map<std::string, std::string> issues_; int64_t pausedUntil_ = 0; std::string why_; json safe_; int64_t safeAt_ = 0; uint64_t safeStamp_ = 0; json bringing_; struct Soon { uint64_t size; int64_t mtime; }; std::map<std::string, Soon> soon_;  /* wanted online only, as soon as they are stored */ std::map<std::string, std::string> recent_; std::deque<json> lately_;
   std::mutex q_; std::condition_variable go_, goTalk_, goBring_, goBack_, goTell_; std::vector<std::function<void(const S&)>> tasks_; std::set<std::string> dirs_; bool tell_ = false, full_ = false, end_ = false, passing_ = false, talking_ = false, bringing2_ = false, backing_ = false; int64_t passAt_ = 0, talkAt_ = 0, bringAt_ = 0, backAt_ = 0; Stop stop_; std::vector<std::thread> t_;

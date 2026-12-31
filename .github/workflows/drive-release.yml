@@ -3,7 +3,7 @@ name: Drive release
 on:
   push:
     branches: [main]
-    paths: ['drive/**', '!drive/design/**', 'core/src/**', 'core/test/vectors.json', '.github/workflows/drive-release.yml']
+    paths: ['drive/**', '!drive/design/**', 'core/src/**', 'core/test/vectors.json', 'vpn/release.json', '.github/workflows/drive-release.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,6 +17,8 @@ jobs:
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: vpn/wireguard/go.mod, cache-dependency-path: vpn/wireguard/go.sum }
       - run: npm ci
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libsodium-dev libcurl4-openssl-dev nlohmann-json3-dev libutf8proc-dev libsqlite3-dev zlib1g-dev
       - run: cmake -S drive/engine -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && ninja -C build
@@ -26,6 +28,11 @@ jobs:
         run: for i in 0 1 2 3; do build/mirror-test $((1 + i * 1000)) 1000 30 > out$i.txt & done; wait; tail -n 3 out?.txt; ! grep -lE 'FAILED|bad' out?.txt
       - name: Two computers, one storage place, and a new disk
         run: for i in 1 2 3; do timeout 120 build/drive-test & done; wait %1 && wait %2 && wait %3
+      - name: Through a VPN file, with a made-up server that goes away and comes back
+        timeout-minutes: 6
+        run: |
+          mkdir vpn-bin; (cd vpn/wireguard && CGO_ENABLED=0 go build -o "$OLDPWD/vpn-bin/material-storage-wireguard" . && go test -c -o "$OLDPWD/vpn-server" .)
+          ENGINE_TOOL=$PWD/build/engine-tool DRIVE_TEST=$PWD/build/drive-test VPN_PROGRAMS=$PWD/vpn-bin VPN_SERVER=$PWD/vpn-server node --test --test-reporter=spec drive/engine/test/vpn.test.mjs
       - name: The same with an own host and its password, and with the shared sign-in
         run: |
           STORAGE_DIR=$(mktemp -d) PORT=8791 OPEN_ACCOUNTS=1 ADDRESS=127.0.0.1 node host/src/main.js > /dev/null & sleep 3; HOST=http://127.0.0.1:8791 timeout 120 build/drive-test
@@ -54,6 +61,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: vpn/wireguard/go.mod, cache-dependency-path: vpn/wireguard/go.sum }
       - run: mkdir vcpkg-cache -Force | Out-Null
       - uses: actions/cache/restore@v4
         id: libs
@@ -96,6 +105,12 @@ jobs:
         if: always() && hashFiles('drive/out/setup.exe') != ''
         timeout-minutes: 8
         run: drive\test\as-someone.ps1 half -Administrator -Story menu
+      - name: Transfers through a VPN file, for someone who is no administrator
+        if: always() && hashFiles('drive/out/setup.exe') != ''
+        timeout-minutes: 9
+        run: |
+          Push-Location vpn\wireguard; go test -c -o "$env:RUNNER_TEMP\made-up-vpn.exe" .; if ($LASTEXITCODE) { exit 1 }; Pop-Location
+          $env:VPN_SERVER = "$env:RUNNER_TEMP\made-up-vpn.exe"; drive\test\as-someone.ps1 nomad -Story vpn
       # Pictures of the real windows, for whoever works on them. A branch, since it is only there to be looked at.
       - name: Keep the pictures
         if: always() && hashFiles('pictures/*.png') != ''

@@ -16,7 +16,9 @@ cmake --build build --config Release --parallel; if ($LASTEXITCODE) { throw 'bui
 $pages.WaitForExit(); if ($pages.ExitCode) { throw 'pages' }
 # What this build is, and the licences of what is linked into it, travel with the screens.
 New-Item -ItemType Directory ui\dist -Force | Out-Null; node scripts/build-facts.mjs; $facts = Get-Content ui\dist\build.json -Raw -Encoding utf8 | ConvertFrom-Json; $facts.version = $Version; $facts | ConvertTo-Json -Compress | Set-Content drive\ui\dist\build.json -Encoding utf8NoBOM
-$notices = foreach ($f in @(Get-ChildItem build\vcpkg_installed\x64-windows-static\share\*\copyright) + @(Get-Item build\_deps\webview2-src\LICENSE.txt)) { "==== $($f.Directory.Name)"; Get-Content $f -Raw }; $notices | Set-Content drive\ui\dist\notices.txt -Encoding utf8NoBOM; node scripts/licences.mjs drive/ui/dist/licences.txt; if ($LASTEXITCODE) { throw 'licences' }
+# The two programs for VPN files are the ones that vpn/release.json names, each checked against its sum.
+node desktop/scripts/get-vpn.mjs win32-x64; if ($LASTEXITCODE) { throw 'vpn' }; New-Item -ItemType Directory drive\out\extra\vpn -Force | Out-Null; Copy-Item desktop\app-vpn\*.exe drive\out\extra\vpn
+$notices = foreach ($f in @(Get-ChildItem build\vcpkg_installed\x64-windows-static\share\*\copyright) + @(Get-Item build\_deps\webview2-src\LICENSE.txt)) { "==== $($f.Directory.Name)"; Get-Content $f -Raw }; $notices = @($notices) + '==== The programs for VPN files' + (Get-Content desktop\app-vpn\LICENCES.txt -Raw); $notices | Set-Content drive\ui\dist\notices.txt -Encoding utf8NoBOM; node scripts/licences.mjs drive/ui/dist/licences.txt; if ($LASTEXITCODE) { throw 'licences' }
 foreach ($kind in 'setup', 'portable') { node drive/pack.mjs 'build/Release/Material Storage Drive.exe' "drive/out/$kind.exe" $kind $Version drive/ui/dist=ui/ drive/out/extra=; if ($LASTEXITCODE) { throw 'pack' } }
 # The small installer that fetches the newest setup, and the same without a window for the test after the release.
 $net = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'; node drive/online/make.mjs build/online $Version; if ($LASTEXITCODE) { throw 'online' }

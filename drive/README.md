@@ -34,6 +34,20 @@ Real pictures, taken by GitHub Actions on Windows Server 2025. What it shares wi
 - **Taking it back** or removing the drive needs no administrator. Putting it back in the first menu after that asks again.
 - **What to keep in mind:** the drive is installed in your own folder, where anything that runs as you can change it. Say yes only when you have just pressed the button.
 
+## Through a VPN
+
+*Transfers through a VPN*, under *More* or in the drive's settings, takes the file a VPN service gives for manual setup: WireGuard
+(`.conf`) or OpenVPN (`.ovpn`). From then on what goes to GitHub, Docker Hub or a host of your own on the internet goes through it.
+The rest of the computer stays as it was, and nobody needs to be an administrator.
+
+- **Nothing goes out beside it.** When the VPN drops, uploads wait and go on by themselves. A file that has to come down says so after 20 seconds at most, instead of going around. Files that are here open as always.
+- **Uploads and downloads have a switch each.** Lists of what is stored go through it when either is on.
+- **What stays outside:** signing in to the account, a folder or a host at home, updates of the drive. A proxy from the settings isn't used for what goes through the VPN.
+- **The files and their passwords** are in the locked record of the account and are never shown again. Which one is used is chosen on each computer.
+- While a VPN is used, Windows isn't asked whether a certificate was taken back, since it would ask beside the VPN.
+
+The two programs that connect are described in [vpn/README.md](../vpn/README.md).
+
 ## If the disk is lost
 
 Install the drive on the new Windows and sign in, or use the recovery key with a storage place. Every file shows at once, online only. *Download everything* brings all of it down, goes on after a restart and says how much is left. Backed-up folders such as Desktop go back to their places; a file that is already there is never replaced.

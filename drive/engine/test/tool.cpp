@@ -2,6 +2,7 @@
 // the other apps, in interop.test.mjs) can work on the same storage as this engine.
 #include "account.h"
 #include "vault.h"
+#include "vpn.h"
 #include <iostream>
 
 using namespace ms;
@@ -15,7 +16,7 @@ int main() {
     if (op == "refresh") return account.refresh();
     if (op == "keys") { auto k = passwordKeys(s("password"), o.at("kdf")); auto r = recoveryKeys(s("sheet")); return {{"key", b64(view(k.key))}, {"proof", k.proof}, {"recoveryKey", b64(view(r.key))}, {"recoveryProof", r.proof}, {"salt", kdfFor(s("email")).salt}}; }
     if (op == "record") return {{"byPassword", readRecord(o.at("record"), view(openSlot("password", o["record"]["vault"].get<std::string>(), view(passwordKeys(s("password"), o["record"]["kdf"]).key), o["record"]["slots"]["password"].get<std::string>())))}, {"byRecovery", readRecord(o.at("copy"), view(openSlot("recovery", o["copy"]["vault"].get<std::string>(), view(recoveryKeys(s("sheet")).key), o["copy"]["slots"]["recovery"].get<std::string>())))}, {"copy", publicCopy(o["record"], view(unb64(s("vk"))))}};
-    if (op == "weak") return weakness(s("password"), s("email"));
+    if (op == "vpnFile") return readVpnFile(s("name"), str(view(unb64(s("b64"))))); if (op == "near") return nearHome(s("url")); if (op == "weak") return weakness(s("password"), s("email"));
     if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here")); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
     if (op == "place") {
       PlacePtr p; std::string k = s("kind");

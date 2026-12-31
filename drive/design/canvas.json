@@ -129,6 +129,22 @@
   {
    "id": "Dimsum",
    "name": "A dim sum surprise"
+  },
+  {
+   "id": "VpnOn",
+   "name": "By the clock: through a VPN"
+  },
+  {
+   "id": "VpnWait",
+   "name": "By the clock: waiting for the VPN"
+  },
+  {
+   "id": "VpnWrong",
+   "name": "By the clock: the VPN said no"
+  },
+  {
+   "id": "VpnPage",
+   "name": "Transfers through a VPN"
   }
  ],
  "boards": {
@@ -431,6 +447,46 @@
    "page": "Dimsum",
    "is_interactive": true,
    "expand": "fill"
+  },
+  "VpnOn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "By the clock: through a VPN",
+   "page": "VpnOn",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "VpnWait.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "By the clock: waiting for the VPN",
+   "page": "VpnWait",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "VpnWrong.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "By the clock: the VPN said no",
+   "page": "VpnWrong",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "VpnPage.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 1000,
+   "title": "Transfers through a VPN",
+   "page": "VpnPage",
+   "is_interactive": true,
+   "expand": "fill"
   }
  },
  "order": [
@@ -463,7 +519,11 @@
   "Meter.dc.html",
   "Guides.dc.html",
   "Tools.dc.html",
-  "Dimsum.dc.html"
+  "Dimsum.dc.html",
+  "VpnOn.dc.html",
+  "VpnWait.dc.html",
+  "VpnWrong.dc.html",
+  "VpnPage.dc.html"
  ],
  "notes": {
   "n-Main": {
@@ -733,6 +793,42 @@
    "w": 360,
    "text": "It comes now and then. It cannot be switched off.",
    "page": "Dimsum",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-VpnOn": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Which file the transfers go through, and how much went. One press opens the page about it.",
+   "page": "VpnOn",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-VpnWait": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "It says why nothing moves. The files stay here and go on by themselves.",
+   "page": "VpnWait",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-VpnWrong": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "What is wrong, in one sentence, and the button that mends it.",
+   "page": "VpnWrong",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-VpnPage": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "The page both apps share. The files travel with the account, the choice is for this computer.",
+   "page": "VpnPage",
    "fill": "blue",
    "size": "m"
   }

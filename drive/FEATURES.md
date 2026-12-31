@@ -16,6 +16,7 @@ Read from the help pages of the desktop apps of OneDrive and Dropbox in December
 | Pause for 2, 8 or 24 hours, or until told | Yes | |
 | Pause on battery saver and on a metered network | Yes | Each can be switched off |
 | Limits for speed up and down, and a proxy | Yes | |
+| Uploads and downloads through a VPN's connection file (WireGuard or OpenVPN), only for this drive | Yes | Neither of the two has this. No administrator. When the VPN drops, files wait |
 | Back up Desktop, Documents, Pictures, Music, Videos, Screenshots or any folder, also on another disk | Yes | The folder stays where it is. A locked copy goes up |
 | Put backed-up folders back on a new computer | Yes | Never over a file that is there |
 | Earlier versions of a file | Yes | From the right-click menu or the details |

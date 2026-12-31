@@ -13,6 +13,10 @@ struct Request { std::string method = "GET", url; std::vector<std::pair<std::str
 struct Response { int status = 0; std::map<std::string, std::string> headers; Bytes body; bool ok() const { return status >= 200 && status < 300; } std::string header(const std::string& n) const { auto i = headers.find(n); return i == headers.end() ? "" : i->second; } json parsed() const { return parse(str(view(body))); } };
 struct Unreached : std::runtime_error { using std::runtime_error::runtime_error; };
 
+/// The proxy of a VPN, for the requests of one thread (vpn.h). Nothing goes out beside it.
+struct Lane { std::string proxy, word; };
+struct InLane { explicit InLane(const Lane& l); ~InLane(); InLane(const InLane&) = delete; private: const Lane* was_; };
+
 class Http {
  public:
   Http(); ~Http();

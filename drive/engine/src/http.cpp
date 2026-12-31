@@ -5,6 +5,8 @@
 #include <thread>
 
 namespace ms {
+static thread_local const Lane* lane = nullptr;
+InLane::InLane(const Lane& l) : was_(lane) { lane = &l; } InLane::~InLane() { lane = was_; }
 static std::mutex shareLocks[CURL_LOCK_DATA_LAST];
 Http::Http() { static std::once_flag once; std::call_once(once, [] { curl_global_init(CURL_GLOBAL_ALL); }); auto s = curl_share_init(); curl_share_setopt(s, CURLSHOPT_LOCKFUNC, +[](CURL*, curl_lock_data d, curl_lock_access, void*) { shareLocks[d].lock(); }); curl_share_setopt(s, CURLSHOPT_UNLOCKFUNC, +[](CURL*, curl_lock_data d, void*) { shareLocks[d].unlock(); }); curl_share_setopt(s, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS); curl_share_setopt(s, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION); share_ = s; }
 Http::~Http() { for (auto h : free_) curl_easy_cleanup(h); curl_share_cleanup(static_cast<CURLSH*>(share_)); }
@@ -18,9 +20,11 @@ Response Http::send(const Request& r, const Stop* stop) {
   curl_easy_setopt(h, CURLOPT_URL, r.url.c_str()); curl_easy_setopt(h, CURLOPT_HTTPHEADER, list); curl_easy_setopt(h, CURLOPT_SHARE, share_); curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L); curl_easy_setopt(h, CURLOPT_USERAGENT, "Material-Storage-Drive");
   curl_easy_setopt(h, CURLOPT_PROTOCOLS_STR, "http,https"); curl_easy_setopt(h, CURLOPT_REDIR_PROTOCOLS_STR, r.url.rfind("https:", 0) == 0 ? "https" : "http,https"); curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, r.method == "GET" ? 1L : 0L); curl_easy_setopt(h, CURLOPT_MAXREDIRS, 5L);
 #ifdef _WIN32
-  curl_easy_setopt(h, CURLOPT_SSL_OPTIONS, long(CURLSSLOPT_REVOKE_BEST_EFFORT));
+  // Windows asks the makers of certificates by itself whether one was taken back, and that would go out beside a VPN.
+  curl_easy_setopt(h, CURLOPT_SSL_OPTIONS, long(lane ? CURLSSLOPT_NO_REVOKE : CURLSSLOPT_REVOKE_BEST_EFFORT));
 #endif
-  { std::lock_guard l(m_); if (!proxy_.empty()) curl_easy_setopt(h, CURLOPT_PROXY, proxy_.c_str()); }
+  if (lane) { std::string who = "storage:" + lane->word; curl_easy_setopt(h, CURLOPT_PROXY, lane->proxy.c_str()); curl_easy_setopt(h, CURLOPT_NOPROXY, ""); curl_easy_setopt(h, CURLOPT_HTTPPROXYTUNNEL, 1L); curl_easy_setopt(h, CURLOPT_PROXYAUTH, long(CURLAUTH_BASIC)); curl_easy_setopt(h, CURLOPT_PROXYUSERPWD, who.c_str()); curl_easy_setopt(h, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L); }
+  else { std::lock_guard l(m_); if (!proxy_.empty()) curl_easy_setopt(h, CURLOPT_PROXY, proxy_.c_str()); }
   curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, 20L); curl_easy_setopt(h, CURLOPT_TIMEOUT, long(r.seconds)); curl_easy_setopt(h, CURLOPT_LOW_SPEED_LIMIT, 1L); curl_easy_setopt(h, CURLOPT_LOW_SPEED_TIME, 60L); curl_easy_setopt(h, CURLOPT_UPLOAD_BUFFERSIZE, 524288L); curl_easy_setopt(h, CURLOPT_BUFFERSIZE, 262144L);
   if (up_) curl_easy_setopt(h, CURLOPT_MAX_SEND_SPEED_LARGE, curl_off_t(up_)); if (down_) curl_easy_setopt(h, CURLOPT_MAX_RECV_SPEED_LARGE, curl_off_t(down_));
   if (r.method == "HEAD") curl_easy_setopt(h, CURLOPT_NOBODY, 1L); else if (r.method != "GET") curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, r.method.c_str());
