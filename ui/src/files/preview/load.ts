@@ -1,0 +1,113 @@
+// Turns a file into what the viewer draws, for every kind that is not handed straight to the browser.
+import { tp } from '../../i18n';
+import { bytes } from '../../kit/format';
+import { HIGHLIGHT_LIMIT, highlightLines } from '../../highlight';
+import { extOf, mimeOf, Shows } from '../kinds';
+import { listArchive, Listing } from './archive';
+import { safeHtml } from './doc';
+import { fontNames } from './font';
+import { Mail, readMail } from './mail';
+import { insideRaw } from './photo';
+import { hexDump, kindOf, textOf } from './sniff';
+import { Deck, odp, pptx } from './slides';
+import { damaged, Src, tooLarge, whole } from './source';
+import { odsSheets, parquetSheets, Sheet, sheetNote, textSheet, xlsxSheets } from './tables';
+import { openZip } from './zip';
+
+export type Preview =
+  | { as: 'empty' }
+  | { as: 'text'; text: string; lines?: string[]; editable: boolean; note?: string }
+  | { as: 'sheet'; sheets: Sheet[]; on: number; note?: string }
+  | { as: 'slides'; deck: Deck; note?: string }
+  | { as: 'doc'; html: string; note?: string }
+  | { as: 'list'; list: Listing; note?: string }
+  | { as: 'mail'; mail: Mail; note?: string }
+  | { as: 'image'; url: string; note?: string }
+  | { as: 'font'; data: Uint8Array; names: [string, string][]; note?: string }
+  | { as: 'card'; kind: string; hex: string; note?: string }
+  /** The first bytes say it is something another viewer shows. */
+  | { as: 'again'; how: 'picture' | 'pdf'; name: string };
+
+export const TEXT_WHOLE = 5 << 20, TEXT_PART = 1 << 20;
+const DOC_MOST = 60 << 20, DOC_UNPACKED = 150 << 20, FONT_MOST = 30 << 20, MAIL_PART = 8 << 20;
+
+const firstPart = (most: number, size: number) => tp(`This file is ${bytes(size)}. Only its first ${bytes(most)} is shown.`, `呢個檔有 ${bytes(size)}，淨係顯示開頭 ${bytes(most)}。`);
+
+async function text(s: Src, orCard: boolean): Promise<Preview> {
+  const cut = s.size > TEXT_WHOLE, b = await s.read(0, cut ? TEXT_PART : s.size), t = textOf(b, cut);
+  if (!t) return card(s, orCard ? b : undefined);
+  const ext = extOf(s.name), lines = t.text.length < HIGHLIGHT_LIMIT && !['txt', 'log', '', 'csv', 'tsv', 'md', 'markdown'].includes(ext) ? await highlightLines(t.text, s.name).catch(() => undefined) : undefined;
+  // Saving writes what is in the box, so only a file read whole and kept in the same letters may be changed.
+  const note = cut ? firstPart(TEXT_PART, s.size) : t.utf8 ? undefined : tp('This text is not UTF-8, so it can be read but not changed here.', '呢篇文字唔係 UTF-8，呢度可以睇，但改唔到。');
+  return { as: 'text', text: t.text, lines, editable: !cut && t.utf8, note };
+}
+
+async function card(s: Src, have?: Uint8Array): Promise<Preview> {
+  const b = have && have.length >= Math.min(s.size, 0x8006) ? have : await s.read(0, 0x8006);
+  return { as: 'card', kind: kindOf(b).name, hex: hexDump(b), note: tp(`The first ${Math.min(b.length, 512)} bytes of ${bytes(s.size)} are shown below.`, `下面係 ${bytes(s.size)} 入面頭 ${Math.min(b.length, 512)} 個 byte。`) };
+}
+
+async function listed(s: Src): Promise<Preview> {
+  const list = await listArchive(s);
+  const more = list.total > list.entries.length ? tp(`Showing ${list.entries.length} of ${list.total} entries.`, `${list.total} 項入面顯示緊 ${list.entries.length} 項。`) : undefined;
+  return { as: 'list', list, note: [list.note, more].filter(Boolean).join(' ') || undefined };
+}
+
+async function document(s: Src): Promise<Preview> {
+  const office = await import('../../tools/convert/office'), ext = extOf(s.name);
+  let html: string;
+  if (ext === 'rtf') {
+    const b = await s.read(0, Math.min(s.size, 4 << 20));
+    let raw = ''; for (let i = 0; i < b.length; i += 0x8000) raw += String.fromCharCode(...b.subarray(i, i + 0x8000));
+    try { html = office.rtfToHtml(raw); } catch { throw damaged(); }
+    return { as: 'doc', html: safeHtml(html), note: s.size > b.length ? firstPart(b.length, s.size) : undefined };
+  }
+  if (s.size > DOC_MOST) throw tooLarge(DOC_MOST);
+  const all = await whole(s, DOC_MOST), inside = await openZip({ ...s, read: async (a, n) => all.subarray(a, a + n) });
+  if (inside.entries.reduce((n, e) => n + e.size, 0) > DOC_UNPACKED) throw tooLarge(DOC_UNPACKED);
+  try { html = ext === 'odt' ? office.odtToHtml(all) : ext === 'epub' ? office.epubToHtml(all) : office.docxToHtml(all); }
+  catch (e) { if (/locked by its shop/.test((e as Error).message)) throw new Error(tp('This e-book is locked by its shop, so it cannot be read.', '呢本電子書俾間舖鎖住，讀唔到。')); throw damaged(); }
+  return { as: 'doc', html: safeHtml(html) };
+}
+
+const SLIDE_NOTE = () => tp('The words and pictures of each slide. The layout is not drawn.', '每張簡報嘅文字同圖，版面冇畫出嚟。');
+
+export async function load(s: Src, how: Shows): Promise<Preview> {
+  if (!s.size) return how === 'text' || how === 'sniff' ? { as: 'text', text: '', editable: true } : { as: 'empty' };
+  const ext = extOf(s.name);
+  switch (how) {
+    case 'text': return text(s, false);
+    case 'sheet': {
+      const sheets = ext === 'parquet' ? await parquetSheets(s) : ext === 'ods' ? await odsSheets(s) : await xlsxSheets(s);
+      return { as: 'sheet', sheets, on: 0, note: sheetNote(sheets) };
+    }
+    case 'slides': {
+      const deck = ext === 'odp' ? await odp(s) : await pptx(s);
+      const notes = [SLIDE_NOTE(), deck.total > deck.slides.length ? tp(`Showing ${deck.slides.length} of ${deck.total} slides.`, `${deck.total} 張入面顯示緊 ${deck.slides.length} 張。`) : '', deck.undrawn ? tp(`Pictures not drawn: ${deck.undrawn}.`, `冇畫出嚟嘅圖：${deck.undrawn} 張。`) : ''];
+      return { as: 'slides', deck, note: notes.filter(Boolean).join(' ') };
+    }
+    case 'office': return document(s);
+    case 'archive': return listed(s);
+    case 'mail': {
+      const mail = readMail(await s.read(0, Math.min(s.size, MAIL_PART)));
+      if (mail.html) mail.html = safeHtml(mail.html);
+      if (mail.text && mail.text.length > TEXT_PART) mail.text = mail.text.slice(0, TEXT_PART);
+      return { as: 'mail', mail, note: s.size > MAIL_PART ? firstPart(MAIL_PART, s.size) : mail.html && !mail.text ? tp('Pictures and links from the internet are not loaded.', '網上嘅圖同連結唔會載入。') : undefined };
+    }
+    case 'raw': {
+      const jpeg = await insideRaw(s);
+      if (jpeg) return { as: 'image', url: URL.createObjectURL(new Blob([jpeg as BlobPart], { type: mimeOf('a.jpg') })), note: tp('This is the picture the camera saved inside the raw file.', '呢張係相機喺 raw 檔入面儲低嘅圖。') };
+      const { borrow } = await import('./borrow');
+      return { as: 'image', url: await borrow(s, 'raw') };
+    }
+    case 'font': { const data = await whole(s, FONT_MOST); return { as: 'font', data, names: fontNames(data) }; }
+    default: {
+      const head = await s.read(0, 0x8006), kind = kindOf(head);
+      if (kind.as === 'archive') { try { return await listed(s); } catch { return card(s, head); } }
+      if (kind.as) return { as: 'again', how: kind.as, name: kind.as === 'pdf' ? 'file.pdf' : `file.${head[0] === 0x89 ? 'png' : head[0] === 0xff ? 'jpg' : head[0] === 0x47 ? 'gif' : 'webp'}` };
+      const t = textOf(head, s.size > head.length);
+      return t ? text(s, true) : card(s, head);
+    }
+  }
+}
+export { textSheet };

@@ -1,5 +1,5 @@
-// Looking at a file without taking it out: pictures, video, sound, PDF, text that can be changed, and
-// documents. It covers the window, and the arrows go to the next one.
+// Looking at a file without taking it out: pictures, video, sound, PDF, text that can be changed, and a
+// preview of every other kind (see preview/). It covers the window, and the arrows go to the next one.
 import { nothing, render, TemplateResult } from 'lit';
 import { html } from '../words';
 import { btn, icon, iconBtn, plain, progress } from '../c';
@@ -10,70 +10,109 @@ import { bytes } from '../kit/format';
 import { onTop } from '../layers';
 import { call, Item } from './client';
 import { blobOf } from './thumb';
-import { extOf, iconFor, mimeOf, shows, toneFor } from './kinds';
+import { extOf, iconFor, mimeOf, shows, Shows, toneFor } from './kinds';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
-import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
-import { HIGHLIGHT_LIMIT, highlightLines } from '../highlight';
+import { encodeBase64 } from '../tools/bytes';
+import { safeHtml } from './preview/doc';
+import { draw as drawPreview, Drawing, frame, sheets } from './preview/draw';
+import type { Preview } from './preview/load';
+import { source, tooLarge } from './preview/source';
+import css from '../styles/preview.css?inline';
 
-const TEXT_MOST = 5 << 20, BLOB_MOST = 900 << 20;
-void unsafeSVG;
-type Shown = { url?: string; text?: string; lines?: string[]; page?: TemplateResult; wrong?: string };
+const BLOB_MOST = 900 << 20, SVG_MOST = 8 << 20, MARKDOWN_MOST = 1 << 20;
+type Shown = { url?: string; text?: string; preview?: Preview; how?: Shows; borrowed?: boolean; wrong?: string };
+const BORROW: Record<string, 'heic' | 'tiff' | 'mkv'> = { heic: 'heic', heif: 'heic', tif: 'tiff', tiff: 'tiff', mkv: 'mkv' };
 let host: HTMLElement | null = null;
 // A drawing could hold a script, so its address is not served; as the source of a picture it stays harmless.
 const direct = (x: Item, version?: string): string | undefined => (/svg/.test(mimeOf(x.name)) ? undefined : (globalThis as any).materialStorage?.storage?.url?.(x.id, version, mimeOf(x.name)));
 
 export function view(first: Item, others?: Item[], writing = false, version?: string): void {
-  if (host) return; const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, zoom = 1, turned = 0, playing = false, timer: ReturnType<typeof setInterval> | undefined;
+  if (host) return;
+  if (!document.getElementById('preview-css')) document.head.append(Object.assign(document.createElement('style'), { id: 'preview-css', textContent: css }));
+  const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, zoom = 1, turned = 0, playing = false, timer: ReturnType<typeof setInterval> | undefined;
   const box = (host = document.createElement('div')); box.className = 'f-viewer'; document.body.append(box); const app = document.getElementById('app'), before = document.activeElement as HTMLElement | null; app?.setAttribute('inert', '');
   const dirty = () => draft !== null && draft !== shown?.text;
   const free = () => { if (shown?.url?.startsWith('blob:')) URL.revokeObjectURL(shown.url); };
   const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; clearInterval(timer); free(); down(); box.remove(); host = null; app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
   const down = onTop(box, () => void close());
+  const say = (e: unknown) => zh((e as Error).message) ?? String((e as Error).message ?? e);
+  async function open(how: Shows): Promise<Shown> {
+    if (how === 'picture' || how === 'video' || how === 'audio' || how === 'pdf') {
+      if (!x.size) return { preview: { as: 'empty' } };
+      // A drawing is given as data: it can then never run as a page of this app.
+      if (extOf(x.name) === 'svg') { if (x.size > SVG_MOST) throw tooLarge(SVG_MOST); return { url: `data:image/svg+xml;base64,${encodeBase64(await call<Uint8Array>('read', { id: x.id, version }))}` }; }
+      const u = direct(x, version); if (u) return { url: u };
+      if (x.size > BLOB_MOST) throw tooLarge(BLOB_MOST);
+      return { url: URL.createObjectURL(await blobOf(x, version)) };
+    }
+    const { load: read } = await import('./preview/load'), p = await read(source(x, version), how);
+    if (p.as === 'again') { if (x.size > BLOB_MOST) throw tooLarge(BLOB_MOST); return { how: p.how, url: URL.createObjectURL(new Blob([(await call<Uint8Array>('read', { id: x.id, version })) as BlobPart], { type: mimeOf(p.name) })) }; }
+    if (p.as === 'image') return { how: 'picture', url: p.url, preview: p };
+    return { preview: p, text: p.as === 'text' ? p.text : undefined };
+  }
   async function load(): Promise<void> {
-    const mine = x, how = shows(x.name); free(); shown = null; draft = null; zoom = 1; turned = 0; draw();
-    let s: Shown = {};
-    try {
-      if (how === 'text' && x.size <= TEXT_MOST) { s.text = new TextDecoder().decode(await call<Uint8Array>('read', { id: x.id, version })); if (s.text.length < HIGHLIGHT_LIMIT && !['txt', 'log', ''].includes(extOf(x.name))) s.lines = await highlightLines(s.text, x.name).catch(() => undefined); }
-      else if (how === 'office') s.page = await office(x, version);
-      else if (how && how !== 'text') { const u = direct(x, version); if (u) s.url = u; else if (x.size <= BLOB_MOST) s.url = URL.createObjectURL(await blobOf(x, version)); }
-    } catch (e) { s = { wrong: zh((e as Error).message) ?? String(e) }; }
+    const mine = x; free(); shown = null; draft = null; zoom = 1; turned = 0; draw();
+    let s: Shown;
+    try { s = await open(shows(x.name)); } catch (e) { s = { wrong: say(e) }; }
+    if (mine !== x || !host) { if (s.url?.startsWith('blob:')) URL.revokeObjectURL(s.url); return; } shown = s; draw();
+  }
+  /** The browser could not show it: a program on the computer may be able to turn it into something it can. */
+  async function failed(why: string): Promise<void> {
+    const from = BORROW[extOf(x.name)], mine = x;
+    if (!from || !shown || shown.borrowed) { shown = { wrong: why }; draw(); return; }
+    free(); shown = null; draw();
+    let s: Shown;
+    try { const { borrow } = await import('./preview/borrow'); s = { url: await borrow(source(x, version), from), borrowed: true }; } catch (e) { s = { wrong: say(e) }; }
     if (mine !== x || !host) { if (s.url?.startsWith('blob:')) URL.revokeObjectURL(s.url); return; } shown = s; draw();
   }
   const step = async (by: number) => { const i = list.findIndex((y) => y.id === x.id), n = list[(i + by + list.length) % list.length]; if (!n || n.id === x.id) return; if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; edit = false; x = n; void load(); };
-  const save = async () => { if (draft === null) return; const text = draft; try { await call('write', { id: x.id, text }); shown = { text }; draft = null; toast(tp('Saved as a new version', '儲存做新版本')); draw(); } catch (e) { toast(zh((e as Error).message) ?? '', { tone: 'error' }); } };
+  const save = async () => { if (draft === null) return; const text = draft; try { await call('write', { id: x.id, text }); shown = { text, preview: { as: 'text', text, editable: true } }; draft = null; toast(tp('Saved as a new version', '儲存做新版本')); draw(); } catch (e) { toast(zh((e as Error).message) ?? '', { tone: 'error' }); } };
+  const writable = () => shown?.text !== undefined && shown.preview?.as === 'text' && shown.preview.editable;
+  const drawing = (): Drawing => ({ name: x.name, redraw: () => draw(), onKey: (e) => { if (e.key === 'Escape' || e.ctrlKey || e.metaKey) key(e); } });
   function body(): TemplateResult {
-    const how = shows(x.name);
-    if (!shown) return html`<div class="f-wait">${progress()}<p>${tp('Opening the lock', '開緊鎖')}</p></div>`;
+    if (!shown) return html`<div class="f-wait" role="status">${progress()}<p>${tp('Opening the lock', '開緊鎖')}</p></div>`;
     if (shown.wrong) return none(shown.wrong);
-    if (how === 'picture' && shown.url) return html`<div class="f-canvas" @wheel=${(e: WheelEvent) => { if (!e.ctrlKey && zoom === 1) return; e.preventDefault(); zoom = Math.max(0.2, Math.min(12, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); draw(); }} @dblclick=${() => { zoom = zoom === 1 ? 2.5 : 1; draw(); }}><img alt=${x.name} src=${shown.url} style=${`transform:rotate(${turned}deg) scale(${zoom})`} @error=${() => { shown = { wrong: tp('This kind of picture cannot be shown here.', '呢種圖呢度開唔到。') }; draw(); }}></div>`;
-    if (how === 'video' && shown.url) return html`<video controls autoplay src=${shown.url} @error=${() => { shown = { wrong: tp('This kind of video cannot be played here.', '呢種影片呢度播唔到。') }; draw(); }}></video>`;
-    if (how === 'audio' && shown.url) return html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon('headphones')}</span><strong data-user-text>${x.name}</strong><audio controls autoplay src=${shown.url}></audio></div>`;
+    const how = shown.how ?? shows(x.name);
+    if (how === 'picture' && shown.url) return html`<div class="f-canvas" @wheel=${(e: WheelEvent) => { if (!e.ctrlKey && zoom === 1) return; e.preventDefault(); zoom = Math.max(0.2, Math.min(12, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); draw(); }} @dblclick=${() => { zoom = zoom === 1 ? 2.5 : 1; draw(); }}><img alt=${x.name} src=${shown.url} style=${`transform:rotate(${turned}deg) scale(${zoom})`} @error=${() => void failed(tp('This picture cannot be shown here: it is damaged, or of a kind this app does not know.', '呢張圖呢度開唔到：可能壞咗，或者呢度唔識呢種。'))}></div>`;
+    if (how === 'video' && shown.url) return html`<video controls autoplay src=${shown.url} @error=${() => void failed(tp('This video cannot be played here: it is damaged, or of a kind this app does not know.', '呢段影片呢度播唔到：可能壞咗，或者呢度唔識呢種。'))}></video>`;
+    if (how === 'audio' && shown.url) return html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon('headphones')}</span><strong data-user-text>${x.name}</strong><audio controls autoplay src=${shown.url} @error=${() => void failed(tp('This sound cannot be played here.', '呢段聲呢度播唔到。'))}></audio></div>`;
     if (how === 'pdf' && shown.url) return html`<iframe title=${x.name} src=${shown.url}></iframe>`;
-    if (shown.page) return html`<div class="f-paper">${shown.page}</div>`;
-    if (shown.text !== undefined) return edit ? html`<textarea class="f-edit" spellcheck="true" aria-label=${x.name} .value=${draft ?? shown.text} @input=${(e: Event) => { const was = dirty(); draft = (e.target as HTMLTextAreaElement).value; if (was !== dirty()) draw(); }}></textarea>`
-      : /^(md|markdown)$/.test(extOf(x.name)) ? html`<div class="f-paper">${rich(shown.text)}</div>` : html`<pre class="f-code" data-user-text>${shown.lines ? shown.lines.map((l) => html`<span>${unsafeHTML(l)}\n</span>`) : shown.text}</pre>`;
-    return none(how === 'text' ? tp('This text is too long to show here.', '呢篇文太長，呢度顯示唔到。') : tp('This kind of file has no preview here.', '呢種檔案冇得預覽。'));
+    if (shown.text !== undefined && shown.preview?.as === 'text') {
+      const p = shown.preview, now = draft ?? shown.text, ext = extOf(x.name);
+      if (edit && writable()) return html`<textarea class="f-edit" spellcheck="true" aria-label=${x.name} .value=${now} @input=${(e: Event) => { const was = dirty(); draft = (e.target as HTMLTextAreaElement).value; if (was !== dirty()) draw(); }}></textarea>`;
+      if (/^(md|markdown)$/.test(ext) && now.trim() && now.length <= MARKDOWN_MOST) return rich(now, p.note);
+      if ((ext === 'csv' || ext === 'tsv') && now.trim()) { const t = table(now, ext === 'tsv' ? '\t' : ',', !p.editable && x.size > now.length); if (t) return t; }
+      return drawPreview(draft === null ? p : { ...p, text: draft, lines: undefined }, drawing());
+    }
+    return shown.preview ? drawPreview(shown.preview, drawing()) : none(tp('This kind of file has no preview here.', '呢種檔案冇得預覽。'));
+  }
+  // Comma and tab separated text is drawn as a table; what cannot be read as one stays text.
+  let parsed: { text: string; view: Extract<Preview, { as: 'sheet' }> | null } | undefined, toTable: typeof import('./preview/load').textSheet | undefined;
+  function table(text: string, sep: string, partial: boolean): TemplateResult | null {
+    if (!toTable) { void import('./preview/load').then((m) => { toTable = m.textSheet; if (host) draw(); }); return html`<div class="f-wait">${progress()}</div>`; }
+    if (parsed?.text !== text) {
+      try { const sheet = toTable(text, sep, partial); parsed = { text, view: { as: 'sheet', sheets: [sheet], on: 0, note: sheet.more ? tp('Only the first rows and columns are shown.', '淨係顯示開頭嘅行同欄。') : undefined } }; }
+      catch { parsed = { text, view: null }; }
+    }
+    return parsed.view && sheets(parsed.view, drawing());
+  }
+  let toHtml: ((md: string) => string) | undefined;
+  function rich(md: string, note?: string): TemplateResult {
+    if (!toHtml) { void import('../rich/convert').then((m) => { toHtml = m.toHtml; if (host) draw(); }); return html`<div class="f-wait">${progress()}</div>`; }
+    return html`<div class="pv pv-fill">${note ? html`<p class="pv-note">${note}</p>` : nothing}${frame(x.name, safeHtml(toHtml(md)), drawing())}</div>`;
   }
   const none = (why: string) => html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong data-user-text>${x.name}</strong><p>${why}</p>${btn(tp('Download', '下載'), async () => (await import('./actions')).download([x]), { icon: 'download' })}</div>`;
   const slides = () => { playing = !playing; clearInterval(timer); if (playing) timer = setInterval(() => void step(1), 5000); draw(); };
   function draw(): void {
-    const how = shows(x.name), i = list.findIndex((y) => y.id === x.id), text = shown?.text !== undefined && !version;
+    const how = shown?.how ?? shows(x.name), i = list.findIndex((y) => y.id === x.id), text = writable() && !version;
     render(html`<div class="f-view" role="dialog" aria-modal="true" aria-label=${x.name} tabindex="-1">
       <header>${iconBtn('arrow_back', tp('Close', '閂'), () => void close())}<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong class="f-name" data-user-text>${x.name}</strong><small>${bytes(x.size)}${list.length > 1 ? `, ${i + 1} / ${list.length}` : ''}</small><span class="f-gap"></span>
         ${how === 'picture' ? html`${iconBtn('zoom_out', tp('Smaller', '縮細'), () => { zoom = Math.max(0.2, zoom / 1.4); draw(); })}${iconBtn('zoom_in', tp('Larger', '放大'), () => { zoom = Math.min(12, zoom * 1.4); draw(); })}${iconBtn('rotate_right', tp('Turn', '轉'), () => { turned += 90; draw(); })}` : nothing}
         ${how === 'picture' && list.length > 1 ? iconBtn(playing ? 'pause' : 'slideshow', playing ? tp('Stop the slides', '停止播放') : tp('Play as slides', '幻燈片播放'), slides) : nothing}
-        ${text ? (edit ? html`${dirty() ? btn(tp('Save', '儲存'), () => void save(), { icon: 'save' }) : nothing}${iconBtn('visibility', tp('Read', '閱讀'), () => { edit = false; if (draft !== null && shown) shown = { ...shown, text: shown.text, lines: undefined }; draw(); })}` : iconBtn('edit', tp('Change the text', '改文字'), () => { edit = true; draw(); })) : nothing}
+        ${text ? (edit ? html`${dirty() ? btn(tp('Save', '儲存'), () => void save(), { icon: 'save' }) : nothing}${iconBtn('visibility', tp('Read', '閱讀'), () => { edit = false; draw(); })}` : iconBtn('edit', tp('Change the text', '改文字'), () => { edit = true; draw(); })) : nothing}
         ${iconBtn('download', tp('Download', '下載'), async () => (await import('./actions')).download([x]))}${iconBtn('more_vert', tp('More', '更多'), async (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), { menuFor } = await import('./actions'); contextMenu(r.left, r.bottom, menuFor([x], 'list')); })}</header>
       <div class="f-stage">${list.length > 1 && !edit ? html`<button class="f-turn left" aria-label=${tp('The one before', '上一個')} @click=${() => void step(-1)}>${plain() ? '<' : icon('chevron_left')}</button>` : nothing}${body()}${list.length > 1 && !edit ? html`<button class="f-turn right" aria-label=${tp('The next one', '下一個')} @click=${() => void step(1)}>${plain() ? '>' : icon('chevron_right')}</button>` : nothing}</div></div>`, box);
   }
-  const key = (e: KeyboardEvent) => { if (document.querySelector('.scrim, .context-menu')) return; const typing = (e.target as HTMLElement).matches?.('textarea, input'); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void close(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } else if (!typing && e.key === 'ArrowRight') void step(1); else if (!typing && e.key === 'ArrowLeft') void step(-1); else if (!typing && e.key === ' ' && list.length > 1 && shows(x.name) === 'picture') { e.preventDefault(); slides(); } };
+  const key = (e: KeyboardEvent) => { if (document.querySelector('.scrim, .context-menu')) return; const typing = (e.target as HTMLElement).matches?.('textarea, input, [role="tab"], .pv-scroll, .f-code'); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void close(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } else if (!typing && e.key === 'ArrowRight') void step(1); else if (!typing && e.key === 'ArrowLeft') void step(-1); else if (!typing && e.key === ' ' && list.length > 1 && (shown?.how ?? shows(x.name)) === 'picture') { e.preventDefault(); slides(); } };
   addEventListener('keydown', key, true); void load(); box.querySelector<HTMLElement>('.f-view')?.focus();
-}
-let toHtml: ((md: string) => string) | undefined;
-function rich(md: string): TemplateResult { if (!toHtml) { void import('../rich/convert').then((m) => { toHtml = m.toHtml; host?.querySelector('.f-paper')?.replaceChildren(Object.assign(document.createElement('div'), { innerHTML: toHtml(md) })); }); return html``; } return html`${unsafeHTML(toHtml(md))}`; }
-/** Word, Excel and the like, turned into a page by the same code as the converter. */
-async function office(x: Item, version?: string): Promise<TemplateResult> {
-  if (x.size > 60 << 20) throw new Error(tp('This document is too large to show here.', '呢份文件太大，呢度顯示唔到。'));
-  const [{ convert }, { clean }] = await Promise.all([import('../tools/convert/convert'), import('../rich/clean')]), b = await call<Uint8Array>('read', { id: x.id, version }), r = convert(b, x.name, extOf(x.name), 'html');
-  const page = new DOMParser().parseFromString(new TextDecoder().decode(r.bytes), 'text/html'); return html`${unsafeHTML(clean(page.body.innerHTML))}`;
 }

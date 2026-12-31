@@ -1,0 +1,64 @@
+// Camera raw files carry a finished JPEG the camera made. It is found through the file's own list where that
+// is a TIFF list (DNG, NEF, CR2, ARW and more), and by looking for it in the first part otherwise.
+import { Src } from './source';
+
+const SCAN = 16 << 20, JPEG_MOST = 64 << 20;
+
+/** Where the JPEG starting at `at` ends, or 0 when it is not one that a browser can draw. */
+export function jpegEnd(b: Uint8Array, at: number): number {
+  if (b[at] !== 0xff || b[at + 1] !== 0xd8 || b[at + 2] !== 0xff) return 0;
+  let p = at + 2;
+  while (p + 4 <= b.length && b[p] === 0xff) {
+    const m = b[p + 1];
+    if (m === 0xc3) return 0; // the lossless kind is the sensor's own data, not a picture to show
+    if (m === 0xda) { for (p += 2; p + 1 < b.length; p++) if (b[p] === 0xff && b[p + 1] === 0xd9) return p + 2; return 0; }
+    if (m === 0xff) { p++; continue; }
+    p += 2 + ((b[p + 2] << 8) | b[p + 3]);
+  }
+  return 0;
+}
+
+async function listed(s: Src): Promise<[number, number][]> {
+  const h = await s.read(0, 8), little = h[0] === 0x49 && h[1] === 0x49;
+  if (!little && !(h[0] === 0x4d && h[1] === 0x4d)) return [];
+  const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const todo = [view(h).getUint32(4, little)], seen = new Set<number>(), found: [number, number][] = [];
+  while (todo.length && seen.size < 64) {
+    const at = todo.shift()!; if (!at || at >= s.size || seen.has(at)) continue; seen.add(at);
+    const n0 = await s.read(at, 2); if (n0.length < 2) continue;
+    const n = view(n0).getUint16(0, little); if (n > 1000) continue;
+    const list = await s.read(at + 2, n * 12 + 4); if (list.length < n * 12) continue;
+    const v = view(list), tags = new Map<number, { type: number; count: number; value: number }>();
+    for (let i = 0; i < n; i++) {
+      const type = v.getUint16(i * 12 + 2, little), count = v.getUint32(i * 12 + 4, little);
+      tags.set(v.getUint16(i * 12, little), { type, count, value: type === 3 && count === 1 ? v.getUint16(i * 12 + 8, little) : v.getUint32(i * 12 + 8, little) });
+    }
+    if (list.length >= n * 12 + 4) todo.push(v.getUint32(n * 12, little));
+    const sub = tags.get(0x14a);
+    if (sub) { if (sub.count === 1) todo.push(sub.value); else { const b = await s.read(sub.value, Math.min(sub.count, 16) * 4); for (let i = 0; i + 4 <= b.length; i += 4) todo.push(view(b).getUint32(i, little)); } }
+    const one = tags.get(0x201), length = tags.get(0x202), strip = tags.get(0x111), size = tags.get(0x117), packing = tags.get(0x103)?.value, whole = tags.get(0x2e);
+    if (one && length) found.push([one.value, length.value]);
+    if ((packing === 6 || packing === 7) && strip?.count === 1 && size) found.push([strip.value, size.value]);
+    if (whole) found.push([whole.value, whole.count]);
+  }
+  return found;
+}
+
+/** The largest JPEG inside, or undefined. */
+export async function insideRaw(s: Src): Promise<Uint8Array | undefined> {
+  for (const [at, length] of (await listed(s)).sort((a, b) => b[1] - a[1])) {
+    if (length < 4 || length > JPEG_MOST || at + length > s.size) continue;
+    const head = await s.read(at, Math.min(length, 256 << 10));
+    if (head[0] !== 0xff || head[1] !== 0xd8) continue;
+    const all = await s.read(at, length);
+    if (jpegEnd(all, 0)) return all;
+  }
+  const first = await s.read(0, Math.min(s.size, SCAN));
+  let best: Uint8Array | undefined;
+  for (let i = first.indexOf(0xff); i >= 0 && i + 3 < first.length; i = first.indexOf(0xff, i + 1)) {
+    const end = jpegEnd(first, i); if (!end) continue;
+    if (end - i > (best?.length ?? 0)) best = first.subarray(i, end);
+    i = end - 1;
+  }
+  return best;
+}
