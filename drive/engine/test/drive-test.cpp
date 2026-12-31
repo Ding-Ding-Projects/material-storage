@@ -7,7 +7,8 @@
 
 using namespace ms;
 namespace fs = std::filesystem;
-static int fail(const std::string& s) { std::cout << "FAILED " << s << std::endl; std::_Exit(1); }
+static std::function<void()> more;  // what the drives say about themselves
+static int fail(const std::string& s) { std::cout << "FAILED " << s << std::endl; if (auto f = std::exchange(more, nullptr)) try { f(); } catch (const std::exception& e) { std::cout << e.what() << std::endl; } std::_Exit(1); }
 #define OK(x) do { if (!(x)) fail(std::string("line ") + std::to_string(__LINE__) + ": " #x); } while (0)
 
 #ifdef _WIN32
@@ -71,7 +72,7 @@ int main() {
   startCrypto(); auto base = fs::temp_directory_path() / ("drive-" + hex(view(random(5)))); fs::create_directories(base); json config{{"cost", {{"ops", 2}, {"mem", 64 << 20}}}}; const char* h = std::getenv("HOST"); json host = h ? json{{"kind", "own"}, {"base", h}} : json{{"kind", "device"}}; bool fb = std::getenv("FIREBASE");
   if (fb) { h = "firebase"; host = {{"kind", "firebase"}}; config["firebase"] = {{"apiKey", "demo"}, {"projectId", "demo-material-storage"}, {"auth", "http://127.0.0.1:9099"}, {"firestore", "http://127.0.0.1:8080"}}; }
   std::string pw = "three small boats at noon";
-  Box a; a.name = "Desk"; a.home = base / "a"; a.config = config; Box b; b.name = "New PC"; b.home = base / "b"; b.config = config; a.start();
+  Box a; a.name = "Desk"; a.home = base / "a"; a.config = config; Box b; more = [&] { for (auto* x : {&a, &b}) if (x->d) { json n = x->d->now(); for (auto k : {"safety", "device", "settings"}) n.erase(k); std::cout << x->name << ": " << n.dump().substr(0, 3000) << std::endl; std::function<void(const std::string&)> go = [&](const std::string& p) { for (auto& e : x->disk->list(p)) { auto q = p.empty() ? e.name : p + "/" + e.name; std::cout << "  " << q << (e.folder ? "/" : " " + std::to_string(e.size)) << (e.ours ? " ours" : "") << (e.inSync ? " in step" : "") << (e.online ? " online" : "") << (e.skip ? " skipped" : "") << std::endl; if (e.folder) go(q); } }; if (x->disk) go(""); } }; b.name = "New PC"; b.home = base / "b"; b.config = config; a.start();
   auto sheet = a.d->call("create", {{"email", "sam@example.com"}, {"password", pw}, {"host", host}, {"invite", std::getenv("INVITE") ? std::getenv("INVITE") : ""}})["sheet"].get<std::string>(); OK(a.d->now()["safety"]["online"] == (h != nullptr && !fb));
   auto cloud = (base / "cloud").string(); a.d->call("place.folder", {{"dir", cloud}});
   a.write("hello.txt", "hello"); a.write("Holidays/Japan/day 1.txt", "first day"); std::string big(20 << 20, 'x'); for (size_t i = 0; i < big.size(); i += 7) big[i] = char(i * 31 >> 3); a.write("big.bin", big); until("the first files go up", [&] { auto n = a.d->now(); return n["uploads"].empty() && a.disk->look("big.bin")->inSync && a.disk->look("hello.txt")->inSync; });

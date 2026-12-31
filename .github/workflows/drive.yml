@@ -7,11 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-concurrency:
-  group: drive-${{ github.ref }}
-  cancel-in-progress: false
 jobs:
   engine:
+    concurrency: { group: drive-engine, cancel-in-progress: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -35,6 +33,7 @@ jobs:
           npx --yes firebase-tools@15 emulators:exec --project demo-material-storage --config firebase/firebase.json "FIREBASE=1 build/drive-test"
 
   windows:
+    concurrency: { group: drive-windows, cancel-in-progress: false }
     runs-on: windows-2025
     timeout-minutes: 60
     env:
