@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The keyhole of the app's lock, inside the part of the icon that no phone cuts off. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#33FFFFFF" android:pathData="M0,0h108v36h-108z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M54,46m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M47.500,54h13l6,22h-25z" />
+</vector>

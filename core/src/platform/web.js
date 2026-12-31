@@ -59,9 +59,9 @@ export function look({ files = [] }) {
   return { files: l.length, folders: 0, bytes: l.reduce((n, f) => n + f.file.size, 0), title: l.length === 1 ? l[0].path.at(-1) : new Set(l.map((f) => f.path[0])).size === 1 && l[0]?.path.length > 1 ? l[0].path[0] : `${l.length} files`, entries: (async function* () { for (const { file, path } of l) yield { kind: 'file', path, mtime: file.lastModified, source: { size: file.size, read: async (a, b) => new Uint8Array(await file.slice(a, b).arrayBuffer()) } }; })() };
 }
 /** Collects one finished file and gives it to `save`. More than one file is packed before it comes here. */
-const collect = (save) => async () => {
+const collect = (save) => async (to) => {
   const made = [];
-  return { async file(path) { const parts = []; return { write: (b) => { parts.push(b.slice ? b.slice() : b); }, close: () => { made.push({ name: path.at(-1), blob: new Blob(parts) }); }, abort() { parts.length = 0; } }; }, async folder() {}, async done() { for (const m of made) await save(m); return { name: made[0]?.name }; } };
+  return { async file(path) { const parts = []; return { write: (b) => { parts.push(b.slice ? b.slice() : b); }, close: () => { made.push({ name: path.at(-1), blob: new Blob(parts) }); }, abort() { parts.length = 0; } }; }, async folder() {}, async done() { for (const m of made) await save({ ...m, to }); return { name: made[0]?.name }; } };
 };
 export async function webPlatform({ save, name, kind = 'web', config, load, can, base = 'material-storage' }) {
   const book = await openBook(base), made = new Map(); let files = false;

@@ -9,6 +9,7 @@ import { bytes } from '../kit/format';
 import { cover } from './auth';
 import { call } from './client';
 import { askLink } from './link';
+import { start as startIdle } from './idle';
 import { everything, jobsNow, me, open, start as startState } from './state';
 
 const ICON: Record<string, string> = { in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin' };
@@ -21,7 +22,7 @@ export function start(): void {
   })));
   provide('sync', () => { const y = me().sync; return y?.state === 'working' && y.total ? [{ id: 'f:sync', icon: 'cloud_upload', title: tp('Copies for your storage places', '抄緊去你啲儲存地方'), share: y.done / y.total, href: '#/places', detail: tp(`Part ${Math.min(y.done + 1, y.total)} of ${y.total}`, `第 ${Math.min(y.done + 1, y.total)} 份，總共 ${y.total}`) }] : []; });
   nameFolders((id) => everything().value?.items.find((x) => x.id === id)?.name);
-  startState();
+  startState(); startIdle(); if ((globalThis as any).Capacitor?.isNativePlatform?.()) void import('./phone').then((p) => p.start());
   // What the desktop app says: where a pressed message leads, and a program it is fetching for itself.
   const told = (globalThis as any).materialStorage?.told; let coming: { id: string; name: string; step: string; done: number; total: number }[] = [];
   told?.go((href: string) => { location.hash = href; }); told?.bringing((l: typeof coming) => { coming = l; refresh(); });

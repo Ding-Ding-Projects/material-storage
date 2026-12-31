@@ -1,0 +1,136 @@
+name: Phone release
+
+# Builds the Android and the iPhone app, lets each try itself on a pretend phone, and publishes them.
+on:
+  push:
+    branches: [main]
+    paths: ['phone/**', 'ui/**', 'core/**', 'package-lock.json', '.github/workflows/phone-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phone-release
+  cancel-in-progress: false
+env:
+  BUILD_NUMBER: ${{ github.run_number }}
+  # Public names, not secrets: which Firebase project and which GitHub sign-in are meant.
+  FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+  FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+  GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Fetch what the build needs
+        run: |
+          npm ci --no-audit --no-fund
+          (cd phone && npm ci --no-audit --no-fund)
+          node scripts/config.mjs
+      # Without a key of the owner the app is signed with a throwaway one, kept so that updates install over each other.
+      - uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: phone-trial-key-1 }
+      - name: Make sure there is a trial key
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000
+      - name: Build the app that tries itself
+        run: |
+          VITE_TRY=1 npm run build --workspace ui
+          cd phone && npm run sync -- android && cd android && ./gradlew --no-daemon -q assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/try.apk"
+      - name: Start a pretend phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"; image='system-images;android-36;google_apis;x86_64'
+          yes | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
+          echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_7
+          "$ANDROID_HOME/platform-tools/adb" start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/phone.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - name: Let the app try itself
+        run: sh phone/scripts/try-android.sh "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-try, path: '${{ runner.temp }}/try', if-no-files-found: ignore }
+      - name: Build the app
+        run: |
+          npm run build --workspace ui
+          cd phone && npm run sync -- android && cd android && ./gradlew --no-daemon -q assembleRelease
+          mkdir -p "$RUNNER_TEMP/out"; cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/Material-Storage-0.1.$BUILD_NUMBER-android.apk"
+          ! grep -rlq 'throwaway pass 5' app/src/main/assets/public
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: '${{ runner.temp }}/out', if-no-files-found: error }
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - name: Fetch what the build needs
+        run: |
+          npm ci --no-audit --no-fund
+          (cd phone && npm ci --no-audit --no-fund)
+          node scripts/config.mjs
+          xcodebuild -version
+      - name: Build the app that tries itself
+        run: |
+          VITE_TRY=1 npm run build --workspace ui
+          (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" build
+      - name: Let the app try itself
+        run: sh phone/scripts/try-ios.sh "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)" try
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ios-try, path: try, if-no-files-found: ignore }
+      - name: Build the app
+        run: |
+          npm run build --workspace ui
+          (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" MARKETING_VERSION="0.1.$BUILD_NUMBER" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" out; cp -R "$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/"*.app "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/Material-Storage-0.1.$BUILD_NUMBER-ios-unsigned.ipa" Payload)
+      - uses: actions/upload-artifact@v4
+        with: { name: ios, path: out, if-no-files-found: error }
+
+  publish:
+    needs: [android, ios]
+    if: ${{ !cancelled() && needs.android.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 50 }
+      - uses: actions/download-artifact@v4
+        with: { name: android, path: out }
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.ios.result == 'success' }}
+        with: { name: ios, path: out }
+      - name: Publish the release
+        env:
+          OWN_KEY: ${{ vars.ANDROID_SIGNED == '1' }}
+        run: |
+          set -eu
+          sha='${{ github.sha }}'; version="0.1.$BUILD_NUMBER"; tag="phone-v$version-$(echo "$sha" | cut -c1-12)"
+          (cd out && sha256sum * > SHA256SUMS-phone.txt)
+          {
+            echo "## Material Storage $version for phones"; echo
+            echo "- **Android:** \`Material-Storage-$version-android.apk\`. Android asks once whether apps from the browser may be installed. It is signed with a trial key."
+            if ls out/*.ipa > /dev/null 2>&1; then echo "- **iPhone:** \`Material-Storage-$version-ios-unsigned.ipa\` is **not signed**. An iPhone only installs it after someone signs it with their own Apple account. The web version works in Safari without that."; fi
+            echo; echo "Source: $sha"; echo; echo '```'; cat out/SHA256SUMS-phone.txt; echo '```'
+          } > notes.md
+          where="--target $sha"; git fetch -q --depth 50 origin main; [ -z "$(git diff --name-only "$sha" FETCH_HEAD -- .github/workflows)" ] || where=""
+          gh release create "$tag" $where --latest=false --title "Phones $version" --notes-file notes.md out/*
+          gh release view "$tag" --json assets --jq '.assets[].name'

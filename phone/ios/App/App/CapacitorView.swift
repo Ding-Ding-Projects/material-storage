@@ -1,0 +1,17 @@
+import Capacitor
+import SwiftUI
+
+/// The page of the app, with the part of the app that belongs to the phone.
+class StorageViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(StoragePlugin())
+    }
+}
+
+public struct CapacitorView: UIViewControllerRepresentable {
+    public func makeUIViewController(context: Context) -> CAPBridgeViewController {
+        StorageViewController()
+    }
+
+    public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
+}

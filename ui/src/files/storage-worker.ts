@@ -9,7 +9,19 @@ import config from '../../../core/src/config.js';
 const post = (m: unknown, move: Transferable[] = []) => (self as unknown as Worker).postMessage(m, move);
 const agent = navigator.userAgent, os = /iPhone|iPad/.test(agent) ? 'iPhone' : /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows' : /Mac/.test(agent) ? 'Mac' : 'Linux';
 const browser = /Firefox/.test(agent) ? 'Firefox' : /Edg\//.test(agent) ? 'Edge' : /Chrome/.test(agent) ? 'Chrome' : 'Safari';
-const phone = new URL(self.location.href).searchParams.get('phone') ?? '';
+/** Said by the page when this runs inside the phone app: which phone it is and what it can do. */
+const told = /^phone (.*)$/.exec(self.name), about: { kind: string; name: string; biometric: boolean } | undefined = told ? JSON.parse(told[1]) : undefined, phone = about?.kind ?? '';
+/** Asks the phone itself for something, through the page. */
+let asked = 0; const open = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>();
+const need = (op: string, o: unknown, move: Transferable[] = []) => new Promise<any>((ok, no) => { const n = ++asked; open.set(n, { ok, no }); post({ need: n, op, o }, move); });
+/** The phone sends these requests itself, because the places refuse web pages. */
+const viaPhone = async (input: any, o: RequestInit = {}): Promise<Response> => {
+  const url = String(input), h = new Headers(o.headers); if (!far.test(url) && !/^http:/.test(url) && !(url.startsWith('https://api.github.com/') && /octet-stream/.test(h.get('accept') ?? ''))) return fetch(url, o);
+  o.signal?.throwIfAborted(); const body = o.body === undefined || o.body === null ? undefined : new Uint8Array(await new Response(o.body).arrayBuffer());
+  const work = need('request', { url, method: o.method ?? 'GET', headers: Object.fromEntries(h), body }, body ? [body.buffer] : []).catch((e) => { throw new TypeError(e.message); });
+  const r = await (o.signal ? Promise.race([work, new Promise<never>((_, no) => o.signal!.addEventListener('abort', () => no(o.signal!.reason), { once: true }))]) : work);
+  return new Response([101, 204, 205, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers });
+};
 /** A browser may not ask GitHub and Docker Hub everything itself. The host this page comes from hands those on. */
 const far = /^https:\/\/(uploads\.github\.com\/|github\.com\/|registry-1\.docker\.io\/|auth\.docker\.io\/|hub\.docker\.com\/)/; let mine: any;
 const viaHost = (input: any, o: RequestInit = {}): Promise<Response> => {
@@ -19,10 +31,11 @@ const viaHost = (input: any, o: RequestInit = {}): Promise<Response> => {
 };
 
 const ready = (async () => {
-  const platform = await webPlatform({ name: phone ? os : `${browser}, ${os}`, kind: phone || 'web', config, save: async (file: any) => post({ save: file }), load: async (what: string) => { if (what === '7z') { const [{ default: make }, { default: wasm }] = await Promise.all([import('7z-wasm'), import('7z-wasm/7zz.wasm?url')]); return (o: any) => (make as any)({ ...o, locateFile: () => wasm }); } throw new Error('This format is made in the desktop app.'); } });
-  return (mine = await createStorage({ ...platform, fetch: /^https?:$/.test(self.location.protocol) && !phone ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
+  const platform = await webPlatform({ name: about?.name || (phone ? os : `${browser}, ${os}`), kind: phone || 'web', config, can: { share: !!phone, biometric: !!about?.biometric }, save: async (file: any) => post({ save: file }), load: async (what: string) => { if (what === '7z') { const [{ default: make }, { default: wasm }] = await Promise.all([import('7z-wasm'), import('7z-wasm/7zz.wasm?url')]); return (o: any) => (make as any)({ ...o, locateFile: () => wasm }); } throw new Error('This format is made in the desktop app.'); } });
+  return (mine = await createStorage({ ...platform, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) } } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
 })();
 self.onmessage = async (e: MessageEvent) => {
+  if (e.data.answer) { const w = open.get(e.data.answer); open.delete(e.data.answer); if (e.data.failed) w?.no(new Error(e.data.failed)); else w?.ok(e.data.value); return; }
   const { id, op, o } = e.data;
   try { const value = await (await ready).call(op, o); if (value instanceof Uint8Array) { const b = value.byteOffset || value.byteLength !== value.buffer.byteLength ? value.slice() : value; post({ id, value: b }, [b.buffer]); } else post({ id, value }); }
   catch (x) { post({ id, failed: packError(x) }); }
