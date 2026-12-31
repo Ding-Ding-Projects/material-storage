@@ -102,7 +102,8 @@ test('a folder as a storage place, a second device through a host, and what the 
 test('the host is gone: a storage place and the recovery key give everything back', async () => {
   const { createHost } = await import('../../host/src/server.js'), { githubStandIn } = await import('./github-stand-in.mjs'), h = await createHost({ dir: tmp('host') }), { port } = await h.listen(0, '127.0.0.1'), host = { kind: 'own', base: `http://127.0.0.1:${port}` }, gh = own(await githubStandIn());
   const config = { github: { api: gh.base, uploads: gh.base, raw: `${gh.base}/raw`, gap: 0 } }, a = await app(tmp('app'), { config }), disk = tmp('disk'), { sheet } = await a.call('create', local({ host })); await a.call('write', { name: 'note.txt', text: 'still here' });
-  await a.call('place.folder', { dir: disk }); await a.call('place.github', { token: gh.token }); await a.call('settings', { theme: 'dark' }); await a.call('sync'); await a.call('sync'); await a.close(); await h.close();
+  await a.call('place.folder', { dir: disk }); await a.call('place.github', { token: gh.token }); await a.call('copies', { n: 3 }); // with two copies, one of the three places would be without the file
+  await a.call('settings', { theme: 'dark' }); await a.call('sync'); await a.call('sync'); assert.equal((await a.call('item', { id: a.vault.find('note.txt') })).safe, 3); await a.close(); await h.close();
   assert.ok(!readFileSync(join(disk, 'record.json'), 'utf8').includes(gh.token));
   for (const place of [{ kind: 'folder', dir: disk }, { kind: 'github', token: gh.token }]) {
     const b = await app(tmp('app'), { config }), again = { email: 'a@b.co', password: 'a whole new one 77', sheet, place };

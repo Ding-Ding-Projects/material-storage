@@ -16,7 +16,7 @@ Use the recovery key you kept when you made the account. Press "I forgot it" on 
 [Open Account](#/account)
 
 ## What if the account host disappears? {#host-gone}
-Every storage place also holds a locked copy of what is needed to begin again. It opens with your recovery key only. On the sign-in screen press "I forgot it", then "The host is gone?", and choose GitHub, Docker Hub or a folder. The account then lives on that device, and you can move it to another host later. Radicle holds starred files only, so begin from another place.
+Every storage place also holds a locked copy of what is needed to begin again. It opens with your recovery key only. On the sign-in screen press "I forgot it", then "The host is gone?", and choose GitHub, Docker Hub or a folder. The account then lives on that device, and you can move it to another host later. Radicle holds starred files only, so begin from another place. With more places than copies, connect the others again too, because each file is only at some of them.
 
 ## Can I run everything myself? {#own-host}
 Yes. The web version runs in Docker on any computer. It keeps accounts and locked files, and it opens the whole app in a browser.
