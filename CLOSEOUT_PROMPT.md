@@ -29,20 +29,32 @@ cannot be pressed by a script. GitHub and Docker Hub were tried against stand-in
  What was wrong is fixed. The changed pages were looked at again, the others were not.)
 (Also done: a setting changed within 2.5 seconds of closing the app was lost. ui/src/files/state.ts now keeps
  it, and the packaged app was closed and started again to see it.)
-(Also done: 0.1.26 was installed with its Setup on this computer and passed scripts/start-check.mjs --drive.
+(Also done: 0.1.26 passed scripts/start-check.mjs --drive on this computer.
  The storage engine ran against the real GitHub, through the gh command and a private test repository:
  11 MB sent, opened on a second device with the recovery key, and came back the same.)
-(Also done on 31 December: the installed 0.1.26 updated itself to 0.1.30 on this computer. It opened by itself
- afterwards, and an account with a text file and a 5 MB file was still there and the same.)
+(Also done on 31 December: 0.1.26 was installed with its Setup, updated itself to 0.1.72 and opened by itself. An
+ account with a text file and a 5 MB file was still there and the same. An earlier note said 0.1.30: that copy had
+ gone into the private folder of the program that started it, which Windows itself does not see. Programs started
+ from a packaged app write AppData there, so install from an ordinary terminal and look from one too.)
+(Material Storage Drive 0.1.2 was tried on this computer on 31 December, Windows 11 build 26300, made-up files and a
+ folder as the storage place. Good: setup without an administrator, the folder in the side bar, online only and
+ down on opening, keep and free up space, changes, a new name, deleting, the earlier version, upload later, a part of
+ one file, one limit for all (6.3 of 8 MB went up, the rest waited), pausing and waiting for several at once, the
+ small window, the command, uninstalling and the portable program. To fix:
+ - The menu went to the older one, so it is under "Show more options". menu.txt says: "Windows cannot install package
+   MaterialStorage.Drive because an unsigned package cannot include Executable activations" (0x80073D2B). The build
+   machine passes, most likely because it runs as an administrator. Setup says "Upload choices in the first
+   right-click menu" and neither it nor the drive tells that it came out otherwise.
+ - With both languages on and a window 1180 wide, the line at the bottom runs off the right edge on every page.
+ - "Free up space" right after an upload did nothing the first time and answered that the file was left. Half a second
+   later it worked.
+ Not seen: the open right-click menu itself, because Windows did not let the new window come to the front.)
 1. Try the portable app.
 2. Press "Raise it" on the drive page (Windows asks the owner for permission), then open a file over 50 MB there.
    Without it: 45 MB read and written the same, a 60 MB write went in whole, opening 60 MB was refused by Windows.
 
-Sharing through a container and a tunnel is being built by another session, in core/src/share.js, core/src/storage.js,
-share/ and design/. What the owner asked for and the code does not do yet, as of 72e4066: a share ends after 6 hours
-unless it is made longer (shareLive in core/src/storage.js still says 24).
-The three test pages have no computer yet. On this one Docker Desktop is open but its engine does not answer, and
-cloudflared is not on PATH.
+Sharing through a container and a tunnel is on main, with a 6 hour end (share/, core/src/share.js). The three made-up
+shops (npm run shops, share/shops/README.md) have not been started on a real host yet.
 
 Not tried on this computer: the portable app, connecting GitHub from the app's own form, Docker Hub and
 Firebase for real, and "Raise it" for large files on the drive.
