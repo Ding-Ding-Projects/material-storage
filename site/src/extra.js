@@ -30,7 +30,8 @@ export function setup({ t, D, List, store, el, $, $$, dialog, snack, say, still,
     const own = D.lang === 'yue' ? 'yue' : 'en', out = []; for (const e of $$('main :is(h1,h2,h3,p,li,dt,dd,summary,blockquote,td,th)')) { if (e.closest('.s-win,[hidden],pre,dialog,.h-pop') || !e.checkVisibility() || e.querySelector('h1,h2,h3,p,li,dt,dd,div,ul,table')) continue; const c = e.cloneNode(true), two = [...c.querySelectorAll('.h-2')].map((x) => { x.remove(); return x.textContent; }).join(' '); c.querySelectorAll('svg,button,select,.h-sr').forEach((x) => x.remove()); const lang = /^(yue|zh)/i.test(e.closest('[lang]')?.lang || '') ? 'yue' : e.closest('main [lang]') ? 'en' : own, a = c.textContent.trim(); if (a || two) out.push([e, [[lang, a], ['yue', two]].filter(([, s]) => s)]); }
     return out;
   }
-  const top = () => script().find(([e]) => e.getBoundingClientRect().top >= 70)?.[0];
+  // Close to the top it starts with the headline.
+  const top = () => (scrollY < innerHeight / 2 ? null : script().find(([e]) => e.getBoundingClientRect().top >= 70)?.[0]);
   function read() { const l = script(); reader.start(l, Math.max(0, l.findIndex(([e]) => e === from))); }
   const speaks = (l) => { const { v, lost } = V.voice(l, store.get('voice.' + l)); return !v ? t.voiceNo : fill(lost ? t.voiceLost : v.localService ? t.voiceIs : t.voiceNet, { v: v.name }); };
   const all = (l) => [{ v: '', t: t.voiceAuto, s: '' }, ...V.voices(l).map((v) => ({ v: v.voiceURI, t: v.name, s: `${v.lang}${v.localService ? '' : ', ' + t.voiceWeb}` }))], has = (l) => { const x = store.get('voice.' + l) || ''; return all(l).some((o) => o.v === x) ? x : ''; };
