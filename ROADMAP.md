@@ -19,7 +19,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] GitHub, against a stand-in: sign-in with a code, parts in releases, broken uploads, pauses
 - [x] Docker Hub, against the registry program it is made from
 - [x] Radicle, from the Linux app: starred files, between two real nodes on one computer; read by other devices over a stand-in for its web servers
-- [ ] Each of them for real
+- [x] GitHub for real, from the storage engine: files sent, then opened on a second device with only GitHub and the recovery key. Requests went through the `gh` command to a private test repository, so signing in from the app and links anyone can open were not part of it
+- [ ] GitHub for real from the screens of the app, Docker Hub and Radicle for real
 
 ## Apps
 - [x] The part behind the screens: files in and out, work that can be paused, places, shared links

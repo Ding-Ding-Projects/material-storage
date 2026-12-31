@@ -29,11 +29,14 @@ cannot be pressed by a script. GitHub and Docker Hub were tried against stand-in
  What was wrong is fixed. The changed pages were looked at again, the others were not.)
 (Also done: a setting changed within 2.5 seconds of closing the app was lost. ui/src/files/state.ts now keeps
  it, and the packaged app was closed and started again to see it.)
-1. Try the published installer, the portable app and updating.
+(Also done: 0.1.26 was installed with its Setup on this computer and passed scripts/start-check.mjs --drive.
+ The storage engine ran against the real GitHub, through the gh command and a private test repository:
+ 11 MB sent, opened on a second device with the recovery key, and came back the same.)
+1. Let the installed app update itself once a newer version is out, and try the portable app.
 2. Press "Raise it" on the drive page (Windows asks the owner for permission), then open a file over 50 MB there.
    Without it: 45 MB read and written the same, a 60 MB write went in whole, opening 60 MB was refused by Windows.
 
-Not tried on this computer: the published installer and portable app, updating, GitHub, Docker Hub and
+Not tried on this computer: the portable app, updating, connecting GitHub from the app's own form, Docker Hub and
 Firebase for real, and "Raise it" for large files on the drive.
 Connecting real accounts needs the owner to sign in.
 ```
