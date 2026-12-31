@@ -82,3 +82,12 @@ On GitHub they also run on Windows as a user without administrator rights.
 one, raise the version in `package.json`; the workflow publishes `vpn-v<version>` once every test has passed.
 
 The licences are in [LICENCES.md](LICENCES.md).
+
+## Using it from another of our apps
+
+The drive for Windows can use the same files. It needs:
+
+- both programs and their licences, fetched by name and checksum from `release.json` in this folder, as `desktop/scripts/get-vpn.mjs` does;
+- the files a person added: the list `vpns` in the account record, each with `id`, `name`, `kind` (`wireguard` or `openvpn`), `proto`, `server`, `text`, `user`, `password` and `added`. It is locked with the rest of the record; `text` and `password` are never shown or logged;
+- a choice for each device, not for the account: which file is used, and whether uploads and downloads go through it. `core/src/vpn.js` keeps it in this device's own store;
+- the rule that makes it worth having: while the chosen way is not open, a transfer waits. It never goes out beside it. Addresses of the own network are left alone.
