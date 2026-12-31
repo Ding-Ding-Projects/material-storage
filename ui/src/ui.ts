@@ -29,6 +29,8 @@ export function toast(message: string, o: { action?: string; onAction?: () => vo
   const el = document.createElement('div');
   el.className = `toast ${o.tone ?? 'info'}`;
   render(html`<span>${message}</span>${o.action ? html`<button class="toast-action" @click=${() => { o.onAction?.(); el.remove(); }}>${o.action}</button>` : nothing}<button class="toast-close" aria-label=${t('action.dismiss')} @click=${() => el.remove()}>×</button>`, el);
+  // Older ones make room, so messages never pile up over the page.
+  while (toastHost.childElementCount >= (innerWidth < 700 ? 1 : 3)) toastHost.firstElementChild!.remove();
   toastHost.append(el);
   setTimeout(() => el.remove(), o.timeout ?? 5000);
   narrate(message, 'info');
@@ -175,12 +177,12 @@ export function narrate(text: string, category = 'info'): void {
 // Context menus: every element can be right-clicked. Items show their keyboard shortcut.
 export interface MenuItem { label: string; icon?: string; shortcut?: string; run: () => void; disabled?: string }
 let menuHost: HTMLElement | null = null, menuOff: (() => void) | null = null;
-export function contextMenu(x: number, y: number, items: MenuItem[]): void {
+export function contextMenu(x: number, y: number, items: MenuItem[], look = ''): void {
   items = items.map((i) => ('label' in i ? { ...i, label: zh(i.label) } : i));
   menuOff?.(); menuHost?.remove();
   const before = document.activeElement as HTMLElement | null;
   const host = (menuHost = document.createElement('div'));
-  host.className = 'context-menu';
+  host.className = `context-menu ${look}`.trim();
   const state = newSearch();
   // The menu grows from what opened it and goes back there.
   const from = opener() ?? new DOMRect(x, y, 1, 1);
@@ -205,16 +207,18 @@ export function contextMenu(x: number, y: number, items: MenuItem[]): void {
   // An open dropdown lies above the whole page, so a menu of its search field has to go up there too.
   if (before?.shadowRoot && document.querySelector('mr-select[open]')) { host.popover = 'manual'; host.showPopover?.(); }
   const down = (menuOff = onTop(host, escape));
-  const box = host.getBoundingClientRect();
-  host.style.left = `${Math.max(8, Math.min(x, innerWidth - box.width - 8))}px`;
-  host.style.top = `${Math.max(8, Math.min(y, innerHeight - box.height - 8))}px`;
+  // Its own size, not the size it has while it still grows.
   // Wrapped labels and the filter box can make a menu taller than the window.
-  Object.assign(host.style, { maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' });
+  Object.assign(host.style, { boxSizing: 'border-box', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' });
+  const place = () => { host.style.left = `${Math.max(8, Math.min(x, innerWidth - host.offsetWidth - 8))}px`; host.style.top = `${Math.max(8, Math.min(y, innerHeight - host.offsetHeight - 8))}px`; };
+  place();
+  // It belongs to the page it was opened on.
+  addEventListener('hashchange', () => { if (host.isConnected) close(false); }, { once: true });
   growFrom(host, 'menus', from);
   // The filter can only take the focus once it has drawn itself.
   const field = host.querySelector('input, md-outlined-text-field') as (HTMLElement & { updateComplete?: Promise<unknown> }) | null;
   field?.focus();
-  void field?.updateComplete?.then(() => { if (host.isConnected && !host.contains(document.activeElement)) field.focus(); });
+  void field?.updateComplete?.then(() => { if (host.isConnected) place(); if (host.isConnected && !host.contains(document.activeElement)) field.focus(); });
   off = (e: Event) => { if (!host.contains(e.target as Node)) close(false); };
   document.addEventListener('pointerdown', off, true);
   host.addEventListener('keydown', (e) => {

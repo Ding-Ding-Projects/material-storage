@@ -196,7 +196,7 @@ function newButton(more = ''): TemplateResult {
     { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(at) }, { label: tp('Connect a storage place', '接駁儲存地方'), icon: 'cloud', run: () => { location.hash = '#/places'; } }, { label: tp('Open a tool', '開個工具'), icon: 'handyman', run: () => { location.hash = '#/tools'; } },
   ]; };
   const label = tp('New', '新增');
-  return html`<button class="fab${more}" aria-label=${label} title=${label} aria-haspopup="menu" @click=${(e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom + 6, items()); document.querySelector('.context-menu')?.classList.add('starts'); }}>${icon('add')}<span>${label}</span></button>`;
+  return html`<button class="fab${more}" aria-label=${label} title=${label} aria-haspopup="menu" @click=${(e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom + 6, items(), 'starts'); }}>${icon('add')}<span>${label}</span></button>`;
 }
 
 let drawnAt = '';
