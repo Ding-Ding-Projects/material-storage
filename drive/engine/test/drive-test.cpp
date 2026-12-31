@@ -69,7 +69,7 @@ struct Box { std::string name; fs::path home; TheDisk* disk = nullptr; std::uniq
 static void until(const char* what, const std::function<bool()>& f, int secs = 15) { for (int i = 0; i < secs * 50; i++) { try { if (f()) { std::cout << "good: " << what << std::endl; return; } } catch (const std::exception&) {} std::this_thread::sleep_for(std::chrono::milliseconds(20)); } fail(std::string("never came: ") + what); }
 
 /// SMALL is a folder on a disk with about 60 MB free. Two files of 40 MB cannot both be there.
-static void small(const fs::path& base, const fs::path& there, const json& config, const json& host) {
+static void smallDisk(const fs::path& base, const fs::path& there, const json& config, const json& host) {
   Box a; a.name = "Desk"; a.home = base / "a"; a.config = config; Box b; b.name = "Little"; b.home = there / "b"; b.config = config; more = [&] { if (b.d) std::cout << b.d->now().dump().substr(0, 3000) << std::endl; }; a.start(); 
   auto sheet = a.d->call("create", {{"email", "sam@example.com"}, {"password", "three small boats at noon"}, {"host", host}, {"invite", ""}})["sheet"].get<std::string>(); auto cloud = (base / "cloud").string(); a.d->call("place.folder", {{"dir", cloud}});
   std::map<std::string, std::string> all; for (auto n : {"one.bin", "two.bin"}) { auto r = random(40 << 20); all[n] = str(view(r)); a.write(n, all[n]); } until("two large files are up", [&] { return a.d->now()["uploads"].empty() && a.has("two.bin") && a.disk->look("one.bin")->inSync && a.disk->look("two.bin")->inSync; }, 40); a.d.reset();
@@ -87,7 +87,7 @@ int main() {
   std::set_terminate([] { try { std::rethrow_exception(std::current_exception()); } catch (const std::exception& e) { std::cout << "FAILED " << e.what() << std::endl; } catch (...) {} std::_Exit(3); });
   startCrypto(); auto base = fs::canonical(fs::temp_directory_path()) / ("drive-" + hex(view(random(5)))); fs::create_directories(base); json config{{"cost", {{"ops", 2}, {"mem", 64 << 20}}}}; const char* h = std::getenv("HOST"); json host = h ? json{{"kind", "own"}, {"base", h}} : json{{"kind", "device"}}; bool fb = std::getenv("FIREBASE");
   if (fb) { h = "firebase"; host = {{"kind", "firebase"}}; config["firebase"] = {{"apiKey", "demo"}, {"projectId", "demo-material-storage"}, {"auth", "http://127.0.0.1:9099"}, {"firestore", "http://127.0.0.1:8080"}}; }
-  if (auto s = std::getenv("SMALL")) small(base, s, config, host);
+  if (auto s = std::getenv("SMALL")) smallDisk(base, s, config, host);
   std::string pw = "three small boats at noon";
   Box a; a.name = "Desk"; a.home = base / "a"; a.config = config; Box b; more = [&] { for (auto* x : {&a, &b}) if (x->d) { json n = x->d->now(); for (auto k : {"safety", "device", "settings"}) n.erase(k); std::cout << x->name << ": " << n.dump().substr(0, 3000) << std::endl; std::function<void(const std::string&)> go = [&](const std::string& p) { for (auto& e : x->disk->list(p)) { auto q = p.empty() ? e.name : p + "/" + e.name; std::cout << "  " << q << (e.folder ? "/" : " " + std::to_string(e.size)) << (e.ours ? " ours" : "") << (e.inSync ? " in step" : "") << (e.online ? " online" : "") << (e.skip ? " skipped" : "") << std::endl; if (e.folder) go(q); } }; if (x->disk) go(""); } }; b.name = "New PC"; b.home = base / "b"; b.config = config; a.start();
   auto sheet = a.d->call("create", {{"email", "sam@example.com"}, {"password", pw}, {"host", host}, {"invite", std::getenv("INVITE") ? std::getenv("INVITE") : ""}})["sheet"].get<std::string>(); OK(a.d->now()["safety"]["online"] == (h != nullptr && !fb));
