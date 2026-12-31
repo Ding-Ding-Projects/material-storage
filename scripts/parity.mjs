@@ -16,6 +16,7 @@ export function drawn(board) {
 export const SHOWN = `(() => { const out = [], own = [...document.querySelectorAll('.f-gate, .f-page, .tools-page, [role=dialog], [role=alertdialog], .context-menu')].filter((e) => e.checkVisibility()), roots = own.length ? own.filter((e) => !own.some((x) => x !== e && x.contains(e))) : [document.querySelector('.dv-active-group .dock-page, main') ?? document.body];
   const go = (r) => { for (const e of r.querySelectorAll('*')) { if (e.shadowRoot) go(e.shadowRoot); if (!e.checkVisibility?.()) continue; for (const a of ['aria-label', 'placeholder', 'alt', 'label']) { const v = e.getAttribute(a); if (v) out.push(v); } if (e.tagName === 'INPUT' && e.type !== 'password' && e.value) out.push(e.value); } };
   for (const r of roots) { go(r); out.unshift(r.innerText); } return out.join(' | ').replace(/\\s+/g, ' '); })()`;
-export const same = (text, part) => text.toLowerCase().includes(part.toLowerCase());
+const even = (t) => t.replace(/[\u2018\u2019]/g, "'").toLowerCase();
+export const same = (text, part) => even(text).includes(even(part));
 /** The parts that a screen does not show. */
 export const missing = (board, text, list = parity()) => list[board].parts.filter((p) => !same(text, p));

@@ -228,9 +228,11 @@
    "parts": [
     "Make it again",
     "Dish by dish",
-    "6 hours",
-    "Ask for more time"
-   ]
+    "It got stuck",
+    "I need more time",
+    "6 hours"
+   ],
+   "differs": "Each amount of time is a button that asks at once, so there is no list and no second button for it."
   },
   "ShareAsk": {
    "title": "Share: more time",
