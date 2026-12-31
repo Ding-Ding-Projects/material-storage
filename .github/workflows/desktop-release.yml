@@ -5,7 +5,7 @@ name: Desktop release
 on:
   push:
     branches: [main]
-    paths: ['**', '!site/**', '!design/**', '!docs/**', 'docs/faq*', '!host/**', '!firebase/**', '!phone/**', '!*.md', '!.github/**', '.github/workflows/desktop-release.yml']
+    paths: ['**', '!site/**', '!design/**', '!docs/**', 'docs/faq*', '!host/**', '!firebase/**', '!phone/**', '!vpn/**', 'vpn/release.json', '!drive/**', '!share/shops/**', '!*.md', '!.github/**', '.github/workflows/desktop-release.yml']
   workflow_dispatch:
 permissions:
   contents: write

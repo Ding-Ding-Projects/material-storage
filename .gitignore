@@ -12,3 +12,5 @@ desktop/app-engine/
 ui/dist-editor/
 ui/src/build-facts.json
 desktop/app-radicle/
+vpn/wg-out/
+vpn/wireguard/material-storage-wireguard*

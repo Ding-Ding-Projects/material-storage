@@ -52,6 +52,20 @@ Files with `dev tun`, over UDP or TCP, with everything inside (`<ca>`, and if th
 servers. Addresses of version 4 only. Compression is never used on the way out. Not possible: `dev tap`, a second code at
 sign-in, keys on a smart card, keys with a password of their own.
 
+## WireGuard files
+
+[`wireguard/`](wireguard) holds a second program, `material-storage-wireguard`, for `.conf` files. It takes the same line in
+(`username` and `password` aren't needed), says the same lines and offers the same proxy. The official wireguard-go does the
+locking, and gVisor's network speaks TCP inside. WireGuard gives no answer at all to a wrong key, so a file that is out of date
+says `network` after 45 seconds. Lines like `PostUp` that would run a program are refused, and so is every line that isn't known.
+
+```
+cd vpn/wireguard && go build . && go test -v .
+```
+
+IKEv2 has no such file: a VPN service gives a certificate and a user name for the computer's own settings, and the whole
+computer goes through it then. It can't be kept to one app without an administrator, so it isn't offered.
+
 ## Building and trying
 
 ```
