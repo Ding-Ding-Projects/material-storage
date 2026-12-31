@@ -3,8 +3,7 @@
 // browser) and talks to it with plain messages, so nothing here freezes a screen.
 import { b64, unb64 } from './bytes.js';
 import { newId, WrongPassword } from './keys.js';
-import { readData } from './record.js';
-import { publicCopy } from './record.js';
+import { openWithRecovery, publicCopy, readData } from './record.js';
 import { openVault } from './vault.js';
 import { ROOT } from './tree.js';
 import { createWork, Stopped } from './work.js';
@@ -172,6 +171,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
 
   function addPlace(p) { const x = { ...p, id: p.id ?? idOf(p), added: now() }; return change((d) => ({ ...d, places: [...(d.places ?? []).filter((y) => y.id !== x.id), x], off: (d.off ?? []).filter((y) => y !== x.id) })).then(() => { usePlaces(); tellState(); soon(100); return { id: x.id }; }); }
+  function dockerSignIn(user, token) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); return p; }
   const cleanSettings = (s) => { if (!s || typeof s !== 'object' || JSON.stringify(s).length > 200_000) throw new Error('Those settings are too large to keep.'); return s; };
 
   const ops = {
@@ -190,6 +190,20 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       await begin({ ...o, email }, h); return {};
     },
     async recover({ email, sheet, password, link, host }) { const h = hostOf(host), o = await recover(h, { email, sheet, password, link, cost }); await begin({ ...o, email }, h); return {}; },
+    /** The account host is gone: the copy at a storage place and the recovery key give the same files and keys an account again. */
+    async fromPlace({ place: { kind, token, user, dir } = {}, email, sheet, password, host = { kind: 'device' }, invite }) {
+      const h = hostOf(host), none = () => new PlaceError('There is no storage of this app at that place.', { missing: true }); let p;
+      if (kind === 'github') p = await prepareGithub({ token: String(token ?? '').trim(), make: false, fetch: fetcher, ...(config.github ?? {}) }).catch((e) => { throw e.missing ? none() : e; });
+      else if (kind === 'dockerhub') p = { kind, ...dockerSignIn(user, token) };
+      else if (kind === 'folder' && platform.can?.folder && dir) p = { kind, dir, device: device.id, name: dir };
+      else throw new Error('Choose GitHub, Docker Hub or a folder.');
+      p = { ...p, id: idOf(p), added: now() }; const copy = await makePlace(p).readRecord(); if (!copy) throw none();
+      const { vk, data } = openWithRecovery(copy, sheet), was = data.places ?? [], waits = was.filter((x) => x.kind === 'host' && x.id !== p.id).map((x) => x.id);
+      // The copy holds no sign-ins, so a host among the places rests until it is connected again. The key stays the same one.
+      const next = { ...data, places: [...was.filter((x) => x.id !== p.id), p], off: [...new Set([...(data.off ?? []).filter((x) => x !== p.id), ...waits])] };
+      const o = await moveAccount(h, { email, password, vk, vault: copy.vault, data: next, invite, cost, sheet });
+      await begin({ ...o, vk, vault: copy.vault, data: next, email }, h); return {};
+    },
     askMail: async ({ email, host }) => { const h = hostOf(host); if (h.needsMail) await h.askMail(email); return { mail: !!h.needsMail }; },
     async changePassword({ old, password }) { need(); const r = await changePassword(me.host, me.session, { email: me.email, old, password, cost }).catch((e) => { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; }); me.session = r.session; me.record = r.record; await remember(); return {}; },
     /** The same files and keys at another host. */
@@ -262,7 +276,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     },
     'place.stop': () => { code?.stop.abort(); code = null; tellState(); return {}; },
     'place.github': async ({ token }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), fetch: fetcher, ...(config.github ?? {}) })); },
-    'place.docker': async ({ user, token }) => { need(); const p = { kind: 'dockerhub', user: String(user).trim().toLowerCase(), repo: DOCKER_REPO, token: String(token).trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); await dockerPlace({ ...p, fetch: fetcher, ...(config.docker ?? {}) }).check(); return addPlace(p); },
+    'place.docker': async ({ user, token }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token) }; await dockerPlace({ ...p, fetch: fetcher, ...(config.docker ?? {}) }).check(); return addPlace(p); },
     'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
     'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: fetcher }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
     'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },

@@ -106,7 +106,7 @@
 | Dim sum release code names | Done | Chosen for each desktop build, shown in the notes and in the app |
 | Drumroll, then reveal, when GitHub Actions is disabled | Done |  |
 | Plain look: one switch to a generic look that keeps every feature | Done |  |
-| A tiny online installer beside the full one | Partly | Built with each Windows release; not yet run for real |
+| A tiny online installer beside the full one | Done | Run on a fresh Windows Server after each release |
 | Exports for the curious under running work | Done |  |
 | Questions people ask, in the app and on the site | Done | One file holds them for the app, the site and the README |
 | The next step can start while another one runs | Done | Files come in, go out and are copied in the background |

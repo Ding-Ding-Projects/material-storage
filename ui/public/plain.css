@@ -160,3 +160,4 @@ ul.h-settings.card { padding: 4px 12px; margin: 0; } ul.h-settings > li { paddin
 .f-cards { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; } .f-card { display: block; flex: 1 1 180px; padding: 6px 8px; border: 1px solid var(--line); background: none; color: inherit; text-align: left; text-decoration: none; font: inherit; cursor: pointer; } .f-card strong, .f-card span { display: block; }
 f-thumb > md-icon { display: none; }
 .title-bar .f-find { display: flex; align-items: center; gap: 4px; margin: 0 8px; } f-thumb img { max-width: 120px; max-height: 90px; display: block; } f-thumb pre { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin: 2px 0; }
+body:has(.onboarding) .toast-host { bottom: auto; top: 8px; }

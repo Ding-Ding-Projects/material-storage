@@ -64,7 +64,7 @@ export function start(): void {
     work = l; workChanged();
   });
   on('place', (r) => { if (r.ok) { sound('tada'); toast(tp('Connected. Your files are on their way.', '接駁好，啲檔案送緊去。')); } else { sound('error'); toast(zh(r.error?.message) ?? '', { tone: 'error', timeout: 9000 }); } });
-  on('checked', (r) => toast(r.bad ? tp(`${r.bad} parts did not open. They are being copied again.`, `有 ${r.bad} 份打唔開，而家重新抄緊。`) : tp('Every part is there and opens.', '每一份都喺度，亦都打得開。'), r.bad ? { tone: 'error' } : {}));
+  on('checked', (r) => toast(r.bad ? tp(r.bad === 1 ? 'One part did not open. It is being copied again.' : `${r.bad} parts did not open. They are being copied again.`, `有 ${r.bad} 份打唔開，而家重新抄緊。`) : tp('Every part is there and opens.', '每一份都喺度，亦都打得開。'), r.bad ? { tone: 'error' } : {}));
   on('trouble', (e) => toast(zh(e.message) ?? e.message, { tone: 'error', timeout: 12_000 }));
   settings.subscribe(sendSettings);
   void call<State>('state').then((s) => { now = s; known = true; takeSettings(s.settings); return call<Job[]>('work'); }).then((l) => { work = l; workChanged(); both(); }).catch((e) => { known = true; toast(String(e.message), { tone: 'error' }); both(); });

@@ -22,9 +22,9 @@ export async function createAccount(host, { email, password, data = {}, invite, 
   return { session, record, vk, vault, data, sheet };
 }
 /** The same storage, now also at a host: for an account that began on one device, or that moves house. */
-export async function moveAccount(host, { email, password, vk, vault, data, invite, cost }) {
+export async function moveAccount(host, { email, password, vk, vault, data, invite, cost, sheet = newRecovery() }) {
   const e = mail(email); strong(password, e);
-  const kdf = newKdf(saltFor(e), cost), pk = passwordKeys(password, kdf), sheet = newRecovery(), rk = recoveryKeys(sheet), record = makeRecord({ vault, vk, kdf, passwordKey: pk.key, recoveryKey: rk.key, data });
+  const kdf = newKdf(saltFor(e), cost), pk = passwordKeys(password, kdf), rk = recoveryKeys(sheet), record = makeRecord({ vault, vk, kdf, passwordKey: pk.key, recoveryKey: rk.key, data });
   return { session: await host.create({ email: e, proof: pk.proof, recoveryProof: rk.proof, record, invite }), record, sheet };
 }
 export async function signIn(host, { email, password, cost }) {

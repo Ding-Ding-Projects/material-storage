@@ -101,3 +101,5 @@
 @media (max-height: 640px) { .status-line { display: none; } }
 .foot { flex: none; } .foot .work-row { padding: 6px 10px; }
 .tab-emoji { font-size: 1.15rem; line-height: 1; }
+/* A message stays clear of the buttons of the setup, which stand at the bottom. */
+body:has(.onboarding) .toast-host { bottom: auto; top: 16px; }

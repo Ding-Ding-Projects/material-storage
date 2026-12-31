@@ -19,16 +19,11 @@ Done and pushed:
 - All 31 pages opened in the packaged app without a console error. Only a few pictures were looked at.
 
 Next, in this order:
-1. Opening a vault from a storage place when the account host is gone. docs/PLAN.md and the recovery key
-   file promise it, and every place stores a copy (publicCopy in core/src/record.js), but only tests call
-   readRecord. No code for it is written. An idea: a new operation in core/src/storage.js that reads the
-   record from a place, opens it with openWithRecovery, and makes an account with the same vault and keys
-   through moveAccount, which also gives a new recovery key. The copy holds no sign-ins, and a folder
-   place belongs to the device that added it, so the chosen place has to be added again for this device.
-   Then a way in on the "I forgot it" form (ui/src/files/auth.ts), and tests with a folder place.
-2. On first start the message "3 files are in your storage" covers the Skip setup and Next buttons.
-3. The details panel says "1 items".
-4. Look at the pictures of every page, also in Cantonese, the plain look and narrow windows.
+(Done since, by another session: opening from a storage place when the account host is gone, with
+'fromPlace' in core/src/storage.js and "I forgot it" > "The host is gone?"; the message that covered
+the buttons of the setup; "1 items".)
+1. Try "The host is gone?" with a folder in the packaged app.
+2. Look at the pictures of every page, also in Cantonese, the plain look and narrow windows.
 
 Not tried on this computer: the published installer and portable app, updating, GitHub, Docker Hub and
 Firebase for real, "Raise it" for large files on the drive, and files over 50 MB there.

@@ -85,9 +85,10 @@ export function githubPlace({ owner, repo = REPO, token, fetch = (...a) => globa
 }
 
 /** Makes the repository when it is not there. One that is private or holds something else is not used. */
-export async function prepareGithub({ token, repo = REPO, fetch = (...a) => globalThis.fetch(...a), api = 'https://api.github.com' }) {
+export async function prepareGithub({ token, make = true, repo = REPO, fetch = (...a) => globalThis.fetch(...a), api = 'https://api.github.com' }) {
   const t = talker({ who: 'GitHub', fetch }), headers = { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` };
   const me = await (await t.ask(`${api}/user`, { headers })).json(), have = await t.ask(`${api}/repos/${me.login}/${repo}`, { headers, ok: [404] });
+  if (have.status === 404 && !make) throw new PlaceError(`There is no repository ${repo} at ${me.login}.`, { missing: true });
   if (have.status === 404) {
     await t.ask(`${api}/user/repos`, { method: 'POST', headers, body: JSON.stringify({ name: repo, private: false, auto_init: false, has_issues: false, has_wiki: false, has_projects: false, description: 'Locked files of Material Storage. They open only with their owner’s key.' }) });
     const b = utf8(README);

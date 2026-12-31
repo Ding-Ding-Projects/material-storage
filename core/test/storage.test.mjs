@@ -90,6 +90,24 @@ test('a folder as a storage place, a second device through a host, and what the 
   await b.call('signOut'); assert.equal((await b.call('state')).signedIn, false); 
 });
 
+test('the host is gone: a storage place and the recovery key give everything back', async () => {
+  const { createHost } = await import('../../host/src/server.js'), { githubStandIn } = await import('./github-stand-in.mjs'), h = await createHost({ dir: tmp('host') }), { port } = await h.listen(0, '127.0.0.1'), host = { kind: 'own', base: `http://127.0.0.1:${port}` }, gh = own(await githubStandIn());
+  const config = { github: { api: gh.base, uploads: gh.base, raw: `${gh.base}/raw`, gap: 0 } }, a = await app(tmp('app'), { config }), disk = tmp('disk'), { sheet } = await a.call('create', local({ host })); await a.call('write', { name: 'note.txt', text: 'still here' });
+  await a.call('place.folder', { dir: disk }); await a.call('place.github', { token: gh.token }); await a.call('settings', { theme: 'dark' }); await a.call('sync'); await a.call('sync'); await a.close(); await h.close();
+  assert.ok(!readFileSync(join(disk, 'record.json'), 'utf8').includes(gh.token));
+  for (const place of [{ kind: 'folder', dir: disk }, { kind: 'github', token: gh.token }]) {
+    const b = await app(tmp('app'), { config }), again = { email: 'a@b.co', password: 'a whole new one 77', sheet, place };
+    await assert.rejects(b.call('fromPlace', { ...again, sheet: `${sheet.slice(0, -4)}${sheet.endsWith('AAAA') ? 'BBBB' : 'AAAA'}` }), /does not open this storage/); assert.equal((await b.call('state')).signedIn, false);
+    await b.call('fromPlace', again); await b.call('sync'); assert.equal(Buffer.from(await b.call('read', { id: b.vault.find('note.txt') })).toString(), 'still here');
+    const st = await b.call('state'); assert.equal(st.settings.theme, 'dark'); assert.equal(st.host.kind, 'device'); assert.equal(st.places.find((p) => p.kind === 'host').off, true); assert.ok(!st.places.find((p) => p.kind === place.kind && !p.away).trouble);
+    await b.call('write', { name: 'new.txt', text: 'and on it goes' }); await b.call('sync'); await b.call('lock'); await b.call('unlock', { password: 'a whole new one 77' }); await b.close();
+    // The same key works the next time as well.
+    const c = await app(tmp('app'), { config }); await c.call('fromPlace', { ...again, password: 'yet another one 88' }); await c.call('sync'); assert.ok(c.vault.find('new.txt')); await c.close();
+  }
+  const d = await app(tmp('app'), { config }); await assert.rejects(d.call('fromPlace', { email: 'a@b.co', password: PW, sheet, place: { kind: 'folder', dir: tmp('empty') } }), /no storage of this app/);
+  gh.s.repos.clear(); await assert.rejects(d.call('fromPlace', { email: 'a@b.co', password: PW, sheet, place: { kind: 'github', token: gh.token } }), /no storage of this app/); assert.equal(gh.s.repos.size, 0);
+});
+
 test('an account that began on one device moves to a host with everything', async () => {
   const { createHost } = await import('../../host/src/server.js'), h = own(await createHost({ dir: tmp('host') })), { port } = await h.listen(0, '127.0.0.1'), host = { kind: 'own', base: `http://127.0.0.1:${port}` };
   const a = await app(); await a.call('create', local()); await a.call('write', { name: 'x', text: '1' }); const { sheet } = await a.call('rehost', { password: PW, host }); await a.call('place.host', { base: host.base, email: 'a@b.co', password: PW }); await a.call('sync');

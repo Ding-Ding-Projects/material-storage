@@ -15,7 +15,7 @@ Every app uses the same core (`core/`) and the same vault format ([VAULT-FORMAT.
 | Compression | On the device, before locking | Locked data does not shrink. |
 | What others see | Blocks with random names and padded sizes | No file names, folder names or real sizes. |
 | Account host | Firebase by default, or a host people run themselves | Both hold one small locked record behind one interface. Neither gets the password or a key. |
-| Forgotten password | A recovery key, shown once | It also works when the account host is gone, from any one storage place. |
+| Forgotten password | A recovery key, shown once | It also works when the account host is gone, from GitHub, Docker Hub or a folder. The key stays the same afterwards. |
 | Losing a place | Two copies of every file by default | The app copies back what is missing. |
 | Two devices at once | Every device writes its own list of changes; the lists merge | No server has to decide, and nothing is overwritten. |
 

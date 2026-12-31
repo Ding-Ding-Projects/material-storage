@@ -15,7 +15,8 @@ import { act, me } from './state';
 import { askLink } from './link';
 import { readInvite } from './invite';
 
-const f = { way: 'new' as 'new' | 'in' | 'lost' | 'mail', email: '', password: '', host: '' as '' | 'firebase' | 'own' | 'device', base: '', invite: '', sheet: '', link: '', show: false, busy: false, wrong: '', sheetToKeep: '' };
+type Way = 'new' | 'in' | 'lost' | 'place';
+const f = { way: 'new' as Way, place: 'github' as 'github' | 'dockerhub' | 'folder', token: '', user: '', dir: '', before: '' as '' | 'firebase' | 'own' | 'device', email: '', password: '', host: '' as '' | 'firebase' | 'own' | 'device', base: '', invite: '', sheet: '', link: '', show: false, busy: false, wrong: '', sheetToKeep: '' };
 const LAST = 'material-storage.host.v1';
 try { const l = JSON.parse(localStorage.getItem(LAST) ?? '{}'); if (l.host) { f.host = l.host; f.base = l.base ?? ''; f.way = 'in'; } } catch { /* first time */ }
 /** Scanned from another device: the email is known, only the password is missing. */
@@ -37,34 +38,47 @@ async function go(): Promise<void> {
     const o = { email: f.email, password: f.password, host: host() };
     if (f.way === 'new') { const r = await call('create', { ...o, invite: f.invite || undefined }); f.sheetToKeep = r.sheet; }
     else if (f.way === 'in') await call('signIn', o);
+    else if (f.way === 'place') await call('fromPlace', { ...o, sheet: f.sheet, invite: f.invite || undefined, place: { kind: f.place, token: f.token, user: f.user, dir: f.dir } });
     else await call('recover', { ...o, sheet: f.sheet, link: f.link || undefined });
     try { localStorage.setItem(LAST, JSON.stringify({ host: which(), base: f.base })); } catch { /* no storage */ }
-    sound('success'); f.password = f.sheet = f.link = '';
+    sound('success'); f.password = f.sheet = f.link = f.token = '';
   } catch (e) { const code = (e as any).code; f.wrong = zh((e as Error).message) ?? String(e); if (code === 'taken') f.way = 'in'; if (code === 'invite' || code === 'closed') f.show = true; sound('error'); }
   f.busy = false; redraw();
+}
+/** The account host is gone: any storage place and the recovery key are enough. The account then lives here, or at another host. */
+const toPlace = () => { f.before = f.host; f.host = 'device'; f.way = 'place'; f.wrong = ''; redraw(); };
+const back = () => { if (f.way === 'place') { f.host = f.before; f.way = 'lost'; } else f.way = 'in'; f.wrong = ''; redraw(); };
+const page = (label: string, url: string) => btn(label, () => { window.open(url, '_blank', 'noopener'); }, { kind: 'text', icon: 'open_in_new' });
+function placeFields(): TemplateResult {
+  const folder = !!me().can.folder;
+  return html`${select(tp('Where your files are', '你啲檔案喺邊'), f.place, [['github', 'GitHub'], ['dockerhub', 'Docker Hub'], ...(folder ? [['folder', tp('A folder or a USB disk', '資料夾或者 USB 碟')] as [string, string]] : [])], (v) => { f.place = v as typeof f.place; f.token = ''; f.wrong = ''; redraw(); })}
+    ${f.place === 'folder' ? html`<div class="f-go"><span data-user-text>${f.dir || tp('No folder yet', '仲未揀')}</span>${btn(tp('Choose the folder', '揀資料夾'), async () => { const d = await (globalThis as any).materialStorage?.storage?.pickFolder?.(); if (d) { f.dir = d; f.wrong = ''; redraw(); } }, { kind: 'tonal', icon: 'folder_open' })}</div>`
+      : html`${f.place === 'dockerhub' ? input('gate-user', tp('Docker Hub name', 'Docker Hub 個名'), f.user, (v) => { f.user = v; }) : nothing}${input('gate-token', 'Token', f.token, (v) => { f.token = v; }, { type: 'password', help: f.place === 'github' ? tp('Open the page, press Generate token, and paste it here.', '打開個頁面，撳 Generate token，再貼喺度。') : tp('Open the page, choose Read, Write, Delete, press Generate, and paste it here.', '打開個頁面，揀 Read, Write, Delete，撳 Generate，再貼喺度。'), end: page(tp('Get one', '攞一個'), f.place === 'github' ? 'https://github.com/settings/tokens/new?scopes=public_repo&description=Material%20Storage' : 'https://app.docker.com/settings/personal-access-tokens/create') })}`}`;
 }
 const input = (id: string, label: string, value: string, set: (v: string) => void, o: { type?: string; auto?: string; help?: unknown; end?: unknown; focus?: boolean } = {}) => html`<label class="f-in"><span>${label}</span><span class="f-in-row"><input id=${id} type=${o.type ?? 'text'} autocomplete=${o.auto ?? 'off'} data-no-draft autocapitalize="none" spellcheck="false" ?autofocus=${o.focus} .value=${value} @input=${(e: Event) => { set((e.target as HTMLInputElement).value); f.wrong = ''; }}>${o.end ?? nothing}</span>${o.help ? html`<small>${o.help}</small>` : nothing}</label>`;
 
 export function gate(): TemplateResult {
-  void lookHere(); const w = which(), s = me(), lost = f.way === 'lost', mail = lost && w === 'firebase';
+  void lookHere(); const w = which(), s = me(), place = f.way === 'place', lost = f.way === 'lost' || place, mail = lost && w === 'firebase';
   const title = f.way === 'new' ? tp('Your files, locked by you', '你啲檔案，你自己鎖') : f.way === 'in' ? tp('Welcome back', '歡迎返嚟') : tp('Get back in', '入返去');
-  const lead = f.way === 'new' ? tp('Pick a password that only you know. Everything is locked on this device, and nobody else can open it. Not even us.', '揀個淨係你知嘅密碼。所有嘢喺呢部機上鎖，其他人開唔到，連我哋都開唔到。') : f.way === 'in' ? tp('Your files, storage places and settings come with you.', '你啲檔案、儲存地方同設定會跟住你。') : tp('With your recovery key you choose a new password. Nothing is lost.', '用你條救命鎖匙揀過個新密碼，冇嘢會唔見。');
+  const lead = f.way === 'new' ? tp('Pick a password that only you know. Everything is locked on this device, and nobody else can open it. Not even us.', '揀個淨係你知嘅密碼。所有嘢喺呢部機上鎖，其他人開唔到，連我哋都開唔到。') : f.way === 'in' ? tp('Your files, storage places and settings come with you.', '你啲檔案、儲存地方同設定會跟住你。')  : place ? tp('Every storage place keeps what is needed to begin again. Your recovery key opens it, and stays the same.', '每個儲存地方都留低咗重新開始要用嘅嘢。你條救命鎖匙開到，而且唔使換。') : tp('With your recovery key you choose a new password. Nothing is lost.', '用你條救命鎖匙揀過個新密碼，冇嘢會唔見。');
   return html`<div class="f-gate"><div class="f-once"><section>${plain() ? nothing : html`<img src=${logoSrc()} width="56" height="56" alt="">`}<h1>${title}</h1><p>${lead}</p>
       <ul class="f-why">${[['lock', tp('Locked before it leaves', '出門之前先鎖')], ['cloud_done', tp('Free places of your own', '你自己嘅免費地方')], ['devices', tp('On every device', '每部機都有')]].map(([i, x]) => html`<li>${plain() ? nothing : icon(i)}${x}</li>`)}</ul></section>
     <form @submit=${(e: Event) => { e.preventDefault(); void go(); }}>
       ${lost ? nothing : html`<div class="seg f-seg wide" role="group" aria-label=${tp('New or not', '新定舊')}><button type="button" aria-pressed=${String(f.way === 'new')} @click=${() => { f.way = 'new'; redraw(); }}>${tp('New here', '新嚟')}</button><button type="button" aria-pressed=${String(f.way === 'in')} @click=${() => { f.way = 'in'; redraw(); }}>${tp('I have an account', '我有戶口')}</button></div>`}
+      ${place ? placeFields() : nothing}
       ${w === 'own' ? input('gate-base', tp('Address of your host', '你部機嘅地址'), f.base, (v) => { f.base = v; }, { auto: 'url', help: served && f.base === (here || location.origin) ? tp('This page comes from it.', '呢個頁面就係佢出嘅。') : undefined }) : nothing}
-      ${input('gate-email', tp('Email', '電郵'), f.email, (v) => { f.email = v; }, { type: 'email', auto: 'username', focus: true, help: w === 'device' && f.way === 'new' ? tp('Only a name for now. No mail is sent.', '暫時當個名用，唔會寄信。') : undefined })}
+      ${input('gate-email', tp('Email', '電郵'), f.email, (v) => { f.email = v; }, { type: 'email', auto: 'username', focus: !place, help: w === 'device' && (f.way === 'new' || place) ? tp('Only a name for now. No mail is sent.', '暫時當個名用，唔會寄信。') : undefined })}
       ${lost ? input('gate-sheet', tp('Recovery key', '救命鎖匙'), f.sheet, (v) => { f.sheet = v; }, { help: tp('8 groups of 4, from the file or paper you kept.', '8 組，每組 4 個字，喺你留低嘅檔案或者紙上面。') }) : nothing}
       ${mail ? input('gate-link', tp('The link from the email', '電郵入面條連結'), f.link, (v) => { f.link = v; }, { end: btn(tp('Send the email', '寄封信'), async () => { const r = await act('askMail', { email: f.email, host: host() }); if (r) toast(tp('Look in your mail and copy the link without opening it.', '去睇信，複製條連結，唔好撳開佢。')); }, { kind: 'text' }), help: tp('Copy the link from the mail. Do not open it.', '喺封信度複製條連結，唔好撳開。') }) : nothing}
       ${input('gate-password', lost ? tp('New password', '新密碼') : tp('Password', '密碼'), f.password, (v) => { f.password = v; }, { type: f.show ? 'text' : 'password', auto: f.way === 'in' ? 'current-password' : 'new-password', end: html`${f.way === 'in' ? nothing : btn(tp('Make one for me', '幫我整個'), () => { f.password = makePassword(); f.show = true; redraw(); }, { kind: 'text' })}${iconBtn(f.show ? 'visibility_off' : 'visibility', f.show ? tp('Hide it', '收埋') : tp('Show it', '睇下'), () => { f.show = !f.show; redraw(); })}`, help: f.way === 'in' ? undefined : tp('At least 12 characters. A few words work well.', '最少 12 個字，幾個英文字就好好。') })}
       ${f.wrong ? html`<p class="f-wrong" role="alert">${f.wrong}</p>` : nothing}
-      <div class="f-go">${lost ? btn(tp('Back', '返去'), () => { f.way = 'in'; redraw(); }, { kind: 'text' }) : f.way === 'in' ? btn(tp('I forgot it', '唔記得咗'), () => { f.way = 'lost'; redraw(); }, { kind: 'text' }) : html`<span></span>`}${btn(f.busy ? tp('Making the keys', '整緊鎖匙') : f.way === 'new' ? tp('Start', '開始') : f.way === 'in' ? tp('Sign in', '登入') : tp('Set it', '設定'), () => void go(), { important: true, disabled: f.busy })}</div>
+      <div class="f-go">${lost ? btn(tp('Back', '返去'), back, { kind: 'text' }) : f.way === 'in' ? btn(tp('I forgot it', '唔記得咗'), () => { f.way = 'lost'; redraw(); }, { kind: 'text' }) : html`<span></span>`}${btn(f.busy ? tp('Making the keys', '整緊鎖匙') : f.way === 'new' ? tp('Start', '開始') : f.way === 'in' ? tp('Sign in', '登入') : place ? tp('Open my files', '打開我啲檔案') : tp('Set it', '設定'), () => void go(), { important: true, disabled: f.busy })}</div>
       <button type="submit" hidden></button>
+      ${f.way === 'lost' ? html`<p class="f-foot">${btn(tp('The host is gone? Open from a storage place.', '主機冇咗？喺儲存地方打開'), toPlace, { kind: 'text', icon: 'cloud_download' })}</p>` : nothing}
       <details class="f-where" ?open=${w === 'own' && !served}><summary>${tp('Where the account lives', '戶口擺喺邊')}: <b>${w === 'own' ? tp('your own host', '你自己部機') : w === 'device' ? tp('this device', '呢部機') : tp('our shared host', '我哋部共用機')}</b></summary>
         ${select(tp('Account host', '戶口主機'), w, [...(s.ready.firebase ? [['firebase', tp('Our shared host, at Firebase. Free.', '我哋嘅共用機，喺 Firebase，免費')] as [string, string]] : []), ['own', tp('A host I run myself', '我自己開嘅機')], ['device', tp('Only this device, for now', '暫時淨係呢部機')]], (v) => { f.host = v as typeof f.host; redraw(); })}
         <p class="muted">${w === 'device' ? tp('Nothing is stored anywhere else. You can move the account to a host later and get it on your other devices.', '唔會擺去第二度。之後可以搬去主機，其他機就用得到。') : tp('It keeps one small locked record: which places you use and your settings. It cannot open it.', '佢淨係留一份細細份、上咗鎖嘅紀錄：你用邊啲地方同埋設定。佢開唔到。')}</p>
-        ${f.way === 'new' && w === 'own' ? input('gate-invite', tp('Invitation, if the host asks for one', '如果部機要邀請碼'), f.invite, (v) => { f.invite = v; }) : nothing}</details>
+        ${(f.way === 'new' || place) && w === 'own' ? input('gate-invite', tp('Invitation, if the host asks for one', '如果部機要邀請碼'), f.invite, (v) => { f.invite = v; }) : nothing}</details>
       <p class="f-foot">${btn(tp('Open a link someone sent', '打開人哋送嘅連結'), () => askLink(), { kind: 'text', icon: 'link' })}</p></form></div></div>`;
 }
 

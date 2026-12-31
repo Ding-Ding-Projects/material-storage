@@ -1,4 +1,5 @@
 // The file screens, with a pretend helper process behind the door.
+import { readFileSync, readdirSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { render } from 'lit';
 import { useDoor } from '../src/files/client';
@@ -65,6 +66,17 @@ describe('getting in', () => {
   it('covers everything until someone is signed in, and while it is locked', () => {
     expect(open()).toBe(true); expect(cover()).toBeNull(); ears.get('state')!({ ...state, signedIn: false }); expect(show(cover()).querySelector('input[type=password]')).toBeTruthy();
     ears.get('state')!({ ...state, locked: true }); expect(show(cover()).textContent).toContain('a@b.co'); expect(open()).toBe(false);
+  });
+  it('opens the files from a storage place when the host is gone', async () => {
+    ears.get('state')!({ ...state, signedIn: false }); let el = show(cover()); const press = (t: string) => { const b = [...el.querySelectorAll('button, md-text-button, md-filled-button, md-filled-tonal-button')].find((x) => x.textContent!.includes(t)); if (!b) throw new Error(t + ' not in: ' + el.textContent); (b as HTMLElement).click(); el = show(cover()); };
+    press('I have an account'); press('I forgot it'); press('The host is gone'); expect(el.querySelector('#gate-token')).toBeTruthy();
+    for (const [id, v] of [['gate-email', 'a@b.co'], ['gate-token', 'gho_x'], ['gate-sheet', 'AAAA'], ['gate-password', 'purple otters dance 41']]) { const i = el.querySelector<HTMLInputElement>(`#${id}`)!; i.value = v; i.dispatchEvent(new Event('input')); }
+    press('Open my files'); await settle(); expect(asked.find(([op]) => op === 'fromPlace')![1]).toMatchObject({ email: 'a@b.co', sheet: 'AAAA', host: { kind: 'device' }, place: { kind: 'github', token: 'gho_x' } });
+  });
+  it('says every refusal of the storage in Cantonese too', () => {
+    const table = JSON.parse(readFileSync('src/yue.json', 'utf8')), plain = (t: string) => t.replace(/\$?\{[^{}]*\}/g, '{}'), have = new Set(Object.keys(table).map(plain)), missing: string[] = [];
+    for (const at of readdirSync('../core/src', { recursive: true, encoding: 'utf8' })) if (at.endsWith('.js')) for (const m of readFileSync(`../core/src/${at}`, 'utf8').matchAll(/(?:PlaceError|AccountError|WrongPassword|Error)\((?:'[a-z-]+', )?(?:'([A-Z][^'\n]+[.?!])'|`([A-Z][^`\n]+[.?!])`)/g)) { const t = plain((m[1] ?? m[2]).replace(/\\\\/g, '\\')); if (!have.has(t)) missing.push(`${at}: ${t}`); }
+    expect(missing).toEqual([]);
   });
   it('makes passwords that are long and never the same', () => { const l = new Set(Array.from({ length: 50 }, makePassword)); expect(l.size).toBe(50); for (const p of l) expect(p.length).toBeGreaterThan(20); });
 });

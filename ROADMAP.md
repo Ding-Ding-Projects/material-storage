@@ -12,7 +12,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [ ] Firebase, for real
 - [x] Recovery key, at both kinds of host
-- [ ] Recovery key, from a storage place when the account host is gone: every place keeps the copy for it, but nothing in the app reads that copy yet
+- [x] Recovery key, from a storage place when the account host is gone: from a folder and from the stand-in for GitHub; Docker Hub goes the same way and Radicle, which holds starred files only, is not offered
 - [x] Adding a phone by a code for its camera, at a host of your own
 
 ## Storage places
@@ -27,6 +27,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Linux: explorer and drive, tried for real as a packaged app
 - [x] Windows: explorer, tried by GitHub's Windows machine before each release (the unpacked app: account, files in, export, restart)
 - [x] Windows: the published installer, its Start menu entry, the command, an older version updating itself, the portable `.exe`, the one-command setup and removing it all, on a fresh Windows Server after each release (`setup-check.yml`)
+- [x] Windows: the tiny online installer: no internet, cancelling, one press to install, and the app starts
 - [x] Linux: the published `.deb` through the one-command setup, used with the drive, on a fresh Ubuntu
 - [x] Windows: the drive letter, tried on a real Windows 11 by GitHub Actions (from the source, on ARM: it reads and writes)
 - [x] Web version as a container, with accounts, files and a way through to GitHub and Docker Hub (that way only against stand-ins)
