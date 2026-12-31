@@ -53,7 +53,6 @@ jobs:
       - name: Two computers and a new disk, with real folders of Windows
         timeout-minutes: 4
         run: |
-          $t = Start-Process .\build\Release\disk-try.exe -NoNewWindow -PassThru; if (-not $t.WaitForExit(25000)) { $t.Kill(); 'disk-try hung' }
           $t = Start-Process .\build\Release\drive-test.exe -NoNewWindow -PassThru; $null = $t.Handle; if (-not $t.WaitForExit(150000)) { 'FAILED it hangs. Where every thread stands:'; & 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -p $t.Id -y build\Release -c '~*k 25;qd'; $t.Kill(); exit 1 }; exit $t.ExitCode
       - name: The program itself, from setup to a lost disk
         if: always() && hashFiles('drive/out/setup.exe') != ''
