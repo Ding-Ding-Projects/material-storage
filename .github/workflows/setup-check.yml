@@ -70,4 +70,7 @@ jobs:
           sudo apt-get install -y -qq xvfb > /dev/null
           xvfb-run -a node scripts/start-check.mjs "$(readlink -f "$(command -v material-storage)")" --drive
       - name: Take it off again
-        run: sudo apt-get remove -y -qq material-storage > /dev/null; if command -v material-storage; then exit 1; fi
+        run: |
+          name=$(dpkg -S "$(readlink -f "$(command -v material-storage)")" | cut -d: -f1); echo "The package is $name."
+          sudo apt-get remove -y -qq "$name" > /dev/null
+          if command -v material-storage; then exit 1; fi
