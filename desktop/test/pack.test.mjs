@@ -92,7 +92,7 @@ test('a disk that Windows does not allow, or cannot ready, leaves nothing behind
     const played = async (file, args) => {
       const text = Buffer.from(args.at(-1), 'base64').toString('utf16le');
       if (text.includes('CreateVirtualDisk')) { const made = await createVhd(dir, 'made', 1); await (await import('node:fs/promises')).rename(made.path, join(dir, 'new.vhdx')); return { ok: true, output: '{}' }; }
-      if (text.includes('RunAs')) { asked++; const inner = Buffer.from(/'-EncodedCommand','([^']+)'/.exec(text)[1], 'base64').toString('utf16le'); if (says) await writeFile(/Move\('[^']*', '([^']+)'\)/.exec(inner)[1], JSON.stringify(says)); return { ok: !!says, output: '' }; }
+      if (text.includes('RunAs')) { asked++; const inner = Buffer.from(/'-EncodedCommand','([^']+)'/.exec(text)[1], 'base64').toString('utf16le'); const to = /Move\('[^']*', '([^']+)'\)/.exec(inner)[1]; if (says) { await writeFile(`${to}.x`, JSON.stringify(says)); await (await import('node:fs/promises')).rename(`${to}.x`, to); } return { ok: !!says, output: '' }; }
       return { ok: true, output: 'False' };
     };
     await assert.rejects(packDisk(played, p, join(dir, 'new.vhdx'), { ProgramData: dir }), why);
