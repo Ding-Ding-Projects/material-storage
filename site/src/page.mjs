@@ -29,6 +29,12 @@ export function what(t, o) {
 <div class="h-explore"><div class="h-tabs" role="tablist" aria-label="${esc(t.tourH)}" aria-orientation="vertical">${t.features.map((x, i) => `<a class="h-tab" role="tab" id="tab-${x.id}" href="${o.designs}app/${x.id}.html" aria-selected="${i === at}" aria-controls="panel"${i === at ? '' : ' tabindex="-1"'} data-i="${i}">${icon(x.icon)}<span>${esc(x.t)}</span></a>`).join('')}</div>
 <div class="h-panel" id="panel" role="tabpanel" aria-labelledby="tab-${f.id}"><div class="h-panel-top"><div><h3 class="h-h3" id="feat-t">${esc(f.t)}</h3><p id="feat-d">${esc(f.d)}</p></div><a class="h-btn h-ton" id="feat-open" href="${o.designs}app/${f.id}.html" data-open="app/${f.id}">${esc(t.openDesign)}</a></div><div class="h-frame" id="stage"><span class="h-ph">${shape('cookie')}${icon('folder')}</span>${o.inside ? o.inside(f.id) : ''}</div></div></div></div></section>`;
 }
+/** The pictures of the running app come from docs/pictures. One that is not there is left out. */
+export const LIVE = ['files', 'home', 'places', 'drives', 'photos', 'files-dark', 'files-cantonese', 'files-plain'], PHONE = 'phone-files';
+export function running(t, o) {
+  const l = LIVE.map((f, i) => [f, t.live[i]]).filter(([f]) => o.pictures?.includes(f)); if (!l.length) return '';
+  return `<section class="m-live" id="running"><div class="h-wrap"><h2 class="h-h2">${esc(t.liveH)}</h2><p class="h-sub">${esc(t.liveP)}</p><div class="m-live-t" role="group" aria-label="${esc(t.liveH)}">${l.map(([f, n], i) => `<button type="button" class="h-chip" data-live="${f}" aria-pressed="${!i}">${esc(n)}</button>`).join('')}</div><div class="m-live-b"><img id="live" src="${o.base || ''}pictures/${l[0][0]}.webp" width="1360" height="850" loading="lazy" decoding="async" alt="${esc(fill(t.liveAlt, { n: l[0][1] }))}">${o.pictures.includes(PHONE) ? `<img class="m-live-p" src="${o.base || ''}pictures/${PHONE}.webp" width="390" height="800" loading="lazy" decoding="async" alt="${esc(t.livePhone)}">` : ''}</div></div></section>`;
+}
 export function get(t, o) {
   const v = o.releases.length ? newest(o.releases) : null, web = o.state.web !== 'planned';
   const row = ([id, os, sh, c]) => { const x = v?.files[id]; if (id === 'web' && web) return `<li class="h-file" data-os="${os}">${badge(sh, `var(--${c})`, `var(--on${c})`, t.files[id].icon)}<div><b>${esc(t.files[id].t)}</b><span class="d">${esc(t.files[id].d)}</span></div><span class="h-size"></span><a class="h-btn h-ink" href="guides/host.html">${esc(t.how)}</a></li>`; return `<li class="h-file" data-row="${id}" data-os="${os}">${badge(sh, `var(--${c})`, `var(--on${c})`, t.files[id].icon)}<div><b>${esc(t.files[id].t)}</b><span class="d">${esc(t.files[id].d)}</span></div><span class="h-size" data-size>${x ? `${x.v}, ${mb(x.size)}` : esc(t.coming)}</span><a class="h-btn h-ink" data-file="${id}" href="${esc(x ? x.url : REPO + '/releases')}"${x ? '' : ' hidden'} aria-label="${esc(t.download + ': ' + t.files[id].t)}">${icon('down')}${esc(t.download)}</a></li>`; };
@@ -61,5 +67,5 @@ export function versionBox(t, o, x = {}) { const all = o.releases.length ? versi
 export const groups = (t, o) => [{ v: '', t: t.allGroups, s: '' }, ...o.groups.map((g) => ({ v: g.id, t: g.t, s: g.n === 1 ? t.desCount1 : fill(t.desCount, { n: g.n }) }))];
 export const groupBox = (t, o, x = {}) => listbox(t, { id: 'group', label: t.desGroup, find: t.findGroup, value: '', all: groups(t, o), options: groups(t, o), ...x });
 export function body(t, o) {
-  return `<a class="h-skip" href="#try">${esc(t.skip)}</a>${bar(t, o)}<main>${hero(t, o)}${areas(t, o)}${free(t, o)}${what(t, o)}${get(t, o)}${designs(t, o)}${guides(t, o)}${reset(t, o)}${questions(t, o)}</main>${foot(t)}`;
+  return `<a class="h-skip" href="#try">${esc(t.skip)}</a>${bar(t, o)}<main>${hero(t, o)}${areas(t, o)}${free(t, o)}${what(t, o)}${running(t, o)}${get(t, o)}${designs(t, o)}${guides(t, o)}${reset(t, o)}${questions(t, o)}</main>${foot(t)}`;
 }

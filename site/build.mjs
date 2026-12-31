@@ -23,8 +23,9 @@ const raw = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) 
 const fonts = (up) => `@font-face{font-family:'Google Sans Flex';src:url(${up}fonts/google-sans-flex.woff2) format('woff2');font-weight:400 700;font-stretch:100% 125%;font-display:swap}\n@font-face{font-family:'Google Sans Code';src:url(${up}fonts/google-sans-code.woff2) format('woff2');font-weight:300 800;font-display:swap}\n`;
 out('assets/site.css', fonts('../') + tokenCss + read('src/site.css') + read('src/meter.css') + read('src/page.css') + openCss);
 out('assets/plain.css', read('src/plain.css')); out('assets/tokens.js', `export const light = ${JSON.stringify(light)}, dark = ${JSON.stringify(dark)};\n`); out('sw.js', read('src/sw.js'));
+const PICS = existsSync(new URL('../docs/pictures/', here)) ? readdirSync(new URL('../docs/pictures/', here)).filter((f) => [...P.LIVE, P.PHONE].includes(f.replace('.webp', ''))) : []; for (const f of PICS) { mkdirSync(new URL('pictures/', dist), { recursive: true }); copyFileSync(new URL('../docs/pictures/' + f, here), new URL('pictures/' + f, dist)); }
 const OFF = { v: '@@V@@', size: 11e10 };
-for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js', 'open.js', 'both.js', 'extra.js', 'looks.js', 'voice.js', 'tint.js']) out('assets/' + f, read('src/' + f));
+for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js', 'open.js', 'both.js', 'extra.js', 'guard.js', 'looks.js', 'voice.js', 'tint.js']) out('assets/' + f, read('src/' + f));
 mkdirSync(new URL('fonts/', dist));
 for (const f of ['google-sans-flex.woff2', 'google-sans-code.woff2', 'LICENSE-google-sans-flex.txt', 'LICENSE-google-sans-code.txt']) copyFileSync(new URL('fonts/' + f, here), new URL('fonts/' + f, dist));
 out('icon.svg', read('icons/icon.svg')); out('.nojekyll', '');
@@ -83,7 +84,7 @@ const shell = ({ l, t, up, path, title, desc, body, data }) => `<!doctype html>
 <body class="h-body">${body}<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script></body></html>
 `;
 for (const l of LANGS) {
-  const up = l.path ? '../' : './', t = T[l.id], L = list(l.id, page), o = { lang: l.id, tag: l.tag, releases, road: R, state: S, designs: up + 'designs/', base: up, guides: LIST.map((g) => named(g, l.id)), show: 9, zip: bundle.length, ...L };
+  const up = l.path ? '../' : './', t = T[l.id], L = list(l.id, page), o = { lang: l.id, tag: l.tag, releases, road: R, state: S, designs: up + 'designs/', base: up, guides: LIST.map((g) => named(g, l.id)), show: 9, zip: bundle.length, pictures: PICS.map((f) => f.replace('.webp', '')), ...L };
   o.versionBox = P.versionBox(t, o); o.groupBox = P.groupBox(t, o);
   out(l.path + 'index.html', settle(shell({ l, t, up, path: l.path, title: t.title, desc: t.description, body: P.body(t, o), data: { lang: l.id, base: up, home: '', t, zip: bundle.length, core: coreSize, releases, groups: L.groups, langs: LANGS, offline: OFF, guides: index(l.id).map(({ x, ...g }) => g) } })));
 }

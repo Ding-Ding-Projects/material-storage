@@ -12,6 +12,8 @@ A right click shows a menu for whatever is under the pointer. Hold `Shift` for t
 
 **Page options** has light and dark, a main colour, the letters, the language and the plain look. **Read aloud** there reads the page with a voice of your device. **Keep this site for offline** lets it open without the internet. The plain look swaps everything for ordinary controls and uses less memory. Your choices stay in this browser. Clear the data of this site to start fresh.
 
+**Lock and school mode** lets you lock this page with a word of yours. That is only for fun and keeps nobody out who can use your browser. School mode shows English only and no dim sum, and you can give it another name.
+
 ## The 🐤 tab
 
 It says what the page is doing at the moment, what it did before, and what went wrong.
