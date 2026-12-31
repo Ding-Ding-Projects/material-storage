@@ -187,6 +187,8 @@ func run(in io.Reader, out io.Writer) int {
 				time.Sleep(time.Second)
 				continue
 			}
+			// A socket whose messages came back unheard can stop listening on Windows, so each new try gets a new one.
+			_ = wg.Down()
 			if e := wg.Up(); e != nil {
 				t.now("failed", "network", "This computer gave no port for the VPN.")
 				return 1
@@ -283,7 +285,7 @@ func (p *proxy) keep(c net.Conn) bool {
 	p.open[c] = struct{}{}
 	return true
 }
-func (p *proxy) busy() bool          { p.mu.Lock(); defer p.mu.Unlock(); return len(p.open) > 0 }
+func (p *proxy) busy() bool      { p.mu.Lock(); defer p.mu.Unlock(); return len(p.open) > 0 }
 func (p *proxy) drop(c net.Conn) { _ = c.Close(); p.mu.Lock(); delete(p.open, c); p.mu.Unlock() }
 
 func inner(a netip.Addr) bool {

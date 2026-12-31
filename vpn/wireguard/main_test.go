@@ -30,6 +30,7 @@ import (
 // A made-up server: WireGuard, a name server and a web server, all inside this test. No real VPN service is asked.
 type server struct {
 	dev           *device.Device
+	net           *netstack.Net
 	port          int
 	private, pub  string
 	client, psk   string
@@ -54,6 +55,7 @@ func (s *server) start(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.net = n
 	s.dev = device.NewDevice(dev, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
 	if err = s.dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\npublic_key=%s\npreshared_key=%s\nallowed_ip=198.51.100.7/32\n", hexed(s.private), s.port, hexed(s.client), hexed(s.psk))); err != nil {
 		t.Fatal(err)
@@ -401,4 +403,55 @@ func TestFiles(t *testing.T) {
 			t.Error("the key was said")
 		}
 	}
+}
+
+// TestServe is the made-up server for the test of the whole app (desktop/test/vpn.test.mjs): what is asked for
+// behind the VPN goes to FORWARD. "stop" and "start" on its input take the server away and bring it back.
+func TestServe(t *testing.T) {
+	to := os.Getenv("FORWARD")
+	if to == "" {
+		t.Skip("only for the test of the whole app")
+	}
+	s := newServer(t)
+	s.forward(t, to)
+	if err := os.WriteFile(os.Getenv("FILE"), []byte(s.file()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("ready")
+	in := bufio.NewScanner(os.Stdin)
+	for in.Scan() {
+		switch in.Text() {
+		case "stop":
+			s.dev.Close()
+		case "start":
+			s.start(t)
+			s.forward(t, to)
+		}
+		fmt.Println("did " + in.Text())
+	}
+}
+
+func (s *server) forward(t *testing.T, to string) {
+	l, err := s.net.ListenTCPAddrPort(netip.MustParseAddrPort("198.51.100.1:8080"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				d, err := net.Dial("tcp", to)
+				if err != nil {
+					return
+				}
+				defer d.Close()
+				go func() { _, _ = io.Copy(d, c); _ = d.(*net.TCPConn).CloseWrite() }()
+				_, _ = io.Copy(c, d)
+			}()
+		}
+	}()
 }

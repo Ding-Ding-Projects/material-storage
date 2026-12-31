@@ -98,7 +98,7 @@ jobs:
       - run: PROGRAM="$PWD/$PROGRAM" go test -v -timeout 400s .
       - if: matrix.name == 'linux-x64'
         run: |
-          { printf '\n==== Go ====\n'; cat "$(go env GOROOT)/LICENSE"; go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' . | sort -u | while read -r m d; do [ -f "$d/LICENSE" ] && [ "$d" != "$PWD" ] && { printf '\n==== %s ====\n' "$m"; cat "$d/LICENSE"; }; done; true; } > ../wg-out/wireguard-licences.part; grep -c '====' ../wg-out/wireguard-licences.part
+          { printf '\n==== Go ====\n'; cat "$(go env GOROOT)/LICENSE"; go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' . | sort -u | while read -r m d; do [ -f "$d/LICENSE" ] && [ "$d" != "$PWD" ] && { printf '\n==== %s ====\n' "$m"; cat "$d/LICENSE"; } || true; done; } > ../wg-out/wireguard-licences.part; grep -c '====' ../wg-out/wireguard-licences.part
       - uses: actions/upload-artifact@v4
         with: { name: 'vpn-wireguard-${{ matrix.name }}', path: vpn/wg-out }
 

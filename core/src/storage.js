@@ -17,6 +17,7 @@ import { exportAs, FORMATS } from './export.js';
 import { linkOf, makeBundle, makeShare, openBundle, partsOf, planBundle } from './share.js';
 import { bytesSource } from './vault.js';
 import { concat } from './bytes.js';
+import { createVpn, newVpn, readVpnFile, vpnFacts } from './vpn.js';
 
 const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
 const FIRST = 2_500, REST = 60_000;
@@ -28,6 +29,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   let me = null; // { host, session, email, vk, vault, record, data }
   let vault = null, places = [], live = false, timer, code = null;
   const sync = { state: 'idle', at: 0, done: 0, total: 0, errors: [], left: 0, holes: 0 }, trouble = new Map(); // place id -> error
+
+  // ---- Through a VPN: everything about files goes this way when the person added a connection file. The sign-in at the account host does not. ----
+  const vpn = createVpn({ run: platform.vpn, kv, now, direct: fetcher, list: () => me?.data?.vpns ?? [], changed: () => tellState(), counts: (n) => emit('vpn', n), back: () => soon(50) });
+  await vpn.load();
+  /** For links that were opened here: it waits until the way is open. */
+  const patient = async (url, o) => { if (vpn.through('any')) await vpn.open(o?.signal); return carried(url, o); };
+  const carried = (url, o) => vpn.fetch(url, o);
+  const setVpns = (f) => change((d) => ({ ...d, vpns: f(d.vpns ?? []) })), vpnState = () => ({ can: vpn.can, ...vpn.set, list: (me.data.vpns ?? []).map(vpnFacts), now: vpn.now });
 
   // ---- Hosts ----
   const DEVICE = deviceHost({ kv });
@@ -53,13 +62,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: me?.hostId && p.host === me.hostId ? me.session?.base ?? p.base : p.base, dir: p.dir, added: p.added, web: p.web });
   const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.rid}` : p.kind);
   /** null for a place that only another device can reach. */
-  function makePlace(p) {
-    if (platform.makePlace) { const own = platform.makePlace(p, { fetch: fetcher, device }); if (own !== undefined) return own; }
-    if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: fetcher, ...(config.github ?? {}) });
-    if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: fetcher, ...(config.docker ?? {}) });
+  const makePlace = (p) => { const x = rawPlace(p); return x && vpn.guard(x); };
+  function rawPlace(p) {
+    if (platform.makePlace) { const own = platform.makePlace(p, { fetch: carried, device }); if (own !== undefined) return own; }
+    if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: carried, ...(config.github ?? {}) });
+    if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.docker ?? {}) });
     // The host of the account may be known by another address from here, such as the one of the home network.
-    if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: fetcher }); }
-    if (p.kind === 'radicle') return radiclePlace({ rid: p.rid, fetch: fetcher, writer: p.device === device.id ? platform.radicle?.writer(p) : undefined, ...(config.radicle ?? {}) });
+    if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: carried }); }
+    if (p.kind === 'radicle') return radiclePlace({ rid: p.rid, fetch: carried, writer: p.device === device.id ? platform.radicle?.writer(p) : undefined, ...(config.radicle ?? {}) });
     return null;
   }
   function usePlaces() {
@@ -80,7 +90,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   async function openIt() {
     vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, emit: (e) => { if (e.type === 'changed') { changed(); soon(FIRST); } } });
-    usePlaces(); live = true; tellState(); changed();
+    usePlaces(); live = true; vpn.start(); tellState(); changed();
   }
   /** Changes the locked record at the host. Works again by itself when another device was first. */
   let writing = Promise.resolve();
@@ -90,7 +100,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   async function fresh() {
     const r = await me.host.load(me.session); if (!r || r.rev <= me.record.rev) return;
-    me.record = r; me.data = readData(r, me.vk); usePlaces(); await remember(); emit('settings', me.data.settings ?? null); tellState();
+    const vpnWas = JSON.stringify(me.data.vpns ?? []); me.record = r; me.data = readData(r, me.vk); usePlaces(); if (JSON.stringify(me.data.vpns ?? []) !== vpnWas) vpn.start(); await remember(); emit('settings', me.data.settings ?? null); tellState();
   }
 
   // ---- Telling the screens ----
@@ -102,7 +112,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     if (me.hold || !vault) return { signedIn: true, locked: !!me.hold, opening: !me.hold, email: me.email, device, can: platform.can ?? {}, ready: {} };
     const u = vault.usage(), off = me.data.off ?? [];
     return {
-      signedIn: true, locked: false, email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, settings: me.data.settings ?? null,
+      signedIn: true, locked: false, email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
       can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient },
       places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
       here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5) }, code: code && { code: code.code, page: code.page, minutes: code.minutes },
@@ -156,7 +166,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
    *  each place without the sign-in first, so a private one never counts. */
   async function lying(list, signal) {
     const large = list.filter((e) => e.size > FAR), open = [], far = {}; if (!large.length) return { list, far };
-    for (const p of places) if (p.publicAt && !p.away && !trouble.has(p.id)) try { const n = vault.tree.packs().find((x) => p.publicAt(x)); if (!n) continue; const at = p.publicAt(n), q = at.url ? null : dockerPlace({ user: p.user, repo: p.repo, fetch: fetcher, ...(config.docker ?? {}) }); if (q) { await q.list({ signal }); await q.get(n, 0, 1, { signal }); } else { const r = await fetcher(at.url, { headers: { range: 'bytes=0-0' }, signal }); await r.body?.cancel?.(); if (!r.ok) continue; } open.push(p); } catch { signal.throwIfAborted(); }
+    for (const p of places) if (p.publicAt && !p.away && !trouble.has(p.id)) try { const n = vault.tree.packs().find((x) => p.publicAt(x)); if (!n) continue; const at = p.publicAt(n), q = at.url ? null : dockerPlace({ user: p.user, repo: p.repo, fetch: carried, ...(config.docker ?? {}) }); if (q) { await q.list({ signal }); await q.get(n, 0, 1, { signal }); } else { const r = await carried(at.url, { headers: { range: 'bytes=0-0' }, signal }); await r.body?.cancel?.(); if (!r.ok) continue; } open.push(p); } catch { signal.throwIfAborted(); }
     if (!open.length) return { list, far }; open.sort((a, b) => (a.kind === 'github' ? 0 : 1) - (b.kind === 'github' ? 0 : 1));
     const lies = vault.lies(large.map((e) => e.id), (n) => open.some((p) => p.publicAt(n))), of = new Map(large.map((e, i) => [e, lies[i]]));
     for (const l of lies) for (const c of l) if (typeof c !== 'number') far[c.name] ??= { size: c.size, from: open.map((p) => p.publicAt(c.name)).filter(Boolean) };
@@ -218,7 +228,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     /** The account host is gone: the copy at a storage place and the recovery key give the same files and keys an account again. */
     async fromPlace({ place: { kind, token, user, dir } = {}, email, sheet, password, host = { kind: 'device' }, invite }) {
       const h = hostOf(host), none = () => new PlaceError('There is no storage of this app at that place.', { missing: true }); let p;
-      if (kind === 'github') p = await prepareGithub({ token: String(token ?? '').trim(), make: false, fetch: fetcher, ...(config.github ?? {}) }).catch((e) => { throw e.missing ? none() : e; });
+      if (kind === 'github') p = await prepareGithub({ token: String(token ?? '').trim(), make: false, fetch: carried, ...(config.github ?? {}) }).catch((e) => { throw e.missing ? none() : e; });
       else if (kind === 'dockerhub') p = { kind, ...dockerSignIn(user, token) };
       else if (kind === 'folder' && platform.can?.folder && dir) p = { kind, dir, device: device.id, name: dir };
       else throw new Error('Choose GitHub, Docker Hub or a folder.');
@@ -240,10 +250,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       if (!me) return {}; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
       const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
       await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
-      await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
+      vpn.stop(); await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
       // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
@@ -295,13 +305,13 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     sync: () => syncNow(),
     copies: async ({ n }) => { if (![1, 2, 3].includes(n)) throw new Error('One, two or three copies.'); await change((d) => ({ ...d, copies: n })); usePlaces(); soon(100); return {}; },
     'place.code': async () => {
-      need(); if (!config.githubClient) throw new PlaceError('Signing in with a code is not ready in this version. Use a token instead.', { code: 'setup' }); code?.stop.abort(); const stopIt = new AbortController(), c = await githubCode({ clientId: config.githubClient, fetch: fetcher, ...(config.githubSite ?? {}) }); code = { ...c, stop: stopIt }; tellState();
-      void c.done({ signal: stopIt.signal }).then((token) => prepareGithub({ token, fetch: fetcher, ...(config.github ?? {}) })).then(addPlace).then((r) => emit('place', { ok: true, id: r.id }), (e) => { if (!stopIt.signal.aborted) emit('place', { ok: false, error: plainError(e) }); }).finally(() => { if (code?.stop === stopIt) code = null; tellState(); });
+      need(); if (!config.githubClient) throw new PlaceError('Signing in with a code is not ready in this version. Use a token instead.', { code: 'setup' }); code?.stop.abort(); const stopIt = new AbortController(), c = await githubCode({ clientId: config.githubClient, fetch: carried, ...(config.githubSite ?? {}) }); code = { ...c, stop: stopIt }; tellState();
+      void c.done({ signal: stopIt.signal }).then((token) => prepareGithub({ token, fetch: carried, ...(config.github ?? {}) })).then(addPlace).then((r) => emit('place', { ok: true, id: r.id }), (e) => { if (!stopIt.signal.aborted) emit('place', { ok: false, error: plainError(e) }); }).finally(() => { if (code?.stop === stopIt) code = null; tellState(); });
       return { code: c.code, page: c.page, minutes: c.minutes };
     },
     'place.stop': () => { code?.stop.abort(); code = null; tellState(); return {}; },
-    'place.github': async ({ token }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), fetch: fetcher, ...(config.github ?? {}) })); },
-    'place.docker': async ({ user, token }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token) }; await dockerPlace({ ...p, fetch: fetcher, ...(config.docker ?? {}) }).check(); return addPlace(p); },
+    'place.github': async ({ token }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), fetch: carried, ...(config.github ?? {}) })); },
+    'place.docker': async ({ user, token }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p); },
     'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
     'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: fetcher }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
     'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },
@@ -317,6 +327,22 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     makeRoom: async ({ keep = 0 } = {}) => { need(); return { freed: await vault.makeRoom(keep) }; },
     /** Keeps files on this device, so they open without a connection. */
     keepHere: ({ ids }) => { need(); const list = [...tree(ids)].filter((e) => e.kind === 'file'), names = new Set(list.flatMap((e) => (vault.tree.version(e.id)?.c ?? []).map((c) => vault.tree.where(c)[0]?.[0]).filter(Boolean))); const w = work.start('keep', list.length === 1 ? list[0].path.at(-1) : 'Files for this device', async (h) => { let n = 0; for (const p of names) { await h.step({ done: n++, total: names.size, unit: 'parts' }); await vault.hold(p); } tellState(); changed(); }, { unit: 'parts', total: names.size }); w.ended.catch(() => {}); return { work: w.id }; },
+
+    // ---- Through a VPN ----
+    /** What is in these files, before anything is kept. Keys and passwords are never sent to the page. */
+    'vpn.read': ({ files }) => files.slice(0, 50).map((f) => { const { text: _, ...r } = readVpnFile(f.name, f.text ?? f.bytes); return r; }),
+    'vpn.add': async ({ files }) => {
+      need(); const have = me.data.vpns ?? [], made = files.map((f) => { const r = readVpnFile(f.name, f.text ?? f.bytes); if (!r.ok) throw new Error(r.why); return newVpn(r, { name: f.as, user: f.user, password: f.password, added: now() }); });
+      if (have.length + made.length > 50) throw new Error('Fifty files are the most.'); await setVpns((l) => [...l, ...made]);
+      if (vpn.can && !have.some((x) => x.id === vpn.set.use)) await vpn.change({ use: made[0].id }); tellState(); return { ids: made.map((x) => x.id) };
+    },
+    'vpn.use': async ({ id }) => { need(); if (id && !(me.data.vpns ?? []).some((x) => x.id === id)) throw new Error('That file is not there any more.'); await vpn.change({ use: id ?? null }); return {}; },
+    'vpn.ways': async ({ up, down }) => { need(); await vpn.change({ ...(up === undefined ? {} : { up: !!up }), ...(down === undefined ? {} : { down: !!down }) }); return {}; },
+    'vpn.again': () => { need(); vpn.start(); return {}; },
+    'vpn.change': async ({ id, name, user, password }) => { need(); await setVpns((l) => l.map((x) => (x.id === id ? { ...x, ...(name ? { name: String(name).slice(0, 80) } : {}), ...(user !== undefined ? { user, password } : {}) } : x))); if (user !== undefined && vpn.set.use === id) vpn.start(); tellState(); return {}; },
+    'vpn.remove': async ({ id }) => { need(); await setVpns((l) => l.filter((x) => x.id !== id)); if (vpn.set.use === id) await vpn.change({ use: null }); tellState(); return {}; },
+    /** One small question to GitHub through it, and how long the answer took. */
+    'vpn.try': async () => { need(); await vpn.open(AbortSignal.timeout(20_000)).catch((e) => { throw e.code ? e : new Error('The VPN is still connecting.'); }); const t = now(), r = await carried('https://api.github.com/zen', { headers: { accept: 'text/plain' }, signal: AbortSignal.timeout(20_000) }).catch(() => { throw new Error('The VPN is connected, but GitHub did not answer through it.'); }); await r.body?.cancel?.(); return { ms: now() - t, ok: r.ok || r.status === 403 }; },
 
     // ---- Shared links ----
     /** One small file, several files or a folder, kept at a storage place. The answer is a link with the key in it. */
@@ -375,9 +401,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       } else if (!s.live) { const p = places.find((x) => x.id === s.place), key = /\.([\w-]{43})$/.exec(s.link)?.[1]; if (p && !p.away) { gone = true; for (const n of s.parts ? partsOf({ id: s.id, key, parts: s.parts }) : [s.id]) gone = (await p.remove(n)) && gone; } }
       await change((d) => ({ ...d, shares: (d.shares ?? []).filter((x) => x.id !== id) })); return { gone };
     },
-    openLink: async ({ link }) => { const b = await openBundle(link, { fetch: fetcher, config }); if (b.files.length === 1 && b.total <= CLASSIC * 3) { const got = []; for await (const c of b.files[0].stream()) got.push(c); const bytes = concat(...got); return { name: b.files[0].name, type: b.files[0].type, size: bytes.length, bytes }; } return { name: b.title, size: b.total, until: b.until, files: b.files.map((f) => ({ path: f.path.join('/'), size: f.size })) }; },
+    openLink: async ({ link }) => { const b = await openBundle(link, { fetch: patient, config }); if (b.files.length === 1 && b.total <= CLASSIC * 3) { const got = []; for await (const c of b.files[0].stream()) got.push(c); const bytes = concat(...got); return { name: b.files[0].name, type: b.files[0].type, size: bytes.length, bytes }; } return { name: b.title, size: b.total, until: b.until, files: b.files.map((f) => ({ path: f.path.join('/'), size: f.size })) }; },
     keepLink: async ({ link, parent = ROOT }) => {
-      need(); const b = await openBundle(link, { fetch: fetcher, config });
+      need(); const b = await openBundle(link, { fetch: patient, config });
       if (b.files.length === 1) { const f = b.files[0], got = []; for await (const c of f.stream()) got.push(c); return { id: await vault.add(parent, f.name, bytesSource(concat(...got))) }; }
       // The pieces come in order, so a file is read from front to back while it is stored.
       const w = takeIn(parent, (async function* () { for (const f of b.files) { let it = f.stream()[Symbol.asyncIterator](), held = new Uint8Array(0); yield { kind: 'file', path: [b.title, ...f.path], mtime: f.mtime, source: { size: f.size, read: async (x, y) => { while (held.length < y - x) { const n = await it.next(); if (n.done) break; held = concat(held, n.value); } const out = held.slice(0, y - x); held = held.slice(y - x); return out; } } }; } })(), { title: b.title, total: b.total, items: b.files.length, clash: 'both' }); w.ended.catch(() => {}); return { work: w.id };
@@ -402,7 +428,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    async close() { clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
+    async close() { vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
   };
 }
 /** Errors keep their plain words on the way to the page. */

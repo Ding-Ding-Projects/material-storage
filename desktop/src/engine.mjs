@@ -7,16 +7,17 @@ import { createDrive } from './drive/index.mjs';
 import { createRadicle } from './radicle.mjs';
 import { createOutside } from './outside.mjs';
 import { createLive } from './live.mjs';
+import { createVpnRunner } from './vpn.mjs';
 import { readFile } from 'node:fs/promises';
 
 const door = process.parentPort, waiting = new Map(); let n = 0;
 const ask = (what, value) => new Promise((ok, no) => { waiting.set(++n, { ok, no }); door.postMessage({ ask: what, id: n, value }); });
 const news = (name, value) => door.postMessage({ news: name, value });
-const { dir, name, temp, programs } = JSON.parse(process.env.MS_ENGINE);
+const { dir, name, temp, programs, vpnDir } = JSON.parse(process.env.MS_ENGINE);
 
 let storage, drive;
 const kvLater = {}, radicle = createRadicle({ dir, bin: process.env.MS_RADICLE || programs || '' });
-const platform = nodePlatform({ dir, name, config, secret: { put: (t) => ask('seal', t), get: (t) => ask('open', t) }, drive: { unmount: async () => { await drive?.unmount(); await outside?.close(); } }, radicle });
+const platform = nodePlatform({ dir, name, config, secret: { put: (t) => ask('seal', t), get: (t) => ask('open', t) }, drive: { unmount: async () => { await drive?.unmount(); await outside?.close(); } }, radicle, vpn: createVpnRunner({ dirs: [process.env.MS_VPN, vpnDir] }) });
 const wipe = platform.wipe; platform.wipe = async (v) => { await wipe(v); if (platform.can.radicle) await radicle.wipe(v); };
 Object.assign(kvLater, platform.kv);
 // The page of a shared link lies beside this file in the packaged app, and is made on the spot while developing.
