@@ -4,6 +4,7 @@ export const HUES = [['blue', 264], ['teal', 195], ['green', 150], ['gold', 85],
 export const FACES = ['', 'system', 'serif', 'roomy'];
 export const faces = (t) => FACES.map((v, i) => ({ v, t: t.faces[i], s: '' }));
 export const colour = (t, hue, dot) => `<div class="h-ctl" id="hue-box"><label class="h-ctl-l" for="hue">${esc(t.hue)}<output for="hue">${esc(t.hues[HUES.findIndex(([, h]) => h === hue)] ?? `${hue}°`)}</output></label><div class="l-hues" role="group" aria-label="${esc(t.hue)}">${HUES.map(([, h], i) => `<button type="button" data-hue="${h}" aria-pressed="${h === hue}" aria-label="${esc(t.hues[i])}" title="${esc(t.hues[i])}" style="--dot:${dot(h)}"><i></i></button>`).join('')}</div><input class="l-hue" type="range" id="hue" min="0" max="359" value="${hue}"></div>`;
+export const view = (t, v, all) => listbox(t, { id: 'view', label: t.view, value: v, all, options: all });
 export const letters = (t, v) => listbox(t, { id: 'face', label: t.face, value: v, all: faces(t), options: faces(t) });
 export const keep = (t, o) => `<button type="button" class="h-switch" role="switch" aria-checked="${o.on}" data-act="keep"><span><b>${esc(t.keepT)}</b><small id="keep-say" role="status">${esc(o.say)}</small></span><i class="h-sw"></i></button>${o.install ? `<button type="button" class="h-btn h-gho" data-act="install">${icon('down')}${esc(t.install)}</button>` : ''}`;
 /** The panel for the voice. o: on, boxes [[label, box markup, what speaks]], rate, pitch, none */

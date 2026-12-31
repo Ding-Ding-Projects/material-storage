@@ -8,6 +8,7 @@
 - A voice that reads the page aloud: off until a person switches it on, with a voice, a speed and a pitch to choose, one voice for each language
 - The whole site without a connection, once a person switches that on, and as an app where the browser offers it
 - Pictures of the app as it runs, taken from `docs/pictures`
+- The page as tabs at any edge, for those who prefer that to one long page: moved, pinned, closed, found and opened again, and remembered
 - A lock for the page with a word of one's own, and a school mode that can be renamed: English only and no dim sum. Both are for fun and say so
 - What changed in each version, from the releases and the commits between them
 - All guides on one page, to print or to save as a PDF
@@ -23,6 +24,6 @@
 - Works with a keyboard, with less motion, at 320 pixels, and reads without scripts
 
 ## Not yet
-- Tabs inside the page like those of a browser
+- Groups of tabs, and closing tabs by a word
 - A lock for each single part of the page, with a PIN or a code from an app
 - A recording of the app

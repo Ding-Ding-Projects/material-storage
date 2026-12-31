@@ -12,6 +12,7 @@ import * as Both from './both.js';
 import { fill } from './both.js';
 import { setup as extra } from './extra.js';
 import { setup as guards } from './guard.js';
+import { setup as tabbing } from './tabs.js';
 const D = JSON.parse(document.getElementById('data').textContent), t = D.t, yue = D.lang === 'yue';
 if (D.lang === 'both') Both.watch(document.body);
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -202,6 +203,8 @@ on('pointerdown', (e) => { if (sh && !sh.contains(e.target) && !opt.contains(e.t
 function dialog(cls, label) { const d = el(`<dialog class="m-dlg ${cls}" aria-label="${U.esc(label)}"></dialog>`), back = document.activeElement; body.append(d); d.showModal(); d.addEventListener('click', (e) => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } }); d.addEventListener('close', () => { d.remove(); if (!d.dataset.gone) back?.focus?.({ preventScroll: true }); }); return d; }
 
 const xtra = extra({ t, D, List, store, el, $, $$, dialog, snack, say: U.say, still, relook: () => { tint(); repaint(); } });
+// A menu at a point, for tabs. It behaves like the one on a right click.
+const menuNear = (html, x, y, back, run) => { closeMenu(); List.now?.close(); closeSheet(); menuBack = back; menu = el(`<div class="h-menu h-ctx" role="menu" aria-label="${U.esc(t.tabs)}">${html}</div>`); menuAt = scrollY; body.append(menu); menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px'; menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px'; const its = $$('.h-mi', menu); its[0].focus({ preventScroll: true }); keys(menu, its); menu.addEventListener('click', (k) => { const b = k.target.closest('[data-do]'); if (b) { closeMenu(true); run(b.dataset.do); } }); };
 const guard = guards({ t, D, store, el, $, $$, dialog, plain });
 for (const b of $$('[data-live]')) b.addEventListener('click', () => { $$('[data-live]').forEach((x) => x.setAttribute('aria-pressed', x === b)); const i = $('#live'); i.src = `${D.base}pictures/${b.dataset.live}.webp`; i.alt = fill(t.liveAlt, { n: b.textContent }); });
 $('#print')?.addEventListener('click', () => print());
@@ -238,7 +241,7 @@ let endTour;
 function tour() {
   if (endTour) endTour(); if (D.guide) return (location.href = D.home + '#tour'); let i = 0; const back = document.activeElement, ring = el('<div class="m-ring" aria-hidden="true"></div>'), box = el('<div class="m-coach" role="dialog" aria-live="polite"></div>'); body.append(ring, box);
   const put = () => { const x = document.getElementById(t.tourSteps[i][0]), r = x.getBoundingClientRect(), a = Math.max(8, r.top - 6), b = Math.min(innerHeight - 8, r.bottom + 6), l = Math.max(6, r.left - 6), w = Math.min(innerWidth - 6, r.right + 6) - l; ring.style.cssText = `top:${a}px;left:${l}px;width:${w}px;height:${Math.max(0, b - a)}px`; const h = box.offsetHeight, bw = box.offsetWidth, below = b + 14 + h < innerHeight, above = a - 14 - h > 0; box.style.top = (below ? b + 14 : above ? a - 14 - h : innerHeight - h - 20) + 'px'; box.style.left = Math.max(12, Math.min(innerWidth - bw - 12, below || above ? l + w / 2 - bw / 2 : innerWidth - bw - 20)) + 'px'; };
-  const step = () => { box.innerHTML = N.coach(t, i); box.setAttribute('aria-label', t.tourSteps[i][1]); const x = document.getElementById(t.tourSteps[i][0]), y = x.closest('.h-bar') ? 0 : scrollY + x.getBoundingClientRect().top - 90; scrollTo({ top: y, behavior: still() ? 'auto' : 'smooth' }); put(); $('[data-go="1"]', box).focus({ preventScroll: true }); };
+  const step = () => { box.innerHTML = N.coach(t, i); box.setAttribute('aria-label', t.tourSteps[i][1]); const x = document.getElementById(t.tourSteps[i][0]); if (!x.closest('.h-bar')) tabs.reveal(x); const y = x.closest('.h-bar') ? 0 : scrollY + x.getBoundingClientRect().top - 90; scrollTo({ top: y, behavior: still() ? 'auto' : 'smooth' }); put(); $('[data-go="1"]', box).focus({ preventScroll: true }); };
   const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endTour(); } }; endTour = () => { ring.remove(); box.remove(); removeEventListener('scroll', put); removeEventListener('resize', put); removeEventListener('keydown', key, true); endTour = null; back?.focus?.({ preventScroll: true }); };
   box.addEventListener('click', (e) => { const g = e.target.closest('[data-go]')?.dataset.go; if (!g) return; if (g === '0') return endTour(); i += +g; if (i >= t.tourSteps.length) return endTour(); step(); });
   on('scroll', put, { passive: true }); on('resize', put); on('keydown', key, true); step();
@@ -327,4 +330,5 @@ if (start && Math.random() < .1) setTimeout(async () => {
     const b = el(`<div class="m-dish" role="status">${N.dish(d, D.lang)}</div>`); body.append(b); b.addEventListener('click', () => b.remove()); setTimeout(() => b.remove(), 9000);
   } catch { /* no dish today */ }
 }, 5000);
+const tabs = tabbing({ t, store, el, $, $$, List, still, menuAt: menuNear }); if (!tabs.there) root.classList.remove('is-tabs', 't-left', 't-right', 't-top', 't-bottom'); xtra.tabs = tabs;
 root.dataset.ready = '1';

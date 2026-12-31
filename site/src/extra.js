@@ -3,8 +3,9 @@ import * as L from './looks.js';
 import * as V from './voice.js';
 import { listbox } from './ui.js';
 import { fill } from './both.js';
+import { views } from './tabs.js';
 export function setup({ t, D, List, store, el, $, $$, dialog, snack, say, still, relook }) {
-  const root = document.documentElement; let T; const tint = async () => (T ??= await import('./tint.js')), num = (k, d) => { const v = parseFloat(store.get(k)); return Number.isFinite(v) ? v : d; };
+  const root = document.documentElement; let T; const tint = async () => (T ??= await Promise.all([import('./tint.js'), import('./tokens.js')]).then(([x, k]) => ({ css: (h) => x.css(h, k.light, k.dark), dot: (h) => x.dot(h, k.light) }))), num = (k, d) => { const v = parseFloat(store.get(k)); return Number.isFinite(v) ? v : d; };
   /* Main colour. The finished rules are kept, so the next page has them before it is drawn. */
   const hue = () => num('hue', 264), dye = async (h) => { const x = await tint(); let s = $('#css-tint'); if (h === 264) { store.set('hue'); store.set('tint'); s?.remove(); } else { const c = x.css(h); store.set('hue', h); store.set('tint', c); if (!s) { s = document.createElement('style'); s.id = 'css-tint'; document.head.append(s); } s.textContent = c; } relook(); };
   if (hue() !== 264) dye(hue());
@@ -45,9 +46,10 @@ export function setup({ t, D, List, store, el, $, $$, dialog, snack, say, still,
     openVoice, reader,
     /** Puts the options into the sheet that was just opened. */
     async into(sh) {
-      const box = $('#sheet-more', sh), x = await tint(); if (!sh.isConnected) return; box.innerHTML = L.colour(t, hue(), x.dot) + L.letters(t, face()) + L.keep(t, { on: !!store.get('kept'), say: state(), install: !!asked });
+      const box = $('#sheet-more', sh), x = await tint(); if (!sh.isConnected) return; box.innerHTML = L.colour(t, hue(), x.dot) + L.letters(t, face()) + (this.tabs?.there ? L.view(t, this.tabs.view(), views(t)) : '') + L.keep(t, { on: !!store.get('kept'), say: state(), install: !!asked });
       const mark = (h) => { $('output', box).textContent = t.hues[L.HUES.findIndex(([, y]) => y === h)] ?? `${h}°`; $$('[data-hue]', box).forEach((b) => b.setAttribute('aria-pressed', +b.dataset.hue === h)); $('#hue', box).value = h; };
       new List({ id: 'face', root: sh, label: t.face, find: t.faceFind, value: face(), all: L.faces(t), onopen: (o) => sh.classList.toggle('has-pop', o), onpick: wear });
+      if (this.tabs?.there) new List({ id: 'view', root: sh, label: t.view, find: t.viewFind, value: this.tabs.view(), all: views(t), onopen: (o) => sh.classList.toggle('has-pop', o), onpick: (v) => this.tabs.set(v) });
       box.addEventListener('input', (e) => { if (e.target.id === 'hue') { mark(+e.target.value); dye(+e.target.value); } });
       box.addEventListener('click', async (e) => {
         const b = e.target.closest('button'); if (!b) return; if (b.dataset.hue) { mark(+b.dataset.hue); return dye(+b.dataset.hue); }
