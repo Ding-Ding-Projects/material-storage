@@ -73,7 +73,7 @@ inline Profile readProfile(std::string text) {
   if (text.rfind("\xEF\xBB\xBF", 0) == 0) text.erase(0, 3);
   if (text.find('\0') != std::string::npos) throw ProfileError("This isn't a connection file: it isn't text.");
   Profile p; std::string out = "client\ndev tun\n"; std::set<std::string> have; bool client = false, ca = false; std::string port;
-  std::vector<std::string> lines; { std::string l; for (char c : text) { if (c == '\n' || c == '\r') { lines.push_back(l); l.clear(); } else l += c; } lines.push_back(l); }
+  std::vector<std::string> lines; { std::string l; char was = 0; for (char c : text) { if (c == '\n' && was == '\r') { was = c; continue; } was = c; if (c == '\n' || c == '\r') { lines.push_back(l); l.clear(); } else l += c; } lines.push_back(l); }
   bool group = false;
   for (size_t i = 0; i < lines.size(); i++) {
     std::string l = lines[i]; l.erase(0, l.find_first_not_of(" \t")); while (!l.empty() && (l.back() == ' ' || l.back() == '\t')) l.pop_back();
@@ -90,6 +90,7 @@ inline Profile readProfile(std::string text) {
       while (++i < lines.size()) {
         std::string b = lines[i]; while (!b.empty() && (b.back() == ' ' || b.back() == '\t')) b.pop_back();
         if (b == "</" + tag + ">") { end = true; break; }
+        if (b.empty()) continue;
         for (unsigned char c : b) if ((c < 0x20 && c != '\t') || c == '<') throw ProfileError("The part " + tag + " of the file is damaged.");
         body += b + "\n";
       }

@@ -39,6 +39,7 @@ await test('connects, and tells who, where and how much', () => using(file('udp.
   assert.equal(v.said[0].state, 'connecting'); assert.ok(v.said[0].proxy > 1023); assert.match(v.last.ip, /^198\.51\.100\./); assert.equal(v.last.server, `${at}:11940`);
   assert.equal((await ask(v, '/')).text, 'hello'); await wait(1500); const n = v.said.filter((x) => 'up' in x).at(-1); assert.ok(n.up > 100 && n.down > 100); v.stop(); assert.equal(await v.ended, 0); assert.equal(v.last.state, 'stopped');
 }));
+await test('a file from Windows works too', () => using(`\uFEFF${file('udp.ovpn').replace(/\r?\n/g, '\r\n')}`, async (v) => assert.equal((await ask(v, '/')).text, 'hello')));
 await test('names are only looked up behind the VPN, and visitors come from there', () => using(file('udp.ovpn'), async (v) => { await steer('clear'); await ask(v, '/'); const c = await steer('counts'); assert.deepEqual(c.names, ['files.made-up.test']); assert.match(c.opened[0], /198\.51\.100\.(?!1$)\d+$/); assert.equal(await status(tunnel(v, 'nowhere.made-up.test:80')), 502); }));
 for (const kind of ['udp', 'tcp', 'old', 'far']) await test(`large files both ways, whole (${kind})`, () => using(file(`${kind}.ovpn`), async (v) => {
   const mb = kind === 'old' ? 32 : kind === 'far' ? 64 : big; let t = performance.now(); const d = await ask(v, `/down?mb=${mb}`), down = performance.now() - t; assert.equal(d.n, mb << 20); assert.equal(d.sum, d.headers['x-sum']);
