@@ -17,8 +17,11 @@ std::string narrow(std::wstring_view s) { if (s.empty()) return ""; int n = Wide
 std::string windowsSays(DWORD c) { LPWSTR s = nullptr; DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, c, 0, reinterpret_cast<LPWSTR>(&s), 0, nullptr); std::string o = n ? trim(narrow({s, n})) : ""; LocalFree(s); return o.empty() ? "Windows says " + std::to_string(c) + "." : o; }
 
 struct Hand { HANDLE h = INVALID_HANDLE_VALUE; Hand(HANDLE x = INVALID_HANDLE_VALUE) : h(x) {} Hand(const Hand&) = delete; ~Hand() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); } explicit operator bool() const { return h != INVALID_HANDLE_VALUE; } };
-/// A handle that nobody else can write through while it is open. Whoever wants the file waits a moment.
-struct Guard { HANDLE p = INVALID_HANDLE_VALUE; HRESULT r; Guard(const std::wstring& path, CF_OPEN_FILE_FLAGS f) { r = CfOpenFileWithOplock(path.c_str(), f, &p); } Guard(const Guard&) = delete; ~Guard() { if (SUCCEEDED(r)) CfCloseHandle(p); } HANDLE win() const { return CfGetWin32HandleFromProtectedHandle(p); } };
+/// A handle that nobody else can write through while it is open. Whoever wants the file waits a moment: without the
+/// reference Windows would close the handle under us as soon as another program looks at the file.
+struct Guard {
+  HANDLE p = INVALID_HANDLE_VALUE; HRESULT r; Guard(const std::wstring& path, CF_OPEN_FILE_FLAGS f) { r = CfOpenFileWithOplock(path.c_str(), f, &p); if (SUCCEEDED(r) && !CfReferenceProtectedHandle(p)) { CfCloseHandle(p); r = HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION); } }
+  Guard(const Guard&) = delete; ~Guard() { if (SUCCEEDED(r)) { CfReleaseProtectedHandle(p); CfCloseHandle(p); } } HANDLE win() const { return CfGetWin32HandleFromProtectedHandle(p); } };
 [[noreturn]] static void bad(DWORD e) {
   if ((e & 0xFFFF0000) == 0x80070000) e &= 0xFFFF; switch (e) {
     case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: throw Fault("missing", "It is not there any more.", true); case ERROR_SHARING_VIOLATION: case ERROR_LOCK_VIOLATION: case ERROR_ACCESS_DENIED: case ERROR_USER_MAPPED_FILE: case ERROR_CLOUD_FILE_IN_USE: throw Fault("busy", "It is open in another program.", true); case ERROR_DISK_FULL: case ERROR_HANDLE_DISK_FULL: throw Fault("full", "The disk is full."); case ERROR_FILE_EXISTS: case ERROR_ALREADY_EXISTS: throw Fault("taken", "That name is taken.", true); case ERROR_CLOUD_FILE_NOT_IN_SYNC: throw Fault("moving", "The file changed meanwhile.", true); case ERROR_CLOUD_FILE_NETWORK_UNAVAILABLE: throw Fault("offline", "It could not come down. Check the connection.", true);
