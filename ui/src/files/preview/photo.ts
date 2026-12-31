@@ -4,14 +4,26 @@ import { Src } from './source';
 
 const SCAN = 16 << 20, JPEG_MOST = 64 << 20;
 
-/** Where the JPEG starting at `at` ends, or 0 when it is not one that a browser can draw. */
-export function jpegEnd(b: Uint8Array, at: number): number {
+/** What earlier looks through the same bytes found out, so that no part is gone through twice: the places
+ *  already walked, and the place from which there is no end mark any more. */
+export interface Seen { walked: Uint8Array; noEnd: number }
+export const fresh = (b: Uint8Array): Seen => ({ walked: new Uint8Array(b.length), noEnd: b.length });
+
+/** Where the JPEG starting at `at` ends, or 0 when it is not one that a browser can draw. After a find,
+ *  only look again from its end onwards. */
+export function jpegEnd(b: Uint8Array, at: number, seen: Seen = fresh(b)): number {
   if (b[at] !== 0xff || b[at + 1] !== 0xd8 || b[at + 2] !== 0xff) return 0;
   let p = at + 2;
   while (p + 4 <= b.length && b[p] === 0xff) {
+    if (seen.walked[p]) return 0; // another start came through here and it led nowhere
+    seen.walked[p] = 1;
     const m = b[p + 1];
     if (m === 0xc3) return 0; // the lossless kind is the sensor's own data, not a picture to show
-    if (m === 0xda) { for (p += 2; p + 1 < b.length; p++) if (b[p] === 0xff && b[p + 1] === 0xd9) return p + 2; return 0; }
+    if (m === 0xda) {
+      const from = p + 2;
+      for (p = from; p < seen.noEnd && p + 1 < b.length; p++) if (b[p] === 0xff && b[p + 1] === 0xd9) return p + 2;
+      seen.noEnd = Math.min(seen.noEnd, from); return 0;
+    }
     if (m === 0xff) { p++; continue; }
     p += 2 + ((b[p + 2] << 8) | b[p + 3]);
   }
@@ -46,7 +58,8 @@ async function listed(s: Src): Promise<[number, number][]> {
 
 /** The largest JPEG inside, or undefined. */
 export async function insideRaw(s: Src): Promise<Uint8Array | undefined> {
-  for (const [at, length] of (await listed(s)).sort((a, b) => b[1] - a[1])) {
+  // A real file lists a handful of pictures; a hostile one could list hundreds, each megabytes long.
+  for (const [at, length] of (await listed(s)).sort((a, b) => b[1] - a[1]).slice(0, 8)) {
     if (length < 4 || length > JPEG_MOST || at + length > s.size) continue;
     const head = await s.read(at, Math.min(length, 256 << 10));
     if (head[0] !== 0xff || head[1] !== 0xd8) continue;
@@ -55,8 +68,9 @@ export async function insideRaw(s: Src): Promise<Uint8Array | undefined> {
   }
   const first = await s.read(0, Math.min(s.size, SCAN));
   let best: Uint8Array | undefined;
+  const seen = fresh(first);
   for (let i = first.indexOf(0xff); i >= 0 && i + 3 < first.length; i = first.indexOf(0xff, i + 1)) {
-    const end = jpegEnd(first, i); if (!end) continue;
+    const end = jpegEnd(first, i, seen); if (!end) continue;
     if (end - i > (best?.length ?? 0)) best = first.subarray(i, end);
     i = end - 1;
   }

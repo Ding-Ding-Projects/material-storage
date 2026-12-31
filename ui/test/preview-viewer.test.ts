@@ -88,6 +88,21 @@ describe('the viewer', () => {
     await until('video');
     delete (globalThis as any).materialStorage;
   });
+  it('offers “Download as…” beside Download', async () => {
+    view(item('a.bin', Uint8Array.from([0, 1, 2])));
+    expect((await until('[aria-label="Download"]')).nextElementSibling?.getAttribute('aria-label')).toBe('Download as…');
+  });
+  it('names the parts of a font in the language chosen', async () => {
+    settings.set({ language: 'yue' });
+    vi.stubGlobal('FontFace', class { load() { return Promise.resolve(this); } });
+    Object.defineProperty(document, 'fonts', { value: { add: () => {} }, configurable: true });
+    const family = [0, 77, 0, 121], out = new Uint8Array(12 + 16 + 18 + family.length), v = new DataView(out.buffer);
+    v.setUint32(0, 0x00010000); v.setUint16(4, 1); v.setUint32(12, 0x6e616d65); v.setUint32(20, 28);
+    v.setUint16(30, 1); v.setUint16(32, 18); v.setUint16(34, 3); v.setUint16(40, 1); v.setUint16(42, family.length); out.set(family, 46);
+    view(item('a.ttf', out));
+    expect((await until('.pv-font dt')).textContent).toBe('字型家族');
+    vi.unstubAllGlobals(); settings.set({ language: 'en' });
+  });
   it('speaks Cantonese', async () => {
     settings.set({ language: 'yue' });
     view(item('a.bin', Uint8Array.from([0, 1, 2])));

@@ -1,7 +1,9 @@
 // Turns a file into what the viewer draws, for every kind that is not handed straight to the browser.
+import { zipSync } from 'fflate';
 import { tp } from '../../i18n';
 import { bytes } from '../../kit/format';
-import { HIGHLIGHT_LIMIT, highlightLines } from '../../highlight';
+import { colouredLines, HIGHLIGHT_LIMIT, languageFor, textLines } from '../../highlight';
+import { slow, TooLong } from './slow';
 import { extOf, mimeOf, Shows } from '../kinds';
 import { listArchive, Listing } from './archive';
 import { safeHtml } from './doc';
@@ -10,7 +12,7 @@ import { Mail, readMail } from './mail';
 import { insideRaw } from './photo';
 import { hexDump, kindOf, textOf } from './sniff';
 import { Deck, odp, pptx } from './slides';
-import { damaged, Src, tooLarge, whole } from './source';
+import { damaged, locked, Src, tooLarge, whole } from './source';
 import { odsSheets, parquetSheets, Sheet, sheetNote, textSheet, xlsxSheets } from './tables';
 import { openZip } from './zip';
 
@@ -36,7 +38,7 @@ const firstPart = (most: number, size: number) => tp(`This file is ${bytes(size)
 async function text(s: Src, orCard: boolean): Promise<Preview> {
   const cut = s.size > TEXT_WHOLE, b = await s.read(0, cut ? TEXT_PART : s.size), t = textOf(b, cut);
   if (!t) return card(s, orCard ? b : undefined);
-  const ext = extOf(s.name), lines = t.text.length < HIGHLIGHT_LIMIT && !['txt', 'log', '', 'csv', 'tsv', 'md', 'markdown'].includes(ext) ? await highlightLines(t.text, s.name).catch(() => undefined) : undefined;
+  const ext = extOf(s.name), lines = t.text.length < HIGHLIGHT_LIMIT && languageFor(s.name) && !['md', 'markdown'].includes(ext) ? await slow({ name: 'highlight', args: [textLines(t.text).join('\n'), s.name] }, COLOUR_TIME).then(colouredLines).catch(() => undefined) : undefined;
   // Saving writes what is in the box, so only a file read whole and kept in the same letters may be changed.
   const note = cut ? firstPart(TEXT_PART, s.size) : t.utf8 ? undefined : tp('This text is not UTF-8, so it can be read but not changed here.', '呢篇文字唔係 UTF-8，呢度可以睇，但改唔到。');
   return { as: 'text', text: t.text, lines, editable: !cut && t.utf8, note };
@@ -53,21 +55,46 @@ async function listed(s: Src): Promise<Preview> {
   return { as: 'list', list, note: [list.note, more].filter(Boolean).join(' ') || undefined };
 }
 
+// How long each may take, and how much page a document may turn into.
+const COLOUR_TIME = 3000, DOC_TIME = 20_000, PAGE_MOST = 40 << 20;
+
+/** The same archive again, holding only what was really unpacked from it and counted, stored as it is. The
+ *  readers go by the sizes an archive's list declares, so they are never given the file itself. */
+async function counted(s: Src): Promise<Uint8Array> {
+  const z = await openZip(s), files: Record<string, Uint8Array> = Object.create(null);
+  if (z.total > z.entries.length) throw tooLarge(DOC_UNPACKED);
+  let used = 0;
+  for (const e of z.entries) {
+    if (e.dir) continue;
+    if (e.name in files) throw damaged();
+    if (e.locked) throw locked();
+    const part = await z.head(e.name, DOC_UNPACKED - used);
+    if (part.cut) throw tooLarge(DOC_UNPACKED);
+    used += part.bytes.length; files[e.name] = part.bytes;
+  }
+  return zipSync(files, { level: 0 });
+}
+
+function page(html: string): string {
+  if (html.length > PAGE_MOST) throw tooLarge(PAGE_MOST);
+  return safeHtml(html);
+}
+
 async function document(s: Src): Promise<Preview> {
-  const office = await import('../../tools/convert/office'), ext = extOf(s.name);
-  let html: string;
+  const ext = extOf(s.name);
   if (ext === 'rtf') {
     const b = await s.read(0, Math.min(s.size, 4 << 20));
     let raw = ''; for (let i = 0; i < b.length; i += 0x8000) raw += String.fromCharCode(...b.subarray(i, i + 0x8000));
-    try { html = office.rtfToHtml(raw); } catch { throw damaged(); }
-    return { as: 'doc', html: safeHtml(html), note: s.size > b.length ? firstPart(b.length, s.size) : undefined };
+    const html = await slow({ name: 'rtf', args: [raw] }, DOC_TIME).catch((e) => { throw e instanceof TooLong ? e : damaged(); });
+    return { as: 'doc', html: page(html), note: s.size > b.length ? firstPart(b.length, s.size) : undefined };
   }
   if (s.size > DOC_MOST) throw tooLarge(DOC_MOST);
-  const all = await whole(s, DOC_MOST), inside = await openZip({ ...s, read: async (a, n) => all.subarray(a, a + n) });
-  if (inside.entries.reduce((n, e) => n + e.size, 0) > DOC_UNPACKED) throw tooLarge(DOC_UNPACKED);
-  try { html = ext === 'odt' ? office.odtToHtml(all) : ext === 'epub' ? office.epubToHtml(all) : office.docxToHtml(all); }
-  catch (e) { if (/locked by its shop/.test((e as Error).message)) throw new Error(tp('This e-book is locked by its shop, so it cannot be read.', '呢本電子書俾間舖鎖住，讀唔到。')); throw damaged(); }
-  return { as: 'doc', html: safeHtml(html) };
+  const all = await whole(s, DOC_MOST), stored = await counted({ ...s, read: async (a, n) => all.subarray(a, a + n) });
+  const html = await slow({ name: 'office', args: [ext, stored] }, DOC_TIME).catch((e) => {
+    if (/locked by its shop/.test((e as Error).message)) throw new Error(tp('This e-book is locked by its shop, so it cannot be read.', '呢本電子書俾間舖鎖住，讀唔到。'));
+    throw e instanceof TooLong ? e : damaged();
+  });
+  return { as: 'doc', html: page(html) };
 }
 
 const SLIDE_NOTE = () => tp('The words and pictures of each slide. The layout is not drawn.', '每張簡報嘅文字同圖，版面冇畫出嚟。');

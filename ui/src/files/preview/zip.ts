@@ -13,7 +13,9 @@ export interface Zip {
   take(name: string, most: number): Promise<Uint8Array>;
 }
 
-const LIST_BYTES = 32 << 20, LIST_ENTRIES = 50_000, PIECE = 32 << 10;
+// WORK is what one opened archive may cost in all, packed bytes read and bytes unpacked together, so that
+// the same large member asked for again and again, or many entries over the same bytes, come to an end.
+const LIST_BYTES = 32 << 20, LIST_ENTRIES = 50_000, PIECE = 32 << 10, WORK = 640 << 20;
 const dos = (time: number, date: number) => (date ? new Date(1980 + (date >> 9), ((date >> 5) & 15) - 1, date & 31, time >> 11, (time >> 5) & 63, (time & 31) * 2).getTime() : 0);
 const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 function nameOf(raw: Uint8Array): string {
@@ -51,18 +53,22 @@ export async function openZip(s: Src): Promise<Zip> {
     const e: ZipEntry = { name, size, packed, at: local + shift, method: v.getUint16(at + 10, true), locked: !!(flags & 1), time: dos(v.getUint16(at + 12, true), v.getUint16(at + 14, true)), dir: name.endsWith('/') };
     entries.push(e); byName.set(name, e); at += 46 + n + more + note;
   }
+  let work = 0;
+  const spend = (n: number) => { if ((work += n) > WORK) throw tooLarge(WORK); };
   async function head(name: string, most: number): Promise<{ bytes: Uint8Array; cut: boolean }> {
     const e = byName.get(name); if (!e) return { bytes: new Uint8Array(0), cut: false };
     if (e.locked) throw locked();
     const h = await s.read(e.at, 30); if (h.length < 30 || view(h).getUint32(0, true) !== 0x04034b50) throw damaged();
     const start = e.at + 30 + view(h).getUint16(26, true) + view(h).getUint16(28, true);
-    if (e.method === 0) { const b = await s.read(start, Math.min(e.packed, most)); return { bytes: b, cut: e.packed > most }; }
+    if (e.method === 0) { const b = await s.read(start, Math.min(e.packed, most)); spend(b.length); return { bytes: b, cut: e.packed > most }; }
     if (e.method !== 8) throw new Error(tp('Part of this file is packed in a way that cannot be read here.', '呢個檔有部分嘅壓縮方法，呢度讀唔到。'));
     const parts: Uint8Array[] = []; let got = 0, done = false;
     const z = new Inflate((c, final) => { parts.push(c.slice()); got += c.length; if (final) done = true; });
     for (let at = 0; at < e.packed && !done && got <= most; at += PIECE) {
       const c = await s.read(start + at, Math.min(PIECE, e.packed - at)); if (!c.length) break;
+      const before = got;
       try { z.push(c, at + c.length >= e.packed); } catch { throw damaged(); }
+      spend(c.length + got - before);
     }
     if (!done && got <= most) throw damaged();
     const out = join(parts);

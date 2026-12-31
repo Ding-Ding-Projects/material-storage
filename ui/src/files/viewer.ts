@@ -16,10 +16,11 @@ import { encodeBase64 } from '../tools/bytes';
 import { safeHtml } from './preview/doc';
 import { draw as drawPreview, Drawing, frame, sheets } from './preview/draw';
 import type { Preview } from './preview/load';
+import { slow } from './preview/slow';
 import { source, tooLarge } from './preview/source';
 import css from '../styles/preview.css?inline';
 
-const BLOB_MOST = 900 << 20, SVG_MOST = 8 << 20, MARKDOWN_MOST = 1 << 20;
+const BLOB_MOST = 900 << 20, SVG_MOST = 8 << 20, MARKDOWN_MOST = 1 << 20, MARKDOWN_TIME = 5000;
 type Shown = { url?: string; text?: string; preview?: Preview; how?: Shows; borrowed?: boolean; wrong?: string };
 const BORROW: Record<string, 'heic' | 'tiff' | 'mkv'> = { heic: 'heic', heif: 'heic', tif: 'tiff', tiff: 'tiff', mkv: 'mkv' };
 let host: HTMLElement | null = null;
@@ -96,10 +97,16 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     }
     return parsed.view && sheets(parsed.view, drawing());
   }
-  let toHtml: ((md: string) => string) | undefined;
+  // Markdown is set out in a worker: some texts would keep it busy for hours, and those stay as written.
+  let set: { md: string; html?: string; failed?: boolean } | undefined;
   function rich(md: string, note?: string): TemplateResult {
-    if (!toHtml) { void import('../rich/convert').then((m) => { toHtml = m.toHtml; if (host) draw(); }); return html`<div class="f-wait">${progress()}</div>`; }
-    return html`<div class="pv pv-fill">${note ? html`<p class="pv-note">${note}</p>` : nothing}${frame(x.name, safeHtml(toHtml(md)), drawing())}</div>`;
+    if (set?.md !== md) {
+      const mine: NonNullable<typeof set> = (set = { md });
+      void slow({ name: 'markdown', args: [md] }, MARKDOWN_TIME).then((h) => { mine.html = safeHtml(h); }, () => { mine.failed = true; }).then(() => { if (host && set === mine) draw(); });
+    }
+    if (set.failed) return html`<div class="pv pv-fill"><p class="pv-note" role="note">${tp('This text takes too long to set out, so it is shown as written.', '呢篇文字排版要太耐，照原樣顯示。')}</p><pre class="f-code" tabindex="0" data-user-text>${md}</pre></div>`;
+    if (set.html === undefined) return html`<div class="f-wait">${progress()}</div>`;
+    return html`<div class="pv pv-fill">${note ? html`<p class="pv-note">${note}</p>` : nothing}${frame(x.name, set.html, drawing())}</div>`;
   }
   const none = (why: string) => html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong data-user-text>${x.name}</strong><p>${why}</p>${btn(tp('Download', '下載'), async () => (await import('./actions')).download([x]), { icon: 'download' })}</div>`;
   const slides = () => { playing = !playing; clearInterval(timer); if (playing) timer = setInterval(() => void step(1), 5000); draw(); };
@@ -110,7 +117,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
         ${how === 'picture' ? html`${iconBtn('zoom_out', tp('Smaller', '縮細'), () => { zoom = Math.max(0.2, zoom / 1.4); draw(); })}${iconBtn('zoom_in', tp('Larger', '放大'), () => { zoom = Math.min(12, zoom * 1.4); draw(); })}${iconBtn('rotate_right', tp('Turn', '轉'), () => { turned += 90; draw(); })}` : nothing}
         ${how === 'picture' && list.length > 1 ? iconBtn(playing ? 'pause' : 'slideshow', playing ? tp('Stop the slides', '停止播放') : tp('Play as slides', '幻燈片播放'), slides) : nothing}
         ${text ? (edit ? html`${dirty() ? btn(tp('Save', '儲存'), () => void save(), { icon: 'save' }) : nothing}${iconBtn('visibility', tp('Read', '閱讀'), () => { edit = false; draw(); })}` : iconBtn('edit', tp('Change the text', '改文字'), () => { edit = true; draw(); })) : nothing}
-        ${iconBtn('download', tp('Download', '下載'), async () => (await import('./actions')).download([x]))}${iconBtn('more_vert', tp('More', '更多'), async (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), { menuFor } = await import('./actions'); contextMenu(r.left, r.bottom, menuFor([x], 'list')); })}</header>
+        ${iconBtn('download', tp('Download', '下載'), async () => (await import('./actions')).download([x]))}${iconBtn('swap_horiz', tp('Download as…', '下載做…'), async () => ((await import('./actions')) as unknown as { downloadAs(items: Item[]): unknown }).downloadAs([x]))}${iconBtn('more_vert', tp('More', '更多'), async (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), { menuFor } = await import('./actions'); contextMenu(r.left, r.bottom, menuFor([x], 'list')); })}</header>
       <div class="f-stage">${list.length > 1 && !edit ? html`<button class="f-turn left" aria-label=${tp('The one before', '上一個')} @click=${() => void step(-1)}>${plain() ? '<' : icon('chevron_left')}</button>` : nothing}${body()}${list.length > 1 && !edit ? html`<button class="f-turn right" aria-label=${tp('The next one', '下一個')} @click=${() => void step(1)}>${plain() ? '>' : icon('chevron_right')}</button>` : nothing}</div></div>`, box);
   }
   const key = (e: KeyboardEvent) => { if (document.querySelector('.scrim, .context-menu')) return; const typing = (e.target as HTMLElement).matches?.('textarea, input, [role="tab"], .pv-scroll, .f-code'); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void close(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } else if (!typing && e.key === 'ArrowRight') void step(1); else if (!typing && e.key === 'ArrowLeft') void step(-1); else if (!typing && e.key === ' ' && list.length > 1 && (shown?.how ?? shows(x.name)) === 'picture') { e.preventDefault(); slides(); } };

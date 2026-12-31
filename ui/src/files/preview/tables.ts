@@ -1,6 +1,8 @@
 // Sheets of rows: Excel, OpenDocument, comma or tab separated text, and Parquet. Only the first rows and
 // columns are read and drawn, and the preview says so.
-import { parquetMetadataAsync, parquetReadObjects } from 'hyparquet';
+import { Compressors, FileMetaData, parquetMetadataAsync, parquetReadObjects } from 'hyparquet';
+import { parquetHeader } from 'hyparquet/src/column.js';
+import { snappyUncompress } from 'hyparquet/src/snappy.js';
 import { tp } from '../../i18n';
 import { unpack } from '../../kit/unpack';
 import { parseCsv } from '../../tools/convert/data';
@@ -51,7 +53,7 @@ export async function xlsxSheets(s: Src): Promise<Sheet[]> {
   const links = new Map(all(xml(await z.take('xl/_rels/workbook.xml.rels', PART)), 'Relationship').map((r) => [r.at.Id, r.at.Target]));
   const sst = await prefix(z, 'xl/sharedStrings.xml', PART, '</si>', '</sst>'), shared = all(xml(sst.text), 'si').map((x) => all(x, 't').map(words).join(''));
   const styles = xml(await z.take('xl/styles.xml', PART));
-  const own = new Set(all(styles, 'numFmt').filter((f) => /[ymdh]/i.test((f.at.formatCode ?? '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''))).map((f) => Number(f.at.numFmtId)));
+  const own = new Set(all(styles, 'numFmt').filter((f) => /[ymdh]/i.test((f.at.formatCode ?? '').slice(0, 300).replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''))).map((f) => Number(f.at.numFmtId)));
   const dates = all(styles, 'cellXfs').flatMap((x) => x.kids.filter((k) => k.tag === 'xf')).map((x) => BUILT_IN_DATES.has(Number(x.at.numFmtId)) || own.has(Number(x.at.numFmtId)));
   const from1904 = /^(1|true)$/.test(all(book, 'workbookPr')[0]?.at.date1904 ?? '');
   const day = (v: number) => { const d = new Date(Math.round((v - (from1904 ? 24107 : 25569)) * 86400) * 1000); return Number.isNaN(d.getTime()) ? String(v) : d.toISOString().replace('.000Z', '').replace('T00:00:00', '').replace('T', ' '); };
@@ -104,20 +106,51 @@ export async function odsSheets(s: Src): Promise<Sheet[]> {
   });
 }
 
-const BUDGET = 64 << 20;
-const value = (v: unknown): string => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : v instanceof Uint8Array ? `(${v.length} bytes)` : typeof v === 'object' ? JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? String(x) : x)) : String(v));
+const BUDGET = 64 << 20, UNPACKED = 128 << 20, VALUES = 5_000_000;
+const value = (v: unknown): string => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : v instanceof Uint8Array ? tp(`(${v.length} bytes)`, `（${v.length} 個 byte）`) : typeof v === 'object' ? JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? String(x) : x)) : String(v));
+
+/** Reads the heading of every page that will be unpacked and refuses those that claim too much: the reader
+ *  sets aside room by what a page says about itself. */
+async function claims(s: Src, metadata: FileMetaData): Promise<void> {
+  let rows = 0, values = 0, room = 0;
+  for (const group of metadata.row_groups) {
+    if (rows >= ROWS) return;
+    rows += Number(group.num_rows);
+    for (const { meta_data: m } of group.columns) {
+      if (!m) continue;
+      const length = Number(m.total_compressed_size);
+      if (!(length >= 0 && length <= BUDGET)) throw tooLarge(BUDGET);
+      const b = await s.read(Number(m.dictionary_page_offset || m.data_page_offset), length), reader = { view: new DataView(b.buffer, b.byteOffset, b.byteLength), offset: 0 };
+      const flat = m.path_in_schema.length === 1;
+      let seen = 0;
+      while (reader.offset < b.length - 1 && !(flat && seen >= ROWS)) {
+        const h = parquetHeader(reader), data = h.data_page_header?.num_values ?? h.data_page_header_v2?.num_values;
+        const count = data ?? h.dictionary_page_header?.num_values ?? 0;
+        values += count; room += h.uncompressed_page_size; seen += data ?? 0;
+        if (!(count >= 0 && values <= VALUES && h.uncompressed_page_size >= 0 && room <= UNPACKED)) throw tooLarge(UNPACKED);
+        if (!(h.compressed_page_size >= 0)) throw damaged();
+        reader.offset += h.compressed_page_size;
+      }
+    }
+  }
+}
 
 /** Only the list at the end and the parts that hold the first rows are read. */
 export async function parquetSheets(s: Src): Promise<Sheet[]> {
   let used = 0, over = false;
   const file = { byteLength: s.size, slice: async (a: number, b = s.size) => { const from = a < 0 ? s.size + a : a; used += b - from; if (used > BUDGET) { over = true; throw tooLarge(BUDGET); } return (await s.read(from, b - from)).slice().buffer as ArrayBuffer; } };
+  // Every unpacker counts what it is asked to make room for, before it makes it.
+  let made = 0;
+  const counted = Object.fromEntries(Object.entries({ ...unpack, SNAPPY: (input: Uint8Array, length: number) => { const out = new Uint8Array(length); snappyUncompress(input, out); return out; } })
+    .map(([codec, f]) => [codec, (input: Uint8Array, length: number) => { if (!(length >= 0) || (made += length) > UNPACKED) { over = true; throw tooLarge(UNPACKED); } return f!(input, length); }])) as Compressors;
   try {
     const metadata = await parquetMetadataAsync(file), total = Number(metadata.num_rows);
-    const rows = await parquetReadObjects({ file, metadata, compressors: unpack, rowStart: 0, rowEnd: Math.min(ROWS, total) });
+    await claims(s, metadata).catch((e) => { if ((e as Error).message !== damaged().message) over = true; throw e; });
+    const rows = await parquetReadObjects({ file, metadata, compressors: counted, rowStart: 0, rowEnd: Math.min(ROWS, total) });
     const names = metadata.schema.slice(1, 1 + (metadata.schema[0].num_children ?? 0)).map((c) => c.name);
     const heads = (rows.length ? Object.keys(rows[0]) : names).slice(0, COLUMNS);
     return [{ name: '', rows: [heads, ...rows.map((r) => heads.map((h) => short(value(r[h]))))], more: total > rows.length || Object.keys(rows[0] ?? {}).length > COLUMNS }];
-  } catch { if (over) throw tooLarge(BUDGET); throw damaged(); }
+  } catch { if (over) throw tooLarge(UNPACKED); throw damaged(); }
 }
 
 export const sheetNote = (sheets: Sheet[]): string | undefined => (sheets.some((x) => x.more) ? tp(`Only the first ${ROWS} rows and ${COLUMNS} columns are shown, or less for a very large sheet.`, `淨係顯示頭 ${ROWS} 行同 ${COLUMNS} 欄，好大嘅表會再少啲。`) : undefined);

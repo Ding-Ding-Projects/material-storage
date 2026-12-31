@@ -1,6 +1,8 @@
 // The names a font carries in itself, for the specimen. Only the plain kinds (TTF, OTF, TTC) are read; the
 // packed web kinds are drawn without names.
 const NAMES: Record<number, string> = { 1: 'Family', 2: 'Style', 4: 'Full name', 5: 'Version', 0: 'Copyright', 13: 'Licence' };
+/** The same headings in both languages, for the drawing. */
+export const FONT_LABELS: Record<string, [string, string]> = { Family: ['Family', '字型家族'], Style: ['Style', '樣式'], 'Full name': ['Full name', '全名'], Version: ['Version', '版本'], Copyright: ['Copyright', '版權'], Licence: ['Licence', '授權'] };
 
 export function fontNames(b: Uint8Array): [string, string][] {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength), out = new Map<number, string>();

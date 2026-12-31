@@ -1,28 +1,34 @@
 // Slides of PowerPoint and OpenDocument: their words and their pictures, one card each. The layout of the
 // real slide is not drawn.
 import { encodeBase64 } from '../../tools/bytes';
-import { damaged, Src } from './source';
+import { damaged, Src, tooLarge } from './source';
 import { all, Node, words, xml } from './xml';
 import { openZip, Zip } from './zip';
 
 export interface Slide { lines: string[]; pictures: string[] }
 export interface Deck { slides: Slide[]; total: number; undrawn: number }
-const SLIDES = 100, PICTURES = 6, PICTURE = 8 << 20, ALL_PICTURES = 40 << 20, PART = 4 << 20;
+const SLIDES = 100, PICTURES = 6, PICTURE = 8 << 20, ALL_PICTURES = 40 << 20, PART = 4 << 20, WORDS = 32 << 20, NAME = 1000;
 const KIND: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp', bmp: 'bmp' };
 
 function pictures(z: Zip) {
   let used = 0;
+  const names = new Set(z.entries.map((e) => e.name));
   const deck = { undrawn: 0 };
   const add = async (slide: Slide, name: string) => {
-    const kind = KIND[name.split('.').pop()!.toLowerCase()], e = z.entries.find((x) => x.name === name);
-    if (!e) return;
-    if (!kind || e.size > PICTURE || used + e.size > ALL_PICTURES || slide.pictures.length >= PICTURES) { deck.undrawn++; return; }
-    used += e.size; slide.pictures.push(`data:image/${kind};base64,${encodeBase64(await z.take(name, PICTURE))}`);
+    const kind = KIND[name.split('.').pop()!.toLowerCase()];
+    if (!names.has(name)) return;
+    if (!kind || used >= ALL_PICTURES || slide.pictures.length >= PICTURES) { deck.undrawn++; return; }
+    // What comes out is counted, never what the archive's list says is there.
+    const { bytes, cut } = await z.head(name, Math.min(PICTURE, ALL_PICTURES - used));
+    used += bytes.length;
+    if (cut) { deck.undrawn++; return; }
+    slide.pictures.push(`data:image/${kind};base64,${encodeBase64(bytes)}`);
   };
   return { add, deck };
 }
 /** A path named from inside another part. */
 function beside(from: string, to: string): string {
+  if (from.length > NAME || to.length > NAME) return '';
   if (to.startsWith('/')) return to.slice(1);
   const out = from.split('/').slice(0, -1);
   for (const p of to.split('/')) if (p === '..') out.pop(); else if (p && p !== '.') out.push(p);
@@ -30,13 +36,17 @@ function beside(from: string, to: string): string {
 }
 
 export async function pptx(s: Src): Promise<Deck> {
-  const z = await openZip(s), show = xml(await z.take('ppt/presentation.xml', PART)), ids = all(show, 'p:sldId');
+  const z = await openZip(s);
+  // The words of all slides together: one part named by every slide is counted every time.
+  let spent = 0;
+  const read = async (name: string) => { const b = await z.take(name, PART); if ((spent += b.length) > WORDS) throw tooLarge(WORDS); return b; };
+  const show = xml(await read('ppt/presentation.xml')), ids = all(show, 'p:sldId');
   if (!z.has('ppt/presentation.xml')) throw damaged();
-  const rels = async (part: string) => new Map(all(xml(await z.take(part.replace(/([^/]+)$/, '_rels/$1.rels'), PART)), 'Relationship').map((r) => [r.at.Id, r.at.TargetMode === 'External' ? '' : beside(part, r.at.Target)]));
+  const rels = async (part: string) => new Map(all(xml(part ? await read(`${part.slice(0, part.lastIndexOf('/') + 1)}_rels/${part.slice(part.lastIndexOf('/') + 1)}.rels`) : undefined), 'Relationship').map((r) => [r.at.Id, r.at.TargetMode === 'External' ? '' : beside(part, r.at.Target)]));
   const links = await rels('ppt/presentation.xml'), p = pictures(z), slides: Slide[] = [];
   const text = (n: Node): string => n.kids.map((k) => (k.tag === 'a:t' ? words(k) : k.tag === 'a:br' ? '\n' : text(k))).join('');
   for (const id of ids.slice(0, SLIDES)) {
-    const part = links.get(id.at['r:id']) ?? '', doc = xml(await z.take(part, PART)), own = await rels(part), slide: Slide = { lines: all(doc, 'a:p').map(text).filter((l) => l.trim()), pictures: [] };
+    const part = links.get(id.at['r:id']) ?? '', doc = xml(await read(part)), own = await rels(part), slide: Slide = { lines: all(doc, 'a:p').map(text).filter((l) => l.trim()), pictures: [] };
     for (const b of all(doc, 'a:blip')) await p.add(slide, own.get(b.at['r:embed']) ?? '');
     slides.push(slide);
   }

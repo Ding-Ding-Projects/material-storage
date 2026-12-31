@@ -10,6 +10,7 @@ import { bytes } from '../../kit/format';
 import { framePage } from './doc';
 import type { Preview } from './load';
 import type { Sheet } from './tables';
+import { FONT_LABELS } from './font';
 
 export interface Drawing { name: string; redraw(): void; onKey(e: KeyboardEvent): void }
 
@@ -52,7 +53,7 @@ function specimen(p: Extract<Preview, { as: 'font' }>, d: Drawing): TemplateResu
   }
   if (f.state === 'loading') return html`<div class="f-wait">${progress()}</div>`;
   if (f.state === 'failed') return html`<p class="pv-empty">${tp('This font cannot be drawn: it is damaged, or of a kind this app does not know.', '呢款字型畫唔到：可能壞咗，或者呢度唔識呢種。')}</p>`;
-  return html`<div class="pv-scroll pv-font" tabindex="0"><dl>${p.names.map(([k, v]) => html`<dt>${k}</dt><dd data-user-text>${v}</dd>`)}</dl><div style=${`font-family:'${f.family}'`}>${[48, 32, 22, 16].map((n) => html`<p style=${`font-size:${n}px`}>The quick brown fox jumps over the lazy dog</p>`)}<p>ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 .,;:!?&amp;@#()[]{}</p><p>天地玄黃　宇宙洪荒　香港 廣東話</p></div></div>`;
+  return html`<div class="pv-scroll pv-font" tabindex="0"><dl>${p.names.map(([k, v]) => html`<dt>${tp(...FONT_LABELS[k])}</dt><dd data-user-text>${v}</dd>`)}</dl><div style=${`font-family:'${f.family}'`}>${[48, 32, 22, 16].map((n) => html`<p style=${`font-size:${n}px`}>The quick brown fox jumps over the lazy dog</p>`)}<p>ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 .,;:!?&amp;@#()[]{}</p><p>天地玄黃　宇宙洪荒　香港 廣東話</p></div></div>`;
 }
 
 export function draw(p: Preview, d: Drawing): TemplateResult {
