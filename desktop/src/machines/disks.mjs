@@ -207,9 +207,12 @@ export async function attached(run, path) {
   return r.ok && (text === 'true' || text === 'false') ? text === 'true' : null;
 }
 
-/** Whether it is attached and, if so, what Windows sees on it. Reading this asks for no permission. */
+/**
+ * Whether it is attached and, if so, what Windows sees on it. Reading this asks for no permission. A disc (kind 1)
+ * is no disk: asked for its disk, Windows answers with the first one of the computer, which is the drive with Windows.
+ */
 export async function seen(run, path) {
-  const script = `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $i=Get-DiskImage -ImagePath ${quoted(fullPath(path))}; $o=@{attached=$i.Attached}; if($i.Attached){ $ErrorActionPreference='SilentlyContinue'; $v=@($i|Get-Volume); $d=$i|Get-Disk; if($d){ $o.number=$d.Number; $o.table=[string]$d.PartitionStyle; $o.readOnly=$d.IsReadOnly; $o.parts=@($d|Get-Partition|ForEach-Object{ $f=$_|Get-Volume; @{letter=[string]$_.DriveLetter;size=$_.Size;kind=[string]$_.Type;system=[string]$f.FileSystem;label=[string]$f.FileSystemLabel;free=$f.SizeRemaining} }) } else { $o.parts=@($v|ForEach-Object{ @{letter=[string]$_.DriveLetter;size=$_.Size;system=[string]$_.FileSystem;label=[string]$_.FileSystemLabel;free=$_.SizeRemaining} }) } }; $o|ConvertTo-Json -Depth 4 -Compress`;
+  const script = `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $i=Get-DiskImage -ImagePath ${quoted(fullPath(path))}; $o=@{attached=$i.Attached}; if($i.Attached){ $ErrorActionPreference='SilentlyContinue'; $v=@($i|Get-Volume); $d=if([int]$i.StorageType -ne 1){$i|Get-Disk}; if($d){ $o.number=$d.Number; $o.table=[string]$d.PartitionStyle; $o.readOnly=$d.IsReadOnly; $o.parts=@($d|Get-Partition|ForEach-Object{ $f=$_|Get-Volume; @{letter=[string]$_.DriveLetter;size=$_.Size;kind=[string]$_.Type;system=[string]$f.FileSystem;label=[string]$f.FileSystemLabel;free=$f.SizeRemaining} }) } else { $o.parts=@($v|ForEach-Object{ @{letter=[string]$_.DriveLetter;size=$_.Size;system=[string]$_.FileSystem;label=[string]$_.FileSystemLabel;free=$_.SizeRemaining} }) } }; $o|ConvertTo-Json -Depth 4 -Compress`;
   const r = await run('powershell.exe', [...POWERSHELL, encoded(script)], { timeoutMs: 60_000 });
   try { const o = JSON.parse(r.output.trim()); return { ...o, parts: (o.parts ?? []).map((p) => ({ ...p, letter: String(p.letter ?? '').replace(/\0/g, '').trim() })) }; } catch { return { attached: null, parts: [] }; }
 }
