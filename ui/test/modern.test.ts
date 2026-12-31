@@ -18,7 +18,7 @@ import { buildCommands } from '../src/commands';
 
 const EXTRA_ROWS = ['studio', 'locksLink', 'drumroll', 'narratorTest'];
 const ROWS = [
-  'files-account', 'files-password', 'files-places', 'files-idle', 'files-room', 'look', 'theme', 'glass', 'colour', 'layoutStart', 'editor', 'extensions', 'density', 'textSize', 'motion', 'motionSpeed', 'motionEach', 'shine',
+  'files-account', 'files-idle', 'files-password', 'files-places', 'files-room', 'look', 'theme', 'glass', 'colour', 'layoutStart', 'editor', 'extensions', 'density', 'textSize', 'motion', 'motionSpeed', 'motionEach', 'shine',
   'language', 'funnyEn', 'funnyYue', 'dialogEmoji', 'documentLabel', 'wording',
   'resets-read', 'resets-notify', 'aid-focus', 'aid-lowStimulation', 'aid-timeAwareness', 'aid-oneThing', 'aid-momentum', 'contrast', 'ring', 'targets', 'accessBtn',
   'sounds', 'narration', 'voiceEn', 'voiceYue', 'rate', 'pitch', 'zone', 'clock', 'schedules', 'school', 'appName', 'autoUpdate', 'tidy', 'tidyHours', 'tidyQuiet', 'tour', 'dimSum', 'backup', 'resetAll',

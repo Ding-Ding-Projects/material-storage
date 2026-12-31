@@ -6,6 +6,7 @@ export const FILES_COPY: Record<string, [string, string]> = {
   'files.set.account': ['Account', '戶口'], 'files.set.account.help': ['Your devices, the host and signing out.', '你啲裝置、主機同登出。'],
   'files.set.places': ['Storage places', '儲存地方'], 'files.set.places.help': ['Where the locked copies are kept.', '上咗鎖嘅副本擺喺邊。'],
   'files.set.password': ['Password', '密碼'], 'files.set.password.help': ['It locks everything and is never sent anywhere.', '佢鎖住所有嘢，永遠唔會送出去。'],
+  'x.files-idle': ['Your files stay open until you lock them or close the app. With a time here, the password is asked again after that long without a touch, or when you come back to the app. On a phone your face or finger opens them too.', '你啲檔案會一直開住，直到你鎖或者閂咗個程式。揀咗時間，咁耐冇掂過或者返嚟嗰陣就會再問密碼。喺電話用個樣或者手指都開到。'],
   'files.set.idle': ['Lock by itself', '自己鎖'], 'files.set.idle.help': ['Asks for your password again after a while without a touch. Work that still runs is finished first.', '一段時間冇掂過就會再問密碼。做緊嘅嘢會做埋先。'],
   'files.set.room': ['Room on this device', '呢部機嘅位'], 'files.set.room.help': ['Lets go of contents that have enough copies elsewhere. They come back when you open them.', '其他地方有夠副本嘅內容就放手，打開嗰陣再攞返嚟。'],
   'files.do.add': ['Add files', '加檔案'], 'files.do.addFolder': ['Add a folder', '加成個資料夾'], 'files.do.newFolder': ['New folder', '新資料夾'], 'files.do.send': ['Send changes to the storage places now', '即刻將改動送去儲存地方'], 'files.do.lock': ['Lock now', '即刻鎖'],
