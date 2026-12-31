@@ -1,23 +1,34 @@
 // The shared page in Safari itself, on a pretend iPhone (needs a Mac with Xcode): node share/test/iphone.mjs
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { createServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { buildPage } from '../build.mjs';
 import { openHere } from '../shops/here.mjs';
 
-const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).toString(), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), said = [], ears = createServer(async (q, r) => { let b = ''; for await (const c of q) b += c; if (b) { said.push(b); console.log('TRY', at(), b.slice(0, 600)); } r.writeHead(200, { 'access-control-allow-origin': '*' }); r.end(); }); await new Promise((ok) => ears.listen(0, ok)); const door = ears.address().port;
+const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).toString(), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), said = [];
+// Safari gives a page its own folder, among other things, only over https, as every real link has it. So there is a certificate here that only this pretend iPhone trusts.
+const dir = mkdtempSync(join(tmpdir(), 'cert-')), f = (n) => join(dir, n), ssl = (...a) => execFileSync('openssl', a, { stdio: 'ignore' });
+writeFileSync(f('ca.cnf'), '[req]\ndistinguished_name=d\nx509_extensions=v\nprompt=no\n[d]\nCN=Shared page test\n[v]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n'); writeFileSync(f('leaf.cnf'), 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n');
+ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-config', f('ca.cnf'), '-keyout', f('ca.key'), '-out', f('ca.pem')); ssl('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=localhost', '-keyout', f('leaf.key'), '-out', f('leaf.csr')); ssl('x509', '-req', '-sha256', '-days', '30', '-in', f('leaf.csr'), '-CA', f('ca.pem'), '-CAkey', f('ca.key'), '-CAcreateserial', '-extfile', f('leaf.cnf'), '-out', f('leaf.pem'));
+let to = 0; const front = createServer({ key: readFileSync(f('leaf.key')), cert: readFileSync(f('leaf.pem')) }, async (q, r) => {
+  if (q.url === '/__say') { let b = ''; for await (const c of q) b += c; said.push(b); console.log('TRY', at(), b.slice(0, 600)); r.end(); return; }
+  const x = request({ host: '127.0.0.1', port: to, path: q.url, method: q.method, headers: q.headers }, (a) => { r.writeHead(a.statusCode, a.headers); a.pipe(r); }); x.on('error', () => r.destroy()); r.on('close', () => x.destroy()); q.pipe(x);
+}); await new Promise((ok) => front.listen(0, ok)); const door = front.address().port;
 // Goes through the page by itself, because nobody can press on a pretend iPhone from here.
-const drive = `;(async()=>{const say=(x)=>fetch('http://localhost:${door}/',{method:'POST',body:x}),wait=async(f,ms=60000)=>{const e=Date.now()+ms;while(Date.now()<e){if(await f())return true;await new Promise((r)=>setTimeout(r,150))}throw new Error('waited in vain for '+f)},press=(s)=>{const e=document.querySelector(s);if(!e)throw new Error('no '+s);e.click()},rest=(ms)=>new Promise((r)=>setTimeout(r,ms));
+const drive = `;(async()=>{const say=(x)=>fetch('/__say',{method:'POST',body:x}),wait=async(f,ms=60000)=>{const e=Date.now()+ms;while(Date.now()<e){if(await f())return true;await new Promise((r)=>setTimeout(r,150))}throw new Error('waited in vain for '+f)},press=(s)=>{const e=document.querySelector(s);if(!e)throw new Error('no '+s);e.click()},rest=(ms)=>new Promise((r)=>setTimeout(r,ms));
 addEventListener('error',(e)=>say('error '+e.message));addEventListener('unhandledrejection',(e)=>say('error '+(e.reason?.message??e.reason)));
 try{const p=()=>globalThis.__page;await wait(()=>p()?.phase==='menu');await rest(1500);const wide=(n)=>{if(document.documentElement.scrollWidth>innerWidth+1)say('error '+n+' is wider than the screen: '+document.documentElement.scrollWidth+' > '+innerWidth)};wide('the menu');await say('SHOT menu');await rest(2500);
 p().bag=new Set(p().files.keys());dispatchEvent(new Event('resize'));await rest(500);press('.dock .g');await rest(600);wide('the bag');await say('SHOT bag');await rest(2500);press('.dock .g');await rest(300);press('.dock .btn.p');await wait(()=>p().order?.ready);await rest(500);wide('the order');
 if(p().order.total>5e8||!p().order.bag){const e=await navigator.storage?.estimate?.();const b=[...document.querySelectorAll('.good .btn.p')][0];b.click();await wait(()=>p().save?.done>3e7||p().order.trouble);if(!p().order.trouble){await say('SHOT kitchen');await rest(2500)}const t=Date.now();await wait(()=>!p().save,600000);await say('large: '+JSON.stringify({GB:(p().order.bag?.size??0)/1e9,trouble:p().order.trouble,damaged:p().order.damaged,seconds:Math.round((Date.now()-t)/1000),keeps:p().keeps,room:Math.round((e?.quota??0)/1e9)}))}
-else await say('small: '+JSON.stringify({bytes:p().order.bag.size,name:p().order.bag.name,trouble:p().order.trouble,keeps:p().keeps,mended:p().order.bag.mended,send:!!document.querySelector('.good .btn.o')}));
-await rest(400);scrollTo(0,0);await say('SHOT ready');await rest(2500);press('.said .lnk');await rest(1200);wide('what Grandma knows');await say('SHOT grandma');await rest(2500);await say('DONE')}catch(e){await say('error '+e.message+' '+document.body.innerText.slice(0,200));await say('DONE')}})();`;
+else await say('small: '+JSON.stringify({secure:isSecureContext,bytes:p().order.bag.size,name:p().order.bag.name,trouble:p().order.trouble,keeps:p().keeps,mended:p().order.bag.mended,send:!!document.querySelector('.good .btn.o')}));
+await rest(400);scrollTo(0,0);await say('SHOT ready');await rest(2500);press('.said .lnk');await rest(1200);wide('what Grandma knows');await say('SHOT grandma');await rest(2500);await say('DONE')}catch(e){const p=globalThis.__page;await say('error '+e.message+' '+JSON.stringify({secure:isSecureContext,phase:p?.phase,order:p?.order&&{view:p.order.view,cooked:p.order.cooked,trouble:p.order.trouble},save:p?.save?.phase,note:p?.note,granny:p?.granny}));await say('SHOT stuck');await rest(1500);await say('DONE')}})();`;
 const t0 = Date.now(), at = () => `${Math.round((Date.now() - t0) / 1000)}s`, snap = (n) => { const f = `/tmp/${n}.jpg`; try { sim('io', id, 'screenshot', '--type=jpeg', f); execFileSync('sips', ['-Z', '1100', '-s', 'formatOptions', '40', f]); console.log(`PICTURE safari-${n} ${readFileSync(f).toString('base64')}`); } catch (e) { console.log('TRY no picture:', e.message.slice(0, 100)); } };
-const page = await buildPage({ extra: drive }), id = /iPhone 1[5-9][^(]*\(([0-9A-F-]{36})\)/.exec(sim('list', 'devices', 'available'))?.[1]; if (!id) throw new Error('No pretend iPhone here.'); try { sim('boot', id); } catch { /* it runs */ } sim('bootstatus', id, '-b'); console.log('TRY', at(), 'the pretend iPhone is up'); let bad = 0;
+const page = await buildPage({ extra: drive }), id = /iPhone 1[5-9][^(]*\(([0-9A-F-]{36})\)/.exec(sim('list', 'devices', 'available'))?.[1]; if (!id) throw new Error('No pretend iPhone here.'); try { sim('boot', id); } catch { /* it runs */ } sim('bootstatus', id, '-b'); sim('keychain', id, 'add-root-cert', f('ca.pem')); console.log('TRY', at(), 'the pretend iPhone is up'); let bad = 0;
 for (const [which, big] of [['family'], ['banquet', 0.3e9]]) {
-  const s = await openHere(which, { page, big }); said.length = 0; let n = 0; console.log('TRY', at(), `${which} in Safari`); sim('openurl', id, s.link);
+  const s = await openHere(which, { page, big }); said.length = 0; let n = 0; console.log('TRY', at(), `${which} in Safari`); to = s.port; sim('openurl', id, s.link.replace(/^http:\/\/localhost:\d+/, `https://localhost:${door}`));
   for (let i = 0; i < 450 && !said.includes('DONE'); i++) { await sleep(400); while (n < said.length) { const x = said[n++]; if (x.startsWith('error')) bad++; if (x.startsWith('SHOT')) snap(`${which}-${x.slice(5)}`); } if (i === 60 && !said.length) snap(`${which}-quiet`); }
   if (!said.includes('DONE')) { bad++; console.log('TRY', at(), 'it never came to the end'); snap(`${which}-stuck`); } await s.server.stop();
 }
