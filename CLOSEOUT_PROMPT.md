@@ -59,7 +59,11 @@ free tunnel. Menu, order, check and zip worked in a real browser at 1360, 390 an
 family zip were read by two programs. The first one took about a minute to open and the large one about four. All three
 together used about 104 MB of memory. A 1.5 GB order came down at about 2.7 MB a second.
 
-Not tried on this computer: the portable app, connecting GitHub from the app's own form, Docker Hub and
-Firebase for real, and "Raise it" for large files on the drive.
+Not tried on this computer: the portable app, connecting GitHub from the app's own form, Docker Hub,
+and "Raise it" for large files on the drive.
+Firebase is set up (both repository variables, the rules, Email/Password). On 31 December the storage engine used it for
+real: signing up, a second clean device, the file back, strangers and skipped steps refused, the account deleted again.
+Not tried yet: the same from the forms of a released app, and the mail for a forgotten password.
+The two variables belong together: with only one of them the release builds stop.
 Connecting real accounts needs the owner to sign in.
 ```

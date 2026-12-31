@@ -11,7 +11,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] A host people run themselves: accounts, invitations, room for each person, locked files; tested over real connections on one computer
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [x] The whole app on that emulator: a new account, a second clean device with only the email and the password, the files back, and two accounts with the same password that cannot open each other's record or files (`firebase/app.test.mjs`)
-- [ ] Firebase, for real ([the steps](docs/SHARED-HOST.md))
+- [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
 - [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md))
 - [x] Recovery key, at both kinds of host
 - [x] Recovery key, from a storage place when the account host is gone: from a folder and from the stand-in for GitHub; Docker Hub goes the same way and Radicle, which holds starred files only, is not offered
@@ -63,7 +63,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - GitHub, with a real account: the code sign-in needs a registered app (its client ID goes into the repository variable `OAUTH_CLIENT_ID`), a token works without it
 - Docker Hub, with a real account
 - Radicle's public servers, and reading from them over the web
-- Firebase, which needs a project (`FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` as repository variables, then the rules in `firebase/`)
+- The shared account host from the forms of a released app, and its mail for a forgotten password
 - Shared links from a storage place: the page that opens them in a browser is online, but no link from a real place has been opened there yet
 - Sharing straight from a computer: tried with this computer's own address in place of the tunnel, from the app, from Docker, and from Docker over SSH. No real Cloudflare tunnel has been opened yet, because its terms are for the person who shares to accept. Open: the speed through a real tunnel, and whether a very large download survives one
 - Sharing large files that already lie at GitHub or Docker Hub without a second copy, from a container: tried against stand-ins, not with the real places
