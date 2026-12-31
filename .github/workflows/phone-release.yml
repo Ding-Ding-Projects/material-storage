@@ -50,12 +50,15 @@ jobs:
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"; image='system-images;android-35;google_apis;x86_64'
           yes | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_7
           "$ANDROID_HOME/platform-tools/adb" start-server
           "$ANDROID_HOME/emulator/emulator" -accel-check || true; ls -l /dev/kvm || true
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/phone.log" 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          up=$!
           for i in $(seq 1 90); do
+            kill -0 "$up" 2> /dev/null || break
             [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && { echo "The phone is up after $((i * 4)) s."; exit 0; }
             sleep 4
           done
