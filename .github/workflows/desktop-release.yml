@@ -89,7 +89,13 @@ jobs:
         run: |
           npm version "0.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version --workspace desktop
           node scripts/config.mjs
+      - uses: actions/cache@v4
+        with: { path: desktop/app-radicle, key: "radicle-ubuntu-24.04-${{ hashFiles('scripts/radicle.sh') }}" }
+      - name: Build the Radicle programs
+        run: sh scripts/radicle.sh
       - name: Build the package and the portable apps
+        env:
+          RADICLE_BIN: ${{ github.workspace }}/desktop/app-radicle
         run: sh ./build-installer.sh --silent
       - name: Try the built app, with the drive
         run: |

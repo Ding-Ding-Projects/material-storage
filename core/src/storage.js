@@ -13,6 +13,7 @@ import { PlaceError } from './places/memory.js';
 import { dockerPlace, DOCKER_REPO } from './places/dockerhub.js';
 import { githubCode, githubPlace, prepareGithub } from './places/github.js';
 import { hostPlace } from './places/host.js';
+import { radiclePlace } from './places/radicle.js';
 import { exportAs, FORMATS } from './export.js';
 import { makeShare, openShare } from './share.js';
 
@@ -47,7 +48,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
   // ---- Places ----
   const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: me?.hostId && p.host === me.hostId ? me.session?.base ?? p.base : p.base, dir: p.dir, added: p.added, web: p.web });
-  const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.id0 ?? ''}` : p.kind);
+  const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.rid}` : p.kind);
   /** null for a place that only another device can reach. */
   function makePlace(p) {
     if (platform.makePlace) { const own = platform.makePlace(p, { fetch: fetcher, device }); if (own !== undefined) return own; }
@@ -55,6 +56,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: fetcher, ...(config.docker ?? {}) });
     // The host of the account may be known by another address from here, such as the one of the home network.
     if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: fetcher }); }
+    if (p.kind === 'radicle') return radiclePlace({ rid: p.rid, fetch: fetcher, writer: p.device === device.id ? platform.radicle?.writer(p) : undefined, ...(config.radicle ?? {}) });
     return null;
   }
   function usePlaces() {
@@ -119,6 +121,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
         Object.assign(sync, { at: now(), errors: r.errors.map((e) => ({ place: e.place, ...plainError(e.error) })), holes: r.holes.length, state: r.errors.length ? 'trouble' : 'idle' });
         for (const p of vault.places) if (!trouble.has(p.id)) await copyRecord(p).catch(() => {});
         if (!r.errors.length) await vault.tidy().catch(() => {});
+        for (const p of vault.places) if (p.settle && !trouble.has(p.id)) try { await p.settle({ signal: stop.signal }); } catch (e) { stop.signal.throwIfAborted(); trouble.set(p.id, plainError(e)); sync.errors = [...sync.errors, { place: p.id, ...plainError(e) }]; sync.state = 'trouble'; }
         return { sent: r.sent, errors: sync.errors };
       } catch (e) { if (stop.signal.aborted) { sync.state = 'idle'; return { stopped: true }; } sync.state = 'trouble'; sync.errors = [plainError(e)]; throw e; }
       finally { going = null; sync.total = 0; tellState(); const until = Math.max(0, ...vault?.places.map((p) => p.pausedUntil?.() ?? 0) ?? [0]); soon(again ? 50 : Math.max(REST, until - now())); again = false; }
@@ -127,7 +130,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   /** Each place also gets the copy that opens with the recovery key, for the day the host is gone. */
   async function copyRecord(p) {
-    if (p.kind === 'host' || me.data.copied?.[p.id] === me.record.rev || copied.get(p.id) === me.record.rev) return;
+    if (p.kind === 'host' || p.reads || me.data.copied?.[p.id] === me.record.rev || copied.get(p.id) === me.record.rev) return;
     await p.writeRecord(publicCopy(me.record, me.vk)); copied.set(p.id, me.record.rev);
   }
   const copied = new Map();
@@ -262,7 +265,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'place.docker': async ({ user, token }) => { need(); const p = { kind: 'dockerhub', user: String(user).trim().toLowerCase(), repo: DOCKER_REPO, token: String(token).trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); await dockerPlace({ ...p, fetch: fetcher, ...(config.docker ?? {}) }).check(); return addPlace(p); },
     'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
     'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: fetcher }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
-    'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. A computer can.'); return addPlace(await platform.radicle.prepare({ ...o, vault: me.vault })); },
+    'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },
     'place.off': async ({ id, off }) => { need(); await change((d) => ({ ...d, off: off ? [...new Set([...(d.off ?? []), id])] : (d.off ?? []).filter((x) => x !== id) })); usePlaces(); tellState(); soon(100); return {}; },
     /** Lets go of a place. What it holds is first copied to the others, unless `now`. */
     'place.remove': async ({ id, clear = false, now: atOnce = false }) => {

@@ -6,13 +6,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer push makes the checks of an older one pointless.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   core:
     strategy:
       matrix:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,6 +27,14 @@ jobs:
         run: |
           go install github.com/distribution/distribution/v3/cmd/registry@v3.0.0
           echo "REGISTRY_BIN=$(go env GOPATH)/bin/registry" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        if: runner.os == 'Linux'
+        with: { path: desktop/app-radicle, key: "radicle-ubuntu-24.04-${{ hashFiles('scripts/radicle.sh') }}" }
+      - name: The Radicle programs
+        if: runner.os == 'Linux'
+        run: |
+          sh scripts/radicle.sh
+          echo "RADICLE_BIN=$PWD/desktop/app-radicle" >> "$GITHUB_ENV"
       - run: npm run check
       - name: A second program reads the example vault
         run: |
@@ -42,6 +54,26 @@ jobs:
         run: |
           npm run build -w ui
           node desktop/scripts/bundle-engine.mjs
+
+  layout:
+    strategy:
+      fail-fast: false
+      matrix:
+        look: [English, Cantonese, plain]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Open every page at four widths
+        run: |
+          npm run build
+          npm run prepare-ui -w desktop
+          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb > /dev/null
+          for i in 1 2 3; do xvfb-run -a -s '-screen 0 1500x1000x24' node scripts/layout-check.mjs ${{ matrix.look }} $i/3 > "part$i.txt" 2>&1 & done
+          for i in 1 2 3; do wait -n || bad=1; done; cat part*.txt; exit "${bad:-0}"
 
   firebase:
     runs-on: ubuntu-24.04

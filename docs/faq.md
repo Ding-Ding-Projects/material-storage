@@ -5,7 +5,7 @@ Type an email and a password, or let the app make one. Keep the recovery key it 
 [Open Storage places](#/places)
 
 ## Is it really free? {#free}
-The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Radicle takes a few small files. The places can change their rules, so keep two copies.
+The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Radicle takes a few starred files, sent from the Linux app. The places can change their rules, so keep two copies.
 [See your places](#/places)
 
 ## Can GitHub or Docker Hub see my files? {#who-sees}

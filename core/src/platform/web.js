@@ -3,6 +3,9 @@
 import { isName } from '../object.js';
 import { PlaceError } from '../places/memory.js';
 
+// Phones that are a few years old do not have this one yet.
+AbortSignal.any ??= (list) => { const c = new AbortController(); for (const s of list) { if (s.aborted) { c.abort(s.reason); break; } s.addEventListener('abort', () => c.abort(s.reason), { once: true, signal: c.signal }); } return c.signal; };
+
 const ask = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 export async function openBook(name = 'material-storage') {
   const r = indexedDB.open(name, 1); r.onupgradeneeded = () => { for (const s of ['app', 'parts', 'keys']) r.result.createObjectStore(s); };

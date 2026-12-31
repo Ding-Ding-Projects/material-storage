@@ -182,15 +182,18 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       if (changed) emit({ type: 'changed' });
       await inLine(heal);
       // Contents first, then the lists that name them, so no other device ever sees a file without its parts.
-      const packs = tree.packs(), known = [...seen], have = (n) => up.filter((p) => at.get(p.id).has(n)).length, jobs = [];
-      for (const n of packs) { let need = Math.min(copies, up.length) - have(n); if (need <= 0) continue; for (const p of [...up].sort((a, b) => (a.last ? 1 : 0) - (b.last ? 1 : 0))) if (need > 0 && !at.get(p.id).has(n) && (!p.takes || p.takes(n, sizes.get(n), tree))) { jobs.push([p, n]); need--; } }
+      const packs = tree.packs(), known = [...seen], firm = up.filter((p) => !p.extra), have = (n) => firm.filter((p) => at.get(p.id).has(n)).length, jobs = [];
+      for (const n of packs) { let need = Math.min(copies, firm.length) - have(n); if (need <= 0) continue; for (const p of [...firm].sort((a, b) => (a.last ? 1 : 0) - (b.last ? 1 : 0))) if (need > 0 && !at.get(p.id).has(n) && (!p.takes || p.takes(n, sizes.get(n), tree))) { jobs.push([p, n]); need--; } }
+      // A place on top of the copies takes what it likes, and never counts as one.
+      for (const p of up) if (p.extra && !p.reads) for (const n of packs) if (!at.get(p.id).has(n) && p.takes(n, sizes.get(n), tree)) jobs.push([p, n]);
       const failed = new Set(); let done = 0;
       const send = async (p, n) => { signal?.throwIfAborted(); if (failed.has(p.id)) return false; try { const b = here.has(n) ? await local.get(n) : await fetchFrom(n); await p.put(n, b, { signal }); at.get(p.id).set(n, b.length); return true; } catch (e) { signal?.throwIfAborted(); errors.push({ place: p.id, part: n, error: e }); if (!e.only) failed.add(p.id); return false; } };
       const fetchFrom = async (n) => { for (const p of up) if (at.get(p.id).has(n)) try { return await p.get(n, 0, sizes.get(n)); } catch { /* the next one */ } throw Object.assign(new Error('No storage place has this part right now.'), { only: true }); };
       for (const [p, n] of jobs) { onPart({ done, total: jobs.length, place: p.id }); await send(p, n); done++; }
       const reach = (n) => places.some((p) => at.get(p.id).has(n));
       const safe = packs.every(reach);
-      if (safe) for (const p of up) if (!failed.has(p.id)) for (const n of known) if (!at.get(p.id).has(n) && here.has(n) && !covered(n)) await send(p, n);
+      const whole = (p) => (p.extra ? packs.every((n) => at.get(p.id).has(n) || !p.takes(n, sizes.get(n), tree)) : safe);
+      for (const p of up) if (whole(p) && !p.reads && !failed.has(p.id)) for (const n of known) if (!at.get(p.id).has(n) && here.has(n) && !covered(n)) await send(p, n);
       onPart({ done, total: jobs.length });
       return { errors, sent: done, changed, safe, holes: holes() };
     }),
@@ -207,7 +210,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       await commit();
       if (force || lists > SNAP_AFTER) {
         const old = [...seen], name = newName('l'), body = await deflate(utf8(JSON.stringify({ v: 1, snap: { ...lastOf }, ops: tree.dump() })));
-        if (body.length <= MOST) { const b = seal(keys.obj, name, body); await store(name, b); seen.add(name); snap = { ...lastOf }; for (const p of places) { await p.put(name, b); at.get(p.id).set(name, b.length); } for (const n of old) { for (const p of places) if (at.get(p.id).has(n) && await p.remove(n)) at.get(p.id).delete(n); await local.remove(n); here.delete(n); seen.delete(n); } lists = 1; }
+        if (body.length <= MOST) { const b = seal(keys.obj, name, body); await store(name, b); seen.add(name); snap = { ...lastOf }; for (const p of places) if (!p.reads) { await p.put(name, b); at.get(p.id).set(name, b.length); } for (const n of old) { for (const p of places) if (at.get(p.id).has(n) && await p.remove(n)) at.get(p.id).delete(n); await local.remove(n); here.delete(n); seen.delete(n); } lists = 1; }
       }
       for (const n of drop) { for (const p of places) if (at.get(p.id).has(n) && await p.remove(n)) { at.get(p.id).delete(n); removed++; } await local.remove(n); here.delete(n); }
       return { done: true, dropped: drop.length, removed };
@@ -216,7 +219,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     async hold(name) { if (here.has(name)) return; for (const p of places) if (at.get(p.id).has(name)) { const b = await p.get(name, 0, sizes.get(name)); open(keys.obj, name, b); await store(name, b); return; } throw new Error('No storage place has this part right now.'); },
     holds: (place, name) => (place === 'here' ? here.has(name) : !!at.get(place)?.has(name)),
     /** Lets go of contents on this device that are safe elsewhere. Gives the bytes freed. */
-    makeRoom: (keep = 0) => talking(() => inLine(async () => { let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; if (places.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, places.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),
+    makeRoom: (keep = 0) => talking(() => inLine(async () => { let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; const firm = places.filter((x) => !x.extra); if (firm.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, firm.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),
     /** Reads every part at every place again and says what does not open. */
     async verify({ onPart = () => {}, deep = true } = {}) { const bad = []; let i = 0; const all = places.flatMap((p) => [...at.get(p.id).keys()].filter((n) => n[0] === 'p' || n[0] === 'l').map((n) => [p, n])); for (const [p, n] of all) { await onPart({ done: i++, total: all.length, place: p.id }); try { const b = await p.get(n, 0, deep ? sizes.get(n) : 24); if (deep) open(keys.obj, n, b); } catch (e) { bad.push({ place: p.id, part: n, error: e }); at.get(p.id).delete(n); } } return bad; },
     usage() { const out = {}; for (const p of places) { let b = 0, n = 0; for (const s of at.get(p.id).values()) { b += s; n++; } out[p.id] = { bytes: b, parts: n }; } let b = 0; for (const n of here) b += sizes.get(n) ?? 0; return { places: out, here: { bytes: b, parts: here.size } }; },

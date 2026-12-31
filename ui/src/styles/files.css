@@ -15,6 +15,7 @@
 .f-locked { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--g); font-size: .84rem; font-weight: 550; margin-inline-start: auto; } .f-locked md-icon { --fill: 1; font-size: 18px; width: 18px; height: 18px; }
 .f-duck { font-size: 20px; } .f-face { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--pc); color: var(--onpc); font-weight: 600; }
 @container (max-width: 1100px) { .f-locked span { display: none; } }
+.f-find { min-width: 0; } @media (max-width: 1100px) { .f-locked > span { display: none; } .title-bar .brand { width: auto; flex: 0 1 auto; min-width: 0; } .title-bar .brand strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .title-bar { gap: 4px; padding-left: 14px; } .title-bar > :is(.bell, .window-controls, .access-btn, .f-locked) { flex: none; } }
 
 /* Side */
 :root[data-style="google"] .rail:not(.bottom-bar) { width: 256px; align-items: stretch; gap: 0; padding: 4px 12px 12px; background: none; overflow-y: auto; scrollbar-width: thin; }
@@ -99,8 +100,8 @@ f-thumb { display: grid; place-items: center; height: 136px; border-radius: 10px
 :root[data-m-off~="hover"] :is(.f-find, .f-tile) { transition: none; } :root[data-m-off~="result"] .f-canvas img { transition: none; }
 .toast.error { background: var(--ec); color: var(--onec); } .toast.error button { color: inherit; }
 @media (max-width: 700px) {
-  .title-bar { gap: 2px; } .app:not(.f-covered) .title-bar :is(.brand, .access-btn) { display: none; } .title-bar .f-find { min-width: 0; margin: 0; } .title-bar .bell[href="#/settings"] { display: none; }
-  :root .rail .fab.f-float, :root .fab.f-float { width: auto; position: fixed; z-index: 6; inset-inline-end: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); height: 56px; min-width: 56px; white-space: nowrap; padding: 0 20px 0 16px; display: inline-flex; align-items: center; gap: 10px; border-radius: 16px; font: inherit; font-weight: 560; box-shadow: var(--sh); } html:has(.sheet) .f-float, html:has(.f-picked) .f-float { display: none; }
+  .title-bar { gap: 2px; } .app:not(.f-covered) .title-bar :is(.brand, .access-btn) { display: none; } .title-bar .f-find { min-width: 0; margin: 0; padding: 0 2px 0 12px; gap: 2px; } .title-bar .f-find button { min-width: 34px; } .title-bar .bell[href="#/settings"] { display: none; }
+  :root[data-style] .fab.f-float, :root .fab.f-float { width: auto; position: fixed; z-index: 6; inset-inline-end: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); height: 56px; min-width: 56px; white-space: nowrap; padding: 0 20px 0 16px; display: inline-flex; align-items: center; gap: 10px; border-radius: 16px; font: inherit; font-weight: 560; box-shadow: var(--sh); } html:has(.sheet) .f-float, html:has(.f-picked) .f-float { display: none; }
   .f-head > div:first-child { flex: 1 1 60%; } .f-place-size { margin-inline-start: 64px; text-align: start; display: flex; gap: 10px; align-items: baseline; flex: 1; } .f-place-text { flex-basis: calc(100% - 130px); } .f-place > :last-child { order: 3; }
   :root body { padding-top: env(safe-area-inset-top); } .bottom-bar { padding-bottom: calc(4px + env(safe-area-inset-bottom)) !important; height: calc(64px + env(safe-area-inset-bottom)) !important; }
 }

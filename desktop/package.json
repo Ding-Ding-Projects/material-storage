@@ -68,7 +68,13 @@
       "executableName": "material-storage",
       "artifactName": "Material-Storage-${version}-linux-${arch}-portable.${ext}",
       "synopsis": "Your files, locked on your device",
-      "description": "Material Storage locks your files on your device and keeps the copies in free places: GitHub, Docker Hub, Radicle, a folder or a host of your own."
+      "description": "Material Storage locks your files on your device and keeps the copies in free places: GitHub, Docker Hub, Radicle, a folder or a host of your own.",
+      "extraResources": [
+        {
+          "from": "app-radicle",
+          "to": "radicle"
+        }
+      ]
     },
     "afterPack": "./scripts/brand-exe.mjs",
     "npmRebuild": false,
@@ -87,6 +93,10 @@
         "libuuid1",
         "libsecret-1-0",
         "fuse3"
+      ],
+      "recommends": [
+        "git",
+        "openssh-client"
       ]
     },
     "appImage": {

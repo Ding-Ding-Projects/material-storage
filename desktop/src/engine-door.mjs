@@ -13,7 +13,7 @@ export function createEngine({ file, dir, safeStorage, need, show, news, proxy }
   const DO = { seal, open, need, show };
   async function begin() {
     const route = /(?:PROXY|HTTPS) ([\w.-]+:\d+)/.exec((await proxy?.().catch(() => '')) ?? '')?.[1];
-    const c = utilityProcess.fork(file, [], { serviceName: 'Material Storage files', env: { ...process.env, ...(route && !process.env.HTTPS_PROXY ? { HTTPS_PROXY: `http://${route}`, HTTP_PROXY: `http://${route}`, NO_PROXY: 'localhost,127.0.0.1,::1' } : {}), NODE_USE_ENV_PROXY: '1', MS_ENGINE: JSON.stringify({ dir: join(dir, 'storage'), name: hostname(), temp: join(tmpdir(), `material-storage-${process.pid}`) }) } });
+    const c = utilityProcess.fork(file, [], { serviceName: 'Material Storage files', env: { ...process.env, ...(route && !process.env.HTTPS_PROXY ? { HTTPS_PROXY: `http://${route}`, HTTP_PROXY: `http://${route}`, NO_PROXY: 'localhost,127.0.0.1,::1' } : {}), NODE_USE_ENV_PROXY: '1', MS_ENGINE: JSON.stringify({ dir: join(dir, 'storage'), name: hostname(), temp: join(tmpdir(), `material-storage-${process.pid}`), programs: join(process.resourcesPath ?? '', 'radicle') }) } });
     c.on('message', async (m) => {
       if (m.news) { news(m.news, m.value); return; }
       if (m.ask) { let value, error; try { value = await DO[m.ask](m.value); } catch (e) { error = e.message; } c.postMessage({ answer: m.id, value, error }); return; }
