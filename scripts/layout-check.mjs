@@ -46,7 +46,7 @@ const LOOK = `(() => {
 
 const found = {}; let count = 0;
 async function walk([look, o], at) {
-  const work = mkdtempSync(join(tmpdir(), 'ms-layout-')), port = 9800 + at * 50 + Math.floor(Math.random() * 45);
+  const work = mkdtempSync(join(tmpdir(), 'ms-layout-')), port = 9800 + (share ? share[1] * 200 : 0) + at * 50 + Math.floor(Math.random() * 45); // Shares run at the same time, so each has its own range.
   const app = spawn(createRequire(join(root, 'package.json'))('electron'), ['--no-sandbox', `--remote-debugging-port=${port}`, '.'], { cwd: join(root, 'desktop'), stdio: 'ignore', env: { ...process.env, MS_PROFILE: join(work, 'profile') } });
   try {
     let page;
