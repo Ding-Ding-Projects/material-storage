@@ -6,7 +6,9 @@ const listen = (channel, fn) => { const f = (_event, value) => fn(value); ipcRen
 const ears = new Map(); ipcRenderer.on('storage:news', (_event, { name, value }) => { for (const f of ears.get(name) ?? []) f(value); });
 
 
+const first = (() => { try { return JSON.parse(process.argv.find((a) => a.startsWith('--first='))?.slice(8) ?? '{}'); } catch { return {}; } })();
 contextBridge.exposeInMainWorld('materialStorage', {
+  first,
   window: {
     minimize: () => ipcRenderer.send('window', 'minimize'),
     maximize: () => ipcRenderer.send('window', 'maximize'),

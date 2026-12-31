@@ -1,0 +1,72 @@
+name: Installed app check
+
+# Installs the published app on fresh computers the way a person does, uses it, lets it update itself, tries
+# the online installer and the portable version, and takes everything off again. Runs after each release.
+on:
+  workflow_run:
+    workflows: [Desktop release]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: [setup.sh, setup.ps1, 'scripts/*-check.*', .github/workflows/setup-check.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: setup-check
+  cancel-in-progress: true
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  windows:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, update, start the portable version, remove
+        shell: pwsh
+        run: node scripts/installed-check.mjs
+  online:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: One click on the online installer, compared with the offline one
+        shell: pwsh
+        run: node scripts/online-check.mjs
+  setup:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set it up with the one command, without questions, twice
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-check.ps1
+      - name: Use the app that it installed
+        shell: pwsh
+        run: |
+          Get-Process 'Material Storage' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\MaterialStorage" -Recurse -Filter 'Material Storage.exe' | Where-Object FullName -like '*\app-*' | Select-Object -Last 1
+          node scripts/start-check.mjs $exe.FullName
+          if ($LASTEXITCODE) { exit 1 }
+          node scripts/start-check.mjs "$env:LOCALAPPDATA\Programs\Material Storage\Material-Storage-portable.exe"
+  linux:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set it up with the one command
+        run: |
+          sudo apt-get update -qq
+          bash setup.sh --yes --kind package --start no
+          command -v material-storage
+      - name: Use the installed app, with the drive
+        run: |
+          sudo apt-get install -y -qq xvfb > /dev/null
+          xvfb-run -a node scripts/start-check.mjs "$(readlink -f "$(command -v material-storage)")" --drive
+      - name: Take it off again
+        run: sudo apt-get remove -y -qq material-storage > /dev/null; if command -v material-storage; then exit 1; fi

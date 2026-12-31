@@ -1,6 +1,6 @@
 # Features shared by all of our apps
 
-82 done, 17 partly, 4 missing, 4 not needed here, of 107. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
+83 done, 16 partly, 4 missing, 4 not needed here, of 107. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
 
 | Feature | State | Note |
 | --- | --- | --- |
@@ -97,7 +97,7 @@
 | Discord status bridge | Not needed here | It belongs to the status hub, which is another app |
 | Verified panic dispatch | Not needed here | It belongs to the status hub, which is another app |
 | Tidbyt status frames | Not needed here | It belongs to the status hub, which is another app |
-| One-command setup with an interactive TUI for every value | Partly | One Docker command starts the web version; there is no menu for its values yet |
+| One-command setup with an interactive TUI for every value | Done | For Windows and Linux; the Linux one installed a published release for real |
 | Every application bundles its dependencies and prerequisites | Done | What the app needs comes with it or is fetched by it, with a checksum |
 | Genuine Squirrel.Windows installers | Done | Built and opened on Windows by GitHub Actions |
 | Installing puts the application's command on PATH | Partly | Tested against a stand-in; not yet installed for real |

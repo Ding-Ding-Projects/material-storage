@@ -18,6 +18,7 @@ import { createRunnerPack } from './machines/runner-pack.mjs';
 import { run } from './records/run.mjs';
 import { setUpDataFolders, registerRecords } from './records/register.mjs';
 import { answerMenus, giveMenus } from './menus.mjs';
+import { takeFirstValues } from './first-values.mjs';
 import { createEngine } from './engine-door.mjs';
 import { serveFile } from './serve-file.mjs';
 
@@ -32,10 +33,12 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: t
 
 const isInside = (root, path, same = false) => { const r = resolve(root), p = resolve(path); return p === r ? same : p.startsWith(r + sep); };
 
+/** The answers of the one-command setup, for the first start after it. */
+let first = {};
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400, height: 900, minWidth: 420, minHeight: 560, frame: false, titleBarStyle: 'hidden', backgroundColor: '#eef0fc', show: false, title: 'Material Storage',
-    webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, plugins: true },
+    webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, plugins: true, additionalArguments: Object.keys(first).length ? [`--first=${JSON.stringify(first)}`] : [] },
   });
   win.once('ready-to-show', () => win.show());
   giveMenus(win, { bar: true });
@@ -78,6 +81,7 @@ async function start() {
   void retryCommand(process.execPath);
   const profile = app.getPath('userData');
   process.env.MS_DATA = profile;
+  first = await takeFirstValues(join(process.env.MS_PROFILE ? profile : join(app.getPath('appData'), 'Material Storage'), 'first-values.json'));
   const local = await import('./local/actions.mjs'); // after MS_DATA is known
   local.startGameSchedules();
   const tell = (channel, value) => { const w = main(); if (w && !w.isDestroyed()) w.webContents.send(channel, value); };

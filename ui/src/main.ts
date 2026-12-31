@@ -40,6 +40,8 @@ modern.id = 'modern-look';
 modern.textContent = [modernCss, shellCss, recordsCss, lookCss, personalCss, workspaceCss, toolsCss, apiCss, machinesCss, webCss, hubCss, glassCss, googleCss, filesCss].join('\n');
 document.head.append(modern);
 for (const [name, value] of Object.entries(shapeVars())) document.documentElement.style.setProperty(name, value);
+// What was answered during the one-command setup.
+const first = (globalThis as any).materialStorage?.first; if (first?.look || first?.language) settings.set(first);
 applyTheme();
 watchSystem();
 watchFrames(() => applyTheme());

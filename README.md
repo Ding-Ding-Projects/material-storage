@@ -12,6 +12,24 @@ their own limits: GitHub, Docker Hub, Radicle, or a machine of yours.
 
 More pictures: [home](docs/pictures/home.webp), [storage places](docs/pictures/places.webp), [drives](docs/pictures/drives.webp), [photos](docs/pictures/photos.webp), [dark](docs/pictures/files-dark.webp), [Cantonese](docs/pictures/files-cantonese.webp), [the plain look](docs/pictures/files-plain.webp).
 
+## Get it
+
+Windows, in PowerShell:
+
+```
+irm https://raw.githubusercontent.com/Ding-Ding-Projects/material-storage/main/setup.ps1 | iex
+```
+
+Linux:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Ding-Ding-Projects/material-storage/main/setup.sh | bash
+```
+
+It asks for the language and the look, then installs the newest release after checking it. The installers and
+portable versions are on the [releases page](https://github.com/Ding-Ding-Projects/material-storage/releases).
+Nothing is signed yet, so Windows may show a warning.
+
 ## What it does
 
 - **Feels like a drive in the cloud:** folders, search, previews, versions, a bin and stars.

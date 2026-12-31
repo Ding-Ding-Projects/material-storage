@@ -84,7 +84,7 @@
   "Complete, scripted font vendoring": "ui/src/main.ts#fontsource",
   "Private vocabulary only after authentication": "scripts/check-public-language.mjs#PRIVATE_WORDS_FILE",
   "Status Hub registration and status surface": "ui/src/views/project-status.ts#export",
-  "One-command setup with an interactive TUI for every value": "compose.yml#services",
+  "One-command setup with an interactive TUI for every value": "setup.sh#menu()",
   "Every application bundles its dependencies and prerequisites": "dependencies.json#{",
   "Genuine Squirrel.Windows installers": "desktop/package.json#squirrelWindows",
   "Installing puts the application's command on PATH": "desktop/src/on-path.mjs#export",
