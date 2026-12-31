@@ -9,6 +9,15 @@ export async function saved({ name, blob, to }: { name: string; blob: Blob; to?:
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
+/** Where bytes made on this page went. `path` is only known where the desktop app wrote them. */
+export interface Kept { how: 'folder' | 'download' | 'phone'; path?: string }
+export async function saveMade(name: string, bytes: Uint8Array): Promise<Kept> {
+  // The desktop app writes into the folder for saved files when it offers this; without it, its own window asks where.
+  const write = (globalThis as any).materialStorage?.storage?.saveMade as ((name: string, bytes: Uint8Array) => Promise<string>) | undefined;
+  if (write) return { how: 'folder', path: await write(name, bytes) };
+  await saved({ name, blob: new Blob([bytes as BlobPart], { type: typeOf(name) }) });
+  return { how: (globalThis as any).Capacitor?.isNativePlatform?.() ? 'phone' : 'download' };
+}
 const TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', svg: 'image/svg+xml', pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain', csv: 'text/csv', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', zip: 'application/zip', '7z': 'application/x-7z-compressed', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
 export const typeOf = (name: string): string => TYPES[name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream';
 /** Whether this device can hand a file to another app. */

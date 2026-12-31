@@ -49,6 +49,8 @@ export async function dropped(parent: string, data: DataTransfer): Promise<void>
 
 // ---- Files going out ----
 export async function download(l: Item[], format?: string): Promise<void> { const ids = l.map((x) => x.id), pack = format ?? (l.length === 1 && l[0].kind === 'file' ? 'plain' : inApp() ? 'plain' : 'zip'); await act('send', { ids, format: pack, to: { downloads: true }, name: l.length === 1 ? l[0].name : 'Material Storage' }); }
+/** Converts before saving. The sheet and the converter behind it are fetched when first asked for. */
+export const downloadAs = async (l: Item[]): Promise<void> => void (await import('./download-as')).downloadAs(l);
 /** Hands them to another app of this phone, as plain files. A folder or more than one goes as a zip. */
 export async function hand(l: Item[]): Promise<void> { await act('send', { ids: l.map((x) => x.id), format: l.length === 1 && l[0].kind === 'file' ? 'plain' : 'zip', to: { share: true }, name: l.length === 1 ? l[0].name : 'Material Storage' }); }
 export const exportThem = (l: Item[]): void => askExport(l);
@@ -69,7 +71,9 @@ export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', pa
     ...(file && can.disk && (globalThis as any).materialStorage?.storage?.outside ? [{ label: tp('Open in another program', '用第二個程式開'), group: tp('Take it out', '攞出嚟'), groupIcon: 'output', icon: 'open_in_new', run: () => void (globalThis as any).materialStorage.storage.outside(one!.id) }] : []),
     { label: tp('Share a locked link', '分享上咗鎖嘅連結'), icon: 'link', run: () => share(l) },
     ...(canHand() ? [{ label: tp('Send to another app', '送去第二個程式'), group: tp('Take it out', '攞出嚟'), groupIcon: 'output', icon: 'ios_share', run: () => void hand(l) }] : []),
-    { label: tp('Download', '下載'), icon: 'download', shortcut: 'Ctrl+S', run: () => void download(l) }, { label: tp('Export as Zip, 7z, Tar…', '匯出做 Zip、7z、Tar…'), group: tp('Take it out', '攞出嚟'), groupIcon: 'output', icon: 'folder_zip', shortcut: 'Ctrl+E', run: () => exportThem(l) },
+    { label: tp('Download', '下載'), icon: 'download', shortcut: 'Ctrl+S', run: () => void download(l) },
+    ...(l.every((x) => x.kind === 'file') ? [{ label: tp('Download as…', '下載做…'), group: tp('Take it out', '攞出嚟'), groupIcon: 'output', icon: 'swap_horiz', run: () => void downloadAs(l) }] : []),
+    { label: tp('Export as Zip, 7z, Tar…', '匯出做 Zip、7z、Tar…'), group: tp('Take it out', '攞出嚟'), groupIcon: 'output', icon: 'folder_zip', shortcut: 'Ctrl+E', run: () => exportThem(l) },
     ...(one ? [{ label: tp('Rename', '改名'), icon: 'edit', shortcut: 'F2', run: () => void rename(one) }] : []),
     { label: tp('Move to…', '搬去…'), group: tp('Move and copy', '搬同複製'), groupIcon: 'drive_file_move', icon: 'drive_file_move', shortcut: 'Z', run: () => void move(l) }, { label: tp('Copy to…', '複製去…'), group: tp('Move and copy', '搬同複製'), icon: 'file_copy', run: () => void copyInto(l) },
     { label: tp('Cut', '剪下'), group: tp('Move and copy', '搬同複製'), icon: 'content_cut', shortcut: 'Ctrl+X', run: () => cut(l, true) }, { label: tp('Copy', '複製'), group: tp('Move and copy', '搬同複製'), icon: 'content_copy', shortcut: 'Ctrl+C', run: () => cut(l, false) },

@@ -1,0 +1,22 @@
+/* The "Download as…" sheet. */
+.dl-as fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.dl-as legend { padding: 0 0 6px; font-weight: 560; }
+.dl-as-now { margin: 0; overflow-wrap: anywhere; }
+.dl-as-note { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--o2); }
+.dl-as-kinds label { display: inline-flex; gap: 6px; align-items: center; min-height: 40px; margin-inline-end: 16px; }
+.dl-as-targets, .dl-as-options { display: grid; gap: 12px; }
+.dl-as-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(196px, 100%), 1fr)); gap: 8px; }
+.dl-as-group legend { float: left; width: 100%; grid-column: 1 / -1; }
+.dl-as-to { display: flex; gap: 10px; align-items: flex-start; min-height: 48px; padding: 10px 14px; border-radius: 14px; background: var(--o3); color: var(--on); cursor: pointer; }
+.dl-as-to:hover { background: var(--o4); }
+.dl-as-to.on { background: var(--sc); color: var(--onsc); }
+.dl-as-to:focus-within { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.dl-as-to > span, .dl-as-done li > span, .dl-as-left li { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.dl-as-to small { color: inherit; opacity: .8; }
+.dl-as-options { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.dl-as-lost h3, .dl-as-lost p { margin: 0 0 4px; }
+.dl-as-bar { width: 100%; }
+.dl-as-done, .dl-as-left { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dl-as-done li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.dl-as-done li > span { flex: 1; }
+.dl-as .actions.row { flex-wrap: wrap; }
