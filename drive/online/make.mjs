@@ -15,7 +15,7 @@ fetcher = between(fetcher, '    public Release Newest(', '    static Dictionary<
         var j = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         var all = j.DeserializeObject(Encoding.UTF8.GetString(Small(List + "?per_page=100&page=" + page, stop))) as object[]; if (all == null || all.Length == 0) break;
         foreach (Dictionary<string, object> r in all) {
-          var m = Regex.Match(r["tag_name"] as string ?? "", @"^drive-v(\\d+\\.\\d+\\.\\d+)-[A-Za-z0-9.-]+$"); if (!m.Success || true.Equals(r["draft"]) || true.Equals(r["prerelease"])) continue;
+          var m = Regex.Match(r["tag_name"] as string ?? "", @"^(?:desktop|drive)-v(\\d+\\.\\d+\\.\\d+)-[A-Za-z0-9.-]+$"); if (!m.Success || true.Equals(r["draft"]) || true.Equals(r["prerelease"])) continue;
           var v = new Version(m.Groups[1].Value); if (best != null && best.Version >= v) continue;
           foreach (Dictionary<string, object> a in (object[])r["assets"]) if ((string)a["name"] == "Material-Storage-Drive-" + v + "-Setup.exe") best = new Release { Tag = m.Value, Version = v, Package = (string)a["name"], Size = Convert.ToInt64(a["size"]) };
         }
@@ -47,7 +47,7 @@ fetcher = between(fetcher, '  /// <summary>The app on this computer', '', `  ///
   }
 }
 `);
-fetcher = swap(fetcher, '(u.Host == "github.com"', '(u.GetLeftPart(UriPartial.Path) == List || u.Host == "github.com"', 'm.Length > 1000000', 'm.Length > 20000000', '"/releases/latest"', '"/releases?q=drive-v&expanded=true"', 'r.Size * 5', 'r.Size * 3', ' && Hex(b.Hash) == r.Sha1', '', / File\.WriteAllBytes\(Path\.Combine\(work, "RELEASES"\), r\.List\);/, '', '/// <summary>Room for the package, the copy Squirrel keeps, and the app unpacked from it.</summary>', '/// <summary>Room for the installer and the drive it puts in place.</summary>');
+fetcher = swap(fetcher, '(u.Host == "github.com"', '(u.GetLeftPart(UriPartial.Path) == List || u.Host == "github.com"', 'm.Length > 1000000', 'm.Length > 20000000', 'r.Size * 5', 'r.Size * 3', ' && Hex(b.Hash) == r.Sha1', '', / File\.WriteAllBytes\(Path\.Combine\(work, "RELEASES"\), r\.List\);/, '', '/// <summary>Room for the package, the copy Squirrel keeps, and the app unpacked from it.</summary>', '/// <summary>Room for the installer and the drive it puts in place.</summary>');
 const window = swap(read('Window.cs'), /Material Storage online installer/g, 'Material Storage Drive online installer', 'Material Storage 網上安裝', 'Material Storage Drive 網上安裝', 'AssemblyProduct("Material Storage")', 'AssemblyProduct("Material Storage Drive")', 'sub.Text = "Material Storage";', 'sub.Text = "Material Storage Drive";', 'sub.Text = "Material Storage " + r.Version', 'sub.Text = "Material Storage Drive " + r.Version', '"MaterialStorage.OnlineInstaller"', '"MaterialStorage.Drive.OnlineInstaller"',
   '"Getting the app", "下載緊 App"', '"Getting the newest drive", "下載緊最新嘅磁碟"',
   // Setup has a window of its own, with the choices in it. This one steps aside and is gone when Setup is.

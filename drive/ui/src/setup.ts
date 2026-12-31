@@ -97,7 +97,7 @@ const farewell = (): [TemplateResult, TemplateResult] => { const l = about.leavi
     <div class="s-row">${btn(tp('Take it off', '移除'), () => void go(), { important: true, icon: 'delete' })}${btn(tp('Keep it', '留低'), end, { kind: 'outlined' })}</div>`]; };
 
 const licences = async () => { const text = (await Promise.all(['./notices.txt', './licences.txt'].map((f) => fetch(f).then((r) => (r.ok ? r.text() : '')).catch(() => '')))).filter(Boolean).join('\n\n'); openModal((m) => html`<div class="sheet-head"><h2>${tp('Licences', '授權')}</h2>${iconBtn('close', tp('Close', '閂'), () => m.close())}</div><pre class="s-licence" tabindex="0">${text || tp('They are on the page of the release.', '喺發佈頁有。')}</pre>`, { label: tp('Licences', '授權'), className: 'sheet' }); };
-const news = () => visit(`${REPO}/releases?q=${encodeURIComponent(`drive-v${about.version}`)}&expanded=true`);
+const news = () => visit(`${REPO}/releases?q=${encodeURIComponent(about.version)}&expanded=true`);
 
 function draw(): void {
   const [left, right] = step === 'work' ? working() : step === 'offer' ? offer() : step === 'windows' ? waiting() : step === 'done' ? done() : step === 'wrong' ? failed() : leaving ? farewell() : asking();
