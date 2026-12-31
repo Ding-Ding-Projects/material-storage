@@ -26,6 +26,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 
 ## Apps
 - [x] The part behind the screens: files in and out, work that can be paused, places, shared links
+- [x] Sharing of several files and folders, of any size: a page with a menu, a bag and an order, saving piece by piece, a container of its own for each share here or over SSH, an end after 6 hours, and Grandma at the door. `npm run shops` opens three made-up shops to try it ([how](share/shops/README.md))
 - [x] Export as it is, Zip, 7z, Tar with gzip, xz, bzip2, Zstandard, Brotli or LZ4, and Gzip
 - [x] Linux: explorer and drive, tried for real as a packaged app
 - [x] Windows: explorer, tried by GitHub's Windows machine before each release (the unpacked app: account, files in, export, restart)
@@ -54,7 +55,10 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Docker Hub, with a real account
 - Radicle's public servers, and reading from them over the web
 - Firebase, which needs a project (`FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` as repository variables, then the rules in `firebase/`)
-- Shared links: the page that opens them in a browser is online, but no link from a real place has been opened there yet
+- Shared links from a storage place: the page that opens them in a browser is online, but no link from a real place has been opened there yet
+- Sharing straight from a computer: tried with this computer's own address in place of the tunnel, from the app, from Docker, and from Docker over SSH. No real Cloudflare tunnel has been opened yet, because its terms are for the person who shares to accept. Open: the speed through a real tunnel, and whether a very large download survives one
+- Sharing pieces that already lie at GitHub or Docker Hub without a second copy: the page's server can pass them on (tried against stand-ins), the app does not use it yet
+- Saving very large shares in Safari on a real iPhone
 - Very large collections: the largest try had some 30 MB
 - The phone apps on a real phone, and an iPhone renewing its signature there. Deleting the app deletes what is only on that phone, as with every app
 

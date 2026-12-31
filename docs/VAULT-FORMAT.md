@@ -135,9 +135,20 @@ numbers. The lists it covers may then be removed.
 
 ## 6. Shared links
 
-A shared item is an `s` object. Its key is 32 new random bytes instead of `K`, and it is only in the link,
-after the `#`, which browsers do not send. The content is JSON with the name and type, one zero byte, and
+What is shared gets a key of its own: 32 new random bytes instead of `K`. The key is only in the link, after the `#`,
+which browsers do not send. A link is `<page>#<kind>.<where>.<id>.<key>`, where `where` is JSON in base64url:
+`{h}` a host of one's own, `{g:[owner,repo]}` the branch `shared` at GitHub, `{a}` a release, `{s:1}` beside the page itself.
+
+**Kind 1**, one file of up to 20 MB: an `s` object whose content is JSON with the name and type, one zero byte, and
 the file.
+
+**Kind 2**, any number of files and folders of any size: all files lie one after another and are cut into pieces of
+2^23 - 8 bytes. Piece `i` is an `s` object named after `BLAKE2b(16, key = link key, "part i")`, so its name says
+nothing and nobody can put one piece in the place of another. The object named in the link is the list, in JSON:
+`{v: 2, title, made, until, look, cut, parts, files: [[path, size, time, offset]], folders}`. The list is written last.
+
+A computer that serves a share holds the pieces and the name of the list. It never has the key, so it sees how many
+pieces there are and which are fetched, and no name, no type and no content. The zip is made in the visitor's browser.
 
 ## 7. What this does not hide
 

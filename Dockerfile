@@ -8,10 +8,10 @@ COPY host/package.json host/
 COPY ui/package.json ui/
 COPY desktop/package.json desktop/
 COPY share/package.json share/
-RUN npm ci --ignore-scripts --no-audit --no-fund --workspace core --workspace host --workspace ui --include-workspace-root
+RUN npm ci --ignore-scripts --no-audit --no-fund --workspace core --workspace host --workspace ui --workspace share --include-workspace-root
 COPY . .
 ARG BUILD_COMMIT= BUILD_CHANGED= STORAGE_VERSION=0.1.0
-RUN npm run build -w ui && node scripts/build-facts.mjs && node scripts/licences.mjs ui/dist/third-party.txt
+RUN npm run build -w ui && node share/build.mjs ui/dist/open.html && node scripts/build-facts.mjs && node scripts/licences.mjs ui/dist/third-party.txt
 
 FROM node:22-alpine
 ARG STORAGE_VERSION=0.1.0

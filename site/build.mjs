@@ -14,18 +14,18 @@ import { LIST, MADE, guide, named, plainText } from './guides.mjs';
 import { changes } from './changes.mjs';
 import { parts, html as alone, svg } from './src/export.js';
 import { zip, xhtml } from './zip.mjs';
-import { OPEN, openBody, openCss } from './open.mjs';
+import { buildPage } from '../share/build.mjs';
 const here = new URL('./', import.meta.url), dist = new URL('dist/', here), read = (p) => readFileSync(new URL(p, here), 'utf8');
 const out = (p, s) => { mkdirSync(new URL('./', new URL(p, dist)), { recursive: true }); writeFileSync(new URL(p, dist), s); };
 rmSync(dist, { recursive: true, force: true });
 const raw = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : [], releases = pick(raw).slice(0, 40); MADE.changes = changes(raw);
 
 const fonts = (up) => `@font-face{font-family:'Google Sans Flex';src:url(${up}fonts/google-sans-flex.woff2) format('woff2');font-weight:400 700;font-stretch:100% 125%;font-display:swap}\n@font-face{font-family:'Google Sans Code';src:url(${up}fonts/google-sans-code.woff2) format('woff2');font-weight:300 800;font-display:swap}\n`;
-out('assets/site.css', fonts('../') + tokenCss + read('src/site.css') + read('src/meter.css') + read('src/page.css') + openCss);
+out('assets/site.css', fonts('../') + tokenCss + read('src/site.css') + read('src/meter.css') + read('src/page.css'));
 out('assets/plain.css', read('src/plain.css')); out('assets/tokens.js', `export const light = ${JSON.stringify(light)}, dark = ${JSON.stringify(dark)};\n`); out('sw.js', read('src/sw.js'));
 const PICS = existsSync(new URL('../docs/pictures/', here)) ? readdirSync(new URL('../docs/pictures/', here)).filter((f) => [...P.LIVE, P.PHONE].includes(f.replace('.webp', ''))) : []; for (const f of PICS) { mkdirSync(new URL('pictures/', dist), { recursive: true }); copyFileSync(new URL('../docs/pictures/' + f, here), new URL('pictures/' + f, dist)); }
 const OFF = { v: '@@V@@', size: 11e10 };
-for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js', 'open.js', 'both.js', 'extra.js', 'guard.js', 'tabs.js', 'looks.js', 'voice.js', 'tint.js']) out('assets/' + f, read('src/' + f));
+for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js', 'both.js', 'extra.js', 'guard.js', 'tabs.js', 'looks.js', 'voice.js', 'tint.js']) out('assets/' + f, read('src/' + f));
 mkdirSync(new URL('fonts/', dist));
 for (const f of ['google-sans-flex.woff2', 'google-sans-code.woff2', 'LICENSE-google-sans-flex.txt', 'LICENSE-google-sans-code.txt']) copyFileSync(new URL('fonts/' + f, here), new URL('fonts/' + f, dist));
 out('icon.svg', read('icons/icon.svg')); out('.nojekyll', '');
@@ -94,12 +94,8 @@ for (const l of LANGS) {
   out(`${l.path}guides/search.json`, JSON.stringify(all));
 }
 // Shared links lead here. Nothing on this page asks anyone but the place where the locked file is, and nothing about the visit is passed on.
-out('open/index.html', `<!doctype html>
-<html lang="en" class="h"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src blob:; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://github.com; base-uri 'none'; form-action 'none'">
-<title>${esc(OPEN.en.title)}</title><link rel="icon" href="../icon.svg" type="image/svg+xml"><link rel="stylesheet" id="css-modern" href="../assets/site.css"><link rel="stylesheet" id="css-plain" href="../assets/plain.css" media="not all"><script src="../assets/early.js"></script><script type="module" src="../assets/open.js"></script></head>
-<body class="h-body">${openBody(OPEN.en)}<script type="application/json" id="data">${JSON.stringify({ t: OPEN }).replace(/</g, '\\u003c')}</script></body></html>
-`);
+// It is the same page a computer hands out itself, whole in one file.
+out('open/index.html', await buildPage());
 out('404.html', `<!doctype html><html lang="en" class="h"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not found</title><link rel="stylesheet" href="/material-storage/assets/site.css"></head><body class="h-body"><main class="h-wrap" style="padding-top:96px"><h1 class="h-h1" style="margin:0">This page is not here</h1><p class="h-lead">It may have moved. The start page has everything.</p><div class="h-acts"><a class="h-btn h-pri h-big" href="/material-storage/">Go to the start page</a></div></main></body></html>\n`);
 out('manifest.webmanifest', JSON.stringify({ name: 'Material Storage, the page', short_name: 'Storage page', description: T.en.description, start_url: './', scope: './', display: 'standalone', background_color: light.bg, theme_color: light.bg, icons: [{ src: 'icon.svg', type: 'image/svg+xml', sizes: 'any' }, { src: 'icon-180.png', type: 'image/png', sizes: '180x180' }] }));
 // What the page keeps when a person wants it without a connection: everything but the big zip and the page's own designs. The mark changes with any of the files.

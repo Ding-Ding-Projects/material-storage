@@ -39,7 +39,7 @@ Nothing is signed yet, so Windows may show a warning.
 - **One name and one password:** they bring your files, places and settings back on any device.
 - **Is a real drive:** a drive letter on Windows, a folder on Linux.
 - **Exports:** zip, 7z, tar and more. Zip and 7z can have a password.
-- **Shares one file** with a link that carries its own key.
+- **Shares files and folders** with a link that carries its own key: small ones from a free storage place, any size straight from a computer. Whoever gets the link picks from a menu, orders, and saves files or a zip, without an account.
 
 ## Good to know
 
@@ -114,7 +114,7 @@ From this app, yes: empty the bin and the blocks nobody needs are removed from G
 
 <details><summary>What does a shared link give away?</summary>
 
-One file, and nothing else. It is locked again with a key of its own, and that key is the part of the link after the #. Browsers do not send that part to any website. Whoever has the whole link can open the file until you stop sharing.
+The files and folders you picked, and nothing else. They are locked again with a key of their own, and that key is the part of the link after the #. Browsers do not send that part to any website. Whoever has the whole link can open them until you stop sharing. A link straight from a computer also ends by itself, after 6 hours when you do not say otherwise.
 
 </details>
 

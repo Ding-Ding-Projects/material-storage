@@ -39,7 +39,7 @@ From this app, yes: empty the bin and the blocks nobody needs are removed from G
 [Open the bin](#/bin)
 
 ## What does a shared link give away? {#share}
-One file, and nothing else. It is locked again with a key of its own, and that key is the part of the link after the #. Browsers do not send that part to any website. Whoever has the whole link can open the file until you stop sharing.
+The files and folders you picked, and nothing else. They are locked again with a key of their own, and that key is the part of the link after the #. Browsers do not send that part to any website. Whoever has the whole link can open them until you stop sharing. A link straight from a computer also ends by itself, after 6 hours when you do not say otherwise.
 [Open Shared](#/shared)
 
 ## Why is a button grey? {#grey-buttons}

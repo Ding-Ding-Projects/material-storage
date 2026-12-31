@@ -89,3 +89,7 @@ test('odd requests get a plain no', async (t) => {
   assert.equal((await fetch(`${s.base}/api/v1/parts`)).status, 401); assert.equal((await fetch(`${s.base}/api/v1/sessions`, { method: 'POST', body: '{}' })).status, 415);
   assert.equal((await fetch(`${s.base}/api/v1/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email":{"a":1},"proof":[]}' })).status, 400);
 });
+test('a shared link of this host leads to the page that opens it', async (t) => {
+  const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs'), { tmpdir } = await import('node:os'), { join } = await import('node:path'), web = mkdtempSync(join(tmpdir(), 'web-')); writeFileSync(join(web, 'index.html'), 'the app'); const h = await createHost({ dir: mkdtempSync(join(tmpdir(), 'host-')), web }), { port } = await h.listen(0, '127.0.0.1'), get = (p) => fetch(`http://127.0.0.1:${port}/${p}`); t.after(() => h.close());
+  assert.equal(await (await get('open')).text(), 'the app', 'without that page the app opens it'); writeFileSync(join(web, 'open.html'), 'the share page'); const r = await get('open'); assert.equal(await r.text(), 'the share page'); assert.equal(r.headers.get('content-security-policy'), null, 'the page brings its own rules'); assert.equal(r.headers.get('referrer-policy'), 'no-referrer'); assert.equal(await (await get('openly')).text(), 'the app'); mkdirSync(join(web, 'x'));
+});

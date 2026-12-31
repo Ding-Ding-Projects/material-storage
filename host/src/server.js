@@ -71,10 +71,12 @@ export async function createHost({ dir, web, open, proxies = 0, version = proces
   }
   async function page(req, res, path) {
     if (!web) throw new No(404, 'refused'); if (req.method !== 'GET' && req.method !== 'HEAD') throw new No(405, 'refused');
+    // A shared link of this host leads to the page that opens it, which brings rules of its own.
+    const open = /^\/?open\/?$/.test(path) && await stat(join(web, 'open.html')).then((x) => x.isFile(), () => false); if (open) path = 'open.html';
     let f = normalize(join(web, path)); if (!f.startsWith(normalize(web) + sep) && f !== normalize(web)) throw new No(404, 'refused');
     let s = await stat(f).catch(() => null); if (!s?.isFile()) { if (extname(path)) throw new No(404, 'refused'); f = join(web, 'index.html'); s = await stat(f); }
     const lasting = /[.-][\w-]{8}\.(js|css|woff2|wasm|png|svg)$/.test(f);
-    res.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream', 'content-length': s.size, 'cache-control': lasting ? 'public, max-age=31536000, immutable' : 'no-cache', 'content-security-policy': POLICY });
+    res.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream', 'content-length': s.size, 'cache-control': lasting ? 'public, max-age=31536000, immutable' : 'no-cache', ...(open ? { 'referrer-policy': 'no-referrer' } : { 'content-security-policy': POLICY }) });
     if (req.method === 'HEAD') res.end(); else createReadStream(f).on('error', () => res.destroy()).pipe(res);
   }
   // Apps are other origins, and no cookies are used, so any origin may ask: without the pass it learns nothing.
