@@ -6,7 +6,7 @@ const THEMES = [
   [['folder', 'Starting well', 'QuickAdd'], ['lock', 'Locks and accounts', 'Duck'], ['history', 'Records', 'ProblemLog'], ['menu_book', 'Reading and news', 'Changelog'], ['stack', 'Working', 'Docking']],
   [['tools', 'Tools', 'Converter'], ['computer', 'Machines and servers', 'Disks'], ['smart', 'Models, requests and downloads', 'Ollama'], ['shield', 'Proof', 'Publishing'], ['download', 'Installing and updating', 'Setup']],
 ];
-const tone = { done: 'g', part: 'y', miss: 'r', none: '' };
+const tone = { done: 'g', part: 'p', miss: 'r', none: '' };
 const main = (at) => ({ h: 900, main: ({ parts, all, NAMES, INDEX, STATE, NUM }) => {
   const W = INDEX.words, of = parts[at].of, groups = THEMES[at].map(([i, n, from], g, l) => [i, INDEX.themes?.[n] ?? n, of.slice(of.indexOf(from), l[g + 1] ? of.indexOf(l[g + 1][2]) : undefined)]);
   const f = finder(W.find, of.map((id) => [NAMES[id], '']), { none: W.none, big: true });

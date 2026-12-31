@@ -10,3 +10,5 @@ differs, its form on a phone. They use the look of [the other drawings](../READM
 - `heights.json`: how tall each board has to be, measured in a browser.
 
 Run `node design/features/build.mjs`. It writes `boards/`, which is not kept here. Names, sizes and numbers are examples.
+
+`DIFFERENCES.md` lists where a drawing is ahead of the app. `node design/features/differences.mjs` writes it from `notes.mjs`.
