@@ -58,12 +58,23 @@ add('Duck', 1180, 820, () => page('', `<h1 style="font-size: 32px; line-height: 
 around({ add, page, head, line, set, cols, hills, clock, fly, recent, m, win });
 add('Plain', 1280, 960, overview, { plain: true });
 
-const FIRST = ['Main', 'Setup', 'SetupOffer', 'SetupAsking', 'SetupDone', 'SetupMore', 'MenuMore', 'Menu', 'Told', 'SetMenu', 'SetMenuFirst', 'SetMenuNew', 'BothWords', 'ClockMenu', 'ClockAsk', 'Uploads', 'Bulk', 'Lost', 'NewDisk', 'GetBack', 'Home', 'Kept', 'More'], ids = [...FIRST, ...Object.keys(NOTES).filter((x) => !FIRST.includes(x))], canvas = { v: 3, createdOnFiles: { v: 1, at: '2026-12-31T06:50:00Z' }, title: process.env.TITLE ?? 'Material Storage Drive', launch: { view: 'canvas', page: 'Main' }, pages: ids.map((id) => ({ id, name: NOTES[id][0] })), boards: {}, order: ids.map((id) => `${id}.dc.html`), notes: {}, designSystems: [] };
-for (const id of ids) {
-  const { w, h, html } = B[id]; writeFileSync(new URL(`${id}.dc.html`, out), html);
-  canvas.boards[`${id}.dc.html`] = { x: 0, y: 0, w, h, title: NOTES[id][0], page: id, is_interactive: true, expand: 'fill' };
-  canvas.notes[`n-${id}`] = { x: w + 80, y: 0, w: 360, text: NOTES[id][1], page: id, fill: 'blue', size: 'm' };
+// One canvas holds 40 pages, so there are two: the drive itself, and Setup with the right-click menu. LINKS names the
+// addresses of the two, for the links from one to the other. Without it every board stays in one folder.
+const SECOND = ['Setup', 'SetupOffer', 'SetupAsking', 'SetupDone', 'SetupMore', 'MenuMore', 'Menu', 'Told', 'SetMenu', 'SetMenuFirst', 'SetMenuNew', 'SetupBusy', 'SetupFail', 'SetupLeave', 'SetupAccess', 'SetupMenu', 'SetupBoth', 'SetupPlain', 'Online'];
+const FIRST = ['Main', 'BothWords', 'ClockMenu', 'ClockAsk', 'Uploads', 'Bulk', 'Lost', 'NewDisk', 'GetBack', 'Home', 'Kept', 'More'], parts = [[...FIRST, ...Object.keys(NOTES).filter((x) => !FIRST.includes(x) && !SECOND.includes(x))], SECOND], LINKS = process.env.LINKS?.split(' ');
+const TITLES = [process.env.TITLE ?? 'Material Storage Drive', 'Material Storage Drive, part 2: Setup and the right-click menu'], ENTRY = { Setup: 'Main' };
+for (const [n, ids] of parts.entries()) {
+  if (ids.length > 40) throw new Error(`Part ${n + 1} has ${ids.length} pages, and a canvas holds 40.`);
+  // The first board of a canvas is named Main, so in a folder of its own Setup is that.
+  const file = (id) => `${(LINKS && n && ENTRY[id]) || id}.dc.html`, at = LINKS ? new URL(`${n + 1}/`, out) : out; mkdirSync(at, { recursive: true });
+  const canvas = { v: 3, createdOnFiles: { v: 1, at: '2026-12-31T06:50:00Z' }, title: TITLES[n], launch: { view: 'canvas', page: ids[0] }, pages: ids.map((id) => ({ id, name: NOTES[id][0] })), boards: {}, order: ids.map(file), notes: {}, designSystems: [] };
+  for (const id of ids) {
+    const { w, h, html } = B[id]; writeFileSync(new URL(file(id), at), !LINKS ? html : html.replace(/href="(\w+)\.dc\.html"/g, (all, to) => (ids.includes(to) ? `href="${file(to)}"` : `href="${LINKS[1 - n]}#page-${to}" target="_blank" rel="noreferrer"`)));
+    canvas.boards[file(id)] = { x: 0, y: 0, w, h, title: NOTES[id][0], page: id, is_interactive: true, expand: 'fill' };
+    canvas.notes[`n-${id}`] = { x: w + 80, y: 0, w: 360, text: NOTES[id][1], page: id, fill: 'blue', size: 'm' };
+  }
+  if (LINKS) canvas.notes['other-part'] = { kind: 'link', x: B[ids[0]].w + 80, y: 420, href: LINKS[1 - n], page: ids[0] };
+  writeFileSync(LINKS ? new URL('canvas.json', at) : new URL(n ? './canvas-setup.json' : './canvas.json', to ?? import.meta.url), JSON.stringify(canvas, null, 1) + '\n');
 }
-writeFileSync(new URL('./canvas.json', to ?? import.meta.url), JSON.stringify(canvas, null, 1) + '\n');
 for (const s of new Set(Object.values(B).flatMap((b) => [...b.html.matchAll(/href="(\w+)\.dc\.html"/g)].map((x) => x[1])))) if (!B[s]) throw new Error(`A link goes nowhere: ${s}`);
-console.log(`${ids.length} boards`);
+console.log(`${parts[0].length} and ${parts[1].length} boards`);

@@ -15,50 +15,6 @@
    "name": "The window at the clock"
   },
   {
-   "id": "Setup",
-   "name": "Installing"
-  },
-  {
-   "id": "SetupOffer",
-   "name": "Installed, and one offer"
-  },
-  {
-   "id": "SetupAsking",
-   "name": "While Windows asks"
-  },
-  {
-   "id": "SetupDone",
-   "name": "Installed"
-  },
-  {
-   "id": "SetupMore",
-   "name": "Installed, choices in the second menu"
-  },
-  {
-   "id": "MenuMore",
-   "name": "The second right-click menu"
-  },
-  {
-   "id": "Menu",
-   "name": "The right-click menu"
-  },
-  {
-   "id": "Told",
-   "name": "A notice about the menu"
-  },
-  {
-   "id": "SetMenu",
-   "name": "Settings: behind Show more options"
-  },
-  {
-   "id": "SetMenuFirst",
-   "name": "Settings: in the first menu"
-  },
-  {
-   "id": "SetMenuNew",
-   "name": "Settings: a newer menu"
-  },
-  {
    "id": "BothWords",
    "name": "Overview in both languages"
   },
@@ -173,38 +129,6 @@
   {
    "id": "Dimsum",
    "name": "A dim sum surprise"
-  },
-  {
-   "id": "SetupBusy",
-   "name": "Installing, under way"
-  },
-  {
-   "id": "SetupFail",
-   "name": "It did not work"
-  },
-  {
-   "id": "SetupLeave",
-   "name": "Taking it off"
-  },
-  {
-   "id": "SetupAccess",
-   "name": "Accessibility in Setup"
-  },
-  {
-   "id": "SetupMenu",
-   "name": "A menu on everything in Setup"
-  },
-  {
-   "id": "SetupBoth",
-   "name": "Setup in both languages"
-  },
-  {
-   "id": "SetupPlain",
-   "name": "Setup, plain look"
-  },
-  {
-   "id": "Online",
-   "name": "The small online installer"
   }
  ],
  "boards": {
@@ -215,116 +139,6 @@
    "h": 800,
    "title": "The window at the clock",
    "page": "Main",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "Setup.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "Installing",
-   "page": "Setup",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupOffer.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 760,
-   "title": "Installed, and one offer",
-   "page": "SetupOffer",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupAsking.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "While Windows asks",
-   "page": "SetupAsking",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupDone.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "Installed",
-   "page": "SetupDone",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupMore.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "Installed, choices in the second menu",
-   "page": "SetupMore",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "MenuMore.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1360,
-   "h": 820,
-   "title": "The second right-click menu",
-   "page": "MenuMore",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "Menu.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1360,
-   "h": 820,
-   "title": "The right-click menu",
-   "page": "Menu",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "Told.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1280,
-   "h": 800,
-   "title": "A notice about the menu",
-   "page": "Told",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetMenu.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1280,
-   "h": 860,
-   "title": "Settings: behind Show more options",
-   "page": "SetMenu",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetMenuFirst.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1280,
-   "h": 860,
-   "title": "Settings: in the first menu",
-   "page": "SetMenuFirst",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetMenuNew.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1280,
-   "h": 860,
-   "title": "Settings: a newer menu",
-   "page": "SetMenuNew",
    "is_interactive": true,
    "expand": "fill"
   },
@@ -617,101 +431,10 @@
    "page": "Dimsum",
    "is_interactive": true,
    "expand": "fill"
-  },
-  "SetupBusy.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "Installing, under way",
-   "page": "SetupBusy",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupFail.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "It did not work",
-   "page": "SetupFail",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupLeave.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "Taking it off",
-   "page": "SetupLeave",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupAccess.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "Accessibility in Setup",
-   "page": "SetupAccess",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupMenu.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "A menu on everything in Setup",
-   "page": "SetupMenu",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupBoth.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 760,
-   "title": "Setup in both languages",
-   "page": "SetupBoth",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "SetupPlain.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1040,
-   "h": 720,
-   "title": "Setup, plain look",
-   "page": "SetupPlain",
-   "is_interactive": true,
-   "expand": "fill"
-  },
-  "Online.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 640,
-   "h": 460,
-   "title": "The small online installer",
-   "page": "Online",
-   "is_interactive": true,
-   "expand": "fill"
   }
  },
  "order": [
   "Main.dc.html",
-  "Setup.dc.html",
-  "SetupOffer.dc.html",
-  "SetupAsking.dc.html",
-  "SetupDone.dc.html",
-  "SetupMore.dc.html",
-  "MenuMore.dc.html",
-  "Menu.dc.html",
-  "Told.dc.html",
-  "SetMenu.dc.html",
-  "SetMenuFirst.dc.html",
-  "SetMenuNew.dc.html",
   "BothWords.dc.html",
   "ClockMenu.dc.html",
   "ClockAsk.dc.html",
@@ -740,15 +463,7 @@
   "Meter.dc.html",
   "Guides.dc.html",
   "Tools.dc.html",
-  "Dimsum.dc.html",
-  "SetupBusy.dc.html",
-  "SetupFail.dc.html",
-  "SetupLeave.dc.html",
-  "SetupAccess.dc.html",
-  "SetupMenu.dc.html",
-  "SetupBoth.dc.html",
-  "SetupPlain.dc.html",
-  "Online.dc.html"
+  "Dimsum.dc.html"
  ],
  "notes": {
   "n-Main": {
@@ -757,105 +472,6 @@
    "w": 360,
    "text": "One press on the cloud beside the clock. What is moving, what came in, and one button for every day.",
    "page": "Main",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-Setup": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "One press. It goes where you choose, for you only, and every choice says what it does. The build, its date and its dish stand at the foot.",
-   "page": "Setup",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupOffer": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "Everything works before this page. It says what Windows will ask and why, and leaving it out is as easy as saying yes.",
-   "page": "SetupOffer",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupAsking": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "What the window of Windows says, so that nobody says yes to something else.",
-   "page": "SetupAsking",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupDone": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "The good end, with confetti and a sound. Both stop with less movement or without sounds.",
-   "page": "SetupDone",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupMore": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "After Leave them there, or a no to Windows. Said plainly, with the quick way to reach them.",
-   "page": "SetupMore",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-MenuMore": {
-   "x": 1440,
-   "y": 0,
-   "w": 360,
-   "text": "Where the choices are for someone who is no administrator. Keep and free up stay in the first menu, Windows adds them itself.",
-   "page": "MenuMore",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-Menu": {
-   "x": 1440,
-   "y": 0,
-   "w": 360,
-   "text": "The entries stand in the first menu of Windows 11 once an administrator let them in. For everyone else the next page shows where they are.",
-   "page": "Menu",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-Told": {
-   "x": 1360,
-   "y": 0,
-   "w": 360,
-   "text": "Shown once, when the choices did not get into the first menu.",
-   "page": "Told",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetMenu": {
-   "x": 1360,
-   "y": 0,
-   "w": 360,
-   "text": "Where the choices are, and the same offer as in Setup for another day.",
-   "page": "SetMenu",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetMenuFirst": {
-   "x": 1360,
-   "y": 0,
-   "w": 360,
-   "text": "Where the choices are, and the way back, which needs no administrator.",
-   "page": "SetMenuFirst",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetMenuNew": {
-   "x": 1360,
-   "y": 0,
-   "w": 360,
-   "text": "Only when the menu itself changed. The one in place goes on working until someone says yes.",
-   "page": "SetMenuNew",
    "fill": "blue",
    "size": "m"
   },
@@ -1117,78 +733,6 @@
    "w": 360,
    "text": "It comes now and then. It cannot be switched off.",
    "page": "Dimsum",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupBusy": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "What is done, what is going on and what comes next. You can carry on with your work.",
-   "page": "SetupBusy",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupFail": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "What went wrong, that nothing changed, and what to do next. The details can be copied.",
-   "page": "SetupFail",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupLeave": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "What stays, what leaves this computer and what has not gone up yet, before the button.",
-   "page": "SetupLeave",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupAccess": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "The same tools as in the other apps, one press from the first window.",
-   "page": "SetupAccess",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupMenu": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "Right-click anything: change its look, lock it, copy it, or switch language.",
-   "page": "SetupMenu",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupBoth": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "English and Cantonese together, with room for both.",
-   "page": "SetupBoth",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-SetupPlain": {
-   "x": 1120,
-   "y": 0,
-   "w": 360,
-   "text": "Generic boxes, no pictures, less memory. Every choice is still there.",
-   "page": "SetupPlain",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-Online": {
-   "x": 720,
-   "y": 0,
-   "w": 360,
-   "text": "A tiny file that gets the newest drive, checks it and opens Setup.",
-   "page": "Online",
    "fill": "blue",
    "size": "m"
   }
