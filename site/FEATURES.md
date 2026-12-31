@@ -12,6 +12,7 @@
 - A tour, a menu on a right click, and a dim sum surprise that cannot be switched off
 - Guides on the page, the plan and the vault format among them
 - The roadmap, read from the repository, with a label on each part that says whether it works
+- `open/`, the page behind the app's shared links: it opens one locked file in the browser, and the key goes nowhere
 - Works with a keyboard, with less motion, at 320 pixels, and reads without scripts
 
 ## Not yet

@@ -12,25 +12,28 @@ import { boards, draw } from './boards.mjs';
 import { LIST, guide, plainText } from './guides.mjs';
 import { parts, html as alone, svg } from './src/export.js';
 import { zip, xhtml } from './zip.mjs';
+import { OPEN, openBody, openCss } from './open.mjs';
 const here = new URL('./', import.meta.url), dist = new URL('dist/', here), read = (p) => readFileSync(new URL(p, here), 'utf8');
 const out = (p, s) => { mkdirSync(new URL('./', new URL(p, dist)), { recursive: true }); writeFileSync(new URL(p, dist), s); };
 rmSync(dist, { recursive: true, force: true });
 const releases = process.argv[2] ? pick(JSON.parse(readFileSync(process.argv[2], 'utf8'))).slice(0, 40) : [];
 
 const fonts = (up) => `@font-face{font-family:'Google Sans Flex';src:url(${up}fonts/google-sans-flex.woff2) format('woff2');font-weight:400 700;font-stretch:100% 125%;font-display:swap}\n@font-face{font-family:'Google Sans Code';src:url(${up}fonts/google-sans-code.woff2) format('woff2');font-weight:300 800;font-display:swap}\n`;
-out('assets/site.css', fonts('../') + tokenCss + read('src/site.css') + read('src/meter.css') + read('src/page.css'));
+out('assets/site.css', fonts('../') + tokenCss + read('src/site.css') + read('src/meter.css') + read('src/page.css') + openCss);
 out('assets/plain.css', read('src/plain.css'));
-for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js']) out('assets/' + f, read('src/' + f));
+for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js', 'open.js']) out('assets/' + f, read('src/' + f));
 mkdirSync(new URL('fonts/', dist));
 for (const f of ['google-sans-flex.woff2', 'google-sans-code.woff2', 'LICENSE-google-sans-flex.txt', 'LICENSE-google-sans-code.txt']) copyFileSync(new URL('fonts/' + f, here), new URL('fonts/' + f, dist));
 out('icon.svg', read('icons/icon.svg')); out('.nojekyll', '');
 
 // The app's own locking code, as it is, for the first box to try. Only the address of libsodium is changed.
 const need = createRequire(new URL('../core/package.json', here)), sodium = new URL('file://' + need.resolve('libsodium-wrappers-sumo')), base = new URL(/^.*?libsodium-wrappers-sumo\//.exec(sodium.href)[0]);
-const parts1 = new Set(['object.js', 'keys.js']); for (const f of parts1) { const x = read('../core/src/' + f); for (const m of x.matchAll(/from '\.\/([\w/-]+\.js)'/g)) parts1.add(m[1]); out('assets/core/' + f, x.replace("'libsodium-wrappers-sumo'", "'./libsodium-wrappers.mjs'")); }
+// The parts it needs come along with it, wherever they are in the folder.
+const coreParts = new Set(['object.js', 'keys.js', 'share.js']);
+for (const f of coreParts) { const x = read('../core/src/' + f); for (const m of x.matchAll(/from '(\.[\w./-]+\.js)'/g)) coreParts.add(new URL(m[1], 'file:///' + f).pathname.slice(1)); out('assets/core/' + f, x.replace("'libsodium-wrappers-sumo'", `'${'../'.repeat(f.split('/').length - 1) || './'}libsodium-wrappers.mjs'`)); if (/from '[^.'][^']*'/.test(x.replace("'libsodium-wrappers-sumo'", ''))) throw new Error(`core/src/${f} needs a package that this page does not have`); }
 const esm = (n) => { const d = new URL('dist/modules-sumo-esm/', base); if (existsSync(new URL(n, d))) return readFileSync(new URL(n, d), 'utf8'); const e = new URL(`../libsodium-sumo/dist/modules-sumo-esm/${n}`, base); return readFileSync(e, 'utf8'); };
 out('assets/core/libsodium-wrappers.mjs', esm('libsodium-wrappers.mjs').replace(/(from\s*)["'][^"']*libsodium-sumo[^"']*["']/, '$1"./libsodium-sumo.mjs"')); out('assets/core/libsodium-sumo.mjs', esm('libsodium-sumo.mjs'));
-const coreSize = readdirSync(new URL('assets/core/', dist)).reduce((n, f) => n + readFileSync(new URL('assets/core/' + f, dist)).length, 0);
+const coreSize = ['object.js', 'keys.js', 'bytes.js', 'sodium.js', 'libsodium-wrappers.mjs', 'libsodium-sumo.mjs'].reduce((n, f) => n + readFileSync(new URL('assets/core/' + f, dist)).length, 0);
 
 const page = boards.map((b) => ({ id: b.id, name: b.name, w: b.w, h: b.h })), app = list('en').list.map((d) => ({ ...d, b: appBoard(d.id.slice(4)) }));
 out('designs/app.css', `${fonts('../')}body{margin:0}html.is-still,html.is-still *{scrollbar-width:none!important}\n${app[0].b.css}`);
@@ -83,6 +86,13 @@ for (const l of LANGS) {
 }
 const en = LANGS[0], t = T.en;
 for (const g of LIST) out(`guides/${g.id}.html`, shell({ l: en, t, up: '../', path: `guides/${g.id}.html`, title: `${g.t}, Material Storage`, desc: g.d, body: `<a class="h-skip" href="#top">${esc(t.skip)}</a>${P.bar(t, { home: '../' })}${guide(g, t)}${P.foot(t)}`, data: { lang: 'en', base: '../', home: '../', guide: g.id, t, zip: bundle.length, releases, groups: [], langs: LANGS, guides: index.map(({ x, ...y }) => y) } }));
+// Shared links lead here. Nothing on this page asks anyone but the place where the locked file is, and nothing about the visit is passed on.
+out('open/index.html', `<!doctype html>
+<html lang="en" class="h"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src blob:; font-src 'self'; connect-src 'self' https://raw.githubusercontent.com https://github.com; base-uri 'none'; form-action 'none'">
+<title>${esc(OPEN.en.title)}</title><link rel="icon" href="../icon.svg" type="image/svg+xml"><link rel="stylesheet" id="css-modern" href="../assets/site.css"><link rel="stylesheet" id="css-plain" href="../assets/plain.css" media="not all"><script src="../assets/early.js"></script><script type="module" src="../assets/open.js"></script></head>
+<body class="h-body">${openBody(OPEN.en)}<script type="application/json" id="data">${JSON.stringify({ t: OPEN }).replace(/</g, '\\u003c')}</script></body></html>
+`);
 out('guides/search.json', JSON.stringify(index));
 out('404.html', `<!doctype html><html lang="en" class="h"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not found</title><link rel="stylesheet" href="/material-storage/assets/site.css"></head><body class="h-body"><main class="h-wrap" style="padding-top:96px"><h1 class="h-h1" style="margin:0">This page is not here</h1><p class="h-lead">It may have moved. The start page has everything.</p><div class="h-acts"><a class="h-btn h-pri h-big" href="/material-storage/">Go to the start page</a></div></main></body></html>\n`);
 console.log(`Built: ${app.length} app designs, ${boards.length} page designs, ${LIST.length} guides, ${releases.length} versions, ${dishes.length} dishes, all designs in ${(bundle.length / 1e6).toFixed(1)} MB, locking code ${(coreSize / 1e6).toFixed(1)} MB`);

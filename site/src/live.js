@@ -30,7 +30,7 @@ export function pace(t, gb, mbit) {
 export const gbText = (gb) => (gb >= 1000 ? `${gb / 1000} TB` : `${gb} GB`);
 export const DRIVE = [30, 2000, 6000];
 export const drive = (t, os, mb) => (os === 'linux' ? ['ok', t.drvLinux] : mb <= 50 ? ['ok', t.drvWinOk] : mb <= 4000 ? ['set', t.drvWinSet] : ['no', t.drvWinNo]);
-const EXT = ['.zip', '.zip', '.7z', '.7z', '.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.tar', ''];
+const EXT = ['.zip', '.zip', '.7z', '.7z', '.tar.gz', '.tar.xz', '.tar.bz2', '.tar.zst', '.tar.br', '.tar.lz4', '.tar', '.gz', ''];
 export const exported = (t, i) => ({ file: t.seam.at[1] + EXT[i], text: `${F(t.expSay, { n: t.seam.at[1] + EXT[i] })} ${i === 1 || i === 3 ? t.expLock : t.expOpen}` });
 export const formats = (t) => t.formats.map(([a, b], i) => ({ v: String(i), t: a, s: b }));
 export const formatBox = (t, x = {}) => listbox(t, { id: 'fmt', label: t.expFmt, find: t.expFind, value: '0', all: formats(t), options: formats(t), ...x });

@@ -26,6 +26,7 @@ class List {
     List.now?.close(); List.now = this; this.q = ''; this.at = Math.max(0, this.all.findIndex((x) => x.v === this.value)); this.filter();
     this.pop = el(U.listpop(t, this)); this.el.append(this.pop); this.btn.setAttribute('aria-expanded', 'true'); this.onopen?.(true);
     if (this.el.getBoundingClientRect().left + this.pop.offsetWidth > innerWidth - 8) this.pop.classList.add('end');
+    const r = this.pop.getBoundingClientRect(); if (r.bottom > innerHeight - 8 && this.el.closest('.h-sheet') && this.btn.getBoundingClientRect().top > r.height + 16) this.pop.classList.add('up');
     this.in = $('input', this.pop); this.ul = $('ul', this.pop); this.ul.tabIndex = -1;
     this.pop.addEventListener('input', () => { this.q = this.in.value; this.at = 0; this.draw(); });
     this.pop.addEventListener('keydown', (e) => this.key(e));
@@ -104,7 +105,7 @@ on('click', (e) => {
 });
 
 /* Frames that show designs */
-const src = (id) => `${D.base}designs/${id}.html`, paintFrame = (f) => f.contentWindow?.postMessage({ light: !dark() }, location.origin), repaint = () => $$('iframe').forEach(paintFrame);
+const src = (id) => `${D.base}designs/${id}.html`, paintFrame = (f) => f.contentWindow?.postMessage({ light: !dark() }, location.origin === 'null' ? '*' : location.origin), repaint = () => $$('iframe').forEach(paintFrame);
 function frame(id, title, calmly) { const f = document.createElement('iframe'); f.src = `${src(id)}#${calmly ? 'still-' : 'x-'}${dark() ? 'dark' : 'light'}`; f.title = title; f.tabIndex = calmly ? -1 : 0; if (calmly) f.setAttribute('aria-hidden', 'true'); f.addEventListener('load', () => { paintFrame(f); f.classList.add('there'); }); return f; }
 function fit(box, f, w) { const k = box.clientWidth / w; f.style.width = w + 'px'; f.style.height = Math.ceil(box.clientHeight / k) + 'px'; f.style.transform = `scale(${k})`; }
 
