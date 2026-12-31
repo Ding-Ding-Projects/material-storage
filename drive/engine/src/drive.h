@@ -39,7 +39,7 @@ class Drive {
   void passLoop(); void talkLoop(); void bringLoop(); void backupLoop(); void talk(const S& s); void poke(int64_t in = 0); void post(std::function<void(const S&)> f); std::string pausedWhy(); void cleanFolder(const S& s, bool all);
   json put(const std::string& name, const json& v); json get(const std::string& name);
   // ops.cpp
-  json op(const std::string& op, const json& o); json files(const std::string& op, const json& o, const S& s); json placesOp(const std::string& op, const json& o); json drive(const std::string& op, const json& o); json state(); json dress(const S& s, const Item& it); json path(const S& s, const std::string& id); json addPlace(json p); json safety(const S& s); json share(const S& s, const json& o); json opened(const std::string& link, Bytes* out); void putBackAll();
+  json op(const std::string& op, const json& o); json files(const std::string& op, const json& o, const S& s); json placesOp(const std::string& op, const json& o); json drive(const std::string& op, const json& o); json state(); json dress(const S& s, const Item& it); json path(const S& s, const std::string& id); json addPlace(json p); json safety(const S& s); json share(const S& s, const json& o); json opened(const std::string& link, Bytes* out); void putBackAll(); void letGo(S& s); json moveTo(const std::string& where);
 
   Machine pc_; std::function<void(const std::string&, const json&)> emit_; Http http_; Work work_; Kdf* cost_ = nullptr;
   mutable std::recursive_mutex m_; std::mutex writing_; std::optional<Account> me_; json meRow_, device_, settings_; bool hold_ = false; S s_; std::vector<std::pair<json, PlacePtr>> places_; std::map<std::string, json> trouble_; std::map<std::string, int64_t> copied_; std::string hostId_;

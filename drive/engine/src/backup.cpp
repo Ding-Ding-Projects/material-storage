@@ -5,8 +5,13 @@
 
 namespace ms {
 namespace fs = std::filesystem;
+#ifdef _MSC_VER  // its file clock counts from 1601 and has no way to the other clocks but this
+static constexpr int64_t EPOCH = 11644473600000; static int64_t msOf(fs::file_time_type t) { return std::chrono::duration_cast<std::chrono::milliseconds>(t.time_since_epoch()).count() - EPOCH; }
+static fs::file_time_type timeOf(int64_t ms) { return fs::file_time_type(std::chrono::duration_cast<fs::file_time_type::duration>(std::chrono::milliseconds(ms + EPOCH))); }
+#else
 static int64_t msOf(fs::file_time_type t) { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::file_clock::to_sys(t).time_since_epoch()).count(); }
 static fs::file_time_type timeOf(int64_t ms) { return std::chrono::file_clock::from_sys(std::chrono::sys_time<std::chrono::milliseconds>(std::chrono::milliseconds(ms))); }
+#endif
 static std::string both(const std::string& a, const std::string& b) { return a.empty() ? b : a + "/" + b; }
 
 void PlainDisk::ready() { std::error_code e; if (!fs::is_directory(root_, e)) throw Fault("root", "The folder is not there."); }

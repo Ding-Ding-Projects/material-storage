@@ -37,5 +37,6 @@ void Notebook::put(const Row& r) { std::lock_guard l(m_);
 void Notebook::drop(const std::string& id) { std::lock_guard l(m_); auto old = rows_.find(id); if (old == rows_.end()) return; Statement s(db_, "DELETE FROM rows WHERE id=?"); s.text(1, id); s.step(db_); auto f = files_.find(old->second.file); if (f != files_.end() && f->second == id) files_.erase(f); kids_[old->second.parent].erase(id); rows_.erase(old); }
 json Notebook::value(const std::string& k) const { std::lock_guard l(m_); auto i = values_.find(k); return i == values_.end() ? json() : i->second; }
 void Notebook::value(const std::string& k, const json& v) { std::lock_guard l(m_); if (v.is_null()) { Statement s(db_, "DELETE FROM more WHERE id=?"); s.text(1, k); s.step(db_); values_.erase(k); return; } Statement s(db_, "INSERT OR REPLACE INTO more VALUES(?,?)"); s.text(1, k); s.data(2, shut("m" + k, v)); s.step(db_); values_[k] = v; }
-void Notebook::clear() { std::lock_guard l(m_); run("DELETE FROM rows; DELETE FROM more"); rows_.clear(); files_.clear(); kids_.clear(); values_.clear(); }
+/// What someone chose for files that have not gone up stays: it goes by their paths.
+void Notebook::clear() { std::lock_guard l(m_); json s = value("sending"); if (s.is_object()) for (auto& r : s["rules"]) r["file"] = r["got"] = 0; run("DELETE FROM rows; DELETE FROM more"); rows_.clear(); files_.clear(); kids_.clear(); values_.clear(); if (s.is_object()) value("sending", s); }
 }  // namespace ms

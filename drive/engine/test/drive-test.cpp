@@ -16,10 +16,10 @@ using TheDisk = WinDisk;  // the real thing
 #else
 /// A real folder where every file is whole, with a list beside it of what is ours. Online-only files are empty files with a mark.
 struct RealDisk : Disk {
-  struct Note { Identity id; bool sync = false, online = false, pinned = false, unpinned = false; uint64_t size = 0; }; fs::path root; std::map<uint64_t, Note> notes; std::recursive_mutex m; std::function<Bytes(const Identity&, uint64_t)> fetch; std::string tag = newId();
+  struct Note { Identity id; bool sync = false, online = false, pinned = false, unpinned = false; uint64_t size = 0; }; struct Kept { std::map<uint64_t, Note> notes; std::string tag = newId(); }; fs::path root; std::map<uint64_t, Note>& notes; std::string& tag; std::recursive_mutex m; std::function<Bytes(const Identity&, uint64_t)> fetch;
   using G = std::lock_guard<std::recursive_mutex>;
   static uint64_t num(const fs::path& p) { return std::hash<std::string>{}(readFile(p / ".n").empty() ? "" : str(view(readFile(p / ".n")))); }
-  explicit RealDisk(fs::path r) : root(std::move(r)) { fs::create_directories(root); }
+  RealDisk(fs::path r, Kept& k) : root(std::move(r)), notes(k.notes), tag(k.tag) { fs::create_directories(root); }
   fs::path at(const std::string& p) const { return root / pathOf(p); }
   uint64_t inode(const fs::path& p) const;
   std::optional<Entry> entry(const fs::path& p) { std::error_code e; if (!fs::exists(p, e)) return {}; Entry r; r.name = p.filename().string(); r.folder = fs::is_directory(p); r.file = inode(p); auto t = fs::last_write_time(p); r.stamp = t.time_since_epoch().count(); r.mtime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::file_clock::to_sys(t).time_since_epoch()).count(); r.size = r.folder ? 0 : fs::file_size(p); auto n = notes.find(r.file); if (n != notes.end()) { r.ours = true; r.inSync = n->second.sync; r.online = n->second.online; r.pinned = n->second.pinned; r.unpinned = n->second.unpinned; if (r.online) { if (r.size) { r.online = n->second.online = false; r.inSync = n->second.sync = false; } else r.size = n->second.size; } } return r; }
@@ -48,14 +48,18 @@ using TheDisk = RealDisk;
 #endif
 
 struct Box { std::string name; fs::path home; TheDisk* disk = nullptr; std::unique_ptr<Drive> d; json facts = json::object(); std::vector<std::string> notices; json config;
+#ifndef _WIN32
+  std::shared_ptr<RealDisk::Kept> kept = std::make_shared<RealDisk::Kept>();
+#endif
   void start() { Machine m; m.dir = home / "app"; m.name = name; m.config = config; m.facts = [this] { return facts; }; m.seal = [](View v) { return Bytes(v.rbegin(), v.rend()); }; m.open = m.seal; m.known = [this](const std::string& n) { return n == "home" ? home : home / n; }; m.shell = [](auto&, auto&) { return json(); }; m.notice = [this](auto& k, auto&) { notices.push_back(k); };
 #ifdef _WIN32
     m.disk = [this](const fs::path& r) { auto x = std::make_unique<WinDisk>(r, hex(view(sha256(view(textOf(home))))).substr(0, 16), [this](auto& i, auto& v, uint64_t a, uint64_t n, const Stop* st) { return d->content(i, v, a, n, st); }, [this](auto& l) { if (d) d->touched(l); }); disk = x.get(); return x; }; m.leave = [this](const fs::path& r) { WinDisk::leave(r, hex(view(sha256(view(textOf(home))))).substr(0, 16)); };
 #else
-    std::string tag = disk ? disk->tag : ""; auto notes = disk ? disk->notes : decltype(disk->notes){}; m.disk = [this, tag, notes](const fs::path& r) { auto x = std::make_unique<RealDisk>(r); if (!tag.empty()) { x->tag = tag; x->notes = notes; } disk = x.get(); x->fetch = [this](const Identity& i, uint64_t n) { return d->content(i.id, i.version, 0, n, nullptr); }; return x; };
+    m.disk = [this](const fs::path& r) { auto x = std::make_unique<RealDisk>(r, *kept); disk = x.get(); x->fetch = [this](const Identity& i, uint64_t n) { return d->content(i.id, i.version, 0, n, nullptr); }; return x; };
+    m.leave = [this](const fs::path& r) { RealDisk x(r, *kept); std::function<void(const std::string&)> go = [&](const std::string& p) { for (auto& e : x.list(p)) { auto q = p.empty() ? e.name : p + "/" + e.name; if (e.folder) { go(q); if (e.ours) x.removeFolder(q); } else if (e.online && e.inSync) fs::remove(x.at(q)); } }; go(""); kept->notes.clear(); };
 #endif
     d.reset(); d = std::make_unique<Drive>(std::move(m), [](auto&, auto&) {}); }
-  fs::path root() const { return home / "Material Storage"; } void write(const std::string& p, const std::string& t) { auto x = root() / p; fs::create_directories(x.parent_path()); std::ofstream(x, std::ios::binary) << t; d->lookAll(0); } std::string read(const std::string& p) { std::string t; auto e = disk->look(p); if (!e) return "(none)"; 
+  fs::path at; fs::path root() const { return at.empty() ? home / "Material Storage" : at; } void write(const std::string& p, const std::string& t) { auto x = root() / p; fs::create_directories(x.parent_path()); std::ofstream(x, std::ios::binary) << t; d->lookAll(0); } std::string read(const std::string& p) { std::string t; auto e = disk->look(p); if (!e) return "(none)"; 
 #ifndef _WIN32
     if (e->online) disk->bring(p);  // Windows does this by itself when someone reads
 #endif
@@ -88,5 +92,10 @@ int main() {
   for (auto& f : fs::recursive_directory_iterator(b.home / "app")) if (f.is_regular_file()) { auto t = str(view(readFile(f.path()))); for (auto w : {"hello.txt", "Holidays", "sam@example.com", "old computer"}) if (t.find(w) != std::string::npos && f.path().string().find("account") == std::string::npos && f.path().extension() != ".bin") fail("readable: " + f.path().string()); }
   // Signing out with a clean folder takes what is safe, and leaves what is only here.
   b.d->call("drive.later", {{"paths", {"mine only.txt"}}}); b.write("mine only.txt", "stay"); until("waits", [&] { return b.d->now()["uploads"].size() == 1; }); b.d->call("signOut", {{"clear", true}}); OK(!fs::exists(b.root() / "hello.txt") && !fs::exists(b.root() / "Holidays")); OK(str(view(readFile(b.root() / "mine only.txt"))) == "stay"); OK(b.d->now()["signedIn"] == false);
+  // Signing in again brings everything back, asks nothing, and what was to wait still waits.
+  auto quietly = [&](Box& x) { auto n = x.d->now(); OK(n["questions"].empty()); };
+  if (h) b.d->call("signIn", {{"email", "sam@example.com"}, {"password", pw}, {"host", host}}); else b.d->call("signIn", {{"email", "sam@example.com"}, {"password", "a new password for this one"}, {"host", host}}); until("everything shows again", [&] { return b.has("hello.txt") && b.has("Holidays/Japan/day 1.txt") && b.has("big.bin"); }); until("and what waited waits", [&] { auto u = b.d->now()["uploads"]; return u.size() == 1 && u[0]["state"] == "later"; }); quietly(b);
+  // The folder moves. Nothing is lost, nothing is asked, and the files are the same ones.
+  OK(b.read("hello.txt") == "hello"); auto moved = base / "elsewhere"; fs::create_directories(moved); std::ofstream(moved / "other.txt") << "someone else's"; b.d->call("drive.root", {{"path", moved.string()}}); b.at = moved / "Material Storage"; OK(fs::exists(b.root() / "mine only.txt") && fs::exists(moved / "other.txt") && !fs::exists(b.home / "Material Storage")); until("everything is at the new place", [&] { return b.has("hello.txt") && b.has("big.bin") && b.has("Holidays/Japan/day 1.txt") && b.disk->look("hello.txt")->inSync; }); until("still waiting there", [&] { auto u = b.d->now()["uploads"]; return u.size() == 1 && u[0]["state"] == "later" && u[0]["path"] == "mine only.txt"; }); std::this_thread::sleep_for(std::chrono::milliseconds(1500)); quietly(b); OK(b.d->call("bin", {}).empty() || b.has("hello.txt")); OK(b.read("big.bin") == big && b.read("hello.txt") == "hello"); size_t here = b.d->call("list", {})["items"].size(); b.start(); until("and after a restart", [&] { return b.has("big.bin") && b.has("mine only.txt"); }); OK(b.d->call("list", {})["items"].size() == here); quietly(b); bool said = false; try { b.d->call("drive.root", {{"path", (b.root() / "Holidays").string()}}); } catch (const Fault&) { said = true; } OK(said);
   b.d.reset(); std::error_code e; fs::remove_all(base, e); std::cout << "drive: good" << std::endl; std::_Exit(0);
 }

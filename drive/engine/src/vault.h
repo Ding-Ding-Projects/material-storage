@@ -78,6 +78,7 @@ class Vault {
   void version(const std::string& id, const Ready& r, int64_t mtime);
   Bytes readObject(const std::string& name, uint64_t from, uint64_t length, const Stop* stop);
   Bytes readChunk(const std::string& id, const Stop* stop); bool covered(const std::string& list) const; size_t holes() const; void heal(); Bytes whole(const std::string& name, const std::vector<PlacePtr>& from, const Stop* stop);
+  void lookFor(const std::string& name, const Stop* stop); std::mutex askM_; std::set<std::string> asked_;
   bool has(const std::string& place, const std::string& name) const { auto i = at_.find(place); return i != at_.end() && i->second.count(name); }
 
   mutable std::recursive_mutex m_; std::mutex talk_;  // m_: what is known; talk_: one talk with the places at a time
