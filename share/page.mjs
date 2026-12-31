@@ -127,6 +127,8 @@ async function pack(o, { auto = false, only, harm = globalThis.__harm } = {}) {
   try {
     await w.call('open', { link: linkPart }); const r = await w.call('save', { files: list, folders: one ? [] : S.share.folders, mode: one ? 'one' : 'zip', name: handle ? name : `${Date.now()}-${Math.floor(Math.random() * 1e6)}`, handle, memory, harm });
     let file = r.blob; if (r.kept) { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('bags'); file = await (await d.getFileHandle(r.kept)).getFile(); }
+    // Some browsers lose a saved file that lies in their own folder, so what is small enough is handed over from memory.
+    if (r.kept && file.size <= 200e6) file = new Blob([await file.arrayBuffer()], { type: file.type || 'application/octet-stream' });
     const out = { name, size: file?.size ?? r.size ?? total, damaged: r.damaged, mended: s.mended, saved: r.saved, url: file && URL.createObjectURL(file), file }; if (only === undefined) o.bag = out; else (o.single ??= new Map()).set(only, out); if (r.damaged?.length) o.damaged = r.damaged;
     if (!auto && out.url) press(out); S.save = null; if (only === undefined || !o.ready) ready(o); else tell(t('Saved', '儲存咗'));
   } catch (e) { S.save = null; if (e.code !== 'stopped') { o.trouble = { code: e.code || (e.status ? 'net' : 'other'), file: e.file, only }; if (e.file !== undefined) o.damaged = [...new Set([...(o.damaged ?? []), e.file])]; } if (!o.ready) ready(o); S.party = false; }

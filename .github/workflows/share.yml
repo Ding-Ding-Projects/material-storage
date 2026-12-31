@@ -26,10 +26,10 @@ jobs:
         run: node share/test/load.mjs 300
   visitor:
     name: "Like a visitor, ${{ matrix.browser }}, ${{ matrix.os }}"
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest], browser: [chromium, webkit, firefox] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest], browser: [chromium, webkit, firefox], include: [{ os: macos-latest, browser: webkit }] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    env: { BIG: "${{ inputs.big || '0.3' }}" }
+    env: { BIG: "${{ inputs.big || '0.3' }}", PRINT: "${{ matrix.os == 'macos-latest' && 'phone-' || 'FAILED' }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
