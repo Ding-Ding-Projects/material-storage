@@ -6,11 +6,11 @@ const KINDS = [['sumsLinux', /^SHA256SUMS-linux/i], ['sumsPhone', /^SHA256SUMS-p
 export function pick(list) {
   const by = new Map();
   for (const r of Array.isArray(list) ? list : []) {
-    const m = /(\d+\.\d+\.\d+)/.exec(r?.tag_name || ''); if (!m || r.draft || r.prerelease) continue;
+    const m = /(\d+\.\d+\.\d+)/.exec(r?.tag_name || ''); if (!m || r.draft || r.prerelease || /^drive-v/.test(r.tag_name)) continue; // The drive counts its versions by itself.
     const e = by.get(m[1]) || { v: m[1], date: r.published_at, files: {}, note: '' };
     if (r.published_at > e.date) e.date = r.published_at;
     if (!e.note && typeof r.name === 'string') e.note = r.name.slice(0, 120);
-    for (const a of r.assets || []) { const k = KINDS.find(([, re]) => re.test(a.name)); if (k && !e.files[k[0]] && String(a.browser_download_url).startsWith(HOME)) e.files[k[0]] = { name: a.name, size: a.size, url: a.browser_download_url, v: m[1], date: r.published_at }; }
+    for (const a of r.assets || []) { if (/Storage-Drive/i.test(a.name)) continue; const k = KINDS.find(([, re]) => re.test(a.name)); if (k && !e.files[k[0]] && String(a.browser_download_url).startsWith(HOME)) e.files[k[0]] = { name: a.name, size: a.size, url: a.browser_download_url, v: m[1], date: r.published_at }; }
     by.set(m[1], e);
   }
   const num = (v) => v.split('.').reduce((n, x) => n * 1e4 + +x, 0);

@@ -51,8 +51,17 @@ jobs:
           $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
           $tag = "desktop-v$version-${{ github.run_number }}-$($sha.Substring(0, 12))"
           $files = @(Get-ChildItem desktop/release/squirrel-windows -File) + @(Get-ChildItem desktop/release -Filter '*portable.exe' -File) + @(Get-ChildItem desktop/release -Filter '*Online-Installer.exe' -File) + @(Get-Item desktop/release/SHA256SUMS.txt)
+          # The newest Material Storage Drive comes along. Its name does not end in Setup.exe, so nothing takes it for the app.
+          $driveTag = gh release list -L 200 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName' | Where-Object { $_ -match '^drive-v(\d+\.\d+\.\d+)-' } | Sort-Object { [version][regex]::Match($_, 'v(\d+\.\d+\.\d+)').Groups[1].Value } | Select-Object -Last 1
+          if (-not $driveTag) { throw 'There is no release of the drive.' }
+          $driveVersion = [regex]::Match($driveTag, 'v(\d+\.\d+\.\d+)').Groups[1].Value; $driveSetup = "Material-Storage-Drive-$driveVersion-Setup.exe"
+          foreach ($turn in 1..3) { gh release download $driveTag --pattern $driveSetup --pattern SHA256SUMS.txt --dir drive-came --clobber; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 10 }
+          if (-not (Test-Path "drive-came/$driveSetup")) { throw 'The drive could not be fetched.' }
+          $driveSum = (Get-FileHash "drive-came/$driveSetup" -Algorithm SHA256).Hash.ToLower()
+          if (-not (Select-String -Path drive-came/SHA256SUMS.txt -Pattern "^$driveSum\s+\*?$([regex]::Escape($driveSetup))$")) { throw 'The drive is not the one that was published.' }
+          $driveFile = Rename-Item "drive-came/$driveSetup" "Material-Storage-Drive-$driveVersion-Installer.exe" -PassThru; $files += $driveFile
           $took = [DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($env:STARTED)
-          $sums = Get-Content desktop/release/SHA256SUMS.txt -Raw
+          $sums = (Get-Content desktop/release/SHA256SUMS.txt -Raw).TrimEnd() + "`n$driveSum  $($driveFile.Name)"
           $dish = (Get-Content desktop/app-ui/build.json -Raw -Encoding utf8 | ConvertFrom-Json).name
           $name = if ($dish) { "- **Code name:** [$($dish.en) · $($dish.zh)]($($dish.photo))" } else { '- No code name: the dish catalogue could not be used for this build.' }
           function Size($pattern) { $f = $files | Where-Object Name -like $pattern | Select-Object -First 1; if (-not $f) { throw "Missing $pattern" }; if ($f.Length -gt 1MB) { "$([Math]::Round($f.Length / 1e6)) MB" } else { "$([Math]::Round($f.Length / 1e3)) KB" } }
@@ -63,7 +72,7 @@ jobs:
           - **Online installer** ($(Size '*Online-Installer.exe')): run ``Material-Storage-$version-Online-Installer.exe``. One click: it fetches the newest version, checks it and installs it.
           - **Offline installer** ($(Size '*Setup.exe')): run ``Material-Storage-$version-Setup.exe``. It works without the internet. Later versions install themselves from ``RELEASES`` and the ``.nupkg``.
           - **Portable** ($(Size '*portable.exe')): run ``Material-Storage-$version-portable.exe`` from anywhere. It installs nothing.
-          - **Looking for Material Storage Drive?** The small program that puts your files in File Explorer has [releases of its own](https://github.com/$env:GITHUB_REPOSITORY/releases?q=drive-v&expanded=true).
+          - **Material Storage Drive $driveVersion** ($(Size 'Material-Storage-Drive-*')): run ``$($driveFile.Name)``. The small program that puts your files in File Explorer. It works without the app. Its portable and online versions are in [its own releases](https://github.com/$env:GITHUB_REPOSITORY/releases?q=drive-v&expanded=true).
           - The installers and the portable app are **unsigned**, so Windows may show an unknown publisher or SmartScreen warning.
           - The Linux downloads are in the release named ``desktop-linux-v...`` of the same build.
 
@@ -80,7 +89,7 @@ jobs:
           foreach ($turn in 1..3) { gh release create $tag @where --title "Desktop $version (build ${{ github.run_number }})" --notes $notes @($files.FullName); $made = $LASTEXITCODE -eq 0; if ($made) { break }; gh release delete $tag --yes --cleanup-tag; Start-Sleep 20 }
           if (-not $made) { throw 'The release was not made.' }
           $there = @(gh release view $tag --json assets --jq '.assets[].name'); $there
-          foreach ($pattern in '*-Setup.exe', '*-Online-Installer.exe', 'RELEASES', '*-full.nupkg', '*-portable.exe', 'SHA256SUMS.txt') { if (-not ($there -like $pattern)) { throw "The release has no $pattern." } }
+          foreach ($pattern in '*-Setup.exe', '*-Online-Installer.exe', 'RELEASES', '*-full.nupkg', '*-portable.exe', 'Material-Storage-Drive-*-Installer.exe', 'SHA256SUMS.txt') { if (-not ($there -like $pattern)) { throw "The release has no $pattern." } }
 
   linux:
     runs-on: ubuntu-24.04
