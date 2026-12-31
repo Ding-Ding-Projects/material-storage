@@ -7,7 +7,7 @@ on:
     - cron: '20 7 * * 1'
   push:
     branches: [main]
-    paths: ['desktop/src/local/minecraft/**', 'desktop/src/local/published.mjs', 'desktop/src/local/sites.mjs', 'desktop/src/local/amazon.mjs', 'desktop/src/machines/**', 'desktop/src/editors.mjs', 'desktop/src/records/problem-log.mjs', 'scripts/amazon-check.mjs', 'scripts/minecraft-check.mjs', 'scripts/computer-check.mjs', '.github/workflows/outside-check.yml']
+    paths: ['desktop/src/local/minecraft/**', 'desktop/src/local/published.mjs', 'desktop/src/local/ollama*.mjs', 'desktop/src/local/sites.mjs', 'desktop/src/local/amazon.mjs', 'desktop/src/machines/**', 'desktop/src/editors.mjs', 'desktop/src/records/problem-log.mjs', 'scripts/amazon-check.mjs', 'scripts/minecraft-check.mjs', 'scripts/computer-check.mjs', '.github/workflows/outside-check.yml']
 
 permissions:
   contents: read
@@ -48,6 +48,8 @@ jobs:
           - { os: windows-2022, what: machine }
           - { os: ubuntu-24.04, what: boxes }
           - { os: windows-2022, what: problems }
+          - { os: windows-2022, what: ollama }
+          - { os: ubuntu-24.04, what: ollama }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

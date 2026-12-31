@@ -161,3 +161,12 @@ test('a large file that already lies at GitHub is shared from there, without a s
   // An order collects them first, and a place that turned private is not used at all.
   await box.stop(); [...gh.s.repos.values()][0].private = true; await a.call('shareLive', { ids, run: 'ssh', where: 'me@there' }); assert.equal(sent.far, undefined); await box.stop(); await a.close();
 });
+
+test('chats are kept locked on this device, listed newest first, renamed and taken away', async () => {
+  const s = await app(), call = (n, o) => s.call(n, o); await assert.rejects(call('chats'), /Sign in/); await call('create', local());
+  const a = await call('chat.keep', { title: 'Secret garden', model: 'x:1b', turns: [{ role: 'user', content: 'Pea shoots' }] }), b = await call('chat.keep', { title: 'Second', model: 'x:1b', turns: [] });
+  assert.deepEqual((await call('chats')).map((x) => x.title), ['Second', 'Secret garden']); await call('chat.keep', { id: a.id, title: 'Renamed' });
+  assert.deepEqual((await call('chats')).map((x) => [x.title, x.model]), [['Renamed', 'x:1b'], ['Second', 'x:1b']]); assert.equal((await call('chat.open', { id: a.id })).turns[0].content, 'Pea shoots');
+  await s.close(); for (const f of readdirSync(s.dir, { recursive: true, withFileTypes: true })) if (f.isFile()) { const t = readFileSync(join(f.parentPath ?? f.path, f.name), 'latin1'); for (const w of ['Secret garden', 'Renamed', 'Pea shoots']) assert.ok(!t.includes(w), f.name); }
+  const n = await app(s.dir); assert.equal((await n.call('chats')).length, 2); await n.call('chat.remove', { ids: [a.id, 'list'] }); assert.deepEqual((await n.call('chats')).map((x) => x.id), [b.id]); assert.equal(await n.call('chat.open', { id: a.id }), null);
+});

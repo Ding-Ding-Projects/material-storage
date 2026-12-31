@@ -1,7 +1,8 @@
 // The whole app behind its screens: one account, its vault, its storage places and the work going on.
 // Every app runs this same file away from its window (a helper process on a computer, a worker in a
 // browser) and talks to it with plain messages, so nothing here freezes a screen.
-import { b64, unb64 } from './bytes.js';
+import { b64, unb64, utf8 } from './bytes.js';
+import { hash, lock, random, unlock } from './sodium.js';
 import { newId, WrongPassword } from './keys.js';
 import { openWithRecovery, publicCopy, readData } from './record.js';
 import { openVault } from './vault.js';
@@ -209,6 +210,12 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   function dockerSignIn(user, token) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); return p; }
   const cleanSettings = (s) => { if (!s || typeof s !== 'object' || JSON.stringify(s).length > 200_000) throw new Error('Those settings are too large to keep.'); return s; };
 
+  // ---- Chats with a model on this computer: locked with a key of the vault, and kept on this device only ----
+  const chatKey = () => { need(); if (!me.vk) throw new AccountError('signed-out', 'Sign in first.'); return hash(32, me.vk, utf8('ms1 chats')); }, chatAt = (id) => `chat ${me.vault} ${id}`;
+  async function putChat(id, value) { const nonce = random(24), k = chatKey(); await kv.set(chatAt(id), b64(concat(nonce, lock(k, nonce, utf8(`ms1 chat ${id}`), utf8(JSON.stringify(value)))))); }
+  async function getChat(id) { const k = chatKey(), t = await kv.get(chatAt(id)); if (!t) return undefined; const b = unb64(t), v = unlock(k, b.subarray(0, 24), utf8(`ms1 chat ${id}`), b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; }
+  let chatting = Promise.resolve(); const oneByOne = (f) => { const r = chatting.then(f); chatting = r.catch(() => {}); return r; }, chatList = async () => (await getChat('list')) ?? [];
+
   const ops = {
     state,
     formats: () => FORMATS,
@@ -327,6 +334,15 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     makeRoom: async ({ keep = 0 } = {}) => { need(); return { freed: await vault.makeRoom(keep) }; },
     /** Keeps files on this device, so they open without a connection. */
     keepHere: ({ ids }) => { need(); const list = [...tree(ids)].filter((e) => e.kind === 'file'), names = new Set(list.flatMap((e) => (vault.tree.version(e.id)?.c ?? []).map((c) => vault.tree.where(c)[0]?.[0]).filter(Boolean))); const w = work.start('keep', list.length === 1 ? list[0].path.at(-1) : 'Files for this device', async (h) => { let n = 0; for (const p of names) { await h.step({ done: n++, total: names.size, unit: 'parts' }); await vault.hold(p); } tellState(); changed(); }, { unit: 'parts', total: names.size }); w.ended.catch(() => {}); return { work: w.id }; },
+
+    // ---- Chats ----
+    chats: () => chatList(),
+    'chat.open': async ({ id }) => (id === 'list' ? null : (await getChat(String(id))) ?? null),
+    'chat.keep': ({ id, title, model, turns }) => oneByOne(async () => {
+      const at = now(), l = await chatList(), was = l.find((x) => x.id === id), c = { id: was?.id ?? newId(), title: String(title || was?.title || 'Chat').slice(0, 120), model: String(model ?? was?.model ?? '').slice(0, 200), at };
+      if (turns) { if (JSON.stringify(turns).length > 20_000_000) throw new Error('That chat is too long to keep.'); await putChat(c.id, { ...c, turns }); } await putChat('list', [c, ...l.filter((x) => x.id !== c.id)].slice(0, 2000)); return { id: c.id };
+    }),
+    'chat.remove': ({ ids }) => oneByOne(async () => { chatKey(); for (const id of ids) if (id !== 'list') await kv.delete(chatAt(id)); await putChat('list', (await chatList()).filter((x) => !ids.includes(x.id))); return {}; }),
 
     // ---- Through a VPN ----
     /** What is in these files, before anything is kept. Keys and passwords are never sent to the page. */

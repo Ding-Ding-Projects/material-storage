@@ -1,6 +1,7 @@
 // One place that turns an action of the app's own tools into work.
 import { runExtensions } from './extensions.mjs';
 import { runApi } from './api-send.mjs';
+import { runOllama } from './ollama.mjs';
 import { runConvert } from './convert.mjs';
 import { runSites } from './sites.mjs';
 import { amazon } from './amazon.mjs';
@@ -16,6 +17,7 @@ export async function runAction(op) {
   if (op?.op === 'resets-now') return { ok: true, output: JSON.stringify(await resets().now({ read: op.read === true, again: op.again === true })) };
   if (kind === 'api') return runApi(op);
   if (kind === 'ext') return runExtensions(op);
+  if (kind === 'ollama') return runOllama(op);
   if (kind === 'conv') return runConvert(op);
   if (kind === 'site') return runSites(op, {});
   if (kind === 'aws') return amazon({}).run(op);

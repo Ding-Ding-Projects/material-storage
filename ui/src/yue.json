@@ -2540,5 +2540,7 @@
   "The VPN stopped answering. Waiting transfers go on once it is back.": "VPN 冇反應。等緊嘅傳送會喺佢返嚟之後繼續。",
   "This computer gave no port for the VPN.": "呢部電腦冇俾埠 VPN 用。",
   "The network inside the app couldn't be made.": "程式入面嘅網絡整唔到。",
-  "The file allows no address behind the VPN.": "檔案冇准許 VPN 後面任何地址。"
+  "The file allows no address behind the VPN.": "檔案冇准許 VPN 後面任何地址。",
+  "That chat is too long to keep.": "呢個對話太長，留唔到。",
+  "Ollama did not start. {}": "Ollama 開唔到。{}"
 }
