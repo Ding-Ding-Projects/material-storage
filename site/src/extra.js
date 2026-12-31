@@ -19,7 +19,7 @@ export function setup({ t, D, List, store, el, $, $$, dialog, snack, say, still,
   async function keepOff() { store.set('kept'); for (const r of await navigator.serviceWorker.getRegistrations()) if (new URL(D.base, location.href).href === r.scope) await r.unregister(); await caches.delete(NAME); }
   if (can && store.get('kept') && store.get('kept') !== D.offline.v && navigator.onLine) fetchAll().catch(() => { /* the kept one stays */ });
   /* The voice */
-  const LANGS = D.lang === 'both' ? ['en', 'yue'] : D.lang === 'yue' ? ['yue', 'en'] : ['en'], NAMES = { en: 'voiceEn', yue: 'voiceYue' }; let pan, bar, off;
+  const LANGS = D.lang === 'both' ? ['en', 'yue'] : D.lang === 'yue' ? ['yue', 'en'] : ['en'], NAMES = { en: 'voiceEn', yue: 'voiceYue' }; let pan, bar, off, from;
   const hold = () => { const x = $('[data-v=hold]', bar), y = $('[data-v=hold]', el(L.bar(t, 1, 1, reader.held))); if (x.getAttribute('aria-label') !== y.getAttribute('aria-label')) { x.innerHTML = y.innerHTML; x.setAttribute('aria-label', y.getAttribute('aria-label')); } };
   const reader = new V.Reader({ pick: (l) => store.get('voice.' + l), rate: () => ({ rate: num('rate', 1), pitch: num('pitch', 1) }),
     onat: (e, i, n) => { $$('.is-read').forEach((x) => x.classList.remove('is-read')); e.classList.add('is-read'); e.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' }); if (bar) { $('em', bar).textContent = `${i + 1} / ${n}`; hold(); return; } const b = (bar = el(L.bar(t, i + 1, n, reader.held))); document.body.append(b); b.addEventListener('click', (k) => { const v = k.target.closest('[data-v]')?.dataset.v; if (v === 'end') reader.stop(); else if (v === 'hold') { reader.pause(); hold(); } else if (v) reader.go(Math.max(0, reader.i + (v === 'next' ? 1 : -1))); }); },
@@ -30,7 +30,8 @@ export function setup({ t, D, List, store, el, $, $$, dialog, snack, say, still,
     const own = D.lang === 'yue' ? 'yue' : 'en', out = []; for (const e of $$('main :is(h1,h2,h3,p,li,dt,dd,summary,blockquote,td,th)')) { if (e.closest('.s-win,[hidden],pre,dialog,.h-pop') || !e.checkVisibility() || e.querySelector('h1,h2,h3,p,li,dt,dd,div,ul,table')) continue; const c = e.cloneNode(true), two = [...c.querySelectorAll('.h-2')].map((x) => { x.remove(); return x.textContent; }).join(' '); c.querySelectorAll('svg,button,select,.h-sr').forEach((x) => x.remove()); const lang = /^(yue|zh)/i.test(e.closest('[lang]')?.lang || '') ? 'yue' : e.closest('main [lang]') ? 'en' : own, a = c.textContent.trim(); if (a || two) out.push([e, [[lang, a], ['yue', two]].filter(([, s]) => s)]); }
     return out;
   }
-  function read() { const l = script(), i = Math.max(0, l.findIndex(([e]) => e.getBoundingClientRect().top >= 70)); reader.start(l, i); }
+  const top = () => script().find(([e]) => e.getBoundingClientRect().top >= 70)?.[0];
+  function read() { const l = script(); reader.start(l, Math.max(0, l.findIndex(([e]) => e === from))); }
   const speaks = (l) => { const { v, lost } = V.voice(l, store.get('voice.' + l)); return !v ? t.voiceNo : fill(lost ? t.voiceLost : v.localService ? t.voiceIs : t.voiceNet, { v: v.name }); };
   const all = (l) => [{ v: '', t: t.voiceAuto, s: '' }, ...V.voices(l).map((v) => ({ v: v.voiceURI, t: v.name, s: `${v.lang}${v.localService ? '' : ', ' + t.voiceWeb}` }))], has = (l) => { const x = store.get('voice.' + l) || ''; return all(l).some((o) => o.v === x) ? x : ''; };
   function draw() {
@@ -38,6 +39,7 @@ export function setup({ t, D, List, store, el, $, $$, dialog, snack, say, still,
     pan.innerHTML = L.voice(t, o); if (!V.there) return; for (const l of LANGS) new List({ id: 'v-' + l, root: pan, label: t[NAMES[l]], find: t.voiceFind, value: has(l), all: all(l), onpick: (v) => { store.set('voice.' + l, v || null); $('#voice-' + l).textContent = speaks(l); } });
   }
   function openVoice() {
+    from = top();
     pan = dialog('m-now l-pan', t.voice); draw(); $('.h-ib', pan)?.focus(); off = V.onvoices(() => { if (pan && !List.now) draw(); }); pan.addEventListener('close', () => { off(); pan = null; });
     pan.addEventListener('input', (e) => { const k = { 'v-rate': 'rate', 'v-pitch': 'pitch' }[e.target.id]; if (!k) return; store.set(k, e.target.value === '1' ? null : e.target.value); e.target.style.setProperty('--at', `${((e.target.value - .5) / 1.5) * 100}%`); $('output', e.target.parentElement).textContent = e.target.value; });
     pan.addEventListener('click', (e) => { const a = e.target.closest('[data-act]')?.dataset.act; if (a === 'close-voice') pan.close(); else if (a === 'voice-on') { const on = store.get('voice') !== 'on'; store.set('voice', on ? 'on' : null); if (!on) reader.stop(); draw(); $('[data-act=voice-on]', pan).focus(); } else if (a === 'voice-reset') { for (const k of ['voice.en', 'voice.yue', 'rate', 'pitch']) store.set(k); draw(); $('[data-act=voice-reset]', pan).focus(); } else if (a === 'read') { pan.dataset.gone = '1'; pan.close(); read(); } });

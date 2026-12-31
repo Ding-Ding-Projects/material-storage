@@ -5,7 +5,7 @@ import { first, join } from './both.js';
 const root = new URL('../../', import.meta.url), read = (p) => readFileSync(new URL(p, root), 'utf8');
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export function road() {
-  const out = []; for (const l of read('ROADMAP.md').split('\n')) { const h = /^## (.+)/.exec(l), i = /^- \[([ x])\] (.+)/i.exec(l); if (h) out.push({ name: h[1].trim(), items: [] }); else if (i && out.length) out.at(-1).items.push({ done: i[1] !== ' ', t: i[2].trim() }); }
+  const out = []; for (const l of read('ROADMAP.md').split('\n')) { const h = /^## (.+)/.exec(l), i = /^- \[([ x])\] (.+)/i.exec(l); if (h) out.push({ name: h[1].trim(), items: [] }); else if (i && out.length) out.at(-1).items.push({ done: i[1] !== ' ', t: i[2].replace(/ \(`[^`]*`\)/g, '').replace(/`/g, '').trim() }); }
   const g = out.filter((x) => x.items.length); if (!g.length) throw new Error('ROADMAP.md has no list the page can read.'); return g;
 }
 // The chip on each box to try follows the roadmap. A line that is reworded beyond these patterns counts as not built.
