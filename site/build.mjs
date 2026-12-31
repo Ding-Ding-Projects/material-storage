@@ -4,12 +4,13 @@ import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync, copyFileSync, existsSync } from 'node:fs';
 import * as P from './src/page.mjs';
 import { T, LANGS } from './src/strings.mjs';
+import { settle } from './src/both.js';
 import { list, pick, road, states } from './src/data.mjs';
 import { tokenCss, light, dark } from './src/tokens.mjs';
 import { esc } from './src/ui.js';
 import { appBoard } from './app-boards.mjs';
 import { boards, draw } from './boards.mjs';
-import { LIST, guide, plainText } from './guides.mjs';
+import { LIST, guide, named, plainText } from './guides.mjs';
 import { parts, html as alone, svg } from './src/export.js';
 import { zip, xhtml } from './zip.mjs';
 import { OPEN, openBody, openCss } from './open.mjs';
@@ -21,7 +22,7 @@ const releases = process.argv[2] ? pick(JSON.parse(readFileSync(process.argv[2],
 const fonts = (up) => `@font-face{font-family:'Google Sans Flex';src:url(${up}fonts/google-sans-flex.woff2) format('woff2');font-weight:400 700;font-stretch:100% 125%;font-display:swap}\n@font-face{font-family:'Google Sans Code';src:url(${up}fonts/google-sans-code.woff2) format('woff2');font-weight:300 800;font-display:swap}\n`;
 out('assets/site.css', fonts('../') + tokenCss + read('src/site.css') + read('src/meter.css') + read('src/page.css') + openCss);
 out('assets/plain.css', read('src/plain.css'));
-for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js', 'open.js']) out('assets/' + f, read('src/' + f));
+for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js', 'open.js', 'both.js']) out('assets/' + f, read('src/' + f));
 mkdirSync(new URL('fonts/', dist));
 for (const f of ['google-sans-flex.woff2', 'google-sans-code.woff2', 'LICENSE-google-sans-flex.txt', 'LICENSE-google-sans-code.txt']) copyFileSync(new URL('fonts/' + f, here), new URL('fonts/' + f, dist));
 out('icon.svg', read('icons/icon.svg')); out('.nojekyll', '');
@@ -66,13 +67,13 @@ const site = 'https://ding-ding-projects.github.io/material-storage/', social = 
 writeFileSync(new URL('social-preview.png', dist), social); copyFileSync(new URL('icons/icon-180.png', here), new URL('icon-180.png', dist));
 const card = `<meta property="og:site_name" content="Material Storage"><meta property="og:image" content="${site}social-preview.png?v=${mark}"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><meta property="og:image:alt" content="A window of files, half of it turned into locked blocks"><meta name="twitter:card" content="summary_large_image">`;
 const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://github.com https://*.githubusercontent.com; font-src 'self'; connect-src 'self' https://api.github.com https://codex-reset.com; frame-src 'self'; base-uri 'none'; form-action 'none'";
-const R = road(), S = states(R), index = LIST.map((g) => ({ id: g.id, icon: g.icon, t: g.t, d: g.d, x: plainText(g).slice(0, 4000) }));
+const R = road(), S = states(R), index = (lang) => LIST.map((x) => named(x, lang)).map((g) => ({ id: g.id, icon: g.icon, t: g.t, d: g.d, x: plainText(g, lang).slice(0, 6000) }));
 const shell = ({ l, t, up, path, title, desc, body, data }) => `<!doctype html>
 <html lang="${l.tag}" class="h"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <title>${esc(title)}</title><meta name="description" content="${esc(desc)}">
 <meta name="theme-color" content="${light.bg}" media="(prefers-color-scheme: light)"><meta name="theme-color" content="${dark.bg}" media="(prefers-color-scheme: dark)">
-<link rel="canonical" href="${site}${path}">${path.startsWith('guides/') ? '' : LANGS.map((x) => `<link rel="alternate" hreflang="${x.tag}" href="${site}${x.path}">`).join('')}
+<link rel="canonical" href="${site}${path}">${LANGS.filter((x) => x.id !== 'both').map((x) => `<link rel="alternate" hreflang="${x.tag}" href="${site}${x.path}${path.slice(l.path.length)}">`).join('')}
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:type" content="website">${card}<link rel="apple-touch-icon" href="${up}icon-180.png"><meta property="og:url" content="${site}${path}">
 <link rel="icon" href="${up}icon.svg" type="image/svg+xml">
 <link rel="stylesheet" id="css-modern" href="${up}assets/site.css"><link rel="stylesheet" id="css-plain" href="${up}assets/plain.css" media="not all">
@@ -80,12 +81,15 @@ const shell = ({ l, t, up, path, title, desc, body, data }) => `<!doctype html>
 <body class="h-body">${body}<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script></body></html>
 `;
 for (const l of LANGS) {
-  const up = l.path ? '../' : './', t = T[l.id], L = list(l.id, page), o = { tag: l.tag, releases, road: R, state: S, designs: up + 'designs/', base: up, guides: LIST, show: 9, zip: bundle.length, ...L };
+  const up = l.path ? '../' : './', t = T[l.id], L = list(l.id, page), o = { lang: l.id, tag: l.tag, releases, road: R, state: S, designs: up + 'designs/', base: up, guides: LIST.map((g) => named(g, l.id)), show: 9, zip: bundle.length, ...L };
   o.versionBox = P.versionBox(t, o); o.groupBox = P.groupBox(t, o);
-  out(l.path + 'index.html', shell({ l, t, up, path: l.path, title: t.title, desc: t.description, body: P.body(t, o), data: { lang: l.id, base: up, home: '', t, zip: bundle.length, core: coreSize, releases, groups: L.groups, langs: LANGS, guides: index.map(({ x, ...g }) => g) } }));
+  out(l.path + 'index.html', settle(shell({ l, t, up, path: l.path, title: t.title, desc: t.description, body: P.body(t, o), data: { lang: l.id, base: up, home: '', t, zip: bundle.length, core: coreSize, releases, groups: L.groups, langs: LANGS, guides: index(l.id).map(({ x, ...g }) => g) } })));
 }
-const en = LANGS[0], t = T.en;
-for (const g of LIST) out(`guides/${g.id}.html`, shell({ l: en, t, up: '../', path: `guides/${g.id}.html`, title: `${g.t}, Material Storage`, desc: g.d, body: `<a class="h-skip" href="#top">${esc(t.skip)}</a>${P.bar(t, { home: '../' })}${guide(g, t)}${P.foot(t)}`, data: { lang: 'en', base: '../', home: '../', guide: g.id, t, zip: bundle.length, releases, groups: [], langs: LANGS, guides: index.map(({ x, ...y }) => y) } }));
+for (const l of LANGS) {
+  const t = T[l.id], up = l.path ? '../../' : '../', all = index(l.id);
+  for (const g of LIST) { const n = named(g, l.id === 'both' ? 'en' : l.id), path = `${l.path}guides/${g.id}.html`; out(path, settle(shell({ l, t, up, path, title: `${n.t}, Material Storage`, desc: n.d, body: `<a class="h-skip" href="#top">${esc(t.skip)}</a>${P.bar(t, { home: '../' })}${guide(g, t, l.id)}${P.foot(t)}`, data: { lang: l.id, base: up, home: '../', guide: g.id, t, zip: bundle.length, releases, groups: [], langs: LANGS, guides: all.map(({ x, ...y }) => y) } }))); }
+  out(`${l.path}guides/search.json`, JSON.stringify(all));
+}
 // Shared links lead here. Nothing on this page asks anyone but the place where the locked file is, and nothing about the visit is passed on.
 out('open/index.html', `<!doctype html>
 <html lang="en" class="h"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
@@ -93,6 +97,5 @@ out('open/index.html', `<!doctype html>
 <title>${esc(OPEN.en.title)}</title><link rel="icon" href="../icon.svg" type="image/svg+xml"><link rel="stylesheet" id="css-modern" href="../assets/site.css"><link rel="stylesheet" id="css-plain" href="../assets/plain.css" media="not all"><script src="../assets/early.js"></script><script type="module" src="../assets/open.js"></script></head>
 <body class="h-body">${openBody(OPEN.en)}<script type="application/json" id="data">${JSON.stringify({ t: OPEN }).replace(/</g, '\\u003c')}</script></body></html>
 `);
-out('guides/search.json', JSON.stringify(index));
 out('404.html', `<!doctype html><html lang="en" class="h"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not found</title><link rel="stylesheet" href="/material-storage/assets/site.css"></head><body class="h-body"><main class="h-wrap" style="padding-top:96px"><h1 class="h-h1" style="margin:0">This page is not here</h1><p class="h-lead">It may have moved. The start page has everything.</p><div class="h-acts"><a class="h-btn h-pri h-big" href="/material-storage/">Go to the start page</a></div></main></body></html>\n`);
 console.log(`Built: ${app.length} app designs, ${boards.length} page designs, ${LIST.length} guides, ${releases.length} versions, ${dishes.length} dishes, all designs in ${(bundle.length / 1e6).toFixed(1)} MB, locking code ${(coreSize / 1e6).toFixed(1)} MB`);

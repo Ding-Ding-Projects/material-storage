@@ -1,13 +1,13 @@
 [
-  {"id": "start", "icon": "rocket", "t": "Start in three steps", "d": "One form, one key to keep, and your files.", "next": ["places", "passwords"]},
-  {"id": "passwords", "icon": "key", "t": "Passwords and the recovery key", "d": "What opens your files, and what nobody can do for you.", "next": ["accounts", "public"]},
-  {"id": "places", "icon": "cloud", "t": "Choosing storage places", "d": "What each one is good for, and why two is the least.", "next": ["public", "drive"]},
-  {"id": "public", "icon": "globe", "t": "What strangers can see", "d": "The honest list, and what it means for you.", "next": ["format", "passwords"]},
-  {"id": "drive", "icon": "data", "t": "Using it as a drive", "d": "Windows and Linux, with their limits.", "next": ["export", "places"]},
-  {"id": "export", "icon": "box", "t": "Getting everything out", "d": "Many formats, and sharing one file.", "next": ["drive", "start"]},
-  {"id": "accounts", "icon": "user2", "t": "Where your account lives", "d": "The standard host, your own machine, or none.", "next": ["host", "passwords"]},
-  {"id": "host", "icon": "home", "t": "Your own host", "d": "The web version on a machine of yours.", "file": "docs/OWN-HOST.md", "next": ["accounts", "places"]},
-  {"id": "page", "icon": "palette", "t": "How this page works", "d": "Shortcuts, looks, the 🐤 tab and the Codex meter.", "next": ["start", "plan"]},
-  {"id": "plan", "icon": "list", "t": "The plan", "d": "Every decision with its reason.", "file": "docs/PLAN.md", "next": ["format", "places"]},
-  {"id": "format", "icon": "lock", "t": "The vault format", "d": "Exact enough to write your own reader.", "file": "docs/VAULT-FORMAT.md", "next": ["plan", "public"]}
+  {"id": "start", "icon": "rocket", "t": "Start in three steps", "d": "One form, one key to keep, and your files.", "next": ["places", "passwords"], "yue": {"t": "三步開始", "d": "一張表格、一條要收好嘅鎖匙，同你嘅檔案。"}},
+  {"id": "passwords", "icon": "key", "t": "Passwords and the recovery key", "d": "What opens your files, and what nobody can do for you.", "next": ["accounts", "public"], "yue": {"t": "密碼同救命鎖匙", "d": "乜嘢開到你嘅檔案，同埋冇人幫到你做嘅嘢。"}},
+  {"id": "places", "icon": "cloud", "t": "Choosing storage places", "d": "What each one is good for, and why two is the least.", "next": ["public", "drive"], "yue": {"t": "揀儲存地方", "d": "每個地方適合乜，同埋點解最少要兩個。"}},
+  {"id": "public", "icon": "globe", "t": "What strangers can see", "d": "The honest list, and what it means for you.", "next": ["format", "passwords"], "yue": {"t": "其他人見到啲乜", "d": "老實嘅清單，同埋對你有咩影響。"}},
+  {"id": "drive", "icon": "data", "t": "Using it as a drive", "d": "Windows and Linux, with their limits.", "next": ["export", "places"], "yue": {"t": "當硬碟用", "d": "Windows 同 Linux，同佢哋嘅上限。"}},
+  {"id": "export", "icon": "box", "t": "Getting everything out", "d": "Many formats, and sharing one file.", "next": ["drive", "start"], "yue": {"t": "全部攞走", "d": "好多種格式，同埋分享一個檔案。"}},
+  {"id": "accounts", "icon": "user2", "t": "Where your account lives", "d": "The standard host, your own machine, or none.", "next": ["host", "passwords"], "yue": {"t": "你個帳戶放喺邊", "d": "標準主機、你自己部機，或者完全冇帳戶。"}},
+  {"id": "host", "icon": "home", "t": "Your own host", "d": "The web version on a machine of yours.", "file": "docs/OWN-HOST.md", "next": ["accounts", "places"], "yue": {"t": "你自己嘅主機", "d": "網頁版喺你自己部機行。"}},
+  {"id": "page", "icon": "palette", "t": "How this page works", "d": "Shortcuts, looks, the 🐤 tab and the Codex meter.", "next": ["start", "plan"], "yue": {"t": "呢版點用", "d": "快捷鍵、外觀、🐤 分頁同 Codex 重置計。"}},
+  {"id": "plan", "icon": "list", "t": "The plan", "d": "Every decision with its reason.", "file": "docs/PLAN.md", "next": ["format", "places"], "yue": {"t": "計劃", "d": "每個決定同佢嘅原因。英文。"}},
+  {"id": "format", "icon": "lock", "t": "The vault format", "d": "Exact enough to write your own reader.", "file": "docs/VAULT-FORMAT.md", "next": ["plan", "public"], "yue": {"t": "倉庫格式", "d": "寫到夠清楚，你可以自己寫個程式讀。英文。"}}
 ]

@@ -1,7 +1,8 @@
 // The drive at the top and the parts you can try. The build draws them, and try.js brings them to life.
 import { esc, icon, listbox } from './ui.js';
 import { FILES, SIZES, blockName, drawn, noise } from './art.js';
-export const F = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
+import { fill as F } from './both.js';
+export { F };
 export const logo = () => `<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="8" width="42" height="34" rx="11" fill="var(--p)"></rect><path d="M3 21h42" stroke="var(--onp)" stroke-width="3" opacity=".35"></path><circle cx="24" cy="26" r="5.5" fill="var(--onp)"></circle><path d="M21.5 29h5l1.5 8h-8z" fill="var(--onp)"></path></svg>`;
 
 /* One window, seen by two: left of the line by its owner, right of it by everyone else. */

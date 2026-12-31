@@ -1,6 +1,8 @@
 // Shapes, rings and waves of the Codex reset meter, and its small card. The start page, the workshop and the design boards all draw with these.
 import { esc, icon, shape, badge } from './ui.js';
-import { span } from './reset.js';
+import { span as time } from './reset.js';
+import { join, say } from './both.js';
+export const span = (ms, lang) => (lang === 'both' ? join(time(ms, 'en'), time(ms, 'yue')) : time(ms, lang));
 export const SOURCE = 'https://codex-reset.com/';
 // Every kind of update has a colour, a shape, two pictures (one for each set of signs) and a name, so colour is never the only sign.
 export const KINDS = {
@@ -19,12 +21,12 @@ export const waveOf = (n) => `<span class="cm-bar" aria-hidden="true"><i style="
 export const turn = (cls = '') => shape('sunny', '', 'cm-turn ' + cls);
 export const shapeOf = (n) => shape(n, 'currentColor');
 export const kindBadge = (k) => { const x = KINDS[k]; return badge(x.s, `var(--cm-${x.c})`, `var(--cm-on${x.c})`, x.i).replace('h-shape', 'cm-shape'); };
-export const credit = (en) => `<span class="cm-credit">${en ? 'Data: ' : '資料：'}<a href="${SOURCE}" target="_blank" rel="noopener noreferrer">codex-reset.com</a></span>`;
+export const credit = (lang) => `<span class="cm-credit">${lang === 'yue' ? '資料：' : 'Data: '}<a href="${SOURCE}" target="_blank" rel="noopener noreferrer">codex-reset.com</a></span>`;
 /** The small meter. now, last and the two chances come from the reader; a missing one says so and never shows as 0. */
 export function small(o) {
-  const en = o.lang !== 'yue', chance = (n, a, b) => `<div class="cm-ch"><span>${en ? a : b}</span>${n == null ? `<em>${en ? 'not known' : '未知'}</em>` : `<strong>${n}%</strong>${o.plain ? ` <progress value="${n}" max="100"></progress>` : waveOf(n)}`}</div>`;
-  return `<div class="cm cm-small${o.away ? ' is-away' : ''}"><div class="cm-s1">${o.plain ? '' : `<span class="cm-face">${turn()}${icon('retry')}</span>`}<div><h2 class="cm-h">${en ? 'Codex reset meter' : 'Codex 重置計'}</h2><p class="cm-last">${o.last ? `${en ? 'Everyone’s limit was last reset' : '上次全部人重置'} <strong data-cm="ago">${esc(span(o.now - o.last, o.lang))}</strong>${en ? ' ago' : '前'}` : o.off ? (en ? 'Reading is switched off.' : '已經熄咗讀取。') : o.away ? (en ? 'codex-reset.com cannot be reached right now.' : '而家連唔到 codex-reset.com。') : en ? 'Shown when codex-reset.com answers.' : 'codex-reset.com 答咗就會顯示。'}</p></div></div>
+  const w = (a, b) => esc(say(o.lang)(a, b)), chance = (n, a, b) => `<div class="cm-ch"><span>${w(a, b)}</span>${n == null ? `<em>${w('not known', '未知')}</em>` : `<strong>${n}%</strong>${o.plain ? ` <progress value="${n}" max="100"></progress>` : waveOf(n)}`}</div>`;
+  return `<div class="cm cm-small${o.away ? ' is-away' : ''}"><div class="cm-s1">${o.plain ? '' : `<span class="cm-face">${turn()}${icon('retry')}</span>`}<div><h2 class="cm-h">${w('Codex reset meter', 'Codex 重置計')}</h2><p class="cm-last">${o.last ? `${o.lang === 'yue' ? '上次全部人重置' : 'Everyone’s limit was last reset'} <strong data-cm="ago">${esc(time(o.now - o.last, o.lang))}</strong>${o.lang === 'yue' ? '前' : ' ago'}${o.lang === 'both' ? w('', `上次全部人重置：${time(o.now - o.last, 'yue')}前`) : ''}` : o.off ? w('Reading is switched off.', '已經熄咗讀取。') : o.away ? w('codex-reset.com cannot be reached right now.', '而家連唔到 codex-reset.com。') : w('Shown when codex-reset.com answers.', 'codex-reset.com 答咗就會顯示。')}</p></div></div>
 <div class="cm-s2">${chance(o.p24, 'Another within 24 hours', '24 小時內再有')}${chance(o.p48, 'Within 48 hours', '48 小時內')}</div>
-<p class="cm-foot">${en ? 'An estimate by a community site, not OpenAI’s word.' : '社群網站嘅估計，唔係 OpenAI 講嘅。'} ${o.read ? `<span data-cm="read">${esc(o.read)}</span> ` : ''}${credit(en)}</p>
-<a class="cm-go" href="${o.href}">${o.plain ? '' : icon('clock')}<span>${en ? 'Open the meter' : '打開重置計'}</span></a></div>`;
+<p class="cm-foot">${w('An estimate by a community site, not OpenAI’s word.', '社群網站嘅估計，唔係 OpenAI 講嘅。')} ${o.read ? `<span data-cm="read">${esc(o.read)}</span> ` : ''}${credit(o.lang)}</p>
+<a class="cm-go" href="${o.href}">${o.plain ? '' : icon('clock')}<span>${w('Open the meter', '打開重置計')}</span></a></div>`;
 }

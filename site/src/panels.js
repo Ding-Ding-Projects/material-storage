@@ -1,6 +1,6 @@
 // The panels of the page: finding anything, what the page is doing, and the tour. Markup only.
 import { esc, icon, findbox } from './ui.js';
-const F = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
+import { fill as F } from './both.js';
 export const palette = (t, o = {}) => `${findbox(t, { id: 'pal-q', hint: t.palHint, q: o.q, rx: o.rx, list: 'pal-l' })}<p class="h-lb-s" role="status" id="pal-s">${esc(o.say || '')}</p><ul class="h-opts" id="pal-l" role="listbox" aria-label="${esc(t.palette)}">${rows(t, o.items || [], o.at)}</ul>`;
 export const rows = (t, items, at = 0) => items.map((x, i) => `<li class="h-opt${i === at ? ' at' : ''}" role="option" id="pal-${i}" aria-selected="false" data-i="${i}">${icon(x.icon)}<span>${esc(x.t)}<small>${esc(t.palKinds[x.k])}${x.d ? ', ' + esc(x.d) : ''}</small></span></li>`).join('') || `<li class="h-none">${esc(t.palNone)}</li>`;
 const took = (t, j, now) => F(t.took, { n: Math.max(.1, ((j.to || now) - j.from) / 1000).toFixed(1) });

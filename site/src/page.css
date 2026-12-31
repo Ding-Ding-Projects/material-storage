@@ -69,7 +69,7 @@
 /* A guide */
 .g-main{display:grid;grid-template-columns:280px minmax(0,1fr);gap:56px;padding-top:40px;padding-bottom:104px;align-items:start}.g-side{position:sticky;top:96px;display:grid;gap:2px}.g-side a{display:flex;align-items:center;gap:14px;min-height:48px;padding:0 18px;border-radius:24px;color:var(--on2);text-decoration:none;font-weight:520}.g-side a:hover{background:var(--c2)}.g-side a[aria-current]{background:var(--pc);color:var(--onpc)}.g-side .h-ic{width:22px;height:22px}
 .g-text{max-width:74ch;min-width:0}.g-text h1{font-size:clamp(34px,4.4vw,56px);line-height:1.06;font-weight:620;letter-spacing:-.022em;font-variation-settings:'wdth' 116,'ROND' 100;margin:0 0 20px;text-wrap:balance}.g-text h2{font-size:28px;line-height:1.2;font-weight:620;margin:44px 0 12px}.g-text h3{font-size:21px;font-weight:620;margin:32px 0 8px}.g-text p,.g-text li{text-wrap:pretty}.g-text li{margin:6px 0}.g-text a{color:var(--p);text-underline-offset:3px}.g-text code{font:450 .9em 'Google Sans Code',ui-monospace,monospace;background:var(--c2);border-radius:7px;padding:2px 6px;overflow-wrap:anywhere}.g-text pre{background:var(--inv);color:var(--oninv);border-radius:22px;padding:18px 22px;overflow:auto;line-height:1.5}.g-text pre code{background:none;padding:0;overflow-wrap:normal}.g-tab{overflow-x:auto;border-radius:20px;background:var(--c1);margin:20px 0}.g-text table{border-collapse:collapse;width:100%;font-size:16px}.g-text th,.g-text td{text-align:start;vertical-align:top;padding:12px 18px;border-bottom:1px solid var(--line);min-width:120px}.g-text th{font-weight:600}.g-text tbody tr:last-child>*{border-bottom:0}.g-text blockquote{margin:20px 0;background:var(--pc);color:var(--onpc);border-radius:24px;padding:6px 24px}
-.g-next{margin-top:56px}.g-next .m-gl{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:16px}
+.g-two{display:grid;grid-template-columns:minmax(0,1fr);gap:40px}.g-two>div{min-width:0}@media (min-width:1280px){.g-main:has(.g-two){grid-template-columns:240px minmax(0,1fr)}.g-text:has(.g-two){max-width:none}.g-two{grid-template-columns:repeat(2,minmax(0,1fr));gap:56px}}.g-side a:has(.h-2){padding-block:8px;line-height:1.3}.g-next{margin-top:56px}.g-next .m-gl{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:16px}
 
 @media (max-width:1100px){.m-places{grid-template-columns:repeat(2,minmax(0,1fr))}.m-places li:first-child{border-radius:40px 12px 12px 12px}.m-places li:nth-child(2){border-radius:12px 40px 12px 12px}.m-places li:nth-child(3){border-radius:12px 12px 12px 40px}.m-places li:last-child{border-radius:12px 12px 40px 12px}.m-road{grid-template-columns:repeat(2,minmax(0,1fr))}.m-gl{grid-template-columns:repeat(2,minmax(0,1fr))}.s-side{width:176px}.s-brand{width:auto}.g-main{grid-template-columns:minmax(0,1fr);gap:28px}.g-side{position:static;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}}
 @media (max-width:860px){
@@ -88,3 +88,15 @@
 @media (max-width:480px){.h-bar-in{gap:0}.h-brand span{display:none}}
 @media (prefers-reduced-motion:reduce){.m-ring{transition:none}}
 @media print{.s-seam,#seam-x{display:none}}
+
+/* Both languages at once: the second one is smaller and on a line of its own, or beside a short word. */
+.h-2{display:block;font-size:.78em;line-height:1.35;font-weight:500;opacity:.86;margin-top:.15em;letter-spacing:0}.h-2::before{content:none}
+h1 .h-2{font-size:.46em;line-height:1.2;margin-top:.3em;font-weight:600}h2 .h-2{font-size:.5em;margin-top:.25em}h3 .h-2{font-size:.66em}
+.h-btn .h-2,.h-seg .h-2,.h-chip .h-2,.h-nav .h-2,.m-chip .h-2,.s-win .h-2,.h-link .h-2{display:inline;font-size:.82em;margin:0 0 0 .4em}
+.h-nav .h-2{display:none}
+.m-chip:has(.h-2){height:auto;min-height:28px;padding-block:4px;flex-wrap:wrap;gap:0 6px;line-height:20px}.m-chip .h-2{margin:0 0 0 2px}
+.h-seg button:has(.h-2){flex-direction:column;gap:0;line-height:1.25;padding-block:6px;white-space:normal}.h-seg button .h-2{margin:0;font-size:.8em}
+.h-ctl-l:has(.h-2){justify-content:flex-start;gap:8px}.h-ctl-l .h-2{margin:0}.h-ctl-l output{margin-inline-start:auto}
+.m-pace b:has(.h-2){top:16px;line-height:1.3;padding:8px 18px}
+.h-btn:has(.h-2){white-space:normal}
+@media (max-width:720px){.h-big:has(.h-2){line-height:1.2}.h-big .h-2{display:block;margin:2px 0 0;font-size:.74em}}

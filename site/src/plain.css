@@ -51,3 +51,9 @@
 .g-side{display:flex;flex-wrap:wrap;gap:4px 16px;padding:10px 0;border-bottom:1px solid var(--edge)}.g-side [aria-current]{font-weight:bold}.g-text{max-width:76ch}.g-text blockquote{margin:10px 0;border:1px solid var(--edge);padding:2px 12px}.g-text pre,.g-tab{overflow:auto;border:1px solid var(--edge);padding:8px}.g-text table{border-collapse:collapse}.g-text th,.g-text td{border:1px solid var(--edge);padding:6px 10px;text-align:start;vertical-align:top}
 .s-note b{display:none}.s-path b:before{content:" / "}.s-them .s-path{display:none}.m-acc small,.m-drv small{display:block}.m-drv{display:flex;gap:12px}.m-road ul{margin:2px 0}
 .o-card{border:1px solid var(--edge);padding:16px}.o-card[data-is=open]{background:var(--soft)}.o-lock{display:none}.o-look img,.o-look video{max-width:100%}
+
+/* Both languages at once: the second one is smaller and on a line of its own, or beside a short word. */
+.h-2{display:block;font-size:.78em;line-height:1.35;font-weight:500;opacity:.86;margin-top:.15em;letter-spacing:0}.h-2::before{content:none}
+h1 .h-2{font-size:.46em;line-height:1.2;margin-top:.3em;font-weight:600}h2 .h-2{font-size:.5em;margin-top:.25em}h3 .h-2{font-size:.66em}
+.h-btn .h-2,.h-seg .h-2,.h-chip .h-2,.h-nav .h-2,.m-chip .h-2,.s-win .h-2,.h-link .h-2{display:inline;font-size:.82em;margin:0 0 0 .4em}
+.h-nav .h-2{display:none}

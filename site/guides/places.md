@@ -9,7 +9,7 @@ A storage place keeps locked blocks. It cannot open them. You use your own accou
 | Radicle | A few small files you starred | You may ever want to delete them |
 | Your own machine | What must never be public | It is your only copy |
 
-> [radicle] Radicle is in the app but was not tried between two computers yet.
+> [radicle] Radicle was tried between two of its programs on one computer, not with its public servers yet.
 
 ## Why two
 

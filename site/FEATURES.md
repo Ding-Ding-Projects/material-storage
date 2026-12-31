@@ -4,7 +4,7 @@
 - Its own designs and those of the app, on the page itself, searchable, usable, and downloadable one by one (HTML or SVG) or all in one zip
 - Downloads that follow the newest release by themselves, the newest file for each kind of computer, a list of versions, checksums, and "coming" for what is not there yet
 - A plain look, light and dark colours, and the system's choice
-- English and Hong Kong Cantonese
+- English, Hong Kong Cantonese, or both at once, also in the guides
 - Every list is the page's own, with a search that also takes patterns
 - Find anything, with Ctrl + Shift + F, also in the text of the guides
 - 🐤: what the page is doing, what went wrong, and what to do when it looks stuck
@@ -16,8 +16,6 @@
 - Works with a keyboard, with less motion, at 320 pixels, and reads without scripts
 
 ## Not yet
-- Both languages at once
-- Guides in Cantonese
 - A choice of colours and letters beyond light and dark
 - Tabs inside the page like those of a browser
 - A lock for the page, and a school mode

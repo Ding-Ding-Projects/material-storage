@@ -18,4 +18,4 @@ As soon as there is a second place, the app keeps two copies of every file.
 
 Type the same email address and password. Files, places and settings come back. For that the account has to live at a host: [your own machine](docs/OWN-HOST.md) or, once it is switched on, the standard one.
 
-> [qr] Planned: a device that is already signed in shows a QR code, which saves the typing.
+At a host of your own, a device that is signed in can show a code for the camera of your phone. That saves the typing.

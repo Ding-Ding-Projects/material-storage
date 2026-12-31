@@ -8,14 +8,17 @@ import { setup } from './try.js';
 import { parts, html as alone, svg } from './export.js';
 import * as Jobs from './jobs.js';
 import * as N from './panels.js';
+import * as Both from './both.js';
+import { fill } from './both.js';
 const D = JSON.parse(document.getElementById('data').textContent), t = D.t, yue = D.lang === 'yue';
+if (D.lang === 'both') Both.watch(document.body);
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const root = document.documentElement, body = document.body, on = (e, f, o) => addEventListener(e, f, o);
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), touch = matchMedia('(pointer: coarse)'), sysDark = matchMedia('(prefers-color-scheme: dark)');
 const store = { get(k) { try { return localStorage.getItem('ms.' + k); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem('ms.' + k) : localStorage.setItem('ms.' + k, v); } catch { /* private window */ } } };
 const plain = () => root.classList.contains('plain'), dark = () => root.classList.contains('dark'), still = () => calm.matches || plain();
 const el = (html) => { const x = document.createElement('div'); x.innerHTML = html; return x.firstElementChild; };
-const fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const tag = yue ? 'zh-Hant-HK' : 'en-GB', start = !!$('#seam');
 
 /* List boxes */
@@ -188,7 +191,7 @@ function openSheet() {
   sh.addEventListener('click', (e) => { const b = e.target.closest('button,a'); if (!b) return; const a = b.dataset.act; if (b.dataset.theme) setTheme(b.dataset.theme, b); else if (a === 'close-sheet') closeSheet(true); else if (a === 'plain') { setPlain(!plain()); b.setAttribute('aria-checked', plain()); } else if (a === 'dim') { b.setAttribute('aria-checked', 'false'); $('#dim-say').textContent = t.dimNo; setTimeout(() => b.setAttribute('aria-checked', 'true'), still() ? 120 : 420); } else if (a === 'tour') { closeSheet(); tour(); } else if (a === 'palette') { closeSheet(true); openPalette(); } else if (b.matches('a')) closeSheet(); });
   $('.h-ib', sh).focus({ preventScroll: true });
 }
-const toLang = (v) => { const l = D.langs.find((x) => x.id === v); if (v !== D.lang) location.href = D.base + l.path + (D.guide || location.hash.startsWith('#design=') ? '' : location.hash); };
+const toLang = (v) => { const l = D.langs.find((x) => x.id === v); if (v !== D.lang) location.href = D.base + l.path + (D.guide ? `guides/${D.guide}.html` : location.hash.startsWith('#design=') ? '' : location.hash); };
 function closeSheet(back) { if (!sh) return; sh.remove(); sh = null; opt.setAttribute('aria-expanded', 'false'); if (back) opt.focus({ preventScroll: true }); }
 opt.addEventListener('click', () => (sh ? closeSheet(true) : openSheet()));
 on('pointerdown', (e) => { if (sh && !sh.contains(e.target) && !opt.contains(e.target)) closeSheet(); }); on('focusin', (e) => { if (sh && !sh.contains(e.target) && e.target !== opt) closeSheet(); });
@@ -202,7 +205,7 @@ function choices() {
   const go = (hash) => () => { if (D.guide) location.href = D.home + hash; else { location.hash = hash; $(hash)?.scrollIntoView({ behavior: still() ? 'auto' : 'smooth' }); } }, act = (icon, name, f) => ({ k: 'do', icon, t: name, f });
   return [...U.navLinks(t).map(([h, n, i]) => ({ k: 'part', icon: i, t: n, f: go(h) })), { k: 'part', icon: 'done', t: t.standH, f: go('#stand') }, { k: 'part', icon: 'retry', t: t.mTitle, f: go('#reset') },
     act('tune', t.options, () => openSheet()), act(dark() ? 'light' : 'dark', dark() ? t.toLight : t.toDark, () => setTheme(dark() ? 'light' : 'dark')), act('speed', t.plain, () => setPlain(!plain())), act('info', t.now, () => openNow()), ...(D.guide ? [] : [act('play', t.tour, () => tour())]), ...D.langs.filter((l) => l.id !== D.lang).map((l) => act('book', l.name, () => toLang(l.id))), act('link', t.share, () => send()), act('up', t.top, () => scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' })),
-    ...D.guides.map((g) => ({ k: 'guide', icon: g.icon, t: g.t, d: g.d, x: words?.[g.id], f: () => (location.href = `${D.base}guides/${g.id}.html`) })), ...cards.map((c) => ({ k: 'design', icon: 'palette', t: c.t, d: c.gn, f: () => openView(c.id) }))];
+    ...D.guides.map((g) => ({ k: 'guide', icon: g.icon, t: g.t, d: g.d, x: words?.[g.id], f: () => (location.href = `${D.guide ? '' : 'guides/'}${g.id}.html`) })), ...cards.map((c) => ({ k: 'design', icon: 'palette', t: c.t, d: c.gn, f: () => openView(c.id) }))];
 }
 function openPalette() {
   if (pal) return pal.close(); List.now?.close(); closeMenu(); $$('dialog[open].m-dlg').forEach((d) => d.close()); if (view?.open) view.close();
@@ -212,7 +215,7 @@ function openPalette() {
   q.addEventListener('input', () => { i = 0; draw(); }); $('.h-rx', pal).addEventListener('click', (e) => { rx = !rx; e.currentTarget.setAttribute('aria-pressed', rx); draw(); q.focus(); });
   pal.addEventListener('keydown', (e) => { const g = STEP[e.key]; if (g && hit.length) { e.preventDefault(); i = move(i, g, hit.length); mark(ul, q, i); } else if (e.key === 'Enter' && !e.target.closest('.h-rx')) { e.preventDefault(); take(hit[i]); } });
   ul.addEventListener('click', (e) => { const li = e.target.closest('.h-opt'); if (li) take(hit[+li.dataset.i]); }); pal.addEventListener('close', () => (pal = null)); draw(); q.focus();
-  if (!words) fetch(D.base + 'guides/search.json').then((r) => r.json()).then((l) => { words = Object.fromEntries(l.map((g) => [g.id, g.x])); if (pal) { all = choices(); draw(); } }).catch(() => {});
+  if (!words) fetch(D.guide ? 'search.json' : 'guides/search.json').then((r) => r.json()).then((l) => { words = Object.fromEntries(l.map((g) => [g.id, g.x])); if (pal) { all = choices(); draw(); } }).catch(() => {});
 }
 $('#palette').addEventListener('click', () => openPalette());
 on('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openPalette(); } });

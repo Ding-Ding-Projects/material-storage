@@ -4,6 +4,7 @@ import { areas, chip, logo, mark, seam } from './live.js';
 import { small } from './meter.js';
 import { fill, ROAD_YUE } from './strings.mjs';
 import { newest } from './releases.js';
+import { first, join } from './both.js';
 export const REPO = 'https://github.com/Ding-Ding-Projects/material-storage';
 export const FILES = [['setup', 'win', 'cookie', 'pc'], ['online', 'win', 'burst', 'pc'], ['portable', 'win', 'flower', 'pc'], ['deb', 'linux', 'clover', 'gr'], ['appimage', 'linux', 'sunny', 'gr'], ['tar', 'linux', 'puffy', 'gr'], ['apk', 'phone', 'gem', 'pk'], ['ios', 'phone', 'circle', 'pk'], ['web', 'web', 'cookie', 'sun']];
 export const day = (iso, tag) => new Intl.DateTimeFormat(tag === 'yue-Hant-HK' ? 'zh-Hant-HK' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
@@ -13,7 +14,7 @@ export function bar(t, o) {
 }
 export function hero(t, o) {
   const v = o.releases.length > 0, s = v && (newest(o.releases).files.setup || Object.values(newest(o.releases).files)[0]);
-  return `<section class="m-hero" id="top"><div class="h-wrap"><h1 class="h-h1">${t.h1.split(/(?<=[.，]) ?/).map((x) => `<span>${esc(x)}</span>`).join(t.h1.includes('，') ? '' : ' ')}</h1><p class="h-lead">${esc(t.lead)}</p>
+  return `<section class="m-hero" id="top"><div class="h-wrap"><h1 class="h-h1">${[first(t.h1), t.h1.slice(first(t.h1).length)].filter(Boolean).map((l) => l[0] === '\uE000' ? esc(l) : l.split(/(?<=[.，]) ?/).map((x) => `<span>${esc(x)}</span>`).join(l.includes('，') ? '' : ' ')).join('')}</h1><p class="h-lead">${esc(t.lead)}</p>
 <div class="h-acts"><a class="h-btn h-pri h-big" id="primary" href="${esc(v ? s.url : '#get')}"${v ? ' data-file="setup"' : ''}>${icon('down')}<span>${esc(v ? t.dlWin : t.dlSoon)}</span></a><a class="h-btn h-ton h-big" href="#try">${esc(t.tryIt)}</a></div>
 <p class="h-meta" id="meta">${v ? esc(fill(t.meta, { v: s.v, size: mb(s.size), date: day(s.date, o.tag) })) : `${esc(t.soon)} <a class="h-link" href="${REPO}">${esc(t.soonLink)}</a>`}</p>
 ${seam(t, o.x)}</div></section>`;
@@ -30,8 +31,8 @@ export function what(t, o) {
 }
 export function get(t, o) {
   const v = o.releases.length ? newest(o.releases) : null, web = o.state.web !== 'planned';
-  const row = ([id, os, sh, c]) => { const x = v?.files[id]; if (id === 'web' && web) return `<li class="h-file" data-os="${os}">${badge(sh, `var(--${c})`, `var(--on${c})`, t.files[id].icon)}<div><b>${esc(t.files[id].t)}</b><span class="d">${esc(t.files[id].d)}</span></div><span class="h-size"></span><a class="h-btn h-ink" href="${o.base || ''}guides/host.html">${esc(t.how)}</a></li>`; return `<li class="h-file" data-row="${id}" data-os="${os}">${badge(sh, `var(--${c})`, `var(--on${c})`, t.files[id].icon)}<div><b>${esc(t.files[id].t)}</b><span class="d">${esc(t.files[id].d)}</span></div><span class="h-size" data-size>${x ? `${x.v}, ${mb(x.size)}` : esc(t.coming)}</span><a class="h-btn h-ink" data-file="${id}" href="${esc(x ? x.url : REPO + '/releases')}"${x ? '' : ' hidden'} aria-label="${esc(t.download + ': ' + t.files[id].t)}">${icon('down')}${esc(t.download)}</a></li>`; };
-  const all = o.road.flatMap((g) => g.items), done = all.filter((x) => x.done).length, w = (s) => (o.tag === 'en' ? s : ROAD_YUE[s] || s);
+  const row = ([id, os, sh, c]) => { const x = v?.files[id]; if (id === 'web' && web) return `<li class="h-file" data-os="${os}">${badge(sh, `var(--${c})`, `var(--on${c})`, t.files[id].icon)}<div><b>${esc(t.files[id].t)}</b><span class="d">${esc(t.files[id].d)}</span></div><span class="h-size"></span><a class="h-btn h-ink" href="guides/host.html">${esc(t.how)}</a></li>`; return `<li class="h-file" data-row="${id}" data-os="${os}">${badge(sh, `var(--${c})`, `var(--on${c})`, t.files[id].icon)}<div><b>${esc(t.files[id].t)}</b><span class="d">${esc(t.files[id].d)}</span></div><span class="h-size" data-size>${x ? `${x.v}, ${mb(x.size)}` : esc(t.coming)}</span><a class="h-btn h-ink" data-file="${id}" href="${esc(x ? x.url : REPO + '/releases')}"${x ? '' : ' hidden'} aria-label="${esc(t.download + ': ' + t.files[id].t)}">${icon('down')}${esc(t.download)}</a></li>`; };
+  const all = o.road.flatMap((g) => g.items), done = all.filter((x) => x.done).length, w = (s) => (o.lang === 'both' ? join(s, ROAD_YUE[s]) : o.tag === 'en' ? s : ROAD_YUE[s] || s);
   return `<section class="h-get" id="get"><div class="h-wrap"><div class="h-get-in"><div class="h-get-side"><div><h2 class="h-h2">${esc(t.getH)}</h2><p class="h-sub" id="get-p">${esc(v ? t.getPnow : t.getP)}</p></div><div id="version-box"${v ? '' : ' hidden'}>${o.versionBox}</div><p class="h-small" id="offline" hidden>${esc(t.offline)}</p><p class="h-links h-small">${['sumsWin', 'sumsLinux', 'sumsPhone'].map((k) => `<a class="h-link" data-sums="${k}" href="${esc(v?.files[k]?.url || REPO + '/releases')}"${v?.files[k] ? '' : ' hidden'}>${esc(t[k])}</a>`).join('')}<a class="h-link" href="${REPO}/releases">${esc(t.releases)}</a></p><div class="h-phone" id="phone"${o.phone ? '' : ' hidden'}><span>${esc(t.phone)}</span><button type="button" class="h-btn h-gho" data-act="share">${icon('link')}${esc(t.share)}</button></div><div class="m-tell">${icon('bell')}<div><b>${esc(t.tellH)}</b><p>${esc(t.tellP)}</p><a class="h-btn h-ink" href="${REPO}">${esc(t.tellGo)}</a></div></div></div><ul class="h-files" id="files">${FILES.map(row).join('')}</ul></div>
 <div class="m-stand" id="stand"><div class="m-stand-h"><div><h3 class="h-h3">${esc(t.standH)}</h3><p>${esc(t.standP)}</p></div><div class="m-meter"><b>${esc(fill(t.standN, { a: done, b: all.length }))}</b><div class="m-bar" role="progressbar" aria-label="${esc(t.standH)}" aria-valuemin="0" aria-valuemax="${all.length}" aria-valuenow="${done}"><i style="width:${(done / all.length) * 100}%"></i></div></div></div><div class="m-road">${o.road.map((g) => `<div><h4>${esc(w(g.name))}</h4><ul>${g.items.map((x) => `<li class="${x.done ? 'ok' : ''}">${icon(x.done ? 'check' : 'clock')}<span${o.tag !== 'en' && !ROAD_YUE[x.t] ? ' lang="en"' : ''}>${esc(w(x.t))}</span><span class="h-sr">${esc(x.done ? t.works : t.planned)}</span></li>`).join('')}</ul></div>`).join('')}</div></div></div></section>`;
 }
@@ -44,14 +45,14 @@ export function designs(t, o) {
 <ul class="h-gal" id="gal">${(o.cards || o.list).map(card).join('')}</ul><p class="h-none" id="dnone" hidden>${esc(t.desNone)}</p><div class="h-more"${o.noMore ? ' hidden' : ''}><button type="button" class="h-btn h-ton h-big" id="more">${esc(t.desMore)}</button></div></div></section>`;
 }
 export function guides(t, o) {
-  return `<section class="m-guides" id="guides"><div class="h-wrap"><h2 class="h-h2">${esc(t.guideH)}</h2><p class="h-sub">${esc(t.guideP)}</p><ul class="m-gl">${o.guides.map((g) => `<li><a href="${o.base || ''}guides/${g.id}.html" lang="en">${icon(g.icon)}<span><b>${esc(g.t)}</b><small>${esc(g.d)}</small></span></a></li>`).join('')}</ul></div></section>`;
+  return `<section class="m-guides" id="guides"><div class="h-wrap"><h2 class="h-h2">${esc(t.guideH)}</h2><p class="h-sub">${esc(t.guideP)}</p><ul class="m-gl">${o.guides.map((g) => `<li><a href="guides/${g.id}.html">${icon(g.icon)}<span><b>${esc(g.t)}</b><small>${esc(g.d)}</small></span></a></li>`).join('')}</ul></div></section>`;
 }
 export function questions(t, o) {
   const now = o.releases.length > 0;
   return `<section class="h-ask" id="questions"><div class="h-wrap h-ask-in"><h2 class="h-h2">${esc(t.askH)}</h2><div class="h-qs">${t.asks.map((x, i) => `<details class="h-qd"${o.openQ === i ? ' open' : ''}><summary class="h-q"><span>${esc(x.q)}</span>${icon('chev')}</summary><p${x.now ? ` id="ask-now" data-now="${esc(x.now)}"` : ''}>${esc(now && x.now ? x.now : x.a)}</p></details>`).join('')}</div></div></section>`;
 }
 /* The Codex reset meter. The browser fills it in; nothing live is ever written into the page. */
-export const reset = (t, o) => `<section class="h-reset" id="reset"><div class="h-wrap" id="meter">${small({ lang: o.tag === 'en' ? 'en' : 'yue', now: 0, href: '#reset-more', ...o.reset })}</div><div class="h-wrap" id="reset-more"${o.more ? '' : ' hidden'}>${o.more || ''}</div></section>`;
+export const reset = (t, o) => `<section class="h-reset" id="reset"><div class="h-wrap" id="meter">${small({ lang: o.lang || (o.tag === 'en' ? 'en' : 'yue'), now: 0, href: '#reset-more', ...o.reset })}</div><div class="h-wrap" id="reset-more"${o.more ? '' : ' hidden'}>${o.more || ''}</div></section>`;
 export function foot(t) {
   return `<footer class="h-foot"><div class="h-wrap h-foot-in"><div><p>${esc(t.boundary)} ${esc(t.footP)}</p><p>${esc(t.privacy)}</p></div><nav aria-label="GitHub"><a href="${REPO}">${esc(t.source2)}</a><a href="${REPO}/blob/main/LICENSE">${esc(t.licence)}</a><a href="${REPO}/issues">${esc(t.report)}</a></nav></div></footer>`;
 }

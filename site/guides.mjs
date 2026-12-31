@@ -1,5 +1,6 @@
 // Turns the guides and the documents of the project into pages of this site. A small part of Markdown is enough for them.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { say } from './src/both.js';
 import { esc, icon } from './src/ui.js';
 import { REPO } from './src/page.mjs';
 import { states } from './src/data.mjs';
@@ -11,7 +12,7 @@ function line(s, from) {
   const keep = [], hold = (x) => `\u0001${keep.push(x) - 1}\u0001`;
   return esc(s.replace(/`([^`]+)`/g, (m, c) => hold(`<code>${esc(c)}</code>`)).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, a, u) => hold(`<a href="${esc(to(u, from))}">${line(a.replace(/\u0001(\d+)\u0001/g, (x, i) => ''), from) || esc(u)}</a>`))).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>').replace(/\u0001(\d+)\u0001/g, (m, i) => keep[i]);
 }
-export const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 export function render(md, from) {
   const L = md.replace(/\r/g, '').split('\n'), out = []; let i = 0; const t = (s) => line(s, from);
   const starts = (l) => /^(#{1,4} |```|> |\||\s{4}\S|\s*(?:[-*]|\d+\.) )/.test(l);
@@ -29,10 +30,14 @@ export function render(md, from) {
 }
 // A line that starts with "> [name]" is there only until the roadmap has a tick for that name.
 const S = states();
-export const text = (g) => readFileSync(g.file ? new URL(g.file, root) : new URL(`guides/${g.id}.md`, here), 'utf8').replace(/^> \[(\w+)\] (.*)\n\n?/gm, (m, k, x) => { if (!(k in S)) throw new Error(`${g.id}.md asks about "${k}", which is not in src/data.mjs`); return S[k] === 'works' ? '' : `> ${x}\n\n`; });
-export const plainText = (g) => text(g).replace(/[`*#>|\[\]()-]+/g, ' ').replace(/\s+/g, ' ');
+/** The names of a guide in a language, and whether its text is there in Cantonese. */
+export const named = (g, lang = 'en') => ({ ...g, t: say(lang)(g.t, g.yue.t), d: say(lang)(g.d, g.yue.d) });
+const inYue = (g) => existsSync(new URL(`guides/yue/${g.id}.md`, here));
+export const text = (g, lang = 'en') => readFileSync(lang === 'yue' && inYue(g) ? new URL(`guides/yue/${g.id}.md`, here) : g.file ? new URL(g.file, root) : new URL(`guides/${g.id}.md`, here), 'utf8').replace(/^> \[(\w+)\] (.*)\n\n?/gm, (m, k, x) => { if (!(k in S)) throw new Error(`${g.id}.md asks about "${k}", which is not in src/data.mjs`); return S[k] === 'works' ? '' : `> ${x}\n\n`; });
+export const plainText = (g, lang) => (lang === 'both' && inYue(g) ? [text(g), text(g, 'yue')].join(' ') : text(g, lang)).replace(/[`*#>|\[\]()-]+/g, ' ').replace(/\s+/g, ' ');
 /** The middle of the page of one guide. */
-export function guide(g, t) {
-  const by = (id) => LIST.find((x) => x.id === id);
-  return `<main class="h-wrap g-main" id="top" lang="en"><nav class="g-side" aria-label="${esc(t.guideOn)}">${LIST.map((x) => `<a href="${x.id}.html"${x === g ? ' aria-current="page"' : ''}>${icon(x.icon)}<span>${esc(x.t)}</span></a>`).join('')}</nav><article class="g-text">${render(text(g), g.file)}<div class="g-next"><h2>${esc(t.guideNext)}</h2><ul class="m-gl">${g.next.map(by).map((x) => `<li><a href="${x.id}.html">${icon(x.icon)}<span><b>${esc(x.t)}</b><small>${esc(x.d)}</small></span></a></li>`).join('')}</ul></div></article></main>`;
+export function guide(g, t, lang = 'en') {
+  const L = LIST.map((x) => named(x, lang)), by = (id) => L.find((x) => x.id === id), y = inYue(g), part = (l) => `<div lang="${l === 'yue' && y ? 'yue-Hant-HK' : 'en'}">${render(text(g, l), l === 'yue' && y ? '' : g.file)}</div>`;
+  const body = lang === 'both' && y ? `<div class="g-two">${part('en')}${part('yue').replace(/ id="([^"]*)"/g, ' id="yue-$1"')}</div>` : part(lang === 'both' ? 'en' : lang);
+  return `<main class="h-wrap g-main" id="top"><nav class="g-side" aria-label="${esc(t.guideOn)}">${L.map((x) => `<a href="${x.id}.html"${x.id === g.id ? ' aria-current="page"' : ''}>${icon(x.icon)}<span>${esc(x.t)}</span></a>`).join('')}</nav><article class="g-text">${body}<div class="g-next"><h2>${esc(t.guideNext)}</h2><ul class="m-gl">${g.next.map(by).map((x) => `<li><a href="${x.id}.html">${icon(x.icon)}<span><b>${esc(x.t)}</b><small>${esc(x.d)}</small></span></a></li>`).join('')}</ul></div></article></main>`;
 }
