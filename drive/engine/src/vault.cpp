@@ -23,7 +23,7 @@ void Vault::learn(const std::string& name, const Bytes& stored) {
   if (j.contains("snap") && j["snap"].is_object()) for (auto& [d, n] : j["snap"].items()) { int64_t k = n; snap_[d] = std::max(snap_[d], k); lastOf_[d] = std::max(lastOf_[d], k); if (d == dev_) seq_ = std::max(seq_, k); }
   else { std::string d = j.at("dev"); int64_t k = j.at("seq"); madeBy_[name] = {d, k}; lastOf_[d] = std::max(lastOf_[d], k); got_[d].insert(k); if (d == dev_) { seq_ = std::max(seq_, k); needsOf(name, j.at("ops")); } }
 }
-void Vault::needsOf(const std::string& list, const json& ops) { Needs n; for (auto& o : ops) { auto k = o.value("o", ""); if (k == "pack") n.packs.push_back(o.at("p")); else if (k == "ver") for (auto& c : o.at("c")) n.chunks.push_back(c); } if (!n.packs.empty() || !n.chunks.empty()) needs_[list] = std::move(n); }
+void Vault::needsOf(const std::string& list, const json& ops) { Needs n; for (auto& o : ops) { auto k = o.value("o", ""); if (k == "pack") n.packs.push_back(o.at("p")); else if (k == "ver") { named_[o.at("id")] = list; for (auto& c : o.at("c")) n.chunks.push_back(c); } } if (!n.packs.empty() || !n.chunks.empty()) needs_[list] = std::move(n); }
 bool Vault::anywhere(const std::string& name) const { return std::any_of(places_.begin(), places_.end(), [&](auto& p) { return has(p->id, name); }); }
 /// Whether everything a list speaks of is at a place, so nobody ever sees a file without its parts.
 bool Vault::ready(const Needs& n) const {
@@ -79,7 +79,7 @@ bool Vault::sameContent(const std::string& id, const std::string& ver, const Sou
 // ---- Changing ----
 static Fault gone() { return {"gone", "That is not there any more."}; }
 std::string Vault::node(const std::string& parent, const std::string& name, bool folder) { auto p = tree_.item(parent); if (!p) throw gone(); if (!p->folder) throw Fault("refused", "That is not a folder."); std::string n = newId(); set(n, "kind", folder ? "folder" : "file"); set(n, "name", name); if (parent != Tree::ROOT) set(n, "parent", parent); return n; }
-void Vault::version(const std::string& id, const Ready& r, int64_t mtime) { std::string v = newId(); op({{"o", "ver"}, {"n", id}, {"id", v}, {"size", r.size}, {"mtime", mtime}, {"cs", r.cs}, {"c", r.chunks}, {"t", tree_.tick().toJson()}}); set(id, "cur", v); }
+void Vault::version(const std::string& id, const Ready& r, int64_t mtime) { std::string v = newId(); named_[v]; op({{"o", "ver"}, {"n", id}, {"id", v}, {"size", r.size}, {"mtime", mtime}, {"cs", r.cs}, {"c", r.chunks}, {"t", tree_.tick().toJson()}}); set(id, "cur", v); }
 std::string Vault::folder(const std::string& parent, const std::string& name, bool more) { auto n = named(name); Lock l(m_); auto id = node(parent, n, true); if (!more) commit(); return id; }
 std::string Vault::addReady(const std::string& parent, const std::string& name, const Ready& r, int64_t mtime, bool more) { auto n = named(name); Lock l(m_); auto id = node(parent, n, false); version(id, r, mtime); if (!more) commit(); return id; }
 std::string Vault::writeReady(const std::string& id, const Ready& r, int64_t mtime, bool more) { Lock l(m_); auto it = tree_.item(id); if (!it || it->folder) throw gone(); version(id, r, mtime); if (!more) commit(); return tree_.item(id)->version; }
@@ -132,7 +132,9 @@ bool Vault::hereWhole(const std::string& id, const std::string& ver) const { Loc
 std::map<std::string, bool> Vault::whereIs(const std::string& id) const { Lock l(m_); std::map<std::string, bool> o; auto v = tree_.version(id); for (auto& p : places_) { bool all = v.has_value(); if (v) for (auto& c : v->c) { bool ok = false; for (auto& x : tree_.where(c)) ok = ok || has(p->id, x.pack); all = all && ok; } o[p->id] = all; } return o; }
 std::pair<int, int> Vault::safe(const std::string& id, const std::string& ver) const {
   Lock l(m_); int firm = 0, least = 1000; for (auto& p : places_) firm += !p->extra; auto v = tree_.version(id, ver); if (!v) return {0, firm};
-  for (auto& c : v->c) { int best = 0; for (auto& x : tree_.where(c)) { int n = 0; for (auto& p : places_) n += !p->extra && has(p->id, x.pack); best = std::max(best, n); } least = std::min(least, best); } return {v->c.empty() ? firm : least, firm};
+  for (auto& c : v->c) { int best = 0; for (auto& x : tree_.where(c)) { int n = 0; for (auto& p : places_) n += !p->extra && has(p->id, x.pack); best = std::max(best, n); } least = std::min(least, best); }
+  // Its contents alone help nobody: the list that names it has to be there too. One that was folded into a newer list is everywhere.
+  if (auto i = named_.find(v->id); i != named_.end() && (i->second.empty() || (seen_.count(i->second) && !covered(i->second)))) { int n = 0; for (auto& p : places_) n += !p->extra && has(p->id, i->second); least = std::min(least, n); } return {std::min(least, firm), firm};
 }
 
 // ---- Storage places ----

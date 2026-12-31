@@ -56,12 +56,19 @@ jobs:
           $dbg = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
           $t = Start-Process .\build\Release\drive-test.exe -NoNewWindow -PassThru; $null = $t.Handle; if (-not $t.WaitForExit(150000)) { 'FAILED it hangs. Where every thread stands:'; & $dbg -p $t.Id -y build\Release -c '~*k 25;qd'; $t.Kill(); exit 1 }
           if ($t.ExitCode) { "FAILED with $($t.ExitCode). Once more, watched:"; & "$(Split-Path $dbg)\gflags.exe" /p /enable drive-test.exe /full; & $dbg -g -G -y build\Release -c 'sxi eh; sxi e06d7363; g; .lastevent; kn 40; !heap -p -a @rax; !heap -p -a @r8; kn 40; q' .\build\Release\drive-test.exe | Select-String -NotMatch 'ModLoad|NatVis' | Select-Object -Last 230; exit 1 }
+      - name: A disk that gets full
+        if: always()
+        timeout-minutes: 5
+        run: |
+          "create vdisk file=$env:RUNNER_TEMP\small.vhd maximum=75 type=fixed`nattach vdisk`ncreate partition primary`nformat fs=ntfs quick`nassign letter=S" | Set-Content -Encoding ascii disk.txt; diskpart /s disk.txt | Select-Object -Last 3; Get-PSDrive S | Format-List Free
+          $env:SMALL = 'S:\'; .\build\Release\drive-test.exe
       - name: Which way of holding a file is sound
         if: always()
         timeout-minutes: 8
         run: |
           $dbg = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'; & "$(Split-Path $dbg)\gflags.exe" /p /disable drive-test.exe | Out-Null
-          foreach ($g in 0, 1, 2, 3) { $env:DRIVE_GUARD = $g; $all = foreach ($n in 1..3) { Start-Process $dbg "-g -G -y build\Release -c `".lastevent; kn 14; q`" .\build\Release\drive-test.exe" -NoNewWindow -PassThru -RedirectStandardOutput "g$g-$n.txt" }; $all | Wait-Process -Timeout 100 -ErrorAction SilentlyContinue; $all | Where-Object { -not $_.HasExited } | Stop-Process -Force; foreach ($n in 1..3) { "== $g $n"; Select-String -Path "g$g-$n.txt" -Pattern '^good|^FAILED|drive: good|Access|heap|Last event|^[0-9a-f]{2} |Inline' | Select-Object -Last 14 | ForEach-Object Line } }
+          reg delete 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\drive-test.exe' /f
+          foreach ($g in 0, 3) { $env:DRIVE_GUARD = $g; $all = foreach ($n in 1..3) { Start-Process $dbg "-g -G -y build\Release -c `".lastevent; kn 14; q`" .\build\Release\drive-test.exe" -NoNewWindow -PassThru -RedirectStandardOutput "g$g-$n.txt" }; $all | Wait-Process -Timeout 100 -ErrorAction SilentlyContinue; $all | Where-Object { -not $_.HasExited } | Stop-Process -Force; foreach ($n in 1..3) { "== $g $n"; Select-String -Path "g$g-$n.txt" -Pattern '^good|^FAILED|drive: good|Access|heap|Last event|^[0-9a-f]{2} |Inline' | Select-Object -Last 14 | ForEach-Object Line } }
       - name: The program itself, from setup to a lost disk
         if: always() && hashFiles('drive/out/setup.exe') != ''
         timeout-minutes: 12

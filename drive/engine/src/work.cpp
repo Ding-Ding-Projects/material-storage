@@ -8,6 +8,7 @@ void Work::tell(bool now) { { std::lock_guard l(m_); if (!now && nowMs() - told_
 void Work::loop() {
   for (;;) { std::shared_ptr<Job> j; { std::unique_lock l(m_); go_.wait(l, [&] { return end_ || std::any_of(wait_.begin(), wait_.end(), [](auto& x) { return !x->held; }); }); if (end_) return; auto i = std::find_if(wait_.begin(), wait_.end(), [](auto& x) { return !x->held; }); j = *i; wait_.erase(i); j->state = "running"; j->started = nowMs(); } tell(true);
     std::string state = "done", error, code; try { j->stop.check(); j->run(*j); } catch (const Stopped&) { state = "stopped"; } catch (const Fault& f) { state = "failed"; error = f.what(); code = f.code; } catch (const std::exception& e) { state = "failed"; error = e.what(); }
+    j->run = nullptr;  // what it held on to, such as the folder of someone who signs out now, is let go
     { std::lock_guard l(m_); j->state = state; j->error = error; j->code = code; j->ended = nowMs(); j->speed = 0; if (state == "done" && j->total) j->done = j->total; size_t ended = 0; for (auto& [k, x] : all_) ended += x->ended > 0; for (auto i = all_.begin(); i != all_.end() && ended > 60;) if (i->second->ended) { i = all_.erase(i); ended--; } else ++i; } tell(true); }
 }
 void Work::Job::step(uint64_t d, const std::string& name) {

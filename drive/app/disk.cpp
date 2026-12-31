@@ -9,6 +9,9 @@
 #include <sddl.h>
 
 namespace ms {
+#ifndef STATUS_CLOUD_FILE_UNSUCCESSFUL
+#define STATUS_CLOUD_FILE_UNSUCCESSFUL ((NTSTATUS)0xC000CF12L)
+#endif
 #ifndef STATUS_CLOUD_FILE_NETWORK_UNAVAILABLE
 #define STATUS_CLOUD_FILE_NETWORK_UNAVAILABLE ((NTSTATUS)0xC000CF08L)
 #endif
@@ -116,7 +119,7 @@ void WinDisk::serve(std::shared_ptr<Fetch> f) {
   constexpr uint64_t STEP = 4ull << 20; uint64_t at = f->from / 4096 * 4096, need = std::min(f->size, (f->to + 4095) / 4096 * 4096); std::atomic<bool> over{false};
   // Windows gives up after a minute without a word, so a slow line says that it is still working.
   std::thread alive([&] { for (int n = 0; !over; n++) { Sleep(100); if (n % 150 == 149) { LARGE_INTEGER a, b; a.QuadPart = LONGLONG(f->size); b.QuadPart = LONGLONG(at); CfReportProviderProgress(f->key, f->transfer, a, b); } } });
-  try { while (at < std::max(need, f->last) && !f->stop.on) { uint64_t n = std::min(STEP, f->size - at); Bytes b = content_(f->id.id, f->id.version, at, n, &f->stop); if (b.size() != n) throw damaged(); if (FAILED(give(0, b.data(), at, n))) break; at += n; LARGE_INTEGER x, y; x.QuadPart = LONGLONG(f->size); y.QuadPart = LONGLONG(at); CfReportProviderProgress(f->key, f->transfer, x, y); } }
+  try { while (at < std::max(need, f->last) && !f->stop.on) { uint64_t n = std::min(STEP, f->size - at); Bytes b = content_(f->id.id, f->id.version, at, n, &f->stop); if (b.size() != n) throw damaged(); if (FAILED(give(0, b.data(), at, n))) { if (at < need && !f->stop.on) give(STATUS_CLOUD_FILE_UNSUCCESSFUL, nullptr, at, need - at); break; }  /* a full disk, say: whoever waits hears it at once */ at += n; LARGE_INTEGER x, y; x.QuadPart = LONGLONG(f->size); y.QuadPart = LONGLONG(at); CfReportProviderProgress(f->key, f->transfer, x, y); } }
   catch (const std::exception&) { if (at < need && !f->stop.on) give(STATUS_CLOUD_FILE_NETWORK_UNAVAILABLE, nullptr, at, std::max<uint64_t>(need - at, 1)); } over = true; alive.join();
 }
 

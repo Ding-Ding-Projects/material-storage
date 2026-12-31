@@ -86,6 +86,7 @@ class Vault {
   std::set<std::string> seen_, here_, missing_; std::map<std::string, uint64_t> sizes_; std::map<std::string, std::map<std::string, uint64_t>> at_;
   int64_t seq_ = 0; std::map<std::string, int64_t> snap_, lastOf_; std::map<std::string, std::set<int64_t>> got_; std::map<std::string, std::pair<std::string, int64_t>> madeBy_; size_t lists_ = 0;
   struct Needs { std::vector<std::string> packs, chunks; }; std::map<std::string, Needs> needs_;  // our own lists that may still wait for their contents
+  std::map<std::string, std::string> named_;  // which of our own lists names a version. Without that list nobody else knows the file
   void needsOf(const std::string& list, const json& ops); bool ready(const Needs& n) const; bool anywhere(const std::string& name) const;
   std::vector<Clash> clash_; void meet(const json& ops);
   json ops_ = json::array(); std::unique_ptr<Pack> pack_; std::map<std::string, uint64_t> waiting_;
