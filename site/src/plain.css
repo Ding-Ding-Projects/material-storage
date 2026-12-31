@@ -22,7 +22,7 @@
 .h-links{display:flex;flex-wrap:wrap;gap:8px 18px}
 .h-seg{display:flex;flex-wrap:wrap}.h-seg button+button{border-left:0}.h-body .h-seg button[aria-pressed=true],.h-body .h-rx[aria-pressed=true],.h-body .h-chip[aria-pressed=true]{background:var(--sel);font-weight:bold}
 .h-lb{position:relative;display:block;max-width:320px}.h-lb-l{display:block;font-weight:bold;margin:8px 0 4px}.h-body .h-lb-b{width:100%;text-align:left;display:flex}.h-lb-b .v{flex:1}.h-lb-b:after{content:"\25BE"}
-.h-pop{position:absolute;z-index:8;left:0;right:0;min-width:270px;background:var(--soft);border:1px solid var(--edge);padding:8px}
+.h-pop{position:absolute;z-index:8;left:0;right:0;min-width:270px;background:var(--soft);border:1px solid var(--edge);padding:8px}.h-sheet .h-pop{position:static;min-width:0;margin-top:4px}
 .h-find{display:flex;gap:6px;min-width:0}.h-in{flex:1 1 0;width:0;min-width:0;background:Field;color:FieldText;border:1px solid var(--edge);border-radius:0;padding:8px;min-height:40px;font-size:16px!important}
 .h-lb-s{color:var(--dim)}.h-opts{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto;border:1px solid var(--edge);background:Field;color:FieldText}.h-opt{padding:8px 10px;cursor:pointer}.h-opt small{display:block;color:var(--dim)}.h-opt[aria-selected=true]{font-weight:bold}.h-opt.at{background:var(--sel)}
 .h-menu{background:var(--soft);border:1px solid var(--edge);padding:12px}.h-sheet{position:absolute;right:16px;top:100%;width:340px;max-width:calc(100vw - 32px)}.h-sheet h2{font-size:1.1em;margin:0;flex:1}.h-sheet-h{display:flex;align-items:center}.h-body .h-ib:not(#options){min-width:40px}.h-body .h-ib:not(#options):after{content:attr(aria-label)}.h-sheet-nav{display:none}

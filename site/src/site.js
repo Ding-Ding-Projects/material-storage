@@ -32,7 +32,6 @@ class List {
     List.now?.close(); List.now = this; this.q = ''; this.at = Math.max(0, this.all.findIndex((x) => x.v === this.value)); this.filter();
     this.pop = el(U.listpop(t, this)); this.el.append(this.pop); this.btn.setAttribute('aria-expanded', 'true'); this.onopen?.(true);
     if (this.el.getBoundingClientRect().left + this.pop.offsetWidth > innerWidth - 8) this.pop.classList.add('end');
-    const r = this.pop.getBoundingClientRect(); if (r.bottom > innerHeight - 8 && this.el.closest('.h-sheet') && this.btn.getBoundingClientRect().top > r.height + 16) this.pop.classList.add('up');
     this.in = $('input', this.pop); this.ul = $('ul', this.pop); this.ul.tabIndex = -1;
     this.pop.addEventListener('input', () => { this.q = this.in.value; this.at = 0; this.draw(); });
     this.pop.addEventListener('keydown', (e) => this.key(e));
@@ -193,7 +192,7 @@ function openSheet() {
   new List({ id: 'lang', root: sh, label: t.language, find: t.findLang, value: D.lang, all: langs, onopen: (o) => sh?.classList.toggle('has-pop', o), onpick: toLang });
   sh.addEventListener('click', (e) => { const b = e.target.closest('button,a'); if (!b) return; const a = b.dataset.act; if (b.dataset.theme) setTheme(b.dataset.theme, b); else if (a === 'close-sheet') closeSheet(true); else if (a === 'plain') { setPlain(!plain()); b.setAttribute('aria-checked', plain()); } else if (a === 'dim') { b.setAttribute('aria-checked', 'false'); $('#dim-say').textContent = t.dimNo; setTimeout(() => b.setAttribute('aria-checked', 'true'), still() ? 120 : 420); } else if (a === 'tour') { closeSheet(); tour(); } else if (a === 'guard') { closeSheet(true); guard.openGuard(); } else if (a === 'voice') { closeSheet(true); xtra.openVoice(); } else if (a === 'palette') { closeSheet(true); openPalette(); } else if (b.matches('a')) closeSheet(); });
   // In the bar, moving to a low switch would drag the page along. Above everything it stays put.
-  if (sh.showPopover) { const r = sh.getBoundingClientRect(); sh.popover = 'manual'; sh.style.cssText = `position:fixed;inset:${r.top}px ${document.documentElement.clientWidth - r.right}px auto auto;margin:0`; sh.showPopover(); }
+  if (sh.showPopover) { const r = sh.getBoundingClientRect(), top = Math.round(Math.min(r.top, innerHeight * .35)); sh.popover = 'manual'; sh.style.cssText = `position:fixed;overflow:hidden auto;max-height:calc(100dvh - ${top + 12}px);inset:${top}px ${document.documentElement.clientWidth - r.right}px auto auto;margin:0`; sh.showPopover(); }
   $('.h-ib', sh).focus({ preventScroll: true }); xtra.into(sh);
 }
 const toLang = (v) => { const l = D.langs.find((x) => x.id === v); if (v !== D.lang) location.href = D.base + l.path + (D.guide ? `guides/${D.guide}.html` : location.hash.startsWith('#design=') ? '' : location.hash); };
