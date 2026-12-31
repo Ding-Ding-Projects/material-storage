@@ -7,6 +7,7 @@ export { AccountError } from './errors.js';
 export { ownHost, hostAddress } from './own.js';
 export { firebaseHost } from './firebase.js';
 export { deviceHost } from './device.js';
+export { googleOps } from './google-ops.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const mail = (e) => { const c = cleanEmail(e); if (!EMAIL.test(c) || c.length > 254) throw fault('email'); return c; };

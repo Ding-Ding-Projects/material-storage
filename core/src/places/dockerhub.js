@@ -72,6 +72,9 @@ export function dockerPlace({ user, repo = DOCKER_REPO, token, fetch = (...a) =>
     async readRecord({ signal } = {}) { await load(signal); return record ? JSON.parse(new TextDecoder().decode(await fetchBlob(record, 0, record.size, signal))) : null; },
     async writeRecord(r, { signal } = {}) { const old = record; const k = await keep(`record-${r.rev}`, utf8(JSON.stringify(r)), signal); record = { rev: r.rev, ...k }; if (old && old.rev !== r.rev) await forget(old.tag, signal).catch(() => {}); },
     /** Whether the user name and the token belong together and may write. */
-    async check({ signal } = {}) { const r = await call('blobs/uploads/', { method: 'POST', write: true, signal }); await r.body?.cancel?.(); },
+    async check({ signal } = {}) {
+      // A repository with somebody's own images in it is left alone. One that is not there is made by the first part.
+      if (repo !== DOCKER_REPO) { const r = await call('tags/list?n=100', { signal, ok: [404] }), l = r.status === 404 ? [] : (await r.json()).tags ?? []; if (l.some((x) => !/^[\w-]+\.\d+\.[0-9a-f]{64}$/.test(x))) throw new PlaceError(`The repository ${repo} holds something else already. Choose another name.`, { status: 409 }); }
+      const r = await call('blobs/uploads/', { method: 'POST', write: true, signal }); await r.body?.cancel?.(); },
   };
 }

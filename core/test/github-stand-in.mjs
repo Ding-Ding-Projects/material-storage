@@ -19,6 +19,7 @@ export async function githubStandIn({ login = 'sam', token = 'gho_test' } = {}) 
     const m = /^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/.exec(p), r = m && m[1] === login && s.repos.get(m[2]), rest = m?.[3] ?? ''; if (!r) return send(404, { message: 'Not Found' });
     if (req.method !== 'GET' && !mine) return send(404, {});
     if (!rest) return send(200, { private: r.private, permissions: { push: mine } });
+    if (rest === '/contents') return r.files.size ? send(200, [...r.files.keys()].map((n) => ({ name: n.split('/')[0] }))) : send(404, {});
     let x;
     if ((x = /^\/contents\/(.+)$/.exec(rest))) { const f = r.files.get(x[1]); if (req.method === 'GET') return !f ? send(404, {}) : /raw/.test(req.headers.accept) ? (res.writeHead(200), res.end(f.data)) : send(200, { sha: f.sha }); const b = body(); if (f && b.sha !== f.sha) return send(409, {}); if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b.content) || b.content.length % 4) return send(422, {}); r.files.set(x[1], { sha: `s${id++}`, data: Buffer.from(b.content, 'base64') }); return send(201, {}); }
     if (rest === '/releases') { if (req.method === 'POST') { const rel = { id: id++, tag_name: body().tag_name, assets: [] }; r.releases.unshift(rel); return send(201, { id: rel.id }); } return send(200, page(r.releases).map((y) => ({ id: y.id, tag_name: y.tag_name }))); }

@@ -88,7 +88,7 @@ export function blankBoard(): void {
 
 async function clearAll(): Promise<void> {
   if (!drawing.strokes.length) return;
-  if (!(await superConfirm(t('draw.clearWhat'), t('draw.clearName'), t('draw.clear')))) return;
+  if (!(await superConfirm(t('draw.clearWhat'), '', t('draw.clear')))) return;
   endStroke();
   keep({ ...drawing });
   drawing.strokes = [];
@@ -244,7 +244,7 @@ export function drawView(update: () => void): TemplateResult {
         if (file) await openPicture(file);
       }}></label>
       ${btn(t('draw.blank'), async () => {
-        if (drawing.strokes.length && !(await superConfirm(t('draw.clearWhat'), t('draw.clearName'), t('draw.clear')))) return;
+        if (drawing.strokes.length && !(await superConfirm(t('draw.clearWhat'), '', t('draw.clear')))) return;
         blankBoard();
       }, { kind: 'text' })}
       ${btn(t('draw.undo'), undo, { kind: 'outlined', icon: 'undo', disabled: !past.length, title: t('draw.nothingUndo') })}

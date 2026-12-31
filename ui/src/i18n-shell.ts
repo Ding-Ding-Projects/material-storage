@@ -38,10 +38,14 @@ export const SHELL: Record<string, [string, string]> = {
   'catalog.search': ['Search every destination', '搜尋所有目的地'],
 
   'draft.kept': ['Your unsent text is kept. It will be there when you come back to that page.', '未送出嘅文字留住咗，返去嗰頁就見到。'],
-  'confirm.lost': ['This cannot be undone from the app, and what it removes is lost here. To continue, type this name and then press and hold the button for two seconds:', '呢個動作喺程式入面復原唔到，移除咗嘅嘢就冇。要繼續，請打呢個名，然後撳住個掣兩秒：'],
-  'confirm.name': ['Name', '名稱'],
+  'confirm.lost': ['This cannot be undone from the app, and what it removes is lost here. To continue, turn both keys and then hold the button for two seconds.', '呢個動作喺程式入面復原唔到，移除咗嘅嘢就冇。要繼續，扭晒兩條鎖匙，然後撳住個掣兩秒。'],
+  'confirm.keys': ['Two keys', '兩條鎖匙'],
+  'confirm.key': ['Key {n}', '鎖匙 {n}'],
+  'confirm.turn': ['Turn it', '扭佢'],
+  'confirm.turned': ['Turned', '扭咗'],
+  'confirm.now': ['Both keys are turned. Hold the button.', '兩條都扭咗，撳住個掣。'],
   'confirm.hold': ['Hold to {action}', '撳住嚟{action}'],
-  'confirm.why': ['Type the exact name first to make the button usable.', '先打啱個名，個掣先用得。'],
+  'confirm.why': ['Turn both keys first.', '先扭晒兩條鎖匙。'],
 
   'regex.switch': ['Regex', '正規表示式'],
   'regex.builder': ['Regex builder', '正規表示式工具'],

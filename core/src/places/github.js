@@ -86,17 +86,30 @@ export function githubPlace({ owner, repo = REPO, token, fetch = (...a) => globa
   };
 }
 
+/** What a person typed: nothing, a name, "owner/name" or the address of a repository. */
+export function githubRepo(typed) {
+  const m = /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/)?(?:([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/)?([\w.-]{1,100}?)(?:\.git)?\/?$/.exec(String(typed ?? '').trim() || REPO);
+  if (!m || /^\.+$/.test(m[2])) throw new PlaceError('That is not the name of a repository. Use letters, digits, dots and dashes.'); return { owner: m[1], repo: m[2] };
+}
 /** Makes the repository when it is not there. One that is private or holds something else is not used. */
-export async function prepareGithub({ token, make = true, repo = REPO, fetch = (...a) => globalThis.fetch(...a), api = 'https://api.github.com' }) {
+export async function prepareGithub({ token, make = true, owner, repo = REPO, fetch = (...a) => globalThis.fetch(...a), api = 'https://api.github.com' }) {
   const t = talker({ who: 'GitHub', fetch }), headers = { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` };
-  const me = await (await t.ask(`${api}/user`, { headers })).json(), have = await t.ask(`${api}/repos/${me.login}/${repo}`, { headers, ok: [404] });
-  if (have.status === 404 && !make) throw new PlaceError(`There is no repository ${repo} at ${me.login}.`, { missing: true });
+  const me = await (await t.ask(`${api}/user`, { headers })).json(), who = owner && owner.toLowerCase() !== me.login.toLowerCase() ? owner : me.login, at = `${api}/repos/${who}/${repo}`, have = await t.ask(at, { headers, ok: [404] });
+  if (have.status === 404 && !make) throw new PlaceError(`There is no repository ${repo} at ${who}.`, { missing: true });
   if (have.status === 404) {
-    await t.ask(`${api}/user/repos`, { method: 'POST', headers, body: JSON.stringify({ name: repo, private: false, auto_init: false, has_issues: false, has_wiki: false, has_projects: false, description: 'Locked files of Material Storage. They open only with their owner’s key.' }) });
+    const made = await t.ask(who === me.login ? `${api}/user/repos` : `${api}/orgs/${who}/repos`, { method: 'POST', headers, ok: who === me.login ? [] : [403, 404], body: JSON.stringify({ name: repo, private: false, auto_init: false, has_issues: false, has_wiki: false, has_projects: false, description: 'Locked files of Material Storage. They open only with their owner’s key.' }) });
+    if (!made.ok) throw new PlaceError('This sign-in may not make a repository there. Use your own account, or make it on GitHub first.', { status: made.status });
     const b = utf8(README);
-    await t.ask(`${api}/repos/${me.login}/${repo}/contents/README.md`, { method: 'PUT', headers, body: JSON.stringify({ message: 'Say what this is', content: full64(b) }) });
-  } else { const r = await have.json(); if (r.private) throw new PlaceError(`Your repository ${repo} is private. Rename it or make it public, then connect again.`, { status: 409 }); if (!r.permissions?.push) throw new PlaceError('This sign-in may not write there.', { signIn: true }); }
-  return { kind: 'github', owner: me.login, repo, token };
+    await t.ask(`${at}/contents/README.md`, { method: 'PUT', headers, body: JSON.stringify({ message: 'Say what this is', content: full64(b) }) });
+  } else { const r = await have.json(); if (r.private) throw new PlaceError(`Your repository ${repo} is private. Rename it or make it public, then connect again.`, { status: 409 }); if (!r.permissions?.push) throw new PlaceError('This sign-in may not write there.', { signIn: true });
+    // A repository with somebody's own work in it is left alone. The one with the usual name was made by this app.
+    if (repo !== REPO) {
+      const l = await t.ask(`${at}/contents`, { headers, ok: [404] }), names = l.ok ? (await l.json()).map((x) => x.name) : [];
+      const ours = !names.length || names.includes('record.json') || (names.length === 1 && names[0] === 'README.md' && (await (await t.ask(`${at}/contents/README.md`, { headers: { ...headers, accept: 'application/vnd.github.raw+json' } })).text()).startsWith('# Locked files'));
+      if (!ours) throw new PlaceError(`The repository ${repo} holds something else already. Choose another name.`, { status: 409 });
+    }
+  }
+  return { kind: 'github', owner: who, repo, token };
 }
 
 /** Sign-in with a code: the person types it on GitHub's own page. No password and no secret pass through here. */

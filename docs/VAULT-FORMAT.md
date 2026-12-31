@@ -52,7 +52,9 @@ A slot is `VK` locked with one of the keys above:
 
     slot = nonce || aead(key, nonce, ad = "ms1 slot " || kind || " " || vault, VK)
 
-`kind` is `password` or `recovery`, and `vault` is the vault's id.
+`kind` is `password`, `recovery` or `drive`, and `vault` is the vault's id. The key of `drive` is 32 random bytes
+that lie only in a file in the person's own Google Drive ([Google sign-in](GOOGLE-SIGN-IN.md)). An account always has
+`recovery`, and at least one of the other two. Without `password` there is no `kdf`.
 
 ## 2. Account record
 
@@ -66,7 +68,7 @@ storage places with their sign-ins, settings and device names. `rev` goes up by 
 and a host refuses a change that is not based on the newest one.
 
 **Where it is kept.** The full record is at the account host and on the person's devices. A storage
-place holds a copy *without the password slot and without sign-ins*. So a public copy cannot be used
+place holds a copy *with the recovery slot only and without sign-ins*. So a public copy cannot be used
 to guess a password, and the recovery key still opens the vault from any single place.
 
 ## 3. Objects

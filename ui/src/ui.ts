@@ -94,32 +94,38 @@ export async function promptText(title: string, initial = ''): Promise<string | 
 }
 
 /**
- * Two-key confirmation for destructive actions: the person types the exact name of the thing,
- * then holds the button. Either step alone does nothing.
+ * Two-key confirmation for destructive actions: the person turns two keys, then holds the button.
+ * One of them alone does nothing. `name` says which thing it is, when the title does not.
  */
 export function superConfirm(what: string, name: string, action: string): Promise<boolean> {
   return new Promise((resolve) => {
-    let typed = '';
+    const keys = [false, false];
     let result = false;
     let timer: number | undefined;
     const title = `${action} ${what}?`;
     const row = pressedRow();
-    const arm = (e: Event) => { (e.currentTarget as HTMLElement).classList.add('holding'); timer = window.setTimeout(() => { result = true; modal.close(); }, 2000); };
-    const release = (e: Event) => { (e.currentTarget as HTMLElement).classList.remove('holding'); clearTimeout(timer); };
+    const ready = () => keys[0] && keys[1];
+    const release = () => { clearTimeout(timer); document.querySelector('.super-confirm .hold-btn')?.classList.remove('holding'); };
+    const arm = (e: Event) => { if (!ready()) return; release(); (e.currentTarget as HTMLElement).classList.add('holding'); timer = window.setTimeout(() => { result = true; modal.close(); }, 2000); };
+    const turn = (i: number) => { release(); keys[i] = !keys[i]; sound('toggle'); modal.redraw(); };
+    const key = (i: number) => html`<button type="button" class="turn-key" aria-pressed=${String(keys[i])} ?autofocus=${i === 0} @click=${() => turn(i)}><span class="turn-key-ic" aria-hidden="true">${KEY}</span><span>${tf('confirm.key', { n: i + 1 })}</span><small>${keys[i] ? t('confirm.turned') : t('confirm.turn')}</small></button>`;
     const modal = openModal(() => html`
         <h2>${settings.effective().dialogEmoji ? '⚠️ ' : ''}${title}</h2>
-        <p>${t('confirm.lost')} <strong>${name}</strong></p>
-        <label class="plain-field"><span>${t('confirm.name')}</span><input autocomplete="off" autofocus data-no-draft .value=${typed} @input=${(e: Event) => { typed = (e.target as HTMLInputElement).value; modal.redraw(); }}></label>
+        ${name ? html`<p class="super-name" data-user-text><strong>${name}</strong></p>` : nothing}
+        <p>${t('confirm.lost')}</p>
+        <div class="turn-keys" role="group" aria-label=${t('confirm.keys')}>${key(0)}${key(1)}</div>
         <div class="actions row">
           <button class="plain-btn" @click=${() => modal.close()}>${t('action.cancel')}</button>
-          <button class="hold-btn" ?disabled=${typed !== name}
-            @pointerdown=${arm} @pointerup=${release} @pointerleave=${release} @pointercancel=${release}
-            @keydown=${(e: KeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && typed === name) arm(e); }}
+          <button class="hold-btn" ?disabled=${!ready()}
+            @pointerdown=${arm} @pointerup=${release} @pointerleave=${release} @pointercancel=${release} @blur=${release}
+            @keydown=${(e: KeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) arm(e); }}
             @keyup=${release}>${tf('confirm.hold', { action: action.toLowerCase() })}</button>
-          ${typed !== name ? html`<span class="why">${t('confirm.why')}</span>` : nothing}
+          <span class="why" role="status">${ready() ? t('confirm.now') : t('confirm.why')}</span>
         </div>`, { label: title, className: 'super-confirm', alert: true, onClose: () => { clearTimeout(timer); if (result) breakWhenGone(row); resolve(result); } });
   });
 }
+/** Drawn here, so it is there without the icon font too. */
+const KEY = html`<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="12" r="4"></circle><path d="M11 12h10M17 12v4M21 12v3"></path></svg>`;
 
 export async function copy(text: string, what = 'Text'): Promise<void> {
   try {

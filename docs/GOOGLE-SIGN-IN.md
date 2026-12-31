@@ -1,6 +1,13 @@
 # Google sign-in: the plan
 
-**Not built yet.** This says how it will work, what was read about it, and what still has to be tried.
+**Partly built.** The engine for Windows and Linux is there and passes its tests against stand-ins of Google, Drive and
+Firebase: a new account, a second device, joining an account with a password, the lock, and a key file that was deleted.
+Missing: the buttons, the extra file password, phones and the web, the names from Google, and a try with a real account.
+The app shows nothing of it until a build is given `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+One thing to know: Firebase takes the password off an address that was never confirmed as soon as Google vouches for it.
+The app puts it back when the person types it. Someone who stops right there has to press **Continue with Google** again
+and finish, before the password alone works again.
 
 ## How it works for a person
 

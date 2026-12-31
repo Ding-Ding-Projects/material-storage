@@ -9,10 +9,10 @@ import { openWithRecovery, publicCopy, readData } from './record.js';
 import { openVault } from './vault.js';
 import { ROOT } from './tree.js';
 import { createWork, Stopped } from './work.js';
-import { AccountError, changePassword, createAccount, deviceHost, firebaseHost, hostAddress, moveAccount, ownHost, recover, saveData, signIn } from './accounts/index.js';
+import { AccountError, changePassword, createAccount, deviceHost, firebaseHost, googleOps, hostAddress, moveAccount, ownHost, recover, saveData, signIn } from './accounts/index.js';
 import { PlaceError } from './places/memory.js';
 import { dockerPlace, DOCKER_REPO } from './places/dockerhub.js';
-import { githubCode, githubPlace, prepareGithub } from './places/github.js';
+import { githubCode, githubPlace, githubRepo, prepareGithub } from './places/github.js';
 import { hostPlace } from './places/host.js';
 import { radiclePlace } from './places/radicle.js';
 import { exportAs, FORMATS } from './export.js';
@@ -55,7 +55,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   async function remember() {
     if (!me) return; const { email, vault: v, session, vk, record } = me;
     // A key store that refuses (an app signed anew, a locked key ring) must not cost the account: the password is asked for after the next start.
-    const secret = await Promise.resolve().then(() => platform.secret.put(JSON.stringify({ session, vk: b64(vk) }))).catch(() => null);
+    const secret = await Promise.resolve().then(() => platform.secret.put(JSON.stringify({ session, vk: b64(vk), google: me.google }))).catch(() => null);
     await kv.set('me', { email, vault: v, host: hostFacts(me.host), hostId: me.hostId, record, locked: !!me.hold, secret });
   }
   async function forgetMe() { await kv.delete('me'); }
@@ -80,7 +80,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
 
   async function begin(o, host) {
-    me = { host, session: o.session, email: o.session.email ?? o.email, vk: o.vk, vault: o.vault, record: o.record, data: o.data ?? {} };
+    me = { host, session: o.session, email: o.session.email ?? o.email, vk: o.vk, vault: o.vault, record: o.record, data: o.data ?? {}, google: o.google };
     // A host of your own keeps files too, so it is a storage place from the start.
     if (host.kind === 'own') {
       me.hostId = (await host.about().catch(() => null))?.id; const same = (p) => p.kind === 'host' && (p.base === host.base || (me.hostId && p.host === me.hostId));
@@ -109,13 +109,15 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   let filesTimer;
   function changed() { filesTimer ??= setTimeout(() => { filesTimer = undefined; emit('files', { stamp: vault?.tree.stamp ?? 0 }); }, 60); }
   let stateTimer; const tellState = () => { stateTimer ??= setTimeout(() => { stateTimer = undefined; emit('state', state()); }, 40); };
+  /** Google sign-in needs the shared host, the names of this build and a device that Google's page can answer to. */
+  const google = !!(config.firebase && config.google?.clientId && platform.loopback), ways = () => ({ password: !!me.record.slots.password, google: !!me.record.slots.drive, folder: me.google?.folder, linked: !!me.google });
   function state() {
-    if (!me) return { signedIn: false, device, ready: { firebase: !!config.firebase, github: !!config.githubClient }, can: platform.can ?? {} };
-    if (me.hold || !vault) return { signedIn: true, locked: !!me.hold, opening: !me.hold, email: me.email, device, can: platform.can ?? {}, ready: {} };
+    if (!me) return { signedIn: false, device, ready: { firebase: !!config.firebase, github: !!config.githubClient, google }, can: platform.can ?? {} };
+    if (me.hold || !vault) return { signedIn: true, locked: !!me.hold, opening: !me.hold, email: me.email, device, can: platform.can ?? {}, ready: { google }, ways: ways() };
     const u = vault.usage(), off = me.data.off ?? [];
     return {
-      signedIn: true, locked: false, email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
-      can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient },
+      signedIn: true, locked: false, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
+      can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google },
       places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
       here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5) }, code: code && { code: code.code, page: code.page, minutes: code.minutes },
     };
@@ -208,7 +210,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
 
   function addPlace(p) { const x = { ...p, id: p.id ?? idOf(p), added: now() }; return change((d) => ({ ...d, places: [...(d.places ?? []).filter((y) => y.id !== x.id), x], off: (d.off ?? []).filter((y) => y !== x.id) })).then(() => { usePlaces(); tellState(); soon(100); return { id: x.id }; }); }
-  function dockerSignIn(user, token) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); return p; }
+  function dockerSignIn(user, token, repo) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: String(repo ?? '').trim().toLowerCase() || DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); if (p.repo.length > 200 || !/^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/.test(p.repo)) throw new PlaceError('That is not the name of a repository. Use letters, digits, dots and dashes.'); return p; }
   const cleanSettings = (s) => { if (!s || typeof s !== 'object' || JSON.stringify(s).length > 200_000) throw new Error('Those settings are too large to keep.'); return s; };
 
   // ---- What stays on this device alone, locked with a key of the vault: chats with a model here, and the list of downloads ----
@@ -247,7 +249,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const endOf = (e) => (e?.code === 'stopped' ? 'stopped' : 'failed');
   const webFind = async (id) => { const r = (await webList()).find((x) => x.id === id); if (!r) throw new Error('That is not in the list any more.'); return r; };
 
+  async function reopen(o) { me.vk = o.vk; me.data = o.data; await openIt(); me.hold = false; tellState(); await remember(); soon(200); }
   const ops = {
+    ...googleOps({ platform, config, fetch: fetcher, emit, now, cost, hostOf, need, begin, reopen, me: () => me, inLine: (f) => { const r = writing.then(f); writing = r.catch(() => {}); return r; }, took: async (o) => { me.record = o.record; if (o.google !== undefined) me.google = o.google ?? undefined; await remember(); tellState(); } }),
     state,
     formats: () => FORMATS,
     'host.about': async (h) => hostOf(h.kind === 'own' ? { ...h, base: hostAddress(h.base ?? '') } : h).about(),
@@ -264,10 +268,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     },
     async recover({ email, sheet, password, link, host }) { const h = hostOf(host), o = await recover(h, { email, sheet, password, link, cost }); await begin({ ...o, email }, h); return {}; },
     /** The account host is gone: the copy at a storage place and the recovery key give the same files and keys an account again. */
-    async fromPlace({ place: { kind, token, user, dir } = {}, email, sheet, password, host = { kind: 'device' }, invite }) {
+    async fromPlace({ place: { kind, token, user, dir, repo } = {}, email, sheet, password, host = { kind: 'device' }, invite }) {
       const h = hostOf(host), none = () => new PlaceError('There is no storage of this app at that place.', { missing: true }); let p;
-      if (kind === 'github') p = await prepareGithub({ token: String(token ?? '').trim(), make: false, fetch: carried, ...(config.github ?? {}) }).catch((e) => { throw e.missing ? none() : e; });
-      else if (kind === 'dockerhub') p = { kind, ...dockerSignIn(user, token) };
+      if (kind === 'github') p = await prepareGithub({ token: String(token ?? '').trim(), ...githubRepo(repo), make: false, fetch: carried, ...(config.github ?? {}) }).catch((e) => { throw e.missing ? none() : e; });
+      else if (kind === 'dockerhub') p = { kind, ...dockerSignIn(user, token, repo) };
       else if (kind === 'folder' && platform.can?.folder && dir) p = { kind, dir, device: device.id, name: dir };
       else throw new Error('Choose GitHub, Docker Hub or a folder.');
       p = { ...p, id: idOf(p), added: now() }; const copy = await makePlace(p).readRecord(); if (!copy) throw none();
@@ -296,7 +300,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
       // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
       if (!me.session) try { const r = await signIn(me.host, { email: me.email, password, cost }); me.session = r.session; me.record = r.record; o = r; } catch (e) { if (me.host.kind === 'device') throw e; me.session = {}; }
-      me.vk = o.vk; me.data = o.data; await openIt(); me.hold = false; tellState(); await remember(); soon(200); return {};
+      await reopen(o); return {};
     },
     /** For a fingerprint or a face, after the device itself said yes. */
     async unlockHere() { if (!me?.hold) return {}; const m = await kv.get('me'), s = await Promise.resolve().then(() => platform.secret.get(m.secret)).then(JSON.parse).catch(() => { throw new Error('Please type the password again.'); }); me.vk = unb64(s.vk); me.data = readData(me.record, me.vk); await openIt(); me.hold = false; tellState(); await remember(); soon(200); return {}; },
@@ -342,14 +346,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     // ---- Storage places ----
     sync: () => syncNow(),
     copies: async ({ n }) => { if (![1, 2, 3].includes(n)) throw new Error('One, two or three copies.'); await change((d) => ({ ...d, copies: n })); usePlaces(); soon(100); return {}; },
-    'place.code': async () => {
-      need(); if (!config.githubClient) throw new PlaceError('Signing in with a code is not ready in this version. Use a token instead.', { code: 'setup' }); code?.stop.abort(); const stopIt = new AbortController(), c = await githubCode({ clientId: config.githubClient, fetch: carried, ...(config.githubSite ?? {}) }); code = { ...c, stop: stopIt }; tellState();
-      void c.done({ signal: stopIt.signal }).then((token) => prepareGithub({ token, fetch: carried, ...(config.github ?? {}) })).then(addPlace).then((r) => emit('place', { ok: true, id: r.id }), (e) => { if (!stopIt.signal.aborted) emit('place', { ok: false, error: plainError(e) }); }).finally(() => { if (code?.stop === stopIt) code = null; tellState(); });
+    'place.code': async ({ repo }) => {
+      need(); const where = githubRepo(repo); if (!config.githubClient) throw new PlaceError('Signing in with a code is not ready in this version. Use a token instead.', { code: 'setup' }); code?.stop.abort(); const stopIt = new AbortController(), c = await githubCode({ clientId: config.githubClient, fetch: carried, ...(config.githubSite ?? {}) }); code = { ...c, stop: stopIt }; tellState();
+      void c.done({ signal: stopIt.signal }).then((token) => prepareGithub({ token, ...where, fetch: carried, ...(config.github ?? {}) })).then(addPlace).then((r) => emit('place', { ok: true, id: r.id }), (e) => { if (!stopIt.signal.aborted) emit('place', { ok: false, error: plainError(e) }); }).finally(() => { if (code?.stop === stopIt) code = null; tellState(); });
       return { code: c.code, page: c.page, minutes: c.minutes };
     },
     'place.stop': () => { code?.stop.abort(); code = null; tellState(); return {}; },
-    'place.github': async ({ token }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), fetch: carried, ...(config.github ?? {}) })); },
-    'place.docker': async ({ user, token }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p); },
+    'place.github': async ({ token, repo }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), ...githubRepo(repo), fetch: carried, ...(config.github ?? {}) })); },
+    'place.docker': async ({ user, token, repo }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token, repo) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p); },
     'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
     'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: fetcher }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
     'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },
@@ -478,8 +482,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     try {
       const host = hostOf(m.host);
       const s = await Promise.resolve(platform.secret.get(m.secret)).then(JSON.parse).catch(() => null);
-      if (m.locked || !s) { me = { host, hostId: m.hostId, email: m.email, vault: m.vault, record: m.record, hold: true, session: s?.session ?? null }; return; }
-      me = { host, hostId: m.hostId, session: s.session, email: m.email, vk: unb64(s.vk), vault: m.vault, record: m.record }; me.data = readData(m.record, me.vk);
+      if (m.locked || !s) { me = { host, hostId: m.hostId, email: m.email, vault: m.vault, record: m.record, hold: true, session: s?.session ?? null, google: s?.google }; return; }
+      me = { host, hostId: m.hostId, session: s.session, email: m.email, vk: unb64(s.vk), vault: m.vault, record: m.record, google: s.google }; me.data = readData(m.record, me.vk);
       await openIt(); soon(400);
     } catch (e) { me = null; vault = null; emit('trouble', plainError(e)); }
   }

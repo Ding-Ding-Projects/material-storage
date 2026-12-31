@@ -27,7 +27,7 @@ export function listPage(what: 'recent' | 'starred'): TemplateResult {
 }
 export function binPage(): TemplateResult {
   const l = list('bin').value as Item[] | undefined;
-  return page(tp('Bin', '垃圾桶'), l?.length ? btn(tp('Empty the bin', '清空垃圾桶'), async () => { if (await superConfirm(tp('everything in the bin', '垃圾桶入面所有嘢'), String(l.length), tp('Delete', '刪除'))) await act('emptyBin', {}, tp('The bin is empty', '垃圾桶清空咗')); }, { kind: 'outlined', icon: 'delete_sweep' }) : nothing, !l ? wait : files(l, { where: 'bin', key: 'bin', empty: none('delete', tp('The bin is empty', '垃圾桶係空嘅'), tp('What you delete waits here until you empty it.', '刪咗嘅嘢會喺度等到你清空為止。')) }), l ?? [], 'bin', tp('Things stay here until you delete them. Copies someone already took from a public place, and everything at Radicle, stay there locked.', '啲嘢會留喺度，直到你刪除。人哋喺公開地方攞咗嘅副本，同埋 Radicle 上面嘅，會繼續鎖住咁留喺嗰度。'));
+  return page(tp('Bin', '垃圾桶'), l?.length ? btn(tp('Empty the bin', '清空垃圾桶'), async () => { if (await superConfirm(tp('everything in the bin', '垃圾桶入面所有嘢'), '', tp('Delete', '刪除'))) await act('emptyBin', {}, tp('The bin is empty', '垃圾桶清空咗')); }, { kind: 'outlined', icon: 'delete_sweep' }) : nothing, !l ? wait : files(l, { where: 'bin', key: 'bin', empty: none('delete', tp('The bin is empty', '垃圾桶係空嘅'), tp('What you delete waits here until you empty it.', '刪咗嘅嘢會喺度等到你清空為止。')) }), l ?? [], 'bin', tp('Things stay here until you delete them. Copies someone already took from a public place, and everything at Radicle, stay there locked.', '啲嘢會留喺度，直到你刪除。人哋喺公開地方攞咗嘅副本，同埋 Radicle 上面嘅，會繼續鎖住咁留喺嗰度。'));
 }
 
 // ---- Search over every name, tag and note ----

@@ -20,6 +20,8 @@ env:
   FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
   FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
   GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+  GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+  GOOGLE_CLIENT_SECRET: ${{ vars.GOOGLE_CLIENT_SECRET }}
 jobs:
   windows:
     runs-on: windows-2022
@@ -61,6 +63,7 @@ jobs:
           - **Online installer** ($(Size '*Online-Installer.exe')): run ``Material-Storage-$version-Online-Installer.exe``. One click: it fetches the newest version, checks it and installs it.
           - **Offline installer** ($(Size '*Setup.exe')): run ``Material-Storage-$version-Setup.exe``. It works without the internet. Later versions install themselves from ``RELEASES`` and the ``.nupkg``.
           - **Portable** ($(Size '*portable.exe')): run ``Material-Storage-$version-portable.exe`` from anywhere. It installs nothing.
+          - **Looking for Material Storage Drive?** The small program that puts your files in File Explorer has [releases of its own](https://github.com/$env:GITHUB_REPOSITORY/releases?q=drive-v&expanded=true).
           - The installers and the portable app are **unsigned**, so Windows may show an unknown publisher or SmartScreen warning.
           - The Linux downloads are in the release named ``desktop-linux-v...`` of the same build.
 

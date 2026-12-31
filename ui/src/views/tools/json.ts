@@ -42,7 +42,7 @@ export async function readDoc(f: File): Promise<ReturnType<typeof parseJson>> {
 }
 async function openFile(f: File): Promise<void> {
   openError = ''; fixedNote = '';
-  if (doc() !== state.saved && !(await superConfirm(tp('the unsaved changes', '未儲嘅改動'), 'discard', tp('Discard', '唔要')))) return;
+  if (doc() !== state.saved && !(await superConfirm(tp('the unsaved changes', '未儲嘅改動'), '', tp('Discard', '唔要')))) return;
   const r = await readDoc(f);
   if ('error' in r) openError = `${f.name}: ${tp('line', '第')} ${r.line}, ${tp('column', '欄')} ${r.col}: ${say(r.error)}`;
   else { open(f.name, r.value); if (r.fixed.length) fixedNote = tp(`This file had ${r.fixed.join(' and ')}, which JSON does not allow. They were read past; saving writes clean JSON.`, '個檔有註解或者多餘逗號，JSON 唔准。已經跳過，儲存時會寫返乾淨嘅 JSON。'); }

@@ -11,6 +11,7 @@ const WORDS = {
   invite: 'That invitation does not work any more.',
   link: 'That link from the email does not work any more. Ask for a new one.',
   email: 'That is not an email address.',
+  'google-used': 'That Google account belongs to another account here already.',
   setup: 'This account host is not set up yet.',
 };
 export const fault = (code, more) => new AccountError(code, WORDS[code] ?? 'The account host did not accept that.', more);

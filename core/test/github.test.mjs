@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bytesSource, memoryPlace, newVaultKey, openVault, ROOT } from '../src/index.js';
-import { githubCode, githubPlace, prepareGithub, REPO } from '../src/places/github.js';
+import { githubCode, githubPlace, githubRepo, prepareGithub, REPO } from '../src/places/github.js';
 import { newName } from '../src/object.js';
 import { random } from '../src/sodium.js';
 import { githubStandIn } from './github-stand-in.mjs';
@@ -41,4 +41,11 @@ test('sign-in with a code', async (t) => {
   const { g } = await start(t), waits = []; g.s.answers = [{ error: 'authorization_pending' }, { error: 'slow_down', interval: 10 }]; const o = { clientId: 'x', site: g.base, wait: async (ms) => { waits.push(ms); } };
   const c = await githubCode(o); assert.equal(c.code, 'WDJB-MJHT'); assert.equal(await c.done(), g.token); assert.deepEqual(waits, [5000, 5000, 10000]);
   g.s.answers = [{ error: 'access_denied' }]; await assert.rejects((await githubCode(o)).done(), { denied: true });
+});
+test('a repository of one\'s own choice: made when it is missing, used again, and never one with other work in it', async (t) => {
+  const g = await githubStandIn(); t.after(g.close); const go = (typed) => prepareGithub({ token: g.token, api: g.base, ...githubRepo(typed) });
+  const c = await go('my-box'); assert.deepEqual([c.owner, c.repo], ['sam', 'my-box']); assert.ok(g.s.repos.has('my-box')); await go('my-box'); assert.equal(g.s.log.filter((l) => l === 'POST /user/repos').length, 1, 'made once');
+  g.s.repos.set('homework', { name: 'homework', private: false, files: new Map([['README.md', { sha: '1', data: Buffer.from('# Homework') }]]), releases: [] }); await assert.rejects(go('homework'), /holds something else/); assert.equal(g.s.repos.get('homework').files.size, 1);
+  g.s.repos.set('empty', { name: 'empty', private: false, files: new Map(), releases: [] }); assert.equal((await go('empty')).repo, 'empty'); await assert.rejects(go('club/box'), /may not make a repository there/);
+  assert.deepEqual(githubRepo(''), { owner: undefined, repo: REPO }); assert.deepEqual(githubRepo('https://github.com/Club/box.git'), { owner: 'Club', repo: 'box' }); for (const x of ['a b', '..', 'a/b/c', '../x', 'x?y']) assert.throws(() => githubRepo(x), /not the name of a repository/, x);
 });

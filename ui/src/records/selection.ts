@@ -52,7 +52,7 @@ export async function runBulk<T>(action: BulkAction<T>, items: T[], title: (item
       { label: action.label, onClose: () => resolve(answer) });
   });
   if (!go) return;
-  if (action.destructive && !(await superConfirm(tf('bulk.rows', { count: doing.length }), String(doing.length), action.label))) return;
+  if (action.destructive && !(await superConfirm(tf('bulk.rows', { count: doing.length }), '', action.label))) return;
   if (action.each) {
     let ok = 0, at = 0, stop = false;
     const m = openModal(() => html`<h2>${action.label}</h2>${progress()}<p role="status">${tf('bulk.progress', { done: at, of: doing.length })}</p>${btn(t('action.cancel'), () => { stop = true; }, { kind: 'text' })}`, { label: action.label, onClose: () => { stop = true; } });

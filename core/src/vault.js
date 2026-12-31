@@ -77,10 +77,16 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       op({ o: 'pack', p: name, c: p.list.slice(0, k) }); for (const [c] of p.list.slice(0, k)) waiting.delete(c);
     }
   }
+  /** Films, archives and disk images do not get smaller, and trying costs most of the time. A few samples of a large piece tell. */
+  async function shrinks(plain) {
+    if (plain.length < 4 * MIB) return true; const n = 16, s = 32 << 10, few = new Uint8Array(n * s), step = Math.floor((plain.length - s) / (n - 1));
+    for (let i = 0; i < n; i++) few.set(plain.subarray(i * step, i * step + s), i * s);
+    return (await deflate(few)).length <= few.length * 0.97;
+  }
   async function putChunk(plain) {
     const id = b64(hash(16, keys.id, plain));
     if (waiting.has(id) || tree.where(id).some(([p]) => tree.idle(p) === undefined)) return id;
-    const small = await deflate(plain), z = small.length <= plain.length * 0.97, body = z ? small : plain.slice();
+    const small = (await shrinks(plain)) ? await deflate(plain) : null, z = !!small && small.length <= plain.length * 0.97, body = z ? small : plain.slice();
     if (pack && pack.size + body.length > MOST) await flush();
     pack ??= { list: [], parts: [], size: 0 };
     pack.list.push([id, pack.size, body.length, plain.length, z ? 1 : 0]); pack.parts.push(body); pack.size += body.length; waiting.set(id, plain.length);

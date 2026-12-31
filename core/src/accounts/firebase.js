@@ -3,7 +3,7 @@
 // that nobody but its owner can read it.
 import { ask, fault } from './errors.js';
 
-const CODES = { EMAIL_EXISTS: 'taken', EMAIL_NOT_FOUND: 'wrong', INVALID_PASSWORD: 'wrong', INVALID_LOGIN_CREDENTIALS: 'wrong', USER_DISABLED: 'wrong', TOO_MANY_ATTEMPTS_TRY_LATER: 'wait', INVALID_EMAIL: 'email', TOKEN_EXPIRED: 'signed-out', USER_NOT_FOUND: 'signed-out', INVALID_ID_TOKEN: 'signed-out', INVALID_REFRESH_TOKEN: 'signed-out', CREDENTIAL_TOO_OLD_LOGIN_AGAIN: 'signed-out', INVALID_OOB_CODE: 'link', EXPIRED_OOB_CODE: 'link', OPERATION_NOT_ALLOWED: 'setup', CONFIGURATION_NOT_FOUND: 'setup', API_KEY_INVALID: 'setup' };
+const CODES = { EMAIL_EXISTS: 'taken', EMAIL_NOT_FOUND: 'wrong', INVALID_PASSWORD: 'wrong', INVALID_LOGIN_CREDENTIALS: 'wrong', USER_DISABLED: 'wrong', TOO_MANY_ATTEMPTS_TRY_LATER: 'wait', INVALID_EMAIL: 'email', TOKEN_EXPIRED: 'signed-out', USER_NOT_FOUND: 'signed-out', INVALID_ID_TOKEN: 'signed-out', INVALID_REFRESH_TOKEN: 'signed-out', CREDENTIAL_TOO_OLD_LOGIN_AGAIN: 'signed-out', FEDERATED_USER_ID_ALREADY_LINKED: 'google-used', INVALID_OOB_CODE: 'link', EXPIRED_OOB_CODE: 'link', OPERATION_NOT_ALLOWED: 'setup', CONFIGURATION_NOT_FOUND: 'setup', API_KEY_INVALID: 'setup' };
 
 /** `emulator` is for tests: { auth: 'http://…', firestore: 'http://…' }. */
 export function firebaseHost({ apiKey, projectId, emulator, fetch = (...a) => globalThis.fetch(...a), now = Date.now }) {
@@ -41,6 +41,11 @@ export function firebaseHost({ apiKey, projectId, emulator, fetch = (...a) => gl
     about: async () => ({ name: 'Material Storage', accounts: 'open' }),
     async create({ email, proof, record }) { const s = session(await auth('signUp', { email, password: proof, returnSecureToken: true }), email); await save(s, record); return s; },
     signIn: async ({ email, proof }) => session(await auth('signInWithPassword', { email, password: proof, returnSecureToken: true }), email),
+    /** Google's own proof of who somebody is. With `s` it is joined to that account. */
+    async google(token, s) { const o = await auth('signInWithIdp', { postBody: new URLSearchParams({ id_token: token, providerId: 'google.com' }).toString(), requestUri: 'http://localhost', returnSecureToken: true, ...(s ? { idToken: await fresh(s) } : {}) }); if (!o.idToken || o.needConfirmation) throw fault('taken'); return { session: session(o, s?.email), isNew: !!o.isNewUser }; },
+    setProof: async (s, proof) => session(await auth('update', { idToken: await fresh(s), password: proof, returnSecureToken: true }), s.email),
+    dropGoogle: async (s) => { const o = await auth('update', { idToken: await fresh(s), deleteProvider: ['google.com'], returnSecureToken: true }); return o.idToken ? session(o, s.email) : s; },
+    dropEmpty: async (s) => { await auth('delete', { idToken: await fresh(s) }); },
     signOut: async () => {},
     load, save,
     /** Two places have to change here. `both` opens with the old and the new password, so stopping half way locks nobody out. */

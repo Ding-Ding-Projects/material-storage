@@ -2,6 +2,7 @@
 // keeps the keys away from the page. It speaks with the main process only.
 import { createStorage, packError } from '@material-storage/core/storage';
 import { nodePlatform } from '@material-storage/core/node';
+import { loopback } from '@material-storage/core/platform/loopback';
 import config from '@material-storage/core/config';
 import { createDrive } from './drive/index.mjs';
 import { createRadicle } from './radicle.mjs';
@@ -17,7 +18,7 @@ const { dir, name, temp, programs, vpnDir } = JSON.parse(process.env.MS_ENGINE);
 
 let storage, drive;
 const kvLater = {}, radicle = createRadicle({ dir, bin: process.env.MS_RADICLE || programs || '' });
-const platform = nodePlatform({ dir, name, config, secret: { put: (t) => ask('seal', t), get: (t) => ask('open', t) }, drive: { unmount: async () => { await drive?.unmount(); await outside?.close(); } }, radicle, vpn: createVpnRunner({ dirs: [process.env.MS_VPN, vpnDir] }) });
+const platform = nodePlatform({ dir, name, config, loopback, secret: { put: (t) => ask('seal', t), get: (t) => ask('open', t) }, drive: { unmount: async () => { await drive?.unmount(); await outside?.close(); } }, radicle, vpn: createVpnRunner({ dirs: [process.env.MS_VPN, vpnDir] }) });
 const wipe = platform.wipe; platform.wipe = async (v) => { await wipe(v); if (platform.can.radicle) await radicle.wipe(v); };
 Object.assign(kvLater, platform.kv);
 // The page of a shared link lies beside this file in the packaged app, and is made on the spot while developing.

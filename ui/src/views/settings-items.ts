@@ -307,7 +307,7 @@ export const ITEMS: SettingItem[] = [
   {
     id: 'resetAll', section: 'data', label: 'set.resetAll', help: 'set.resetAll.help',
     control: (_s, update) => btn(t('set.resetAll'), async () => {
-      if (await superConfirm(t('set.resetAll.what'), 'reset', t('set.resetAll.verb'))) { nameDraft = null; settings.reset(); record('setting', 'reset all'); refresh(); update(); }
+      if (await superConfirm(t('set.resetAll.what'), '', t('set.resetAll.verb'))) { nameDraft = null; settings.reset(); record('setting', 'reset all'); refresh(); update(); }
     }, { kind: 'outlined', icon: 'restart_alt' }),
   },
 ];

@@ -12,7 +12,10 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [x] The whole app on that emulator: a new account, a second clean device with only the email and the password, the files back, and two accounts with the same password that cannot open each other's record or files (`firebase/app.test.mjs`)
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
-- [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md))
+- [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md)). The engine is built and tried against stand-ins of Google, Drive and Firebase; its buttons, the names from Google and a real try are missing
+- [ ] Several accounts inside one sign-in, each with its own storage places, files, key and drive letter, so that none sees another's
+- [ ] "Delete my account" inside the app. The App Store asks for it
+- [ ] The iPhone app in the App Store: signing and sending from GitHub Actions, and Sign in with Apple beside Google, once there is an Apple Developer membership
 - [x] Recovery key, at both kinds of host
 - [x] Recovery key, from a storage place when the account host is gone: from a folder and from the stand-in for GitHub; Docker Hub goes the same way and Radicle, which holds starred files only, is not offered
 - [x] Adding a phone by a code for its camera, at a host of your own
@@ -22,6 +25,9 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Docker Hub, against the registry program it is made from
 - [x] Radicle, from the Linux app: starred files, between two real nodes on one computer; read by other devices over a stand-in for its web servers
 - [x] GitHub for real, from the storage engine: files sent, then opened on a second device with only GitHub and the recovery key. Requests went through the `gh` command to a private test repository, so signing in from the app and links anyone can open were not part of it
+- [x] A repository of one's own choice at GitHub and Docker Hub, made when it is missing. One with other work in it is left alone
+- [ ] Docker Hub with Docker's own sign-in page instead of a token
+- [ ] Radicle from Windows, through a node that runs elsewhere, such as a Material Radicle host
 - [ ] GitHub for real from the screens of the app, Docker Hub and Radicle for real
 
 ## Apps

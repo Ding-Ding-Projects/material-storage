@@ -7,8 +7,8 @@ import { lock, random, unlock } from './sodium.js';
 const ad = (r) => utf8(`ms1 record ${r.vault} ${r.rev}`);
 const seal = (vk, r, data) => { const nonce = random(24); return b64(concat(nonce, lock(vaultKeys(vk).rec, nonce, ad(r), utf8(JSON.stringify(data))))); };
 
-export function makeRecord({ vault, vk, kdf, passwordKey, recoveryKey, data = {} }) {
-  const r = { v: 1, vault, rev: 1, kdf, slots: { password: makeSlot('password', vault, passwordKey, vk), recovery: makeSlot('recovery', vault, recoveryKey, vk) } };
+export function makeRecord({ vault, vk, kdf, passwordKey, driveKey, recoveryKey, data = {} }) {
+  const r = { v: 1, vault, rev: 1, kdf, slots: { ...(passwordKey ? { password: makeSlot('password', vault, passwordKey, vk) } : {}), ...(driveKey ? { drive: makeSlot('drive', vault, driveKey, vk) } : {}), recovery: makeSlot('recovery', vault, recoveryKey, vk) } };
   r.data = seal(vk, r, data);
   return r;
 }
@@ -26,11 +26,12 @@ export function openWithKey(r, kind, key) { const vk = openSlot(kind, check(r).v
 export const openWithPassword = (r, password) => openWithKey(r, 'password', passwordKeys(password, check(r).kdf).key);
 export const openWithRecovery = (r, sheet) => openWithKey(r, 'recovery', recoveryKeys(sheet).key);
 
-/** The next record. `slots` and `kdf` change only when a password or a recovery key does. */
-export function nextRecord(r, vk, { data, kdf = r.kdf, passwordKey, recoveryKey }) {
+/** The next record. `slots` and `kdf` change only when a password, a recovery key or the key in a Drive does. */
+export function nextRecord(r, vk, { data, kdf = r.kdf, passwordKey, recoveryKey, driveKey }) {
   const n = { ...r, rev: r.rev + 1, kdf, slots: { ...r.slots } };
   if (passwordKey) n.slots.password = makeSlot('password', r.vault, passwordKey, vk);
   if (recoveryKey) n.slots.recovery = makeSlot('recovery', r.vault, recoveryKey, vk);
+  if (driveKey) n.slots.drive = makeSlot('drive', r.vault, driveKey, vk); else if (driveKey === null) delete n.slots.drive;
   n.data = seal(vk, n, data ?? readData(r, vk));
   return n;
 }

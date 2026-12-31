@@ -200,6 +200,12 @@ pre.code .ln, .dl .ln { display: inline-block; width: 3.5em; color: var(--md-sys
 .onboarding md-outlined-text-field, .onboarding md-outlined-select { width: 100%; }
 .super-confirm { width: min(520px, 94vw); padding: 28px; border-radius: var(--r-xl); background: var(--md-sys-color-surface-container-high); display: grid; gap: 12px; }
 .hold-btn { height: 44px; padding: 0 24px; border: 0; border-radius: 999px; background: var(--md-sys-color-error); color: var(--md-sys-color-on-error); font: inherit; font-weight: 600; cursor: pointer; background-image: linear-gradient(90deg, rgba(255,255,255,.3) 0 0); background-size: 0 100%; background-repeat: no-repeat; }
+.super-name { overflow-wrap: anywhere; }
+.turn-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.turn-key { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; min-height: 64px; padding: 8px 16px; border: 2px solid var(--md-sys-color-outline); border-radius: 20px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.turn-key-ic { grid-row: 1 / 3; display: grid; transition: transform calc(var(--m-switches-dur, 300ms) * var(--motion-scale, 1)) var(--m-switches-ease, var(--ease)) var(--m-switches-delay, 0ms); } .turn-key small { opacity: .8; }
+.turn-key[aria-pressed="true"] { border-color: var(--md-sys-color-error); background: color-mix(in srgb, var(--md-sys-color-error) 18%, transparent); } .turn-key[aria-pressed="true"] .turn-key-ic { transform: rotate(90deg); }
+:root[data-m-off~="switches"] .turn-key-ic, :root[data-motion="reduced"] .turn-key-ic { transition: none; }
 .hold-btn.holding { background-size: 100% 100%; transition: background-size 2s linear; }
 .hold-btn:disabled { opacity: .4; cursor: not-allowed; }
 .dialog-emoji { margin-right: 8px; }
