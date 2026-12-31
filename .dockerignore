@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/dist-editor
+desktop/app-*
+desktop/release
+desktop/build
+site
+design
+.git
+host/web
+data

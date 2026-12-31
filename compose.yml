@@ -1,0 +1,12 @@
+# docker compose up -d        then open http://localhost:8787
+services:
+  storage:
+    image: ghcr.io/ding-ding-projects/material-storage
+    restart: unless-stopped
+    ports: ["8787:8787"]
+    volumes: ["storage:/data"]
+    # environment:
+    #   OPEN_ACCOUNTS: "1"   anyone who reaches it can make an account
+    #   PROXIES: "1"         when a program of yours adds https in front
+volumes:
+  storage:

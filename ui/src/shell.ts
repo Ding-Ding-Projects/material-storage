@@ -293,7 +293,7 @@ export function startShell(el: HTMLElement): void {
     const run = { palette: openPalette, access: openAccess, closeTab: () => closeTab(tabKey(current)), reopenTab }[pressed(e) ?? ''];
     if (run) { e.preventDefault(); run(); }
     // Not with Alt: AltGr arrives as Ctrl+Alt and types characters on many keyboards.
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e') { e.preventDefault(); void openInEditor(''); }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e' && !e.defaultPrevented) { e.preventDefault(); void openInEditor(''); }
   });
   const everywhere = (): MenuItem[] => [
     { label: t('palette.placeholder'), shortcut: shortcut('palette'), run: openPalette },

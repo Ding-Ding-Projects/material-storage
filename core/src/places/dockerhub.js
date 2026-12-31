@@ -8,7 +8,7 @@ import { PlaceError } from './memory.js';
 import { talker } from './web.js';
 
 const MANIFEST = 'application/vnd.oci.image.manifest.v1+json', TYPE = 'application/vnd.material-storage.part';
-const hex = async (b) => sodium.to_hex(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', b)));
+const hex = async (b) => sodium.to_hex(sodium.crypto_hash_sha256(b));
 const EMPTY = utf8('{}');
 export const DOCKER_REPO = 'material-storage-files';
 

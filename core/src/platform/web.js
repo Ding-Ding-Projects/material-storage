@@ -45,6 +45,8 @@ async function fileParts(vault) {
 }
 /** Keeps the sign-in under a key that the browser never gives out, not even to this page. */
 async function boxFor(book) {
+  // A page over plain http has no such key. The sign-in then lasts until the page is closed.
+  if (!crypto.subtle) { const mine = new Map(); return { put: async (t) => { const k = `kept-${mine.size}-${Date.now()}`; mine.set(k, t); return k; }, get: async (k) => { if (!mine.has(k)) throw new Error('Please type the password again.'); return mine.get(k); } }; }
   let key = await book.get('keys', 'box'); if (!key) { key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); await book.set('keys', 'box', key); }
   return {
     put: async (text) => { const iv = crypto.getRandomValues(new Uint8Array(12)); return { iv, box: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(text))) }; },

@@ -8,5 +8,5 @@ const env = process.env, dir = env.STORAGE_DIR ?? './data', port = Number(env.PO
 const host = await createHost({ dir, web: env.WEB_DIR ?? (existsSync(built) ? built : undefined), open: env.OPEN_ACCOUNTS === '1', proxies: Number(env.PROXIES ?? 0) });
 await host.listen(port, env.ADDRESS ?? '0.0.0.0');
 const at = Object.values(networkInterfaces()).flat().find((i) => i.family === 'IPv4' && !i.internal)?.address ?? 'localhost';
-console.log(`Material Storage is at http://${at}:${port}\n${host.accounts.count() ? '' : 'The first account made there owns this host.\n'}Browsers only lock files on https or on this computer itself. docs/OWN-HOST.md says how to get https.`);
+console.log(`Material Storage is at http://${at}:${port}\n${host.accounts.count() ? '' : 'The first account made there owns this host.\n'}For use over the internet, put https in front of it. docs/OWN-HOST.md says how.`);
 for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => { void host.close().then(() => process.exit(0)); });

@@ -70,7 +70,10 @@ jobs:
           $sums
           ``````
           "@
-          gh release create $tag --target $sha --title "Desktop $version (build ${{ github.run_number }})" --notes $notes @($files.FullName)
+          # GitHub refuses a tag on an older commit once a workflow has changed since. The tag then stands on
+          # the newest commit, and the notes and the tag's own name still say what was built.
+          $where = @('--target', $sha); if (-not (git ls-remote origin refs/heads/main | Select-String $sha)) { git fetch -q --depth 50 origin main; if (git diff --name-only $sha FETCH_HEAD -- .github/workflows) { $where = @() } }
+          gh release create $tag @where --title "Desktop $version (build ${{ github.run_number }})" --notes $notes @($files.FullName)
           if ($LASTEXITCODE -ne 0) { throw 'The release was not made.' }
           $there = @(gh release view $tag --json assets --jq '.assets[].name'); $there
           foreach ($pattern in '*-Setup.exe', '*-Online-Installer.exe', 'RELEASES', '*-full.nupkg', '*-portable.exe', 'SHA256SUMS.txt') { if (-not ($there -like $pattern)) { throw "The release has no $pattern." } }
@@ -114,6 +117,8 @@ jobs:
             cat desktop/release/SHA256SUMS-linux.txt
             echo '```'
           } > notes.md
-          gh release create "$tag" --target "$sha" --latest=false --title "Desktop $version for Linux (build ${{ github.run_number }})" --notes-file notes.md \
+          # GitHub refuses a tag on an older commit once a workflow has changed since (see above).
+          where="--target $sha"; git fetch -q --depth 50 origin main; [ -z "$(git diff --name-only "$sha" FETCH_HEAD -- .github/workflows)" ] || where=""
+          gh release create "$tag" $where --latest=false --title "Desktop $version for Linux (build ${{ github.run_number }})" --notes-file notes.md \
             desktop/release/*-linux-*.deb desktop/release/*-linux-*.AppImage desktop/release/*-linux-*-portable.tar.gz desktop/release/SHA256SUMS-linux.txt
           gh release view "$tag" --json assets --jq '.assets[].name'

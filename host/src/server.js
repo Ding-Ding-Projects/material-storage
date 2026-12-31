@@ -6,13 +6,14 @@ import { extname, join, normalize, sep } from 'node:path';
 import { isName } from '@material-storage/core/object';
 import { folderPlace } from '@material-storage/core/places/folder';
 import { createAccounts, No } from './accounts.js';
+import { pass } from './pass.js';
 
 const MOST = 80 * 1024 * 1024, JSON_MOST = 512 * 1024;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
-const POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data: https:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** `proxies`: how many programs of your own stand in front and add X-Forwarded-For. */
-export async function createHost({ dir, web, open, proxies = 0, version = '0.1.0', now }) {
+export async function createHost({ dir, web, open, proxies = 0, version = process.env.STORAGE_VERSION ?? '0.1.0', now, far }) {
   const accounts = await createAccounts({ dir, open, ...(now ? { now } : {}) }), started = Date.now(), stores = new Map(), used = new Map();
   const store = (a) => { if (!stores.has(a.id)) stores.set(a.id, folderPlace(join(dir, 'files', a.id))); return stores.get(a.id); };
   const usage = async (a) => { if (!used.has(a.id)) { let n = 0; for (const s of (await store(a).list()).values()) n += s; used.set(a.id, n); } return used.get(a.id); };
@@ -42,6 +43,7 @@ export async function createHost({ dir, web, open, proxies = 0, version = '0.1.0
     if (is('GET', 'shared', 2)) { if (!isName(id) || id[0] !== 's') throw new No(404, 'missing'); await sendPart(req, res, shared, id); return undefined; }
     const t = token(req), a = accounts.who(t);
     if (is('DELETE', 'sessions')) { await accounts.signOut(t); return {}; }
+    if (what === 'pass' && path.length === 1) { await pass(req, res, new URL(req.url, 'http://x').searchParams.get('to') ?? '', { fetch: far ?? globalThis.fetch, most: MOST }); return undefined; }
     if (is('GET', 'account')) return { record: a.record, owner: a.owner, limit: a.limit, used: await usage(a) };
     if (is('PUT', 'account')) return accounts.put(a, await json(req));
     if (is('PUT', 'account', 2) && id === 'password') return accounts.password(a, await json(req));
@@ -76,7 +78,7 @@ export async function createHost({ dir, web, open, proxies = 0, version = '0.1.0
     if (req.method === 'HEAD') res.end(); else createReadStream(f).on('error', () => res.destroy()).pipe(res);
   }
   // Apps are other origins, and no cookies are used, so any origin may ask: without the pass it learns nothing.
-  const open2 = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, range', 'access-control-allow-methods': 'GET, PUT, POST, DELETE', 'access-control-expose-headers': 'content-range, retry-after', 'access-control-max-age': '86400' };
+  const open2 = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, range, accept, x-pass-authorization, x-github-api-version', 'access-control-allow-methods': 'GET, PUT, POST, PATCH, DELETE', 'access-control-expose-headers': 'content-range, retry-after', 'access-control-max-age': '86400' };
   const server = createServer(async (req, res) => {
     for (const [k, v] of Object.entries({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })) res.setHeader(k, v);
     try {

@@ -1,13 +1,16 @@
 # Your own host
 
-The host keeps accounts and locked files on a machine of yours. It cannot open the files.
+The web version is the whole app in a browser, together with a host that keeps accounts and locked files on
+a machine of yours. The host cannot open the files.
 
 ```
-npm ci
-npm start --workspace host
+docker run -d --name material-storage --restart unless-stopped -p 8787:8787 -v material-storage:/data ghcr.io/ding-ding-projects/material-storage
 ```
 
-It prints its address. The first account made there owns the host. Others need an invitation, unless
+Then open `http://localhost:8787`, or the address of that machine from another device. There is a
+[compose.yml](../compose.yml) too. Without Docker, `npm ci`, `npm run build -w ui` and
+`WEB_DIR=ui/dist npm start --workspace host` do the same.
+ The first account made there owns the host. Others need an invitation, unless
 `OPEN_ACCOUNTS=1` is set.
 
 | Setting | Meaning | When not set |
@@ -16,6 +19,17 @@ It prints its address. The first account made there owns the host. Others need a
 | `PORT`, `ADDRESS` | Where it listens | `8787`, everywhere |
 | `OPEN_ACCOUNTS` | `1`: anyone who reaches it can make an account | invitations only |
 | `PROXIES` | How many programs of yours stand in front of it, for the right address in its limits on wrong passwords | `0` |
+
+## GitHub and Docker Hub from the browser
+
+A browser may not ask those two everything itself. The host hands such requests on, for people who are
+signed in at it and to those two only. What passes is locked, and nothing of it is kept. The token of the
+person passes through the memory of the host on its way.
+
+## Over plain http
+
+At home the app works over plain `http` too. The browser then cannot keep the sign-in, so it asks for the
+password after each reload.
 
 **Use https when others reach it over the internet.** Put it behind a program that adds https, such as
 Caddy, and set `PROXIES=1`. Without https someone on the way could change the app that a browser loads.

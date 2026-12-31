@@ -46,7 +46,7 @@ async function codeName(run, repo, token) {
 async function main() {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const git = (...a) => { try { return execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } };
-  const facts = { version: JSON.parse(readFileSync(new URL('../desktop/package.json', import.meta.url), 'utf8')).version, commit: git('rev-parse', 'HEAD'), changed: git('log', '-1', '--format=%cI') };
+  const facts = { version: JSON.parse(readFileSync(new URL('../desktop/package.json', import.meta.url), 'utf8')).version, commit: process.env.BUILD_COMMIT || git('rev-parse', 'HEAD'), changed: process.env.BUILD_CHANGED || git('log', '-1', '--format=%cI') };
   const run = Number(process.env.GITHUB_RUN_NUMBER);
   if (run && process.env.GITHUB_REPOSITORY && process.env.RELEASE_NAME === '1') {
     try { facts.name = await codeName(run, process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN); } catch (e) { console.log(`No code name for this build: ${e.message}`); }
