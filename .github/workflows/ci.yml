@@ -76,6 +76,24 @@ jobs:
           for i in 1 2 3; do xvfb-run -a -s '-screen 0 1500x1000x24' node scripts/layout-check.mjs ${{ matrix.look }} $i/3 > "part$i.txt" 2>&1 & done
           for i in 1 2 3; do wait -n || bad=1; done; cat part*.txt; exit "${bad:-0}"
 
+  # Every design beside the screen that follows it, with made-up files. It fails when a shared part is gone.
+  designs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: |
+          npm run build
+          npm run prepare-ui -w desktop
+          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb > /dev/null
+          xvfb-run -a -s '-screen 0 1500x1200x24' node scripts/compare-designs.mjs comparison
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: designs-beside-screens, path: comparison }
+
   firebase:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -63,7 +63,7 @@ export function askShare(l: Item[]): void {
 
 // ---- What a running share is doing ----
 const looks = new Map<string, Look & { at: number }>(); let watching = false; const told = new Set<string>();
-async function lookAll(all = false): Promise<void> {
+export async function lookAll(all = false): Promise<void> {
   const l = (shares().value ?? []).filter((s: any) => s.live && s.state === 'on'); let changed = false;
   for (const s of l) { if (!all && document.hidden) break; const v = await call<Look>('shareLook', { id: s.id }).catch((e) => ({ on: null, trouble: (e as Error).message }) as Look); looks.set(s.id, { ...v, at: Date.now() }); changed = true;
     const end = v.until ?? s.live.until; if (v.on && end - Date.now() < SOON && !told.has(`${s.id} ${end}`)) { told.add(`${s.id} ${end}`); const t = tp(`${s.name} is shared for ${left(end)} more`, `${s.name} 仲會分享 ${left(end)}`); notifications.add({ source: 'reminder', tone: 'info', title: t, detail: tp('You can give it more time on the page Shared.', '可以喺「分享」頁加時間。'), href: '#/shared' } as any); toast(t, { action: tp('6 more hours', '加 6 個鐘'), onAction: () => void more(s.id, 6), timeout: 20_000 }); }

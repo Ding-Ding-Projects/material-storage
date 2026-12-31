@@ -28,7 +28,7 @@ function planView(p: Plan, act: Act): TemplateResult {
   return html`
     ${panel(tp('The plan', '打算'), html`<div class="t-pad t-stack">
       <dl class="m-facts"><dt>${tp('From', '來源')}</dt><dd>${p.folder}</dd><dt>${tp('New file', '新檔案')}</dt><dd>${p.target}</dd><dt>${tp('Goes in', '會放入去')}</dt><dd>${tp(`${p.count} files, ${size(p.bytes)}`, `${p.count} 個檔案，${size(p.bytes)}`)}</dd><dt>${tp('Stays out', '唔放入去')}</dt><dd>${p.leftCount}</dd></dl>
-      ${kind === 'exe' ? html`<p class="muted">${tp('The exe only unpacks into a new folder beside itself. It is not signed, so Windows may warn whoever opens it.', '個 exe 淨係喺自己隔籬開個新資料夾解開啲檔案。佢冇簽名，打開嗰個人可能會見到 Windows 警告。')}</p>` : nothing}
+      ${kind === 'exe' ? html`<p class="muted">${tp('The exe only unpacks into a new folder beside itself. It is not signed, so Windows may warn whoever opens it.', '個 exe 淨係喺自己隔籬開個新資料夾解開啲檔案。佢冇簽名，打開嗰個人可能會見到 Windows 警告。')}</p>` : kind === 'vhdx' ? html`<p class="muted">${tp('Windows asks for an administrator, because it makes and fills the disk itself. The disk opens with two presses in File Explorer.', 'Windows 會問管理員，因為隻磁碟係佢自己整同放嘢入去。喺檔案總管撳兩下就開到。')}</p>` : nothing}
       <div class="row">${btn(tp(`Pack ${p.count} files`, `打包 ${p.count} 個檔案`), pack, { kind: 'filled', icon: 'inventory_2', disabled: !p.count })}</div></div>`)}
     ${p.leftCount ? panel(tp('Left out', '冇放入去'), html`<div class="t-pad">${rows(p.left.map((f) => ({ name: f.name, detail: why(f.why) })), 'block')}
       ${p.leftCount > p.left.length ? html`<p class="muted">${tp(`And ${p.leftCount - p.left.length} more.`, `仲有 ${p.leftCount - p.left.length} 個。`)}</p>` : nothing}</div>`) : nothing}
@@ -37,12 +37,12 @@ function planView(p: Plan, act: Act): TemplateResult {
 }
 
 export function quickPack(ask: <T>(request: object) => Promise<T>, act: Act, windows = true): TemplateResult {
-  if (!windows && kind === 'exe') kind = 'zip';
+  if (!windows && (kind === 'exe' || kind === 'vhdx')) kind = 'zip';
   const look = () => { shown = folder.trim(); made = ''; refresh('machines:pack'); refresh('machines:runner'); };
   return html`<div class="t-col">
     ${panel(tp('Quick pack', '快速打包'), html`<div class="t-pad t-stack">
       ${pathField({ id: 'pack-folder', label: tp('Folder to pack', '要打包嘅資料夾'), value: folder, kind: 'folder', onChange: (v) => { folder = v; redraw(); }, update: redraw })}
-      ${seg(tp('Make', '整做'), kind, [['zip', tp('Zip file', 'Zip 檔')], ...(windows ? [['exe', tp('Unpacking exe', '自動解開嘅 exe')] as [string, string]] : []), ['runner', tp('Disk, packed by GitHub', '磁碟，由 GitHub 打包')]], (v) => { kind = v; made = ''; redraw(); })}
+      ${seg(tp('Make', '整做'), kind, [['zip', tp('Zip file', 'Zip 檔')], ...(windows ? [['exe', tp('Unpacking exe', '自動解開嘅 exe')], ['vhdx', tp('Virtual disk', '虛擬磁碟')]] as [string, string][] : []), ['runner', tp('Disk, packed by GitHub', '磁碟，由 GitHub 打包')]], (v) => { kind = v; made = ''; redraw(); })}
       <p class="muted">${tp('The new file goes beside the folder and never replaces one. Keys, password files and private folders such as .git and .ssh are left out. This check is by name and a look at the start of each file, so read the list before you share it.', '新檔案放喺資料夾隔籬，唔會蓋過任何舊檔。鎖匙、密碼檔同 .git、.ssh 呢啲私人資料夾唔會放入去。呢個檢查淨係睇檔名同每個檔案開頭，分享之前要睇過張清單。')}</p>
       <div class="row">${btn(tp('See what goes in', '睇下有乜'), look, { kind: kind && shown === folder.trim() ? 'outlined' : 'filled', icon: 'search', disabled: !folder.trim() })}</div></div>`)}
     ${made ? note('ok', tp(`Ready: ${made}`, `整好喇：${made}`)) : nothing}

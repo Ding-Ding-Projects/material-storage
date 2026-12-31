@@ -1,13 +1,15 @@
 // Ties each design to the screen that follows it. docs/design-parity.json names, for every design, the screen, how to
 // get there, the parts that both must show, and what is done in another way.
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('../', import.meta.url), read = (p) => readFileSync(new URL(p, root), 'utf8');
+const root = join(import.meta.dirname ?? dirname(fileURLToPath(import.meta.url)), '..'), read = (p) => readFileSync(join(root, p), 'utf8');
 export const parity = () => JSON.parse(read('docs/design-parity.json')).boards;
 const NAMES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }, plain = (s) => s.replace(/&(\w+);/g, (m, n) => NAMES[n] ?? m).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n));
 /** Every word a design shows or reads out. */
 export function drawn(board) {
-  const s = read(`design/boards/${board}.dc.html`).replace(/<svg[\s\S]*?<\/svg>|<style[\s\S]*?<\/style>/g, ' ');
+  const s = read(`design/boards/${board}.dc.html`).replace(/<svg[\s\S]*?<\/svg>|<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ' ');
   return plain([...s.matchAll(/(?:aria-label|placeholder|alt)="([^"]*)"/g)].map((m) => m[1]).join('\n') + '\n' + s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ');
 }
 /** Runs in a page: every word that can be seen or is read out, of the page itself and what lies over it, not of the bars around it. */

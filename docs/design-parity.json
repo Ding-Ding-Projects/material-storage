@@ -1,5 +1,5 @@
 {
- "note": "",
+ "note": "Every design once: who compares it (the running app, the visitor's page in a real browser, the browser's extension, or a test), the screen that follows it and how to get there, and the parts that the design and the screen must both show. \"differs\" says what is missing or done in another way. scripts/compare-designs.mjs opens the screens, ui/test/parity.test.ts checks this list.",
  "boards": {
   "Main": {
    "title": "My files",
@@ -10,7 +10,27 @@
    "steps": [
     "pick:Lake at dawn.png"
    ],
-   "parts": []
+   "parts": [
+    "My files",
+    "Holidays",
+    "Folders",
+    "Files",
+    "Japan 2026",
+    "List",
+    "Grid",
+    "Type",
+    "Changed",
+    "Sort by",
+    "Share",
+    "Export",
+    "Star",
+    "Details",
+    "Close details",
+    "Where it is",
+    "What others can see",
+    "More for Packing list.md"
+   ],
+   "differs": "What a file weighs when it is squeezed is told for the whole storage and not beside each file. Mounting has a page of its own."
   },
   "Dark": {
    "title": "Recent, dark",
@@ -21,7 +41,16 @@
    "look": {
     "theme": "dark"
    },
-   "parts": []
+   "parts": [
+    "Recent",
+    "List",
+    "Grid",
+    "Type",
+    "Changed",
+    "Sort by",
+    "Details"
+   ],
+   "differs": "Where each file is kept stands in the details beside the list, not in a column."
   },
   "SignIn": {
    "title": "One screen to start",
@@ -29,7 +58,13 @@
    "height": 800,
    "by": "app",
    "stage": "gate",
-   "parts": []
+   "parts": [
+    "I have an account",
+    "Email",
+    "Password",
+    "Make one for me"
+   ],
+   "differs": "Fewer words on one screen: the language and the strength of the password come once they matter."
   },
   "Sheet": {
    "title": "Recovery sheet",
@@ -37,7 +72,18 @@
    "height": 760,
    "by": "app",
    "stage": "sheet",
-   "parts": []
+   "parts": [
+    "Save as a file",
+    "Print",
+    "Copy"
+   ],
+   "steps": [
+    "fill:gate-email=sam@example.org",
+    "fill:gate-password=a throwaway pass 5",
+    "press:Start",
+    "wait:2500"
+   ],
+   "differs": "The next step is one button that says Next, and it stays quiet until the key was copied, printed or saved."
   },
   "Connect": {
    "title": "Add free storage",
@@ -46,9 +92,12 @@
    "by": "app",
    "screen": "places",
    "steps": [
-    "press:Connect a place"
+    "press:Docker Hub"
    ],
-   "parts": []
+   "parts": [
+    "Docker Hub"
+   ],
+   "differs": "Each place opens a window of its own over the list, so the others stay where they are."
   },
   "Places": {
    "title": "Storage places",
@@ -56,7 +105,13 @@
    "height": 940,
    "by": "app",
    "screen": "places",
-   "parts": []
+   "parts": [
+    "Storage places",
+    "GitHub",
+    "Docker Hub",
+    "Radicle"
+   ],
+   "differs": "Shown before a place is connected. How full each one is comes with the first copy."
   },
   "Drive": {
    "title": "Mounted as a drive",
@@ -64,7 +119,10 @@
    "height": 880,
    "by": "app",
    "screen": "drives",
-   "parts": []
+   "parts": [
+    "Drives"
+   ],
+   "differs": "Shown before the drive is on. Its letter, what it shows and the limit of Windows come once it is."
   },
   "Export": {
    "title": "Export",
@@ -76,7 +134,13 @@
     "menu:Japan 2026",
     "press:Export"
    ],
-   "parts": []
+   "parts": [
+    "Export",
+    "Format",
+    "Smallest",
+    "Cancel"
+   ],
+   "differs": "The formats are cards with a word each and not a list. Earlier versions stay in the storage."
   },
   "Share": {
    "title": "Shared",
@@ -84,7 +148,10 @@
    "height": 940,
    "by": "app",
    "screen": "shared",
-   "parts": []
+   "parts": [
+    "Shared"
+   ],
+   "differs": "Shown without a link. Links and what is shared from a computer have one list."
   },
   "ShareWays": {
    "title": "Share: pick a way",
@@ -96,58 +163,97 @@
     "menu:Packing list.md",
     "press:Share"
    ],
-   "parts": []
+   "parts": [
+    "Straight from a computer",
+    "Which computer",
+    "Packing list.md",
+    "Cancel"
+   ],
+   "differs": "Without a storage place the way through it says what is missing."
   },
   "ShareOn": {
    "title": "Share: the link is ready",
    "width": 1440,
    "height": 1120,
-   "by": "app",
-   "screen": "shared",
-   "parts": []
+   "by": "test",
+   "parts": [
+    "Stop sharing",
+    "Stop all",
+    "Copy the link",
+    "6 more hours",
+    "Orders"
+   ],
+   "differs": "Every share is a row of the same kind, with its orders under it. The room for orders is set by the app itself."
   },
   "Visit": {
    "title": "Visitor: the menu",
    "width": 1360,
    "height": 1060,
    "by": "visitor",
-   "parts": []
+   "parts": [
+    "Today's menu",
+    "Add the whole section",
+    "Look",
+    "Your bag"
+   ]
   },
   "Order": {
    "title": "Visitor: cooking",
    "width": 1360,
    "height": 1160,
    "by": "visitor",
-   "parts": []
+   "parts": [
+    "Order",
+    "In this order",
+    "Copy the way back"
+   ],
+   "differs": "The kitchen is drawn as it works, so its numbers are those of the real download."
   },
   "OrderReady": {
    "title": "Visitor: ready",
    "width": 1360,
    "height": 940,
    "by": "visitor",
-   "parts": []
+   "parts": [
+    "Your order is ready!",
+    "Take the bag (zip)",
+    "Copy the way back"
+   ]
   },
   "OrderTrouble": {
    "title": "Visitor: a problem",
    "width": 1360,
    "height": 980,
    "by": "visitor",
-   "parts": []
+   "parts": [
+    "Make it again",
+    "Dish by dish",
+    "6 hours",
+    "Ask for more time"
+   ]
   },
   "ShareAsk": {
    "title": "Share: more time",
    "width": 1440,
    "height": 900,
-   "by": "app",
-   "screen": "shared",
-   "parts": []
+   "by": "test",
+   "parts": [
+    "asks for 6 more hours",
+    "6 more hours",
+    "Stop all"
+   ],
+   "differs": "The answer stands in the share it is about, as Give it and Say no, and the bell brings you there. Other amounts are the buttons for 1, 6 and 24 hours."
   },
   "VisitPlain": {
    "title": "Visitor: plain look",
    "width": 1360,
    "height": 820,
    "by": "visitor",
-   "parts": []
+   "parts": [
+    "Your order",
+    "Look",
+    "Place the order"
+   ]
   },
   "Back": {
    "title": "Back on a new device",
@@ -155,7 +261,10 @@
    "height": 780,
    "by": "app",
    "stage": "locked",
-   "parts": []
+   "parts": [
+    "Open"
+   ],
+   "differs": "On a device that knows the account only the password is asked. A new device shows how far it is beside the files, and the ways back in stand on the first screen."
   },
   "Vpn": {
    "title": "Transfers through a VPN",
@@ -163,7 +272,20 @@
    "height": 1120,
    "by": "app",
    "screen": "vpn",
-   "parts": []
+   "parts": [
+    "Transfers through a VPN",
+    "Disconnect",
+    "Send uploads through it",
+    "Fetch downloads through it",
+    "Connection files",
+    "Add files",
+    "Zurich",
+    "WireGuard",
+    "Which file is used",
+    "If the VPN drops, transfers wait",
+    "Files and passwords are kept locked"
+   ],
+   "differs": "Trying it can only be pressed while it is connected."
   },
   "VpnAdd": {
    "title": "Add a VPN file",
@@ -174,7 +296,13 @@
    "steps": [
     "press:Add files"
    ],
-   "parts": []
+   "parts": [
+    "Add connection files",
+    "Drop .conf or .ovpn files here",
+    "Choose files",
+    "Cancel"
+   ],
+   "differs": "Shown before a file is dropped. What was left out of one opens under it."
   },
   "Downloads": {
    "title": "Downloads from the browser",
@@ -182,7 +310,18 @@
    "height": 1020,
    "by": "app",
    "screen": "downloads",
-   "parts": []
+   "parts": [
+    "Downloads",
+    "Pause all",
+    "Lecture 4.mp4",
+    "Waits for its turn",
+    "Clear the list",
+    "Done",
+    "Open",
+    "The extension for your browser",
+    "Set it up"
+   ],
+   "differs": "An address can be pasted on the page as well."
   },
   "DownloadStart": {
    "title": "Window: start a download",
@@ -190,7 +329,16 @@
    "height": 540,
    "by": "app",
    "window": "start",
-   "parts": []
+   "parts": [
+    "Start this download?",
+    "Lecture 4.mp4",
+    "Name",
+    "Folder",
+    "It is locked while it arrives. Nothing starts before you say so.",
+    "Cancel",
+    "Later",
+    "Start"
+   ]
   },
   "DownloadDone": {
    "title": "Window: a download is done",
@@ -198,14 +346,26 @@
    "height": 220,
    "by": "app",
    "window": "done",
-   "parts": []
+   "parts": [
+    "is here",
+    "Show in its folder",
+    "Open"
+   ],
+   "differs": "A program is only shown in its folder and never started from here."
   },
   "Extension": {
    "title": "The browser extension",
    "width": 360,
    "height": 600,
    "by": "extension",
-   "parts": []
+   "parts": [
+    "Send downloads to the app",
+    "Only files larger than",
+    "50 MB",
+    "Sent to the app",
+    "Keep in the browser",
+    "No cookie and no sign-in does."
+   ]
   },
   "Models": {
    "title": "Models on this computer",
@@ -217,7 +377,17 @@
     "fill:model-name=qwen3:4b",
     "press:Put in the bag"
    ],
-   "parts": []
+   "parts": [
+    "Models on this computer",
+    "Find",
+    "On this computer",
+    "Chat",
+    "Programs",
+    "Settings",
+    "Your bag",
+    "Together"
+   ],
+   "differs": "The library is one list with search, and what a model is good for is a row of words above it."
   },
   "ModelsChat": {
    "title": "Chat with a model here",
@@ -228,7 +398,15 @@
    "steps": [
     "say:What can I sow in January on a windowsill?"
    ],
-   "parts": []
+   "parts": [
+    "New chat",
+    "Your chats",
+    "Model",
+    "Your message",
+    "What can I sow in January on a windowsill?",
+    "Chats are kept locked on this computer. Nothing of them goes anywhere else."
+   ],
+   "differs": "The search over the chats comes with the sixth one."
   },
   "Host": {
    "title": "Web version, your own host",
@@ -236,7 +414,10 @@
    "height": 900,
    "by": "app",
    "screen": "host",
-   "parts": []
+   "parts": [
+    "accounts"
+   ],
+   "differs": "In the desktop app this page sets a host up. The page of a host itself is in the web version and is checked there."
   },
   "Duck": {
    "title": "🐤",
@@ -244,7 +425,10 @@
    "height": 860,
    "by": "app",
    "screen": "confusion",
-   "parts": []
+   "parts": [
+    "🐤"
+   ],
+   "differs": "What runs, waits and went wrong is there with real numbers. The words are plainer than in the design."
   },
   "Plain": {
    "title": "Plain look",
@@ -255,7 +439,19 @@
    "look": {
     "look": "plain"
    },
-   "parts": []
+   "parts": [
+    "My files",
+    "Holidays",
+    "Folders",
+    "Files",
+    "List",
+    "Grid",
+    "Type",
+    "Sort by",
+    "Share",
+    "Export",
+    "Details"
+   ]
   },
   "PhoneSignIn": {
    "title": "Phone: start",
@@ -263,7 +459,11 @@
    "height": 844,
    "by": "app",
    "stage": "gate",
-   "parts": []
+   "parts": [
+    "Email",
+    "Password"
+   ],
+   "differs": "The phone has the same first screen as the computer. Scanning a code is under I have an account."
   },
   "PhoneFiles": {
    "title": "Phone: files",
@@ -271,7 +471,13 @@
    "height": 844,
    "by": "app",
    "screen": "files",
-   "parts": []
+   "parts": [
+    "My files",
+    "Files",
+    "List",
+    "Grid",
+    "Holidays"
+   ]
   },
   "PhonePhotos": {
    "title": "Phone: photos",
@@ -279,7 +485,11 @@
    "height": 844,
    "by": "app",
    "screen": "photos",
-   "parts": []
+   "parts": [
+    "Photos",
+    "December"
+   ],
+   "differs": "Every picture is one of the made-up account, so the months are the ones it has."
   },
   "PhoneShare": {
    "title": "Phone: share",
@@ -291,14 +501,24 @@
     "menu:Lake at dawn.png",
     "press:Share"
    ],
-   "parts": []
+   "parts": [
+    "Share",
+    "A locked link",
+    "Ends"
+   ],
+   "differs": "The file itself goes out through the phone's own window for sharing, which the system draws."
   },
   "PhoneVisit": {
    "title": "Phone: a link you got",
    "width": 390,
    "height": 844,
    "by": "visitor",
-   "parts": []
+   "parts": [
+    "Today's menu",
+    "Look",
+    "Your bag"
+   ],
+   "differs": "Which files are in the bag depends on the visitor. Otherwise it is the wide page in one column."
   }
  }
 }
