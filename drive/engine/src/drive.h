@@ -11,6 +11,7 @@ struct Machine {
   std::function<Bytes(View)> seal, open;                                   // only this person on this computer can open it
   std::function<std::unique_ptr<Disk>(const std::filesystem::path& root)> disk;
   std::function<void(const std::filesystem::path& root)> leave;           // the folder is an ordinary one again
+  struct Held { size_t here = 0, online = 0, notUp = 0; }; std::function<Held(const std::filesystem::path& root)> count;  // what is in the folder, for whoever is about to leave it
   std::function<json()> facts;                                            // battery, metered, encrypted, free
   std::function<std::filesystem::path(const std::string& name)> known;    // home, Desktop, Documents, ...
   std::function<json(const std::string& what, const json& o)> shell;      // open a folder, pick one
@@ -36,7 +37,7 @@ class Drive {
   using S = std::shared_ptr<Session>;
   // drive.cpp
   void begin(Account a); void openIt(); void close(); S need() const; S have() const; void change(const std::function<json(json)>& f); void usePlaces(); PlacePtr make(const json& p); HostPtr hostOf(const json& h); void remember(); void wake(); void say(const char* name); void saveSettings(); void units(const S& s);
-  void passLoop(); void talkLoop(); void bringLoop(); void backupLoop(); void tellLoop(); void talk(const S& s); void poke(int64_t in = 0); void post(std::function<void(const S&)> f); std::string pausedWhy(); void cleanFolder(const S& s, bool all);
+  void passLoop(); void talkLoop(); void finish(); void bringLoop(); void backupLoop(); void tellLoop(); void talk(const S& s); void poke(int64_t in = 0); void post(std::function<void(const S&)> f); std::string pausedWhy(); void cleanFolder(const S& s, bool all);
   json put(const std::string& name, const json& v); json get(const std::string& name);
   // ops.cpp
   json op(const std::string& op, const json& o); json files(const std::string& op, const json& o, const S& s); json placesOp(const std::string& op, const json& o); json drive(const std::string& op, const json& o); json state(); json dress(const S& s, const Item& it); json path(const S& s, const std::string& id); json addPlace(json p); json safety(const S& s); json share(const S& s, const json& o); json opened(const std::string& link, Bytes* out); void putBackAll(); void letGo(S& s); json moveTo(const std::string& where);

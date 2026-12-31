@@ -28,6 +28,7 @@ Read from the help pages of the desktop apps of OneDrive and Dropbox in December
 | A small window beside the clock: what goes up, what happened lately, pause, folder, bin, settings, close | Yes | |
 | Icon states: up to date, working, paused, trouble, signed out | Yes | |
 | Messages about conflicts and deletions, with quiet hours | Yes | |
+| Choose where the program goes, a small online installer, taking it off with a list of what stays and what leaves | Yes | |
 | Start with Windows, updates by itself, a program that installs nothing | Yes | The portable one does not replace itself |
 | Search by name and by pattern, photos, stars, tags, storage used | Yes | In the window |
 | Locks for single parts of the app | Yes | Instead of one vault folder |

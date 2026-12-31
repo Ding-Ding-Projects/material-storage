@@ -16,5 +16,14 @@ const OPS: Record<string, (o: any) => any> = {
 };
 export async function pretend(what: string, o: any, tell: Tell): Promise<any> {
   if (what === 'call') { const f = OPS[o.op]; const value = f ? f(o.o) ?? {} : {}; if (o.op.startsWith('drive.') && o.op !== 'drive.now') tell('drive', {}); if (['signOut', 'create', 'signIn'].includes(o.op)) tell('state', state()); return { value }; }
-  if (what === 'setup') return o.op === 'about' ? { version: '0.1.0', update: false, build: 26100, language: 'en' } : { ok: true }; if (what === 'computer') return { os: 'Windows 11', cores: 8, memory: 16 * GB, free: 9 * GB }; if (what === 'updateStatus') return { version: '0.1.0', canInstall: false, why: 'This is a look at the pages.' }; if (what === 'pickFolder') return 'C:\\Users\\Sam\\Recipes'; if (what === 'dataFolder') return 'C:\\Users\\Sam\\AppData\\Local\\Material Storage Drive'; if (what === 'screenReader') return false; return undefined;
+  if (what === 'setup') return pretendSetup(o, tell); if (what === 'computer') return { os: 'Windows 11', cores: 8, memory: 16 * GB, free: 9 * GB }; if (what === 'updateStatus') return { version: '0.1.0', canInstall: false, why: 'This is a look at the pages.' }; if (what === 'pickFolder') return 'C:\\Users\\Sam\\Recipes'; if (what === 'dataFolder') return 'C:\\Users\\Sam\\AppData\\Local\\Material Storage Drive'; if (what === 'screenReader') return false; return undefined;
+}
+
+/** Setup as it looks at each of its ends: ?where=first, ?where=more or ?wrong in the address choose which. */
+async function pretendSetup(o: any, tell: (name: string, value: any) => void): Promise<any> {
+  const q = new URLSearchParams(location.search), wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  if (o.op === 'about') return { version: '0.1.0', update: q.has('update'), build: 26100, language: 'en', dir: 'C:\\Users\\Sam\\AppData\\Local\\Programs\\Material Storage Drive', ...(o.leaving ? { leaving: { here: 312, online: 1904, notUp: 2 } } : {}) };
+  if (o.op === 'pick') return { dir: 'D:\\Programs\\Material Storage Drive' };
+  if (o.op === 'go' || o.op === 'leave') { for (const share of [.05, .2, .5, .7]) { tell('setup', { share, text: '' }); if (q.has('stay') && share === .5) return new Promise(() => {}); await wait(120); if (q.has('wrong') && share === .2) throw new Error('There is not enough space on the disk. 214 MB are needed, and 96 MB are free.'); } tell('setup', { share: 1, text: '' }); return { ok: true, where: q.get('where') ?? 'first' }; }
+  return { ok: true };
 }

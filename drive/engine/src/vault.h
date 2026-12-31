@@ -54,6 +54,8 @@ class Vault {
   void fetchAhead(const std::string& id, const std::string& version, uint64_t from, uint64_t length, const Stop* stop);
   bool hereWhole(const std::string& id, const std::string& version) const;
   /// How many firm places hold every part of a file, and how many places there are.
+  /// Whether something was written down that no storage place knows yet, such as the name of a file that went up a moment ago.
+  bool owes() const;
   std::pair<int, int> safe(const std::string& id, const std::string& version = "") const;
   std::map<std::string, bool> whereIs(const std::string& id) const;
 

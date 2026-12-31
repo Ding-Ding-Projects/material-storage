@@ -14,7 +14,9 @@ Drive::Drive(Machine m, std::function<void(const std::string&, const json&)> e) 
   http_.limits(settings_["up"], settings_["down"]); http_.proxy(settings_["proxy"]); try { wake(); } catch (const std::exception& x) { trouble_["account"] = plain(x); }
   t_.emplace_back([this] { passLoop(); }); t_.emplace_back([this] { talkLoop(); }); t_.emplace_back([this] { bringLoop(); }); t_.emplace_back([this] { backupLoop(); }); t_.emplace_back([this] { tellLoop(); }); putBackAll();
 }
-Drive::~Drive() { { std::lock_guard l(q_); end_ = true; } stop_.on = true; if (auto s = have()) s->stop.on = true; go_.notify_all(); goTalk_.notify_all(); goBring_.notify_all(); goBack_.notify_all(); goTell_.notify_all(); work_.stopAll(); for (auto& t : t_) t.join(); L l(m_); s_.reset(); }
+/// The names of files that went up a moment ago still go too, unless that takes long. Without them nobody could bring those files back.
+void Drive::finish() { auto s = have(); bool paused; { L l(m_); paused = hold_ || !why_.empty(); } if (!s || paused || !s->v->owes()) return; { std::lock_guard l(q_); talkAt_ = nowMs(); } goTalk_.notify_all(); for (auto end = nowMs() + 4000; nowMs() < end && s->v->owes();) std::this_thread::sleep_for(std::chrono::milliseconds(30)); }
+Drive::~Drive() { finish(); { std::lock_guard l(q_); end_ = true; } stop_.on = true; if (auto s = have()) s->stop.on = true; go_.notify_all(); goTalk_.notify_all(); goBring_.notify_all(); goBack_.notify_all(); goTell_.notify_all(); work_.stopAll(); for (auto& t : t_) t.join(); L l(m_); s_.reset(); }
 
 // ---- What is kept on this computer. Only this person can open it. ----
 json Drive::put(const std::string& name, const json& v) { auto t = v.dump(-1, ' ', false, json::error_handler_t::replace); saveFile(pc_.dir / (name + ".bin"), view(pc_.seal(view(t)))); return v; }

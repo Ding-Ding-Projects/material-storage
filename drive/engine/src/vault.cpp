@@ -130,6 +130,7 @@ void Vault::fetchAhead(const std::string& id, const std::string& ver, uint64_t f
 }
 bool Vault::hereWhole(const std::string& id, const std::string& ver) const { Lock l(m_); auto v = tree_.version(id, ver); if (!v) return false; for (auto& c : v->c) { bool ok = waiting_.count(c) > 0; for (auto& p : tree_.where(c)) ok = ok || here_.count(p.pack); if (!ok) return false; } return true; }
 std::map<std::string, bool> Vault::whereIs(const std::string& id) const { Lock l(m_); std::map<std::string, bool> o; auto v = tree_.version(id); for (auto& p : places_) { bool all = v.has_value(); if (v) for (auto& c : v->c) { bool ok = false; for (auto& x : tree_.where(c)) ok = ok || has(p->id, x.pack); all = all && ok; } o[p->id] = all; } return o; }
+bool Vault::owes() const { Lock l(m_); if (places_.empty()) return false; if (!ops_.empty()) return true; for (auto& [name, by] : madeBy_) if (by.first == dev_ && seen_.count(name) && !covered(name) && !anywhere(name)) return true; return false; }
 std::pair<int, int> Vault::safe(const std::string& id, const std::string& ver) const {
   Lock l(m_); int firm = 0, least = 1000; for (auto& p : places_) firm += !p->extra; auto v = tree_.version(id, ver); if (!v) return {0, firm};
   for (auto& c : v->c) { int best = 0; for (auto& x : tree_.where(c)) { int n = 0; for (auto& p : places_) n += !p->extra && has(p->id, x.pack); best = std::max(best, n); } least = std::min(least, best); }

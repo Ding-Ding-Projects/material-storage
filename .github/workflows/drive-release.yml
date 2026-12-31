@@ -31,6 +31,18 @@ jobs:
           STORAGE_DIR=$(mktemp -d) PORT=8791 OPEN_ACCOUNTS=1 ADDRESS=127.0.0.1 node host/src/main.js > /dev/null & sleep 3; HOST=http://127.0.0.1:8791 timeout 120 build/drive-test
           npx --yes firebase-tools@15 emulators:exec --project demo-material-storage --config firebase/firebase.json "FIREBASE=1 timeout 120 build/drive-test"
 
+  # Setup and the small window at many sizes, in both languages, both looks and with large text.
+  pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx vite build -c drive/ui/vite.config.ts --logLevel error
+      - run: timeout 200 node drive/test/fits.mjs google-chrome
+
   windows:
     runs-on: windows-2025
     timeout-minutes: 60
@@ -96,9 +108,11 @@ jobs:
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" drive-probe
       - uses: actions/upload-artifact@v4
         with: { name: drive, path: "drive/out/*.exe\ndrive/ui/dist/build.json", if-no-files-found: error, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: drive-check, path: build/check/online-check.exe, if-no-files-found: error, retention-days: 7 }
 
   publish:
-    needs: [engine, windows]
+    needs: [engine, pages, windows]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -111,21 +125,23 @@ jobs:
         run: |
           set -eu
           version="0.1.${{ github.run_number }}"; sha='${{ github.sha }}'; tag="drive-v$version-${{ github.run_number }}-$(echo "$sha" | cut -c1-12)"
-          mkdir out; mv "$(find got -name setup.exe)" "out/Material-Storage-Drive-$version-Setup.exe"; mv "$(find got -name portable.exe)" "out/Material-Storage-Drive-$version-Portable.exe"; (cd out && sha256sum *.exe > SHA256SUMS.txt)
+          mkdir out; mv "$(find got -name setup.exe)" "out/Material-Storage-Drive-$version-Setup.exe"; mv "$(find got -name portable.exe)" "out/Material-Storage-Drive-$version-Portable.exe"; mv "$(find got -name online.exe)" "out/Material-Storage-Drive-$version-Online-Installer.exe"; (cd out && sha256sum *.exe > SHA256SUMS.txt)
           started=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" --jq .run_started_at); took=$(( $(date -u +%s) - $(date -u -d "$started" +%s) )); size() { echo "$(( $(stat -c %s "out/$1") / 1000000 )) MB"; }
           {
             echo "## Material Storage Drive $version for Windows"; echo
             node -p "const n = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).name; n ? '- **Code name:** [' + n.en + ' · ' + n.zh + '](' + n.photo + ')' : '- No code name: the dish catalogue could not be used for this build.'" "$(find got -name build.json)"
             echo "- **Installer** ($(size "Material-Storage-Drive-$version-Setup.exe")): run \`Material-Storage-Drive-$version-Setup.exe\`. It installs for you alone, without an administrator, and brings newer versions by itself."
             echo "- **Portable** ($(size "Material-Storage-Drive-$version-Portable.exe")): run \`Material-Storage-Drive-$version-Portable.exe\` from anywhere. It installs nothing."
-            echo "- Both are **unsigned**, so Windows may show an unknown publisher or a SmartScreen warning."
+            echo "- **Online installer** ($(( $(stat -c %s "out/Material-Storage-Drive-$version-Online-Installer.exe") / 1000 )) KB): run \`Material-Storage-Drive-$version-Online-Installer.exe\`. It fetches the newest installer, checks it and opens it."
+            echo "- All are **unsigned**, so Windows may show an unknown publisher or a SmartScreen warning."
             echo "- What it does, and what it does not do yet: [the list](https://github.com/${{ github.repository }}/blob/main/drive/FEATURES.md). Windows 10 or 11, 64-bit."
             echo "- Before this release was made, the same build was set up on a fresh Windows, kept files, lost its disk and got everything back in a second place."
-            echo; echo "Source: $sha · build started $started, took $((took / 60)) min $((took % 60)) s"; echo; echo '```'; cat out/SHA256SUMS.txt; echo '```'
+            echo; echo "**Build:** source $sha, started $started, completed $(date -u +%Y-%m-%dT%H:%M:%SZ), took $((took / 60)) min $((took % 60)) s."; echo
+            echo "**Lines of the drive:** $(cat $(git ls-files 'drive/engine/src' 'drive/app' | grep -E '\.(cpp|h)$') | wc -l) in C++, $(cat $(git ls-files drive/ui/src) | wc -l) for its own screens, $(cat $(git ls-files 'drive/test' 'drive/engine/test') | wc -l) in tests. Its other screens are shared with the main app: $(cat $(git ls-files 'ui/src' | grep -E '\.(ts|css)$') | wc -l)."; echo; echo '```'; cat out/SHA256SUMS.txt; echo '```'
           } > notes.md
           where="--target $sha"; if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$sha" ]; then git fetch -q --depth 50 origin main; git diff --quiet "$sha" FETCH_HEAD -- .github/workflows || where=""; fi
           gh release create "$tag" $where --latest=false --title "Drive $version (build ${{ github.run_number }})" --notes-file notes.md out/*
-          test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 3
+          test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 4
 
   # The version before this one is installed on a clean Windows. It has to find this one and replace itself.
   update:
@@ -145,3 +161,21 @@ jobs:
           foreach ($n in 1..60) { Start-Sleep 5; $v = (Get-ItemProperty $key).DisplayVersion; if ([version]$v -ge $new) { "Now: $v after $($n * 5) seconds"; break } }
           if ([version]$v -lt $new) { "FAILED it is still $v"; Get-ChildItem -Recurse "$env:LOCALAPPDATA\Material Storage Drive" | Select-Object -First 40 FullName, Length; exit 1 }
           Start-Sleep 8; if (-not (Get-Process 'Material Storage Drive' -ErrorAction SilentlyContinue)) { 'FAILED it did not start again'; exit 1 }; 'It runs again.'
+
+  # The small installer on a clean Windows: it finds this release, fetches it, checks it and sets it up.
+  online:
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 8
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: drive-check, path: check }
+      - uses: actions/download-artifact@v4
+        with: { name: drive, path: got }
+      - name: It brings the newest drive
+        run: |
+          $new = '0.1.${{ github.run_number }}'; .\check\online-check.exe 'https://github.com/${{ github.repository }}' "$env:RUNNER_TEMP\online" "$env:LOCALAPPDATA\none" | Select-Object -First 3 -Last 3 | Tee-Object -Variable said; if ($LASTEXITCODE -or $said[-1] -ne "end installed $new") { Write-Output 'FAILED'; exit 1 }
+          & "$env:LOCALAPPDATA\Programs\Material Storage Drive\Material Storage Drive.exe" --uninstall /S | Out-Null; Start-Sleep 5
+          $exe = (Get-ChildItem got -Recurse -Filter online.exe).FullName; $p = Start-Process $exe -PassThru; $seen = $false; foreach ($n in 1..60) { Start-Sleep 1; if (Get-Process | Where-Object { $_.Name -like 'Material-Storage-Drive-*-Setup' }) { $seen = $true; "Setup opened after $n seconds"; break } }
+          if (-not $seen) { 'FAILED its window did not open Setup'; exit 1 }
