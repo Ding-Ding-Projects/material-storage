@@ -54,7 +54,7 @@ jobs:
         with: { path: vcpkg-cache, key: "drive-vcpkg-${{ hashFiles('drive/vcpkg.json') }}-1" }
       - name: Two computers and a new disk, with real folders of Windows
         timeout-minutes: 6
-        run: .\build\Release\drive-test.exe
+        run: .\build\Release\disk-try.exe; .\build\Release\drive-test.exe
       - name: The program itself, from setup to a lost disk
         if: always() && hashFiles('drive/out/setup.exe') != ''
         timeout-minutes: 12

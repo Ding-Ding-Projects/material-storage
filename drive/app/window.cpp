@@ -68,7 +68,7 @@ static void fill(const std::shared_ptr<Pane>& v) {
 #ifndef __MINGW32__
   o = Com<ICoreWebView2EnvironmentOptions>(Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>().Detach());
 #endif
-  if (o) o->put_AdditionalBrowserArguments(L"--autoplay-policy=no-user-gesture-required");
+  std::wstring args = L"--autoplay-policy=no-user-gesture-required"; if (auto x = _wgetenv(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")) args += std::wstring(L" ") + x; if (o) o->put_AdditionalBrowserArguments(args.c_str());
   static bool tried = false;
   std::function<void()> go = [begin, o] { HRESULT r = CreateCoreWebView2EnvironmentWithOptions(nullptr, (host.data / "web").c_str(), o.p, hear<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([begin](HRESULT r, ICoreWebView2Environment* e) -> HRESULT { if (SUCCEEDED(r) && e) { e->AddRef(); env = Com<ICoreWebView2Environment>(e); begin(); } return S_OK; }).p); if (FAILED(r)) MessageBoxW(nullptr, (L"The part of Windows that shows pages could not start. " + wide(windowsSays(DWORD(r)))).c_str(), APP, MB_ICONERROR); };
   Text ver; if (SUCCEEDED(GetAvailableCoreWebView2BrowserVersionString(nullptr, &ver.p)) && ver.p) { go(); return; }
