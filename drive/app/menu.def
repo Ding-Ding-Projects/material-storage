@@ -1,0 +1,4 @@
+LIBRARY menu
+EXPORTS
+  DllGetClassObject PRIVATE
+  DllCanUnloadNow PRIVATE

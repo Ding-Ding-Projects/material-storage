@@ -1,0 +1,33 @@
+// The entries in the menu of Explorer. Windows loads this beside itself, so it only looks and passes on; the drive does the work.
+#include <windows.h>
+#include <shlwapi.h>
+#include <shobjidl.h>
+#include <atomic>
+#include <string>
+#include <vector>
+static std::atomic<long> alive{0}; static HMODULE self;
+static std::wstring row(const wchar_t* n) { DWORD z = 0; const wchar_t* k = L"Software\\Material Storage Drive"; if (RegGetValueW(HKEY_CURRENT_USER, k, n, RRF_RT_REG_SZ, nullptr, nullptr, &z) || z < 4) return L""; std::wstring s(z / 2, 0); if (RegGetValueW(HKEY_CURRENT_USER, k, n, RRF_RT_REG_SZ, nullptr, s.data(), &z)) return L""; s.resize(wcslen(s.c_str())); return s; }
+static std::vector<std::wstring> pathsOf(IShellItemArray* a, DWORD most) { std::vector<std::wstring> o; DWORD n = 0; if (!a || FAILED(a->GetCount(&n))) return o; for (DWORD i = 0; i < n && i < most; i++) { IShellItem* x = nullptr; LPWSTR p = nullptr; if (SUCCEEDED(a->GetItemAt(i, &x))) { if (SUCCEEDED(x->GetDisplayName(SIGDN_FILESYSPATH, &p))) { o.push_back(p); CoTaskMemFree(p); } x->Release(); } } return o; }
+static bool ours(IShellItemArray* a) { auto r = row(L"Root"); if (r.empty()) return false; r += L"\\"; auto l = pathsOf(a, 1); return !l.empty() && l[0].size() > r.size() && CompareStringOrdinal(l[0].c_str(), int(r.size()), r.c_str(), int(r.size()), TRUE) == CSTR_EQUAL; }
+struct Entry { const wchar_t *verb, *en, *yue; bool one, file; };
+static const Entry ALL[] = {{L"now", L"Upload now", L"即刻上載", false, false}, {L"later", L"Upload later", L"遲啲先上載", false, false}, {L"amount", L"How much for now...", L"住先上幾多...", true, true}, {L"pause", L"Pause the upload", L"暫停上載", false, false}, {L"link", L"Copy a locked link", L"複製上咗鎖嘅連結", true, true}, {L"versions", L"Version history", L"版本紀錄", true, true}, {L"where", L"Where it is kept", L"擺喺邊", true, false}};
+template <class I> struct Base : I { std::atomic<ULONG> n{1}; Base() { alive++; } virtual ~Base() { alive--; } ULONG STDMETHODCALLTYPE AddRef() override { return ++n; } ULONG STDMETHODCALLTYPE Release() override { auto k = --n; if (!k) delete this; return k; } HRESULT STDMETHODCALLTYPE QueryInterface(REFIID r, void** o) override { if (r == __uuidof(IUnknown) || r == __uuidof(I)) { *o = static_cast<I*>(this); AddRef(); return S_OK; } *o = nullptr; return E_NOINTERFACE; } };
+/// at < 0: the entry that holds the others.
+struct Cmd : Base<IExplorerCommand> {
+  int at; explicit Cmd(int i) : at(i) {}
+  HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*, LPWSTR* s) override { return SHStrDupW(at < 0 ? L"Material Storage" : row(L"Language") == L"yue" ? ALL[at].yue : ALL[at].en, s); }
+  HRESULT STDMETHODCALLTYPE GetIcon(IShellItemArray*, LPWSTR* s) override { *s = nullptr; auto a = row(L"App"); if (at >= 0 || a.empty()) return E_NOTIMPL; return SHStrDupW((a + L",0").c_str(), s); }
+  HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*, LPWSTR* s) override { *s = nullptr; return E_NOTIMPL; } HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID* g) override { *g = GUID_NULL; return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetState(IShellItemArray* a, BOOL, EXPCMDSTATE* s) override { *s = ECS_HIDDEN; if (!ours(a)) return S_OK; if (at >= 0) { DWORD n = 0; a->GetCount(&n); if (ALL[at].one && n != 1) return S_OK; if (ALL[at].file) { auto l = pathsOf(a, 1); if (l.empty() || (GetFileAttributesW(l[0].c_str()) & FILE_ATTRIBUTE_DIRECTORY)) return S_OK; } } *s = ECS_ENABLED; return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* f) override { *f = at < 0 ? ECF_HASSUBCOMMANDS : ECF_DEFAULT; return S_OK; } HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** e) override;
+  HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray* a, IBindCtx*) override {
+    if (at < 0) return S_OK; auto l = pathsOf(a, 2000); if (l.empty()) return S_OK; std::string j = "{\"verb\":\""; for (auto p = ALL[at].verb; *p; p++) j += char(*p); j += "\",\"paths\":["; auto put = [&](const std::wstring& w) { int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), nullptr, 0, nullptr, nullptr); std::string s(size_t(n), 0); WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), s.data(), n, nullptr, nullptr); j += '"'; for (char c : s) { if (c == '\\' || c == '"') j += '\\'; j += c; } j += '"'; }; for (size_t i = 0; i < l.size(); i++) { if (i) j += ","; put(l[i]); } j += "]}"; auto find = [] { return FindWindowExW(nullptr, nullptr, L"MaterialStorageDriveHost", nullptr); }; HWND h = find();
+    if (!h) { auto app = row(L"App"); if (app.empty()) return S_OK; std::wstring c = L"\"" + app + L"\" --tray"; STARTUPINFOW s{sizeof s}; PROCESS_INFORMATION p; if (!CreateProcessW(app.c_str(), c.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &s, &p)) return S_OK; CloseHandle(p.hProcess); CloseHandle(p.hThread); for (int i = 0; i < 50 && !h; i++) { Sleep(100); h = find(); } } if (!h) return S_OK; DWORD pid; GetWindowThreadProcessId(h, &pid); AllowSetForegroundWindow(pid); COPYDATASTRUCT d{0x4D53, DWORD(j.size()), j.data()}; DWORD_PTR r; SendMessageTimeoutW(h, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&d), SMTO_ABORTIFHUNG, 5000, &r); return S_OK; }
+};
+struct Subs : Base<IEnumExplorerCommand> { ULONG i = 0; HRESULT STDMETHODCALLTYPE Next(ULONG n, IExplorerCommand** o, ULONG* got) override { ULONG k = 0; for (; k < n && i < ARRAYSIZE(ALL); k++) o[k] = new Cmd(int(i++)); if (got) *got = k; return k == n ? S_OK : S_FALSE; } HRESULT STDMETHODCALLTYPE Skip(ULONG n) override { i += n; return S_OK; } HRESULT STDMETHODCALLTYPE Reset() override { i = 0; return S_OK; } HRESULT STDMETHODCALLTYPE Clone(IEnumExplorerCommand** e) override { auto s = new Subs; s->i = i; *e = s; return S_OK; } };
+HRESULT STDMETHODCALLTYPE Cmd::EnumSubCommands(IEnumExplorerCommand** e) { *e = at < 0 ? new Subs : nullptr; return *e ? S_OK : E_NOTIMPL; }
+struct Maker : Base<IClassFactory> { HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* u, REFIID r, void** o) override { if (u) return CLASS_E_NOAGGREGATION; auto c = new Cmd(-1); auto h = c->QueryInterface(r, o); c->Release(); return h; } HRESULT STDMETHODCALLTYPE LockServer(BOOL b) override { b ? alive++ : alive--; return S_OK; } };
+static const CLSID ID = {0x7C2B6B0E, 0x3B0C, 0x4B5C, {0x9C, 0x43, 0x6E, 0x1E, 0x7A, 0x5D, 0x0D, 0x11}};
+STDAPI DllGetClassObject(REFCLSID c, REFIID r, void** o) { *o = nullptr; if (c != ID) return CLASS_E_CLASSNOTAVAILABLE; auto m = new Maker; auto h = m->QueryInterface(r, o); m->Release(); return h; }
+STDAPI DllCanUnloadNow() { return alive ? S_FALSE : S_OK; }
+BOOL WINAPI DllMain(HINSTANCE h, DWORD r, void*) { if (r == DLL_PROCESS_ATTACH) { self = h; DisableThreadLibraryCalls(h); } return TRUE; }

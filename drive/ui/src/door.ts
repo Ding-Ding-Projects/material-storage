@@ -1,0 +1,23 @@
+// The door between these windows and the program. Without the program (a browser, for the pictures and tests) a
+// small stand-in answers, so every page can be looked at.
+import { pretend } from './pretend';
+const view = (globalThis as any).chrome?.webview, waiting = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>(), ears = new Map<string, Set<(v: any) => void>>(); let n = 0;
+export const real = !!view;
+const tell = (name: string, value: any) => { for (const f of ears.get(name) ?? []) f(value); };
+const ask = (what: string, o?: unknown, files?: File[]): Promise<any> => new Promise((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); if (!view) { pretend(what, o, tell).then((v) => ok(v), no); return; } if (files?.length) view.postMessageWithAdditionalObjects({ id, what, o }, files); else view.postMessage({ id, what, o }); });
+view?.addEventListener('message', ({ data: m }: any) => { if (m.news) { tell(m.news, m.value); return; } const w = waiting.get(m.id); waiting.delete(m.id); if (m.failed && !m.call) w?.no(new Error(m.failed.message)); else w?.ok(m.call ? (m.failed ? { failed: m.failed } : { value: m.value }) : m.value); });
+export const on = (name: string, f: (v: any) => void): (() => void) => { if (!ears.has(name)) ears.set(name, new Set()); ears.get(name)!.add(f); return () => { ears.get(name)!.delete(f); }; };
+/** A request to the drive. Refusals come back as { failed }, as the screens of ui/ expect. */
+export const storage = (op: string, o?: any): Promise<any> => { const files = o?.from?.files as { file: File }[] | undefined; if (files) return ask('call', { op, o: { ...o, from: { paths: [] } } }, files.map((f) => f.file)); return ask('call', { op, o: o?.to?.downloads ? { ...o, to: { downloads: true } } : o }).then((r) => (op === 'read' && r?.value?.b64 !== undefined ? { value: Uint8Array.from(atob(r.value.b64), (c) => c.charCodeAt(0)) } : op === 'openLink' && r?.value?.bytes ? { value: { ...r.value, bytes: Uint8Array.from(atob(r.value.bytes), (c) => c.charCodeAt(0)) } } : r)); };
+const host = (what: string) => (...a: any[]) => ask(what, a.length > 1 ? a : a[0]);
+/** Setting up and taking away. */
+export const setup = (o: unknown): Promise<any> => ask('setup', o);
+(globalThis as any).materialStorage = {
+  first: (globalThis as any).__first,
+  window: { minimize: () => void ask('window', 'minimize'), maximize: () => void ask('window', 'maximize'), close: () => void ask('window', 'close') },
+  storage: { call: storage, on, url: (id: string, version?: string, type?: string) => `https://files.drive/${encodeURIComponent(id)}?${new URLSearchParams({ ...(version ? { v: version } : {}), type: type ?? '' })}`, pickFolder: host('pickFolder'), outside: (id: string) => storage('drive.path', { id }).then((r) => storage('drive.open', { path: r.value?.path ?? '' })) },
+  save: host('save'), computer: { now: host('computer') }, notice: { show: host('notice') }, told: { go: (f: (h: string) => void) => on('go', f), bringing: () => {} },
+  updates: { status: host('updateStatus'), download: host('updateDownload'), cancel: host('updateCancel'), restart: host('updateRestart') },
+  paths: { of: () => '', info: host('pathInfo'), browse: host('browse') }, vault: { available: async () => true, put: host('secretPut'), get: host('secretGet'), remove: host('secretRemove') },
+  dataFolder: { path: host('dataFolder'), open: host('openDataFolder') }, schedule: { fetch: host('fetchText') }, accessibility: { screenReader: host('screenReader') },
+};

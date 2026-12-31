@@ -1,0 +1,19 @@
+#include <windows.h>
+1 ICON "icon.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION VERSION_COMMAS
+PRODUCTVERSION VERSION_COMMAS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo" BEGIN BLOCK "040904B0" BEGIN
+    VALUE "CompanyName", "Material Storage"
+    VALUE "FileDescription", "Material Storage Drive"
+    VALUE "FileVersion", VERSION_TEXT
+    VALUE "ProductName", "Material Storage Drive"
+    VALUE "ProductVersion", VERSION_TEXT
+    VALUE "OriginalFilename", "Material Storage Drive.exe"
+  END END
+  BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END
+END

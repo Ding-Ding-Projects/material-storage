@@ -1,0 +1,21 @@
+# Opens the menu of a file in Explorer as a person does, writes down what it says, and takes pictures of it.
+param([string]$Root, [string]$Out)
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); }
+'@
+$auto = [System.Windows.Automation.AutomationElement]; $scope = [System.Windows.Automation.TreeScope]; $true_ = [System.Windows.Automation.Condition]::TrueCondition
+function Shot($f) { $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $m = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m.Save($f); $g.Dispose(); $m.Dispose() }
+(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }; Start-Sleep 1
+Start-Process explorer.exe "/select,`"$Root\hello.txt`""; Start-Sleep 7
+$win = $auto::RootElement.FindAll($scope::Children, $true_) | Where-Object { $_.Current.ClassName -eq 'CabinetWClass' } | Select-Object -First 1
+if (-not $win) { 'no Explorer window'; Shot "$Out\explorer.png"; return }
+[W]::SetForegroundWindow([IntPtr]$win.Current.NativeWindowHandle) | Out-Null; Start-Sleep 1; Shot "$Out\explorer.png"
+$row = $win.FindAll($scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($auto::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -like 'hello*' } | Select-Object -First 1
+if ($row) { $r = $row.Current.BoundingRectangle; [W]::SetCursorPos([int]($r.X + 40), [int]($r.Y + $r.Height / 2)) | Out-Null; [W]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero) } else { [System.Windows.Forms.SendKeys]::SendWait('+{F10}') }
+Start-Sleep 5; Shot "$Out\menu.png"
+$kinds = New-Object System.Windows.Automation.PropertyCondition($auto::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem); $mine = $null
+foreach ($w in $auto::RootElement.FindAll($scope::Children, $true_)) { $all = @($w.FindAll($scope::Descendants, $kinds)); if ($all) { "[$($w.Current.ClassName)] $(($all | ForEach-Object { $_.Current.Name }) -join ' | ')" }; foreach ($x in $all) { if ($x.Current.Name -eq 'Material Storage') { $mine = $x } } }
+if ($mine) { $r = $mine.Current.BoundingRectangle; [W]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) | Out-Null; Start-Sleep 3; Shot "$Out\menu-open.png"; foreach ($w in $auto::RootElement.FindAll($scope::Children, $true_)) { $all = @($w.FindAll($scope::Descendants, $kinds)); if ($all) { "opened: [$($w.Current.ClassName)] $(($all | ForEach-Object { $_.Current.Name }) -join ' | ')" } } } else { 'our entry is not in the menu' }
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }

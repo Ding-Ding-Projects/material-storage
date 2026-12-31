@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What puts the entries into the first menu of Windows 11. It is unsigned: the publisher ends with the number that Windows asks for then. -->
+<Package IgnorableNamespaces="uap uap10 rescap com desktop4 desktop5"
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
+  <Identity Name="MaterialStorage.Drive" Publisher="CN=Material Storage, OID.2.25.311729368913984317654407730594956997722=1" Version="@VERSION@.0" ProcessorArchitecture="neutral" />
+  <Properties><DisplayName>Material Storage Drive menu</DisplayName><PublisherDisplayName>Material Storage</PublisherDisplayName><Logo>logo.png</Logo><uap10:AllowExternalContent>true</uap10:AllowExternalContent></Properties>
+  <Resources><Resource Language="en-us" /></Resources>
+  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" /></Dependencies>
+  <Capabilities><rescap:Capability Name="runFullTrust" /><rescap:Capability Name="unvirtualizedResources" /></Capabilities>
+  <Applications>
+    <Application Id="Drive" Executable="menu.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements AppListEntry="none" DisplayName="Material Storage Drive menu" Description="The entries of the drive in the menu of Explorer" BackgroundColor="transparent" Square150x150Logo="logo.png" Square44x44Logo="logo.png" />
+      <Extensions>
+        <com:Extension Category="windows.comServer"><com:ComServer><com:SurrogateServer DisplayName="Material Storage Drive menu"><com:Class Id="7C2B6B0E-3B0C-4B5C-9C43-6E1E7A5D0D11" Path="menu.dll" ThreadingModel="STA" /></com:SurrogateServer></com:ComServer></com:Extension>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus"><desktop4:FileExplorerContextMenus>
+          <desktop5:ItemType Type="*"><desktop5:Verb Id="MaterialStorage" Clsid="7C2B6B0E-3B0C-4B5C-9C43-6E1E7A5D0D11" /></desktop5:ItemType>
+          <desktop5:ItemType Type="Directory"><desktop5:Verb Id="MaterialStorage" Clsid="7C2B6B0E-3B0C-4B5C-9C43-6E1E7A5D0D11" /></desktop5:ItemType>
+        </desktop4:FileExplorerContextMenus></desktop4:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

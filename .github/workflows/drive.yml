@@ -3,13 +3,13 @@ name: Drive
 on:
   push:
     branches: [main]
-    paths: ['drive/**', 'core/src/**', 'core/test/vectors.json', '.github/workflows/drive.yml']
+    paths: ['drive/**', '!drive/design/**', 'core/src/**', 'core/test/vectors.json', '.github/workflows/drive.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: drive-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   engine:
     runs-on: ubuntu-24.04
@@ -35,13 +35,25 @@ jobs:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
       - run: mkdir vcpkg-cache -Force | Out-Null
       - uses: actions/cache@v4
         with: { path: vcpkg-cache, key: "drive-vcpkg-${{ hashFiles('drive/vcpkg.json') }}-1" }
+      - run: npm ci
       - name: Build
-        run: |
-          cmake -S drive -B build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
-          cmake --build build --config Release --parallel
+        run: drive\test\build.ps1
       - name: Two computers and a new disk, with real folders of Windows
         timeout-minutes: 6
         run: .\build\Release\drive-test.exe
+      - name: The program itself, from setup to a lost disk
+        if: always() && hashFiles('drive/out/setup.exe') != ''
+        timeout-minutes: 12
+        env: { AFTER: 'drive\test\menu.ps1' }
+        run: node drive/test/app.mjs drive\out\setup.exe drive\out\portable.exe pictures
+      # Pictures of the real windows, for whoever works on them. A branch, since it is only there to be looked at.
+      - name: Keep the pictures
+        if: always() && hashFiles('pictures/*.png') != ''
+        run: |
+          cd pictures; git init -q; git checkout -q -b drive-probe; git add .; git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm 'Pictures of the drive'
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" drive-probe
