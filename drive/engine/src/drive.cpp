@@ -12,9 +12,9 @@ static const json START{{"start", true}, {"pauseBattery", true}, {"pauseMetered"
 Drive::Drive(Machine m, std::function<void(const std::string&, const json&)> e) : pc_(std::move(m)), emit_(std::move(e)), work_([this](const json& l) { emit_("work", l); }) {
   fs::create_directories(pc_.dir); device_ = get("device"); if (!device_.is_object()) device_ = put("device", {{"id", newId()}, {"name", pc_.name}, {"kind", pc_.kind}}); settings_ = START; json had = get("settings"); if (had.is_object()) settings_.update(had); sync_ = {{"state", "idle"}, {"at", 0}, {"done", 0}, {"total", 0}, {"errors", json::array()}, {"holes", 0}};
   http_.limits(settings_["up"], settings_["down"]); http_.proxy(settings_["proxy"]); try { wake(); } catch (const std::exception& x) { trouble_["account"] = plain(x); }
-  t_.emplace_back([this] { passLoop(); }); t_.emplace_back([this] { talkLoop(); }); t_.emplace_back([this] { bringLoop(); }); t_.emplace_back([this] { backupLoop(); }); putBackAll();
+  t_.emplace_back([this] { passLoop(); }); t_.emplace_back([this] { talkLoop(); }); t_.emplace_back([this] { bringLoop(); }); t_.emplace_back([this] { backupLoop(); }); t_.emplace_back([this] { tellLoop(); }); putBackAll();
 }
-Drive::~Drive() { { std::lock_guard l(q_); end_ = true; } stop_.on = true; if (auto s = have()) s->stop.on = true; go_.notify_all(); goTalk_.notify_all(); goBring_.notify_all(); goBack_.notify_all(); work_.stopAll(); for (auto& t : t_) t.join(); L l(m_); s_.reset(); }
+Drive::~Drive() { { std::lock_guard l(q_); end_ = true; } stop_.on = true; if (auto s = have()) s->stop.on = true; go_.notify_all(); goTalk_.notify_all(); goBring_.notify_all(); goBack_.notify_all(); goTell_.notify_all(); work_.stopAll(); for (auto& t : t_) t.join(); L l(m_); s_.reset(); }
 
 // ---- What is kept on this computer. Only this person can open it. ----
 json Drive::put(const std::string& name, const json& v) { auto t = v.dump(-1, ' ', false, json::error_handler_t::replace); saveFile(pc_.dir / (name + ".bin"), view(pc_.seal(view(t)))); return v; }
@@ -49,7 +49,7 @@ void Drive::begin(Account a) {
 void Drive::openIt() {
   auto s = std::make_shared<Session>(); auto base = pc_.dir / ms::pathOf(me_->vault); fs::create_directories(base); s->v = std::make_unique<Vault>(me_->vk, device_["id"].get<std::string>(), folderPlace(base / "parts", "here")); s->v->load(); { L l(m_); s_ = s; } usePlaces(); Bytes key = hash(32, view(me_->vk), view("material storage drive notebook")); s->n = std::make_unique<Notebook>(base / "drive.db", key);
   std::string r = settings_.value("root", ""); s->root = r.empty() ? pc_.known("home") / "Material Storage" : ms::pathOf(r); if (pc_.disk) { s->d = pc_.disk(s->root); auto mark = s->d->mark(); json was = s->n->value("root"); if (was.is_string() && was != mark) s->n->clear(); s->n->value("root", mark); s->m = std::make_unique<Mirror>(*s->v, *s->d, *s->n); s->out = std::make_unique<Sending>(*s->v, *s->d, *s->n); auto* out = s->out.get(); s->m->prepare = [out](auto& p, auto& e, auto& x) { return out->ask(p, e, x); }; s->m->told = [this](auto& w, auto& p, auto& i) { { L l(m_); lately_.push_front({{"what", w}, {"path", p}, {"id", i}, {"at", nowMs()}}); if (lately_.size() > 60) lately_.pop_back(); } if (w == "vanished" || w == "two") pc_.notice(w, {{"path", p}}); }; }
-  units(s); questions_ = json::array(); if (s->m) for (auto& q : s->m->questions()) questions_.push_back({{"id", q.id}, {"kind", q.kind}, {"more", q.more}}); s->v->changed = [this] { say("files"); poke(FIRST); }; lookAll(); poke(400); say("state"); say("files");
+  units(s); questions_ = json::array(); if (s->m) for (auto& q : s->m->questions()) questions_.push_back({{"id", q.id}, {"kind", q.kind}, {"more", q.more}}); s->v->changed = [this] { { std::lock_guard l(q_); tell_ = true; } goTell_.notify_all(); poke(FIRST); }; lookAll(); poke(400); say("state"); say("files");
 }
 /// The folders that are backed up, each with a notebook of its own.
 void Drive::units(const S& s) {
@@ -66,6 +66,9 @@ Bytes Drive::content(const std::string& id, const std::string& ver, uint64_t fro
 
 // ---- Telling the windows ----
 void Drive::say(const char* name) { std::string n = name; if (n == "state") emit_("state", state()); else if (n == "files") { auto s = have(); emit_("files", {{"stamp", s ? s->v->look([](auto& t) { return t.stamp(); }) : 0}}); } emit_("drive", json::object()); }
+/// The vault says that it changed while it holds its own lock, so the windows hear it from here: asking the vault for
+/// its stamp under the lock of the drive, and the drive under the lock of the vault, would stop both for good.
+void Drive::tellLoop() { for (;;) { { std::unique_lock l(q_); goTell_.wait(l, [&] { return tell_ || end_; }); if (end_) return; tell_ = false; } try { say("files"); } catch (const std::exception&) {} } }
 void Drive::poke(int64_t in) { { std::lock_guard l(q_); talkAt_ = std::min(talkAt_, nowMs() + in); } goTalk_.notify_all(); }
 void Drive::post(std::function<void(const S&)> f) { { std::lock_guard l(q_); tasks_.push_back(std::move(f)); } go_.notify_all(); }
 void Drive::touched(const std::vector<std::string>& d) { { std::lock_guard l(q_); for (auto& x : d) if (x == "*") full_ = true; else dirs_.insert(x); passAt_ = nowMs() + (std::getenv("DRIVE_FAST") ? 200 : FIRST); bringAt_ = std::min(bringAt_, nowMs() + 1500); } go_.notify_all(); goBring_.notify_all(); }
