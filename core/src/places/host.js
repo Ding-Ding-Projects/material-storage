@@ -17,6 +17,7 @@ export function hostPlace({ base, token, id = `host ${base}`, fetch = (...a) => 
     async put(name, bytes, o) { await call('PUT', `parts/${name}`, { ...o, body: bytes, headers: { 'content-type': 'application/octet-stream' } }); },
     async get(name, from = 0, to = Infinity, o) { return new Uint8Array(await (await call('GET', `parts/${name}`, { ...o, headers: from || to !== Infinity ? { range: `bytes=${from}-${to === Infinity ? '' : to - 1}` } : {} })).arrayBuffer()); },
     async remove(name, o) { await call('DELETE', `parts/${name}`, o); return true; },
+    mostShared: 2 ** 40,
     async putShared(name, bytes) { await this.put(name, bytes); return { where: { h: base }, page: `${base}/open` }; },
     async readRecord() { return null; }, async writeRecord() {}, // the whole record is there already
   };

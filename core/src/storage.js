@@ -14,7 +14,9 @@ import { githubCode, githubPlace, prepareGithub } from './places/github.js';
 import { hostPlace } from './places/host.js';
 import { radiclePlace } from './places/radicle.js';
 import { exportAs, FORMATS } from './export.js';
-import { makeShare, openShare } from './share.js';
+import { linkOf, makeBundle, makeShare, openBundle, partsOf, planBundle } from './share.js';
+import { bytesSource } from './vault.js';
+import { concat } from './bytes.js';
 
 const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
 const FIRST = 2_500, REST = 60_000;
@@ -141,6 +143,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const path = (id) => { const out = []; for (let at = id; at && at !== ROOT; at = vault.tree.parentOf(at)) out.unshift({ id: at, name: vault.item(at)?.name ?? '' }); return out; };
   const all = () => vault.tree.all().filter((x) => !vault.tree.inTrash(x.id));
   const sizeOf = (id) => { const it = vault.item(id); return it.kind === 'file' ? { size: it.size, files: 1, folders: 0 } : vault.tree.under(id).map((k) => vault.item(k)).filter((k) => k && !vault.tree.inTrash(k.id)).reduce((s, k) => (k.kind === 'file' ? { ...s, size: s.size + k.size, files: s.files + 1 } : { ...s, folders: s.folders + 1 }), { size: 0, files: 0, folders: 0 }); };
+
+  // ---- Links ----
+  const CLASSIC = 20_000_000, mostOf = (p) => p.mostShared ?? 60 << 20;
+  function picked(ids) {
+    const list = [...tree(ids)].filter((e) => e.kind === 'file'); if (!list.length) throw new Error('There is nothing to share in there.');
+    const first = vault.item(ids[0]), name = ids.length === 1 ? first.name : `${list.length} files`; return { list, name, total: list.reduce((n, e) => n + e.size, 0) };
+  }
+  async function keepShare(o, ids, { name, total, list }) { const s = { ...o, item: ids[0], name, size: total, count: list.length, made: now() }; await change((d) => ({ ...d, shares: [...(d.shares ?? []), { ...s, key: s.link }] })); return s; }
 
   /** Puts a list of entries into a folder. An entry is { path: [names], source, mtime }, or a folder. */
   function takeIn(parent, entries, { title, total, items, clash = 'version' } = {}) {
@@ -297,11 +307,61 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     keepHere: ({ ids }) => { need(); const list = [...tree(ids)].filter((e) => e.kind === 'file'), names = new Set(list.flatMap((e) => (vault.tree.version(e.id)?.c ?? []).map((c) => vault.tree.where(c)[0]?.[0]).filter(Boolean))); const w = work.start('keep', list.length === 1 ? list[0].path.at(-1) : 'Files for this device', async (h) => { let n = 0; for (const p of names) { await h.step({ done: n++, total: names.size, unit: 'parts' }); await vault.hold(p); } tellState(); changed(); }, { unit: 'parts', total: names.size }); w.ended.catch(() => {}); return { work: w.id }; },
 
     // ---- Shared links ----
-    share: async ({ id }) => { need(); const it = vault.item(id); if (it?.kind !== 'file') throw new Error('Pack a folder as a zip first, then share that.'); const s = await makeShare({ name: it.name, bytes: await vault.read(id) }, places.filter((p) => !p.away && !trouble.has(p.id))); await change((d) => ({ ...d, shares: [...(d.shares ?? []), { id: s.id, item: id, name: it.name, size: it.size, place: s.place, link: s.link, key: s.link, made: now() }] })); return { link: s.link, id: s.id }; },
-    shares: () => { need(); return (me.data.shares ?? []).map(({ key: _, ...x }) => x).reverse(); },
-    unshare: async ({ id }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s) return {}; const p = places.find((x) => x.id === s.place); const gone = p && !p.away ? await p.remove(s.id) : false; await change((d) => ({ ...d, shares: (d.shares ?? []).filter((x) => x.id !== id) })); return { gone }; },
-    openLink: async ({ link }) => { const s = await openShare(link, { fetch: fetcher, config }); return s; },
-    keepLink: async ({ link, parent = ROOT }) => { need(); const s = await openShare(link, { fetch: fetcher, config }), { bytesSource } = await import('./vault.js'); return { id: await vault.add(parent, s.name, bytesSource(s.bytes)) }; },
+    /** One small file, several files or a folder, kept at a storage place. The answer is a link with the key in it. */
+    share: ({ id, ids = [id] }) => {
+      need(); const { list, name, total } = picked(ids), can = places.filter((p) => !p.away && !trouble.has(p.id) && p.putShared);
+      if (!can.length) throw new PlaceError('Connect GitHub or your own host first. A shared link needs one of them.', { code: 'place' });
+      const at = can.filter((p) => total <= mostOf(p)); if (!at.length) throw new PlaceError(`A link at a storage place holds up to ${Math.max(...can.map(mostOf))  / 2 ** 20} MB. Share it straight from this computer instead.`, { code: 'large' });
+      const w = work.start('share', name, async (h) => {
+        let last; for (const p of at) {
+          const put = [];
+          try {
+            // One small file keeps the older kind of link, which every version of the app opens.
+            if (list.length === 1 && total <= CLASSIC) { const got = []; for await (const c of list[0].stream()) got.push(await c); const s = await makeShare({ name: list[0].path.at(-1), bytes: concat(...got) }, [p]); return await keepShare({ id: s.id, place: s.place, link: s.link }, ids, { name, total, list }); }
+            let where, page; const s = await makeBundle({ title: name, files: list }, async (n, b) => { put.push(n); const r = await p.putShared(n, b, { signal: h.signal }); where = r.where; page = r.page; }, { signal: h.signal, onPart: (done, all) => { void h.step({ done, total: all }).catch(() => {}); } });
+            return await keepShare({ id: s.id, place: p.id, parts: s.parts, link: linkOf({ ...s, where }, page) }, ids, { name, total, list });
+          } catch (e) { for (const n of put) await p.remove(n).catch(() => {}); h.signal.throwIfAborted(); last = e; }
+        }
+        throw last;
+      }, { total }); return w.ended;
+    },
+    /** Straight from a computer: the locked parts and the page lie in a folder of their own, and a tunnel leads there. Nothing else can be reached through it. */
+    shareLive: ({ ids, run, where, hours = 24 }) => {
+      need(); const L = platform.live; if (!L) throw new Error('This works in the Windows and Linux app.'); const { list, name, total } = picked(ids), until = now() + Math.min(Math.max(hours, 1), 168) * 3_600_000;
+      return work.start('share', name, async (h) => {
+        const step = (detail) => { void h.step({ detail }).catch(() => {}); }, facts = { run, where, until, signal: h.signal, step }; let on, s;
+        try {
+          // The app itself makes each part when it is asked for, so even many gigabytes start at once and take no room.
+          if (run === 'app') { const still = vault, plan = planBundle({ title: name, files: list, until }); s = plan; on = await L.start({ ...facts, id: s.id, part: (n) => { if (vault !== still) throw new Error('Locked.'); return plan.part(n); } }); }
+          else {
+            const box = await L.open(facts); on = { stop: box.stop };
+            s = await makeBundle({ title: name, files: list, until }, (n, b) => box.put(n, b), { signal: h.signal, onPart: (done, all) => { void h.step({ done, total: all, detail: 'Sending the locked files' }).catch(() => {}); } });
+            on = { ...on, ...(await box.start(s.id)) };
+          }
+          return await keepShare({ id: s.id, parts: s.parts, link: linkOf({ ...s, where: { s: 1 } }, `${on.url}/`), live: { run, where, until, name: on.name, device: device.id, on: device.name } }, ids, { name, total, list });
+        } catch (e) { await on?.stop?.().catch(() => {}); throw e; }
+      }, { total: run === 'app' ? 0 : total }).ended;
+    },
+    shareWays: async () => { need(); const can = places.filter((p) => !p.away && !trouble.has(p.id) && p.putShared); return { most: can.length ? Math.max(...can.map(mostOf)) : 0, live: platform.live ? await platform.live.ways() : null }; },
+    liveHost: async (o) => { if (!platform.live) return {}; return platform.live.host(o); },
+    shares: () => { need(); return (me.data.shares ?? []).map(({ key: _, ...x }) => ({ ...x, ...(x.live ? { state: x.live.until <= now() ? 'ended' : x.live.run === 'app' ? (x.live.device !== device.id ? 'elsewhere' : platform.live?.runs(x.id) ? 'on' : 'ended') : 'on' } : {}) })).reverse(); },
+    /** Asks the computer it runs on whether it is still there. */
+    shareLook: async ({ id }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s?.live || !platform.live) return {}; return platform.live.look(s); },
+    unshare: async ({ id, forget }) => {
+      need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s) return {}; let gone = false;
+      if (s.live && !forget) {
+        const over = s.live.until <= now(); if (s.live.run !== 'ssh' && s.live.device !== device.id && !over) throw new Error(`This runs on ${s.live.on}. Stop it there.`);
+        if (platform.live && (s.live.run === 'ssh' || s.live.device === device.id)) { await platform.live.stop(s); gone = true; }
+      } else if (!s.live) { const p = places.find((x) => x.id === s.place), key = /\.([\w-]{43})$/.exec(s.link)?.[1]; if (p && !p.away) { gone = true; for (const n of s.parts ? partsOf({ id: s.id, key, parts: s.parts }) : [s.id]) gone = (await p.remove(n)) && gone; } }
+      await change((d) => ({ ...d, shares: (d.shares ?? []).filter((x) => x.id !== id) })); return { gone };
+    },
+    openLink: async ({ link }) => { const b = await openBundle(link, { fetch: fetcher, config }); if (b.files.length === 1 && b.total <= CLASSIC * 3) { const got = []; for await (const c of b.files[0].stream()) got.push(c); const bytes = concat(...got); return { name: b.files[0].name, type: b.files[0].type, size: bytes.length, bytes }; } return { name: b.title, size: b.total, until: b.until, files: b.files.map((f) => ({ path: f.path.join('/'), size: f.size })) }; },
+    keepLink: async ({ link, parent = ROOT }) => {
+      need(); const b = await openBundle(link, { fetch: fetcher, config });
+      if (b.files.length === 1) { const f = b.files[0], got = []; for await (const c of f.stream()) got.push(c); return { id: await vault.add(parent, f.name, bytesSource(concat(...got))) }; }
+      // The pieces come in order, so a file is read from front to back while it is stored.
+      const w = takeIn(parent, (async function* () { for (const f of b.files) { let it = f.stream()[Symbol.asyncIterator](), held = new Uint8Array(0); yield { kind: 'file', path: [b.title, ...f.path], mtime: f.mtime, source: { size: f.size, read: async (x, y) => { while (held.length < y - x) { const n = await it.next(); if (n.done) break; held = concat(held, n.value); } const out = held.slice(0, y - x); held = held.slice(y - x); return out; } } }; } })(), { title: b.title, total: b.total, items: b.files.length, clash: 'both' }); w.ended.catch(() => {}); return { work: w.id };
+    },
   };
   const vaultNow = () => { need(); return vault; };
   const safeWithout = () => vault.tree.packs().every((n) => vault.places.some((p) => vault.holds(p.id, n)) || vault.holds('here', n));

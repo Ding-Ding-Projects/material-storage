@@ -1,8 +1,9 @@
 // Small helpers the boards are written with. Every control works: lists open with a search and a
 // regular-expression switch, switches switch, choices choose.
 import { readFileSync } from 'node:fs';
+import { kitchenCss } from '../share/food.mjs';
 const { icons, shapes } = JSON.parse(readFileSync(new URL('./icons.json', import.meta.url), 'utf8'));
-const css = readFileSync(new URL('./material.css', import.meta.url), 'utf8').trim() + '\n' + readFileSync(new URL('./storage.css', import.meta.url), 'utf8').trim();
+const css = readFileSync(new URL('./material.css', import.meta.url), 'utf8').trim() + '\n' + readFileSync(new URL('./storage.css', import.meta.url), 'utf8').trim() + '\n' + kitchenCss;
 export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 export const ic = (name, size = 22, style = '') => {
   if (!icons[name]) throw new Error(`No icon named ${name}`);
@@ -27,8 +28,8 @@ export const link = (text, to, kind = 'p', icon = '') => `<a class="btn ${kind}"
 export const ib = (label, icon, size = 22) => `<button class="ib" aria-label="${esc(label)}">${ic(icon, size)}</button>`;
 export const bar = (pct, live = false) => (live ? `<div class="pb live" style="--v: ${pct}%"><i style="width: ${pct}%"><svg width="2000" height="14" viewBox="0 0 2000 14" aria-hidden="true"><path d="M0 7${' q9 -6 18 0 t18 0'.repeat(56)}"></path></svg></i></div>` : `<div class="pb"><i style="width: ${pct}%"></i></div>`);
 
-export function board({ title, w, h, dark = false, plain = false, body, phone = false }) {
-  const html = body(), props = { dark: { editor: 'boolean', default: dark, section: 'Look' }, accent: { editor: 'enum', options: ['daylight', 'marigold', 'jade', 'coral', 'sky'], default: 'daylight', section: 'Look' }, glass: { editor: 'boolean', default: true, section: 'Look' }, $preview: { width: w, height: h } };
+export function board({ title, w, h, accent = 'daylight', dark = false, plain = false, body, phone = false }) {
+  const html = body(), props = { dark: { editor: 'boolean', default: dark, section: 'Look' }, accent: { editor: 'enum', options: ['daylight', 'marigold', 'jade', 'coral', 'sky'], default: accent, section: 'Look' }, glass: { editor: 'boolean', default: true, section: 'Look' }, $preview: { width: w, height: h } };
   const out = `<!doctype html>
 <html lang="en">
 <head>
@@ -65,7 +66,7 @@ m = { open, val: v, q, rx, bc: 'ddb' + (open ? ' op' : ''), rc: 'rx' + (rx ? ' o
 tap: () => this.setState({ open: open ? null : k.id }), onq: (e) => this.setState({ q: { ...S.q, [k.id]: e.target.value } }), rt: () => this.setState({ r: { ...S.r, [k.id]: !rx } }),
 opts: list.map((o) => ({ t: o[0], s: o[1], has: !!o[1], sel: o[0] === v, cls: 'op1' + (o[0] === v ? ' on' : ''), tap: () => this.setState({ v: { ...S.v, [k.id]: o[0] }, open: null }) })) }; }
 c[k.id] = m; });
-const root = 'app ' + (p.accent || 'daylight') + ((p.dark ?? ${dark}) ? '' : ' light') + (p.glass === false ? ' off' : '');
+const root = 'app ' + (p.accent || '${accent}') + ((p.dark ?? ${dark}) ? '' : ' light') + (p.glass === false ? ' off' : '');
 return { root, c };
 }
 }

@@ -47,6 +47,30 @@
    "name": "Shared"
   },
   {
+   "id": "ShareWays",
+   "name": "Share: pick a way"
+  },
+  {
+   "id": "ShareOn",
+   "name": "Share: the link is ready"
+  },
+  {
+   "id": "Visit",
+   "name": "Visitor: the menu"
+  },
+  {
+   "id": "Order",
+   "name": "Visitor: cooking"
+  },
+  {
+   "id": "OrderReady",
+   "name": "Visitor: ready"
+  },
+  {
+   "id": "VisitPlain",
+   "name": "Visitor: plain look"
+  },
+  {
    "id": "Back",
    "name": "Back on a new device"
   },
@@ -77,6 +101,10 @@
   {
    "id": "PhoneShare",
    "name": "Phone: share"
+  },
+  {
+   "id": "PhoneVisit",
+   "name": "Phone: a link you got"
   }
  ],
  "boards": {
@@ -170,6 +198,66 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "ShareWays.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Share: pick a way",
+   "page": "ShareWays",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ShareOn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1120,
+   "title": "Share: the link is ready",
+   "page": "ShareOn",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Visit.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1360,
+   "h": 1060,
+   "title": "Visitor: the menu",
+   "page": "Visit",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Order.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1360,
+   "h": 1160,
+   "title": "Visitor: cooking",
+   "page": "Order",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "OrderReady.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1360,
+   "h": 940,
+   "title": "Visitor: ready",
+   "page": "OrderReady",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "VisitPlain.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1360,
+   "h": 820,
+   "title": "Visitor: plain look",
+   "page": "VisitPlain",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "Back.dc.html": {
    "x": 0,
    "y": 0,
@@ -249,6 +337,16 @@
    "page": "PhoneShare",
    "is_interactive": true,
    "radius": 36
+  },
+  "PhoneVisit.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: a link you got",
+   "page": "PhoneVisit",
+   "is_interactive": true,
+   "radius": 36
   }
  },
  "order": [
@@ -261,6 +359,12 @@
   "Drive.dc.html",
   "Export.dc.html",
   "Share.dc.html",
+  "ShareWays.dc.html",
+  "ShareOn.dc.html",
+  "Visit.dc.html",
+  "Order.dc.html",
+  "OrderReady.dc.html",
+  "VisitPlain.dc.html",
   "Back.dc.html",
   "Host.dc.html",
   "Duck.dc.html",
@@ -268,7 +372,8 @@
   "PhoneSignIn.dc.html",
   "PhoneFiles.dc.html",
   "PhonePhotos.dc.html",
-  "PhoneShare.dc.html"
+  "PhoneShare.dc.html",
+  "PhoneVisit.dc.html"
  ],
  "notes": {
   "n-Main": {
@@ -352,6 +457,60 @@
    "fill": "blue",
    "size": "m"
   },
+  "n-ShareWays": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Large things go straight from a computer, small ones may stay at a storage place. The last choice is remembered.",
+   "page": "ShareWays",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ShareOn": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Each share has a container, a link and an end of its own. Orders are shown by size, never by person.",
+   "page": "ShareOn",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Visit": {
+   "x": 1440,
+   "y": 0,
+   "w": 360,
+   "text": "Opens at once with the link, no account. Folders are sections, files are dishes. The real name, kind and size are always there.",
+   "page": "Visit",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Order": {
+   "x": 1440,
+   "y": 0,
+   "w": 360,
+   "text": "Real progress, never a made-up wait. The address is a made-up dim sum shop, new for each order.",
+   "page": "Order",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-OrderReady": {
+   "x": 1440,
+   "y": 0,
+   "w": 360,
+   "text": "The bag is one zip, made in the browser. Pause, stop and going on after a break.",
+   "page": "OrderReady",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-VisitPlain": {
+   "x": 1440,
+   "y": 0,
+   "w": 360,
+   "text": "The same, without the kitchen.",
+   "page": "VisitPlain",
+   "fill": "blue",
+   "size": "m"
+  },
   "n-Back": {
    "x": 1360,
    "y": 0,
@@ -421,6 +580,15 @@
    "w": 360,
    "text": "The file itself, or a locked link.",
    "page": "PhoneShare",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneVisit": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The menu fits a hand. The bag waits at the bottom.",
+   "page": "PhoneVisit",
    "fill": "blue",
    "size": "m"
   }

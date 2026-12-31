@@ -9,6 +9,12 @@ export const NOTES = {
   Drive: ['Mounted as a drive', 'A drive letter on Windows, a folder on Linux.'],
   Export: ['Export', 'Ten formats in a list with search and regex.'],
   Share: ['Shared', 'A link with its own key. It opens one thing only.'],
+  ShareWays: ['Share: pick a way', 'Large things go straight from a computer, small ones may stay at a storage place. The last choice is remembered.'],
+  ShareOn: ['Share: the link is ready', 'Each share has a container, a link and an end of its own. Orders are shown by size, never by person.'],
+  Visit: ['Visitor: the menu', 'Opens at once with the link, no account. Folders are sections, files are dishes. The real name, kind and size are always there.'],
+  Order: ['Visitor: cooking', 'Real progress, never a made-up wait. The address is a made-up dim sum shop, new for each order.'],
+  OrderReady: ['Visitor: ready', 'The bag is one zip, made in the browser. Pause, stop and going on after a break.'],
+  VisitPlain: ['Visitor: plain look', 'The same, without the kitchen.'],
   Host: ['Web version, your own host', 'The same app in a browser. It can keep accounts and files for a family.'],
   Duck: ['🐤', 'What the app is doing right now.'],
   Plain: ['Plain look', 'For people who want it generic. Nothing is missing.'],
@@ -16,4 +22,5 @@ export const NOTES = {
   PhoneFiles: ['Phone: files', 'The same files on iPhone and Android.'],
   PhonePhotos: ['Phone: photos', 'Photos go out locked by themselves.'],
   PhoneShare: ['Phone: share', 'The file itself, or a locked link.'],
+  PhoneVisit: ['Phone: a link you got', 'The menu fits a hand. The bag waits at the bottom.'],
 };

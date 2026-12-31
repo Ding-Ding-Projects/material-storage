@@ -19,8 +19,19 @@ made on the device. Firebase holds `VK` locked with `D`, as one more slot in the
 
     slots.drive = nonce || aead(D, nonce, ad = "ms1 slot drive " || vault, VK)
 
-With the switch **Also ask for a file password** the slot is locked with a key made from both `D` and the password, so
-the file alone does not open it. The recovery slot stays for everyone. Public copies of the record never hold this slot.
+The recovery slot stays for everyone. Public copies of the record never hold this slot.
+
+### The extra switch: a file password
+
+Off at first. With it on, a new device needs the Google sign-in **and** the file password. The slot is then locked with a
+key made from both `D` and the password (Argon2id, as in section 1.2 of the format), so the file alone opens nothing.
+
+Turning it on also makes a **new** `D`: the slot is locked anew with the new `D` and the password, the old slot leaves the
+record, and the file in Drive is written anew. Drive keeps older versions of a file for a while, and somebody may have
+copied it. Neither opens the account any more, because no slot fits the old `D`. The app also asks Drive to delete the old
+versions. One thing is left, and the app says it: somebody who was **already** inside the Google account and kept both the
+old file and the old locked record can still open what that key opens. Only a new vault key, with everything locked and
+sent again, would end that. The recovery key keeps working.
 
 ## Said honestly
 
