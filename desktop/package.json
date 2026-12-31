@@ -44,6 +44,10 @@
       {
         "from": "app-vpn",
         "to": "vpn"
+      },
+      {
+        "from": "../browser-extension",
+        "to": "browser-extension"
       }
     ],
     "win": {
@@ -110,6 +114,14 @@
     },
     "asarUnpack": [
       "app-engine/**"
+    ],
+    "protocols": [
+      {
+        "name": "Material Storage",
+        "schemes": [
+          "material-storage"
+        ]
+      }
     ]
   },
   "repository": {

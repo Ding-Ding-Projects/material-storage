@@ -119,7 +119,7 @@ export function createVpn({ run, kv, list, changed = () => {}, counts = () => {}
     async change(s) { const was = set; set = { ...set, ...s }; await keep(); if (set.use !== was.use || !wanted() || is.state === 'off' || is.state === 'failed') start(); else { changed(); wake(); } },
     /** The way out for everything that has to do with files. */
     async fetch(url, o) {
-      const way = content(url, o) ? 'down' : 'any'; if (near(url) || !through(way)) return direct(url, o);
+      const { way = content(url, o) ? 'down' : 'any', ...rest } = o ?? {}; o = rest; if (near(url) || !through(way)) return direct(url, o);
       if (is.state !== 'connected' || !on) throw new PlaceError('The VPN is not connected yet, so this waits.', { code: 'vpn', again: true });
       return on.fetch(url, o);
     },

@@ -127,9 +127,11 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
 
   // ---- What the apps call ----
   async function store1(source, { onPart, signal } = {}) {
-    const cs = cutFor(source.size), c = [];
+    // A download may not say how large it is. Its end tells it then.
+    if (source.size === null) { const cs = cutFor(300 * MIB), c = []; for (let n = 0; ; ) { signal?.throwIfAborted(); const b = await source.read(n, n + cs); if (b.length) c.push(await inLine(() => putChunk(b))); n += b.length; onPart?.(n); if (b.length < cs) return { cs, c, size: n }; } }
+    const cs = cutFor(source.size), c = [], size = source.size;
     for (let i = 0; i < source.size; i += cs) { signal?.throwIfAborted(); const b = await source.read(i, Math.min(source.size, i + cs)); if (b.length !== Math.min(cs, source.size - i)) throw new Error('The file changed while it was read.'); c.push(await inLine(() => putChunk(b))); onPart?.(Math.min(source.size, i + cs), source.size); }
-    return { cs, c };
+    return { cs, c, size };
   }
   const must = (id) => { const it = tree.item(id); if (!it) throw new Error('That is not there any more.'); return it; };
   const folder = (id) => { if (must(id).kind !== 'folder') throw new Error('That is not a folder.'); return id; };
@@ -147,10 +149,10 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     folder: (parent, name) => inLine(async () => { const id = newNode(folder(parent), named(name), 'folder'); await commit(); return id; }),
     /** Makes a chain of folders and gives the last one. Folders that are there are used. */
     folders: (parent, names) => inLine(async () => { let at = parent; for (const n of names) { const have = tree.list(at).find((x) => x.kind === 'folder' && x.name.toLowerCase() === n.normalize('NFC').toLowerCase()); at = have ? have.id : newNode(at, named(n), 'folder'); } await commit(); return at; }),
-    add: async (parent, name, source, o = {}) => { folder(parent); const n = named(name), { cs, c } = await store1(source, o); return inLine(async () => { const p = folder(parent), id = newNode(p, n, 'file'), v = newId(); op({ o: 'ver', n: id, id: v, size: source.size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); if (!o.more) await commit(); return id; }); },
+    add: async (parent, name, source, o = {}) => { folder(parent); const n = named(name), { cs, c, size } = await store1(source, o); return inLine(async () => { const p = folder(parent), id = newNode(p, n, 'file'), v = newId(); op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); if (!o.more) await commit(); return id; }); },
     /** After several add(…, { more: true }): writes them down together. */
     done: () => inLine(commit),
-    write: async (id, source, o = {}) => { must(id); const { cs, c } = await store1(source, o); return inLine(async () => { must(id); const v = newId(); op({ o: 'ver', n: id, id: v, size: source.size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); if (!o.more) await commit(); return v; }); },
+    write: async (id, source, o = {}) => { must(id); const { cs, c, size } = await store1(source, o); return inLine(async () => { must(id); const v = newId(); op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); if (!o.more) await commit(); return v; }); },
     rename: (id, name) => inLine(async () => { must(id); set(id, 'name', named(name)); await commit(); }),
     move: (ids, parent) => inLine(async () => { folder(parent); for (const id of [].concat(ids)) { must(id); if (id === parent || tree.under(id).includes(parent)) throw new Error('A folder cannot go into itself.'); set(id, 'parent', parent); } await commit(); }),
     copy: (id, parent, name) => inLine(async () => {

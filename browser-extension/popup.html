@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Material Storage</title>
+<style>
+  :root { color-scheme: light dark; --s0: #f8f9fe; --s2: #e9ebf4; --on: #191c22; --on2: #444751; --ln: #747782; --p: #1f55d0; --onp: #fff; --sc: #dbe2ff; --onsc: #0b1b46; }
+  @media (prefers-color-scheme: dark) { :root { --s0: #111318; --s2: #22252c; --on: #e3e5ee; --on2: #c3c6d2; --ln: #8d909c; --p: #b3c5ff; --onp: #002a78; --sc: #2b417a; --onsc: #dbe2ff; } }
+  * { box-sizing: border-box; } body { width: 360px; margin: 0; padding: 18px; display: grid; gap: 14px; background: var(--s0); color: var(--on); font: 14px/1.5 'Google Sans', 'Segoe UI', system-ui, 'Noto Sans HK', sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; } header img { width: 30px; height: 30px; } h1 { margin: 0; font-size: 20px; font-weight: 500; } h2 { margin: 0 0 6px; font-size: 14px; font-weight: 560; } p { margin: 0; } small, .soft { color: var(--on2); font-size: 13px; }
+  .card { padding: 14px 16px; border-radius: 22px; background: var(--sc); color: var(--onsc); } .row { display: flex; align-items: center; gap: 14px; } .row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .row small { display: block; }
+  input[type="checkbox"] { appearance: none; flex: none; width: 52px; height: 32px; margin: 0; border: 2px solid var(--ln); border-radius: 16px; position: relative; cursor: pointer; transition: background .2s; } input[type="checkbox"]::after { content: ''; position: absolute; left: 6px; top: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--ln); transition: .2s; } input[type="checkbox"]:checked { background: var(--p); border-color: var(--p); } input[type="checkbox"]:checked::after { left: 22px; top: 2px; width: 24px; height: 24px; background: var(--onp); }
+  .sizes { display: flex; gap: 4px; } .sizes button { flex: 1; min-height: 40px; padding: 0 6px; border: 0; border-radius: 10px; background: var(--s2); color: inherit; font: inherit; cursor: pointer; } .sizes button:first-child { border-radius: 20px 10px 10px 20px; } .sizes button:last-child { border-radius: 10px 20px 20px 10px; } .sizes button[aria-pressed="true"] { background: var(--p); color: var(--onp); border-radius: 20px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } li button, .back { min-height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: var(--s2); color: var(--p); font: 560 13px inherit; font-family: inherit; cursor: pointer; } :focus-visible { outline: 3px solid var(--p); outline-offset: 2px; } [hidden] { display: none !important; } @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+<header><img src="icon-48.png" alt=""><h1>Material Storage</h1></header>
+<p class="card" id="about"></p>
+<label class="row"><span id="take"></span><input id="capture" type="checkbox"></label>
+<div id="more"><h2 id="larger"></h2><div class="sizes" id="sizes" role="group" aria-labelledby="larger"></div></div>
+<label class="row" id="site"><span><span id="leave-word"></span><small id="host"></small></span><input id="leave" type="checkbox"></label>
+<section id="given" hidden><h2 id="given-word"></h2><p class="soft" id="given-why"></p><ul id="list"></ul></section>
+<p class="soft" id="sends"></p>
+<script type="module" src="popup.js"></script>
+</html>

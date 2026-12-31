@@ -1,0 +1,31 @@
+# The browser's extension and the app together: a real Chromium starts a download, the app asks, locks and keeps it.
+name: Browser hand-over
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['browser-extension/**', 'core/src/web-get.js', 'desktop/src/handoff.mjs', 'desktop/src/handoff/**', 'desktop/src/main.mjs', 'ui/src/files/downloads.ts', 'scripts/extension-check.mjs', '.github/workflows/browser.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build -w ui && npm run vendor -w desktop && npm run prepare-ui -w desktop
+      - name: The browser may open the app without asking, as after a person's yes
+        run: |
+          for d in /etc/chromium /etc/chromium-browser; do sudo mkdir -p $d/policies/managed; echo '{ "AutoLaunchProtocolsFromOrigins": [{ "protocol": "material-storage", "allowed_origins": ["*"] }] }' | sudo tee $d/policies/managed/links.json > /dev/null; done
+          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb xdg-utils desktop-file-utils openbox dbus-x11 > /dev/null; node -e 'require("electron")'
+      - run: |
+          B="$(command -v chromium || command -v chromium-browser)"; "$B" --version
+          xvfb-run -a -s '-screen 0 1500x1000x24' dbus-run-session -- sh -c 'openbox & exec node scripts/extension-check.mjs "$0"' "$B"

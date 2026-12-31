@@ -1,6 +1,6 @@
 // Material Storage desktop: a frameless Material 3 window. Everything that needs the disk
 // or another program happens here or in the helper process; the page only asks for it.
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, session, shell, Tray } from 'electron';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -21,9 +21,10 @@ import { answerMenus, giveMenus } from './menus.mjs';
 import { takeFirstValues } from './first-values.mjs';
 import { createEngine } from './engine-door.mjs';
 import { serveFile } from './serve-file.mjs';
+import { createHandoff, linkIn, SCHEME } from './handoff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const roots = { ui: join(here, '..', 'app-ui'), editor: join(here, '..', 'app-editor') };
+const roots = { ui: join(here, '..', 'app-ui'), editor: join(here, '..', 'app-editor'), handoff: join(here, 'handoff') };
 const step = setupStep(process.argv);
 if (process.env.MS_PROFILE) app.setPath('userData', resolve(process.env.MS_PROFILE)); // the app's own tests use a throwaway profile
 // Before the app is ready, so the chosen profile folder is the one that is opened.
@@ -50,6 +51,8 @@ function createWindow() {
 }
 
 const main = () => BrowserWindow.getAllWindows().find((w) => !w.getParentWindow() && w.webContents.getURL().startsWith('app://ui/'));
+let handoff, early = linkIn(process.argv); // a download that a browser hands over; one that started the app waits until it can be answered
+const openLink = (link) => { if (handoff) handoff.open(link); else early = link; };
 let tray, engine, quitting = false, onDrive = false;
 const back = () => { const w = main(); if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } else createWindow(); };
 /** While the files are a drive, closing the window must not take it away. The app then waits beside the clock. */
@@ -88,7 +91,7 @@ async function start() {
   const need = local.startBringing((list) => tell('told:bringing', list));
   engine = createEngine({
     file: join(here, '..', 'app-engine', 'engine.mjs').replace('app.asar', 'app.asar.unpacked'), dir: profile, safeStorage, need, proxy: () => session.defaultSession.resolveProxy('https://api.github.com'),
-    show: (path) => shell.openPath(path), news: (name, value) => { if (name === 'drive') void engine.call('drive.state').then((r) => { onDrive = !!r.value?.on; }); tell('storage:news', { name, value }); },
+    show: (path) => shell.openPath(path), news: (name, value) => { if (name === 'drive') void engine.call('drive.state').then((r) => { onDrive = !!r.value?.on; }); if (name === 'web') handoff?.changed(value); tell('storage:news', { name, value }); },
   });
   let stopped = false;
   app.on('before-quit', (event) => {
@@ -108,6 +111,13 @@ async function start() {
     localRun: local.runAction,
     vault: { vault: createVault({ file: join(profile, 'vault.json'), safeStorage }), dataDir: profile, shell },
   });
+  const go = (href) => { const w = main(); back(); if (href && w) w.webContents.send('told:go', href); };
+  handoff = createHandoff({ BrowserWindow, ipcMain, screen, engine: () => engine, here, page: main, go });
+  const lasting = app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE && !process.env.MS_PROFILE;
+  // Only a real installation answers the browser by itself. A portable copy does once the person asks for it.
+  if (lasting) app.setAsDefaultProtocolClient(SCHEME);
+  ipcMain.handle('links:state', (e, take) => { if (!e.senderFrame?.url.startsWith('app://ui/')) throw new Error('Refused.'); if (take === true) app.setAsDefaultProtocolClient(SCHEME); return { ours: app.isDefaultProtocolClient(SCHEME), extension: app.isPackaged ? join(process.resourcesPath, 'browser-extension') : join(here, '..', '..', 'browser-extension') }; });
+  ipcMain.handle('links:open', (e, what) => { if (!e.senderFrame?.url.startsWith('app://ui/')) throw new Error('Refused.'); if (what === 'folder') return shell.openPath(app.isPackaged ? join(process.resourcesPath, 'browser-extension') : join(here, '..', '..', 'browser-extension')); return handoff.open(`${SCHEME}://download?${new URLSearchParams({ url: String(what) })}`); });
   registerRecords(folders, () => need('gh'));
   answerMenus(ipcMain);
   ipcMain.on('window', (e, what) => {
@@ -118,13 +128,16 @@ async function start() {
     if (what === 'close') w.close();
   });
   createWindow();
+  if (early) handoff.open(early);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }
 
 if (step) runSetupStep(step, { app, shell });
-else if (!process.env.MS_PROFILE && !app.requestSingleInstanceLock()) app.quit();
+else if (!app.requestSingleInstanceLock() && (!process.env.MS_PROFILE || early)) app.quit();
 else {
-  app.on('second-instance', back);
+  // A second start with a download only brings the question, not the whole window.
+  app.on('second-instance', (_e, argv) => { const link = linkIn(argv); if (link) openLink(link); else back(); });
+  app.on('open-url', (e, link) => { e.preventDefault(); openLink(link); });
   app.whenReady().then(start).catch((e) => { dialog.showErrorBox('Material Storage could not start', String(e?.stack ?? e)); app.exit(1); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin' && !(!quitting && onDrive && waitInTray())) app.quit(); });
 }

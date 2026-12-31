@@ -14,7 +14,7 @@ describe('every menu has the search and pattern bar', () => {
     // One place draws the menus of the page, one those of the small windows. The clock tray is drawn by the system.
     const holds = (rx: RegExp, all: string[]) => all.filter((f) => rx.test(read(f))).map((f) => f.replace(/\\/g, '/').split('/src/')[1]).sort();
     const all = [...files(ui), ...files(desktop)];
-    expect(holds(/<\w+[^>]*\brole="menu"/, all)).toEqual(['ui.ts']);
+    expect(holds(/<\w+[^>]*\brole="menu"/, all)).toEqual(['handoff/menu.js', 'ui.ts']);
     expect(holds(/\.popup\(|Menu\.setApplicationMenu\((?!null)/, all)).toEqual([]);
     expect(all.filter((f) => /Menu\.buildFromTemplate/.test(read(f))).flatMap((f) => read(f).split('\n').filter((l) => l.includes('Menu.buildFromTemplate'))).every((l) => l.includes('tray.setContextMenu('))).toBe(true);
     // A right-click or a "more" button that is answered anywhere leads to that one menu.

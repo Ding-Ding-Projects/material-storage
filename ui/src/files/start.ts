@@ -12,11 +12,11 @@ import { askLink } from './link';
 import { start as startIdle } from './idle';
 import { everything, jobsNow, me, open, start as startState } from './state';
 
-const ICON: Record<string, string> = { in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin', share: 'link' };
-const WAY: Record<string, [string, string]> = { in: ['Locking', '上緊鎖'], out: ['Taking out', '攞緊出嚟'], check: ['Checking', '檢查緊'], keep: ['Fetching', '攞緊'], share: ['Sharing', '分享緊'] };
+const ICON: Record<string, string> = { in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin', share: 'link', web: 'download' };
+const WAY: Record<string, [string, string]> = { in: ['Locking', '上緊鎖'], out: ['Taking out', '攞緊出嚟'], check: ['Checking', '檢查緊'], keep: ['Fetching', '攞緊'], share: ['Sharing', '分享緊'], web: ['Downloading', '下載緊'] };
 export function start(): void {
   provide('files', () => jobsNow().filter((w) => !w.ended).map((w) => ({
-    id: `f:${w.id}`, icon: ICON[w.kind], title: w.title, waiting: w.state === 'waiting', held: w.state === 'paused', share: w.total ? w.done / w.total : undefined, href: w.kind === 'in' ? (w.more?.parent && w.more.parent !== 'root' ? `#/files/${w.more.parent}` : '#/files') : undefined,
+    id: `f:${w.id}`, icon: ICON[w.kind], title: w.title, waiting: w.state === 'waiting', held: w.state === 'paused', share: w.total ? w.done / w.total : undefined, href: w.kind === 'web' ? '#/downloads' : w.kind === 'in' ? (w.more?.parent && w.more.parent !== 'root' ? `#/files/${w.more.parent}` : '#/files') : undefined,
     detail: [tp(...(WAY[w.kind] ?? ['Working', '做緊'])), w.items?.total && w.items.total > 1 ? tp(`${w.items.done} of ${w.items.total}`, `${w.items.done} / ${w.items.total}`) : '', w.unit === 'bytes' && w.total ? `${bytes(w.done)} / ${bytes(w.total)}` : '', w.speed ? tp(`${bytes(w.speed)} a second`, `每秒 ${bytes(w.speed)}`) : ''].filter(Boolean).join(', '),
     pause: w.state === 'paused' ? undefined : () => void call('work.pause', { id: w.id }), resume: w.state === 'paused' ? () => void call('work.resume', { id: w.id }) : undefined, stop: () => void call('work.stop', { id: w.id }),
   })));

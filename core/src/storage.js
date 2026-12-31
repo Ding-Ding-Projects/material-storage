@@ -3,6 +3,7 @@
 // browser) and talks to it with plain messages, so nothing here freezes a screen.
 import { b64, unb64, utf8 } from './bytes.js';
 import { hash, lock, random, unlock } from './sodium.js';
+import { cleanName, openDownload, webAddress, webName } from './web-get.js';
 import { newId, WrongPassword } from './keys.js';
 import { openWithRecovery, publicCopy, readData } from './record.js';
 import { openVault } from './vault.js';
@@ -18,7 +19,7 @@ import { exportAs, FORMATS } from './export.js';
 import { linkOf, makeBundle, makeShare, openBundle, partsOf, planBundle } from './share.js';
 import { bytesSource } from './vault.js';
 import { concat } from './bytes.js';
-import { createVpn, newVpn, readVpnFile, vpnFacts } from './vpn.js';
+import { createVpn, near, newVpn, readVpnFile, vpnFacts } from './vpn.js';
 
 const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
 const FIRST = 2_500, REST = 60_000;
@@ -210,11 +211,41 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   function dockerSignIn(user, token) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); return p; }
   const cleanSettings = (s) => { if (!s || typeof s !== 'object' || JSON.stringify(s).length > 200_000) throw new Error('Those settings are too large to keep.'); return s; };
 
-  // ---- Chats with a model on this computer: locked with a key of the vault, and kept on this device only ----
-  const chatKey = () => { need(); if (!me.vk) throw new AccountError('signed-out', 'Sign in first.'); return hash(32, me.vk, utf8('ms1 chats')); }, chatAt = (id) => `chat ${me.vault} ${id}`;
-  async function putChat(id, value) { const nonce = random(24), k = chatKey(); await kv.set(chatAt(id), b64(concat(nonce, lock(k, nonce, utf8(`ms1 chat ${id}`), utf8(JSON.stringify(value)))))); }
-  async function getChat(id) { const k = chatKey(), t = await kv.get(chatAt(id)); if (!t) return undefined; const b = unb64(t), v = unlock(k, b.subarray(0, 24), utf8(`ms1 chat ${id}`), b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; }
-  let chatting = Promise.resolve(); const oneByOne = (f) => { const r = chatting.then(f); chatting = r.catch(() => {}); return r; }, chatList = async () => (await getChat('list')) ?? [];
+  // ---- What stays on this device alone, locked with a key of the vault: chats with a model here, and the list of downloads ----
+  function drawer(kind) {
+    const key = () => { need(); if (!me.vk) throw new AccountError('signed-out', 'Sign in first.'); return hash(32, me.vk, utf8(`ms1 ${kind}s`)); }, at = (id) => `${kind} ${me.vault} ${id}`; let line = Promise.resolve();
+    return {
+      async put(id, value) { const nonce = random(24), k = key(); await kv.set(at(id), b64(concat(nonce, lock(k, nonce, utf8(`ms1 ${kind} ${id}`), utf8(JSON.stringify(value)))))); },
+      async get(id) { const k = key(), t = await kv.get(at(id)); if (!t) return undefined; const b = unb64(t), v = unlock(k, b.subarray(0, 24), utf8(`ms1 ${kind} ${id}`), b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; },
+      forget: (id) => { key(); return kv.delete(at(id)); }, inLine: (f) => { const r = line.then(f); line = r.catch(() => {}); return r; },
+    };
+  }
+  const chat = drawer('chat'), chatList = async () => (await chat.get('list')) ?? [];
+
+  // ---- Downloads from websites, straight into the locked files ----
+  let webTurn = 0; const web = drawer('web'), webNow = new Map(), webList = async () => (await web.get('list')) ?? [];
+  const webPut = (r) => web.inLine(async () => { const l = await webList(), i = l.findIndex((x) => x.id === r.id); if (i < 0) l.unshift(r); else l[i] = { ...l[i], ...r }; await web.put('list', l.slice(0, 500)); emit('web', shown(i < 0 ? r : l[i])); });
+  /** What a page may see: where it came from, never the whole address, which can hold a pass. */
+  const shown = ({ url, ...r }) => ({ ...r, host: new URL(url).host, open: url.startsWith('http:') && !near(url), work: webNow.get(r.id), state: ['going', 'waiting'].includes(r.state) && !webNow.has(r.id) ? 'cut' : r.state });
+  function webStart(r) {
+    const w = work.start('web', r.name, async (h) => {
+      await webPut({ id: r.id, state: 'going' }); let d;
+      try {
+        d = await openDownload({ url: r.url, fetch: carried, signal: h.signal, before: async (signal) => { if (!near(r.url) && vpn.through('down')) await vpn.open(signal); } });
+        const name = r.own ? r.name : d.name; await h.step({ title: name, total: d.size ?? 0 }); if (name !== r.name || d.size !== null) await webPut({ id: r.id, name, size: d.size });
+        const parent = r.parent !== ROOT && vault.item(r.parent)?.kind === 'folder' && !vault.item(r.parent).trash ? r.parent : r.parent === ROOT ? ROOT : await vault.folders(ROOT, ['Downloads']);
+        const tick = { v: Promise.resolve() }, source = { get size() { return d.size; }, read: async (a, b) => { await tick.v; return d.read(a, b); } };
+        const free = (n) => { const have = new Set(vault.list(parent).map((x) => x.name.toLowerCase())), dot = n.lastIndexOf('.'), a = dot > 0 ? n.slice(0, dot) : n, b = dot > 0 ? n.slice(dot) : ''; let x = n; for (let i = 2; have.has(x.toLowerCase()); i++) x = `${a} (${i})${b}`; return x; };
+        const item = await vault.add(parent, free(name), source, { mtime: now(), signal: h.signal, onPart: (done) => { tick.v = h.step({ done }); tick.v.catch(() => {}); } });
+        await webPut({ id: r.id, state: 'done', item, size: vault.item(item)?.size, parent, name: vault.item(item)?.name, at: now(), error: undefined, code: undefined }); return { item };
+      } finally { d?.close(); }
+    }, { more: { web: r.id, parent: r.parent, host: new URL(r.url).host } });
+    // What is cut off by the app closing or being locked can be started again from the list.
+    webNow.set(r.id, w.id); emit('web', shown({ ...r, state: 'waiting' })); const turn = webTurn;
+    w.ended.then(() => webNow.delete(r.id), (e) => { webNow.delete(r.id); if (turn !== webTurn || !me?.vk) return; return webPut({ id: r.id, state: endOf(e), at: now(), ...(endOf(e) === 'failed' ? { error: e.message, code: e.code } : { error: undefined, code: undefined }) }); }).catch(() => {}); return w.id;
+  }
+  const endOf = (e) => (e?.code === 'stopped' ? 'stopped' : 'failed');
+  const webFind = async (id) => { const r = (await webList()).find((x) => x.id === id); if (!r) throw new Error('That is not in the list any more.'); return r; };
 
   const ops = {
     state,
@@ -254,13 +285,13 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       Object.assign(me, { host: h, session: r.session, record: r.record, email: r.session.email ?? email ?? me.email }); await remember(); if (old.kind === 'device') await old.remove(was); tellState(); soon(100); return { sheet: r.sheet };
     },
     async signOut({ wipe = true } = {}) {
-      if (!me) return {}; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
+      if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
       const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
       await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
       vpn.stop(); await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
       // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
@@ -337,12 +368,25 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
     // ---- Chats ----
     chats: () => chatList(),
-    'chat.open': async ({ id }) => (id === 'list' ? null : (await getChat(String(id))) ?? null),
-    'chat.keep': ({ id, title, model, turns }) => oneByOne(async () => {
+    'chat.open': async ({ id }) => (id === 'list' ? null : (await chat.get(String(id))) ?? null),
+    'chat.keep': ({ id, title, model, turns }) => chat.inLine(async () => {
       const at = now(), l = await chatList(), was = l.find((x) => x.id === id), c = { id: was?.id ?? newId(), title: String(title || was?.title || 'Chat').slice(0, 120), model: String(model ?? was?.model ?? '').slice(0, 200), at };
-      if (turns) { if (JSON.stringify(turns).length > 20_000_000) throw new Error('That chat is too long to keep.'); await putChat(c.id, { ...c, turns }); } await putChat('list', [c, ...l.filter((x) => x.id !== c.id)].slice(0, 2000)); return { id: c.id };
+      if (turns) { if (JSON.stringify(turns).length > 20_000_000) throw new Error('That chat is too long to keep.'); await chat.put(c.id, { ...c, turns }); } await chat.put('list', [c, ...l.filter((x) => x.id !== c.id)].slice(0, 2000)); return { id: c.id };
     }),
-    'chat.remove': ({ ids }) => oneByOne(async () => { chatKey(); for (const id of ids) if (id !== 'list') await kv.delete(chatAt(id)); await putChat('list', (await chatList()).filter((x) => !ids.includes(x.id))); return {}; }),
+    'chat.remove': ({ ids }) => chat.inLine(async () => { for (const id of ids) if (id !== 'list') await chat.forget(id); await chat.put('list', (await chatList()).filter((x) => !ids.includes(x.id))); return {}; }),
+
+    // ---- Downloads from websites ----
+    'web.list': async () => { need(); return (await webList()).map(shown); },
+    /** What a link would bring, from the link alone. No site is asked before `web.start`. */
+    'web.look': ({ url, name }) => { const u = webAddress(url); return { host: u.host, open: u.protocol === 'http:' && !near(u.href), name: cleanName(name) || webName(u.href) }; },
+    'web.start': async ({ url, name, own = false, parent, size, later = false }) => {
+      need(); if (!platform.can?.web) throw new Error('This works in the desktop app. A web page may not read files of other sites.'); const u = webAddress(url); let to = parent;
+      if (to === undefined) to = await vault.folders(ROOT, ['Downloads']); else if (to !== ROOT && vault.item(to)?.kind !== 'folder') throw new Error('That folder is not there any more.');
+      const r = { id: newId(), url: u.href, name: cleanName(name) || webName(u.href), own: !!own, parent: to, size: Number.isSafeInteger(size) && size > 0 ? size : null, at: now(), state: later ? 'later' : 'waiting' }; await webPut(r); return { id: r.id, work: later ? undefined : webStart(r) };
+    },
+    'web.go': async ({ id }) => { const r = await webFind(id), w = webNow.get(id); if (w) { work.resume(w); return { work: w }; } await webPut({ id, state: 'waiting', error: undefined, code: undefined }); return { work: webStart(r) }; },
+    'web.first': ({ id }) => { work.first(webNow.get(id)); return {}; },
+    'web.forget': ({ ids }) => web.inLine(async () => { for (const id of ids) if (webNow.has(id)) work.stop(webNow.get(id)); await web.put('list', (await webList()).filter((x) => !ids.includes(x.id))); emit('web', { gone: ids }); return {}; }),
 
     // ---- Through a VPN ----
     /** What is in these files, before anything is kept. Keys and passwords are never sent to the page. */
@@ -444,7 +488,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    async close() { vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
+    async close() { webTurn++; vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
   };
 }
 /** Errors keep their plain words on the way to the page. */

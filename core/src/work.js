@@ -41,6 +41,8 @@ export function createWork({ emit = () => {}, now = Date.now, keep = 60, side = 
     pause(id) { const w = all.get(id); if (!w || w.held || w.ended) return; let go; const promise = new Promise((ok) => { go = ok; }); w.held = { promise, go }; if (w.state === 'waiting') w.state = 'paused'; tell(); },
     resume(id) { const w = all.get(id), h = w?.held; if (!h) return; w.held = undefined; h.go(); if (w.state === 'paused' && !w.started) { w.state = 'waiting'; lines.get(w.kind).wait.push(w); next(w.kind); } tell(); },
     stop(id) { const w = all.get(id); if (!w || w.ended) return; w.stop.abort(new Stopped()); w.held?.go(); w.held = undefined; if (!w.started) { w.state = 'stopped'; w.ended = now(); w.thrown = new Stopped(); w.finish(); } tell(); },
+    /** Next in its line. */
+    first(id) { const w = all.get(id), l = lines.get(w?.kind)?.wait, i = l?.indexOf(w) ?? -1; if (i > 0) { l.splice(i, 1); l.unshift(w); tell(); } },
     clear() { for (const [id, w] of all) if (w.ended) all.delete(id); tell(); },
     busy: () => [...all.values()].some((w) => !w.ended && w.state !== 'paused'),
     stopAll() { for (const id of [...all.keys()]) this.stop(id); },

@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('materialStorage', {
   computer: { now: invoke('computer:now') },
   /** Where a pressed message leads, and what the app is fetching for itself. */
   told: { go: (fn) => listen('told:go', fn), bringing: (fn) => listen('told:bringing', fn) },
+  // What a browser hands over: whether this app answers it, and where the browser's extension lies.
+  links: { state: invoke('links:state'), open: invoke('links:open') },
   bridge: { run: invoke('bridge:run') },
   // Machine tools: virtual disks and virtual machines on this computer.
   machines: { run: invoke('machines:run') },

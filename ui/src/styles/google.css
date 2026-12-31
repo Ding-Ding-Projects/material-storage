@@ -70,7 +70,7 @@
 :root[data-style="google"]:has(.scrim) :is(.context-menu, .work-row, .work-panel, .guide-card, .panel-float, .dim-sum, .mr-moment > div) { background: var(--o2); -webkit-backdrop-filter: none; backdrop-filter: none; } :root[data-style="google"]:has(.scrim) { --sel-pop: var(--o2); --sel-blur: none; }
 :root[data-style="google"]:has(.context-menu, .work-panel) .work-row { background: var(--o2); -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-style="google"] .mr-travel { background: var(--o2); -webkit-backdrop-filter: none; backdrop-filter: none; }
-:root[data-style="google"] .toast { border-radius: 8px; background: var(--on); }
+:root[data-style="google"] .toast { border-radius: 8px; } :root[data-style="google"] .toast:not(.error) { background: var(--on); }
 :root[data-style="google"] .ob-art { background: var(--pc); }
 
 /* The search of a menu: the same bar as in every dropdown, always in view. */

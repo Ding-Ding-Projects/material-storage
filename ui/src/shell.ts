@@ -43,6 +43,7 @@ import { notificationsView } from './views/notifications';
 import { folderPage } from './files/view';
 import { binPage, find, homePage, listPage, photosPage, searchPage, sharedPage } from './files/pages';
 import { placesPage } from './files/places-page';
+import { downloadsPage } from './files/downloads';
 import { vpnPage } from './files/vpn';
 import { drivesPage } from './files/drives';
 import { hostPage } from './files/host-page';
@@ -103,6 +104,7 @@ export function viewFor(l: Location): TemplateResult {
     case 'shared': return sharedPage();
     case 'search': return searchPage();
     case 'places': return placesPage();
+    case 'downloads': return downloadsPage();
     case 'vpn': return vpnPage();
     case 'drives': return drivesPage();
     case 'host': return hostPage();

@@ -22,7 +22,7 @@ export function runSetupStep(step, { app, shell }) {
   const update = (args) => spawn(join(dirname(process.execPath), '..', 'Update.exe'), args, { detached: true }).on('error', () => {});
   let path = Promise.resolve();
   if (step === '--squirrel-install' || step === '--squirrel-updated') { removeOldShortcuts({ app, shell }); update(['--createShortcut', exe]); path = addCommand(process.execPath); }
-  if (step === '--squirrel-uninstall') { update(['--removeShortcut', exe]); path = removeCommand(process.execPath); }
+  if (step === '--squirrel-uninstall') { app.removeAsDefaultProtocolClient?.('material-storage'); update(['--removeShortcut', exe]); path = removeCommand(process.execPath); }
   // Setup waits 15 seconds for each step, so this never takes longer than 12.
   void Promise.all([Promise.race([path.catch(() => {}), new Promise((r) => setTimeout(r, 12_000))]), new Promise((r) => setTimeout(r, 1000))]).then(() => app.quit());
 }
