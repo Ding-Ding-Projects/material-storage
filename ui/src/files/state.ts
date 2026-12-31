@@ -81,6 +81,8 @@ export function start(): void {
     work = l; workChanged();
   });
   on('place', (r) => { if (r.ok) { sound('tada'); toast(tp('Connected. Your files are on their way.', '接駁好，啲檔案送緊去。')); } else { sound('error'); toast(zh(r.error?.message) ?? '', { tone: 'error', timeout: 9000 }); } });
+  // What went out is not on this page, so it is said where it went.
+  on('sent', (r) => { const path = String(r?.path ?? ''); if (!path) return; const name = path.split(/[\\/]/).pop()!, show = (globalThis as any).materialStorage?.storage?.show; toast(tp(`Saved: ${name}`, `存好：${name}`), { timeout: 9000, ...(show ? { action: tp('Show it', '睇下喺邊'), onAction: () => void show(path) } : {}) }); });
   on('checked', (r) => toast(r.bad ? tp(r.bad === 1 ? 'One part did not open. It is being copied again.' : `${r.bad} parts did not open. They are being copied again.`, `有 ${r.bad} 份打唔開，而家重新抄緊。`) : tp('Every part is there and opens.', '每一份都喺度，亦都打得開。'), r.bad ? { tone: 'error' } : {}));
   on('trouble', (e) => toast(zh(e.message) ?? e.message, { tone: 'error', timeout: 12_000 }));
   settings.subscribe(sendSettings);

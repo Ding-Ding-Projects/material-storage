@@ -84,5 +84,8 @@
 .context-menu .search-box.small button.rx[aria-pressed="true"] { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); border-radius: 13px; }
 .context-menu .search-box.small button.rx:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 1px; }
 .context-menu .search-box.small .regex-error { padding: 6px 12px 0; } .context-menu .search-box.small .regex-builder { margin-top: 8px; }
+/* A group of the menu: its name, and under it what belongs to it. */
+.context-menu .fold > span { flex: 1; } .context-menu .fold[aria-expanded="true"] { color: var(--md-sys-color-primary); font-weight: 600; } .context-menu button.inside { padding-inline-start: 34px; }
+.context-menu kbd { flex: none; font-size: .76rem; white-space: nowrap; }
 .context-menu > .help { margin: 4px 16px 10px; }
 .context-menu [role="menuitem"]:disabled { opacity: .5; cursor: default; }

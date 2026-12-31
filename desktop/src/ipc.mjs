@@ -4,11 +4,12 @@ import { cpus, freemem, totalmem } from 'node:os';
 import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { registerVault } from './vault.mjs';
+import { sendTo } from './send-to.mjs';
 import { scheduleFetch } from './schedule-fetch.mjs';
 
-export function registerHandlers({ engine, workspace, localRun, editors, pathInfo, vault, machines, need }) {
+export function registerHandlers({ engine, workspace, localRun, editors, pathInfo, vault, machines, need, saves = () => app.getPath('downloads') }) {
   // Without any editor here, a free one is brought along.
   const editor = async () => { if (!editors.list().editors.length && need) await need('codium').catch(() => {}); };
   const shown = new Set(); // kept here, or a message could be cleared away before it is pressed
@@ -29,8 +30,10 @@ export function registerHandlers({ engine, workspace, localRun, editors, pathInf
     return { ok: true };
   });
   // The files
-  handle('storage:call', (_e, op, o) => engine.call(String(op), o));
-  handle('storage:pick-folder', async (event) => { const r = await dialog.showOpenDialog(windowOf(event), { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
+  const pickFolder = async (event) => { const r = await dialog.showOpenDialog(windowOf(event), { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; };
+  handle('storage:call', async (event, op, o) => { if (op === 'send') { o = await sendTo(o, { saves, pick: () => pickFolder(event) }); if (!o) return { value: { cancelled: true } }; } return engine.call(String(op), o); });
+  handle('storage:pick-folder', pickFolder);
+  handle('storage:show', (_e, path) => { if (typeof path === 'string' && isAbsolute(path)) shell.showItemInFolder(path); });
   handle('file:save', async (event, name, text) => {
     const r = await dialog.showSaveDialog(windowOf(event), { defaultPath: join(app.getPath('downloads'), String(name).replace(/[\\/:*?"<>|]/g, '_')) }); if (r.canceled || !r.filePath) return { ok: false, cancelled: true };
     try { await writeFile(r.filePath, String(text)); return { ok: true }; } catch { return { ok: false, error: 'The file could not be saved.' }; }

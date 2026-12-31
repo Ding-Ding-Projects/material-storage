@@ -18,7 +18,7 @@ const VERSION = '2026.10.4', PROGRAMS = {
 };
 const PROGRAM = PROGRAMS[`${process.platform}-${process.arch}`] ?? (process.platform === 'win32' ? PROGRAMS['win32-x64'] : null);
 
-export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThis.fetch, tunnel = process.env.MS_TUNNEL, boxEnv = process.env.MS_BOX ? JSON.parse(process.env.MS_BOX) : {}, now = Date.now }) {
+export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThis.fetch, tunnel = process.env.MS_TUNNEL, boxEnv = process.env.MS_BOX ? JSON.parse(process.env.MS_BOX) : {}, now = Date.now, wait = 4000 }) {
   const running = new Map(), tool = join(dir, 'tools', `cloudflared-${VERSION}${process.platform === 'win32' ? '.exe' : ''}`); let kept, files;
   const mine = async () => (kept ??= { last: { run: 'app' }, hosts: [], agreed: false, part: 0.25, speed: 0, ...(await kv.get('live')) }), save = async () => { await kv.set('live', kept); };
   const stuff = async () => (files ??= await assets()), boxAt = async (where) => { const k = await mine(); return boxes({ where, ...(await stuff()), share: k.part, ...boxEnv }); };
@@ -47,7 +47,7 @@ export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThi
   const seconds = (t) => Math.max(1, (t - now()) / 1000);
 
   return {
-    async ways() { const k = await mine(); let docker = null; try { docker = { version: await (await boxAt('')).look() }; } catch (e) { docker = { trouble: e.message }; } return { app: !!(tunnel || PROGRAM), docker, hosts: k.hosts, last: k.last, agreed: k.agreed, part: k.part, speed: k.speed, cores: availableParallelism() }; },
+    async ways() { const k = await mine(); let docker = null; try { docker = { version: await (await boxAt('')).look(wait) }; } catch (e) { docker = { trouble: e.message }; } return { app: !!(tunnel || PROGRAM), docker, hosts: k.hosts, last: k.last, agreed: k.agreed, part: k.part, speed: k.speed, cores: availableParallelism() }; },
     async host({ add, remove, agree, part, speed }) {
       const k = await mine(); if (add !== undefined) { if (!HOST.test(add)) throw new Error('Write it as user@computer.'); const v = await (await boxAt(add)).look(); if (!k.hosts.includes(add)) k.hosts.push(add); k.last = { run: 'ssh', where: add }; await save(); return { version: v, name: nameOf(add) }; }
       if (remove) { k.hosts = k.hosts.filter((h) => h !== remove); if (k.last.where === remove) k.last = { run: 'app' }; } if (agree !== undefined) k.agreed = !!agree; if (part) k.part = Math.min(0.9, Math.max(0.05, part)); if (speed !== undefined) k.speed = Math.max(0, speed); for (const r of running.values()) r.server.limit({ speed: k.speed, cores: k.part }); await save(); return {};

@@ -102,7 +102,10 @@ static std::mutex secretM; static json secrets() { try { return json::parse(str(
 json hostCall(const std::string& what, const json& o, const std::vector<std::string>& files, HWND from) {
   auto arg = [&](size_t i) { return o.is_array() && o.size() > i ? o[i] : i == 0 ? o : json(); }; auto text = [&](size_t i) { auto x = arg(i); return x.is_string() ? x.get<std::string>() : std::string(); };
   if (what == "call") {
-    std::string op = o.at("op"); json q = o.value("o", json()); if (!q.is_object()) q = json::object(); if (!files.empty()) q["from"] = {{"paths", files}}; if (op == "drive.show") { std::string hash = q.value("hash", ""); host.ui([hash] { showWindow(hash.rfind("#/", 0) == 0 ? hash : ""); }); return nullptr; } if (op == "drive.quit") { PostMessageW(host.h, WM_CLOSE, 0, 0); return nullptr; }
+    std::string op = o.at("op"); json q = o.value("o", json()); if (!q.is_object()) q = json::object(); if (!files.empty()) q["from"] = {{"paths", files}};
+    // The screens say "to my downloads" or "ask me". Which folder that is, is known here.
+    if (op == "send") { json to = q.value("to", json::object()); if (!to.is_object()) to = json::object(); if (to.value("dir", std::string()).empty()) { auto p = to.value("ask", false) ? pickFolder(from) : known("Downloads"); if (p.empty()) return {{"cancelled", true}}; q["to"] = {{"dir", textOf(p)}}; } }
+    if (op == "drive.show") { std::string hash = q.value("hash", ""); host.ui([hash] { showWindow(hash.rfind("#/", 0) == 0 ? hash : ""); }); return nullptr; } if (op == "drive.quit") { PostMessageW(host.h, WM_CLOSE, 0, 0); return nullptr; }
     if (op == "drive.words") { for (auto& [k, x] : q.items()) if (host.words.contains(k)) host.words[k] = x; host.remember(); return nullptr; } if (op == "drive.menu") { if (q.contains("on")) { auto why = menuSwitch(q["on"]); if (!why.empty()) throw Fault("windows", why); } if (q.value("back", false)) menuBack(); return q.value("ask", false) ? menuAsk(from) : menuNow(); }
     json r = host.drive()->call(op, q); if (op == "drive.now") r["app"] = {{"version", host.version}, {"portable", host.portable}, {"menu", menuOn()}, {"where", menuWhere()}, {"newer", menuNow()["newer"]}}; return r; }
   if (what == "pickFolder") { auto p = pickFolder(from); return p.empty() ? json() : json(textOf(p)); }

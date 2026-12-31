@@ -119,21 +119,24 @@ export function dockMenu(key: string): MenuItem[] {
   const panel = api?.getPanel(key);
   const off = narrow ? t('dock.narrowOnly') : undefined;
   const grouped = !!(panel && api?.getTabGroupForPanel({ groupId: panel.group.id, panelId: key }));
+  const move = t('dock.gMove'), size = t('dock.gSize'), named = t('dock.gNamed'), tab = tabMenu(key, (d) => neighbour(key, d));
   return [
-    ...tabMenu(key, (d) => neighbour(key, d)),
-    { label: locked ? t('dock.unlock') : t('dock.lock'), run: () => toggleLock(key) },
-    { label: t('dock.right'), shortcut: 'Alt+Shift+R', run: () => place(key, 'right'), disabled: off },
-    { label: t('dock.below'), shortcut: 'Alt+Shift+B', run: () => place(key, 'below'), disabled: off },
-    { label: t('dock.main'), shortcut: 'Alt+Shift+M', run: () => place(key, 'first'), disabled: off },
-    { label: t('dock.float'), shortcut: 'Alt+Shift+F', run: () => place(key, 'float'), disabled: off },
-    { label: api?.hasMaximizedGroup() ? t('dock.unmax') : t('dock.max'), shortcut: 'Alt+Shift+Enter', run: () => toggleFill(key), disabled: off },
-    { label: t('dock.wider'), run: () => resize(key, 80, 0), disabled: off },
-    { label: t('dock.narrower'), run: () => resize(key, -80, 0), disabled: off },
-    { label: t('dock.taller'), run: () => resize(key, 0, 80), disabled: off },
-    { label: t('dock.shorter'), run: () => resize(key, 0, -80), disabled: off },
-    { label: t('dock.groupNew'), run: () => nameGroup(key) },
-    ...(grouped ? [{ label: t('dock.groupLeave'), run: () => api?.removePanelFromTabGroup({ groupId: panel!.group.id, panelId: key }) }] : []),
-    ...settings.get().openTabs.filter((k) => k !== key).map((k) => ({ label: tf('tabs.switchTo', { name: tabTitle(k) }), run: () => { location.hash = tabHref(k); } })),
+    ...tab.filter((i) => !i.group),
+    { label: locked ? t('dock.unlock') : t('dock.lock'), icon: locked ? 'lock_open' : 'lock', run: () => toggleLock(key) },
+    ...tab.filter((i) => i.group === move),
+    { label: t('dock.right'), group: move, icon: 'dock_to_right', shortcut: 'Alt+Shift+R', run: () => place(key, 'right'), disabled: off },
+    { label: t('dock.below'), group: move, icon: 'dock_to_bottom', shortcut: 'Alt+Shift+B', run: () => place(key, 'below'), disabled: off },
+    { label: t('dock.main'), group: move, icon: 'first_page', shortcut: 'Alt+Shift+M', run: () => place(key, 'first'), disabled: off },
+    { label: t('dock.float'), group: move, icon: 'picture_in_picture', shortcut: 'Alt+Shift+F', run: () => place(key, 'float'), disabled: off },
+    { label: api?.hasMaximizedGroup() ? t('dock.unmax') : t('dock.max'), group: size, groupIcon: 'aspect_ratio', icon: api?.hasMaximizedGroup() ? 'close_fullscreen' : 'open_in_full', shortcut: 'Alt+Shift+Enter', run: () => toggleFill(key), disabled: off },
+    { label: t('dock.wider'), group: size, icon: 'expand', run: () => resize(key, 80, 0), disabled: off },
+    { label: t('dock.narrower'), group: size, icon: 'compress', run: () => resize(key, -80, 0), disabled: off },
+    { label: t('dock.taller'), group: size, icon: 'unfold_more', run: () => resize(key, 0, 80), disabled: off },
+    { label: t('dock.shorter'), group: size, icon: 'unfold_less', run: () => resize(key, 0, -80), disabled: off },
+    { label: t('dock.groupNew'), group: named, groupIcon: 'sell', icon: 'new_label', run: () => nameGroup(key) },
+    ...(grouped ? [{ label: t('dock.groupLeave'), group: named, icon: 'label_off', run: () => api?.removePanelFromTabGroup({ groupId: panel!.group.id, panelId: key }) }] : []),
+    ...tab.filter((i) => i.group && i.group !== move),
+    ...settings.get().openTabs.filter((k) => k !== key).map((k) => ({ label: tf('tabs.switchTo', { name: tabTitle(k) }), group: t('dock.gTabs'), icon: tabIcon(k), run: () => { location.hash = tabHref(k); } })),
   ];
 }
 

@@ -104,6 +104,7 @@ async function start() {
   const seeds = createVault({ file: join(profile, 'runner-pack.json'), safeStorage });
   const runnerPack = createRunnerPack({ need: () => need('gh'), dir: join(profile, 'runner-pack'), gh: (args, input, ms) => run('gh', args, input, ms), spawnGh: (args) => spawn('gh', args, { windowsHide: true, env: { ...process.env, NO_COLOR: '1' } }), secret: { get: () => seeds.get('seed'), put: (v) => seeds.put('seed', v) } });
   registerHandlers({
+    saves: () => folders?.get().saves ?? app.getPath('downloads'),
     engine, workspace, need,
     machines: createMachines({ runnerPack, appData: app.getPath('appData'), documents: app.getPath('documents'), tools: join(profile, 'installer-tools') }),
     editors: createEditors({ file: join(profile, 'editors.json'), exportDir: join(profile, 'exports'), workspace, isInside }),

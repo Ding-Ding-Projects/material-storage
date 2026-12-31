@@ -27,7 +27,7 @@ export function boxes({ where = '', docker = 'docker', keeper, page, network, en
     // On a small computer that part may be too little to run in. Then each share gets the least it needs, up to half of the memory, and the processor stays capped as asked.
     if (Math.max(all, memory / 2) / n < LEAST) throw new Error(`That computer has room for ${Math.floor(Math.max(all, memory / 2) / LEAST)} shares at once. Stop one first, or let shares use more of it.`); const each = { cpus: Math.max(0.05, (cores * max) / n).toFixed(2), memory: String(Math.floor(Math.min(512 * MB, Math.max(LEAST, all / n)))) }; for (const b of l) await run(['update', '--cpus', each.cpus, '--memory', each.memory, '--memory-swap', each.memory, b.name]).catch(() => {}); return each; }
   return {
-    image, list, tell, divide, status: (name) => tell(name, 'status'), async look() { return run(['version', '--format', '{{.Server.Version}}']); },
+    image, list, tell, divide, status: (name) => tell(name, 'status'), async look(ms) { return run(['version', '--format', '{{.Server.Version}}'], { ms }); },
     async build(loud) { if (await run(['image', 'inspect', '-f', 'ok', image]).catch(() => '') === 'ok') return; await run(['build', '--label', LABEL + '.image=1', '-t', image, '-'], { input: tarOf([['Dockerfile', Buffer.from(FILE)], ['keeper.mjs', Buffer.from(keeper)], ['share.html', Buffer.from(page)], ['data/', null], ['data/parts/', null]]), ms: 900_000, loud }); },
     /** `parts`: an iterable of [name, bytes], `size` of them all. Gives { name, url } once the page can be reached there. */
     async start({ id, seconds, list: first, parts, size = 0, far, speed, cooks, most, step = () => {}, onName = () => {} }) {

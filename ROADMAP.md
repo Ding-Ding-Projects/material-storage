@@ -39,6 +39,10 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Windows: the published installer, its Start menu entry, the command, an older version updating itself, the portable `.exe`, the one-command setup and removing it all, on a fresh Windows Server after each release (`setup-check.yml`)
 - [x] Windows 11 on a person's own computer: the app with its drive letter, its Setup, and 0.1.26 updating itself to 0.1.72 with its files kept
 - [x] Material Storage Drive on a person's own Windows 11: set up, used with made-up files and removed again
+- [ ] One release that holds every app: Windows, Linux, the drive, Android, iPhone and the web, with one number and from one commit
+- [ ] A rich preview on double click for every format that can have one: sheets, slides, archives, fonts, camera raw, HEIC, TIFF, and a look at the first bytes of anything else
+- [ ] "Download as…": convert a file first, then save it
+- [ ] Material Docs: an editor for every Office format, designed on a canvas first. Documents (docx, odt, rtf), sheets (xlsx, ods, csv), slides (pptx, odp)
 - [ ] Material Storage Drive: its entries in the first right-click menu for a person who is no administrator (they are under Show more options now)
 - [x] Windows: the tiny online installer: no internet, cancelling, one press to install, and the app starts
 - [x] Linux: the published `.deb` through the one-command setup, used with the drive, on a fresh Ubuntu

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStorage } from '@material-storage/core/storage';
@@ -23,6 +23,12 @@ test('several files and a folder go straight from the app, and stopping ends it'
   const at = s.link.split('#')[0], post = (p, o) => fetch(at + p, { method: 'POST', body: JSON.stringify(o) }).then((r) => r.json()), o = await post('api/orders', { parts: b.files[0].parts() }); await post(`api/orders/${o.id}/time`, { hours: 1 });
   let l = await a.call('shareLook', { id: s.id }); assert.equal(l.on, true); assert.deepEqual(l.asks.map((x) => x.number), [o.number]); assert.equal(l.orders.length, 1); const more = await a.call('shareMore', { id: s.id, hours: 6, ask: o.number }); assert.ok(more.until > s.live.until + 5 * 3_600_000); assert.equal((await (await fetch(`${at}api/orders/${o.id}`)).json()).ask.said, 'yes'); assert.equal((await a.call('shares'))[0].state, 'on');
   const two = await a.call('shareLive', { ids: [a.vault.find('one.txt')], run: 'app', hours: 1 }); await a.call('unshare', { id: s.id }); await assert.rejects(fetch(at)); assert.ok((await fetch(two.link.split('#')[0])).ok, 'the other one goes on'); await a.call('lock'); await assert.rejects(fetch(two.link.split('#')[0]), 'a locked app gives nothing away'); await a.close();
+});
+test('a Docker that never answers does not hold up the ways to share', async () => {
+  // Any program that takes the words and then stays silent will do.
+  const dir = tmp(), slow = join(dir, process.platform === 'win32' ? 'slow.exe' : 'slow'); if (process.platform === 'win32') copyFileSync(process.execPath, slow); else writeFileSync(slow, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+  const hang = join(dir, 'hang.cjs'); writeFileSync(hang, 'setInterval(() => {}, 1000);'); const was = process.env.NODE_OPTIONS; if (process.platform === 'win32') process.env.NODE_OPTIONS = `--require "${hang.replaceAll('\\', '/')}"`;
+  try { const a = await app({ wait: 700, boxEnv: { docker: slow } }), t = performance.now(), w = (await a.call('shareWays')).live; assert.ok(performance.now() - t < 6000); assert.equal(w.docker.version, undefined); assert.ok(w.docker.trouble); assert.equal(w.app, true); await a.close(); } finally { if (was === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = was; }
 });
 test('in a container of its own', { skip: !process.env.TRY_BOX && 'only where Docker is' }, async () => {
   const env = { SHARE_TUNNEL: 'none', SHARE_DOOR: '8301', SHARE_BACK: '8302' }, a = await app({ boxEnv: { network: 'host', env } }); await a.call('write', { name: 'film.bin', bytes: randomBytes(20_000_000) }); await a.call('liveHost', { agree: true }); const where = process.env.TRY_BOX === 'here' ? undefined : process.env.TRY_BOX, id = a.vault.find('film.bin'); if (where) await a.call('liveHost', { add: where });

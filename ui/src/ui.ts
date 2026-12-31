@@ -181,10 +181,11 @@ export function narrate(text: string, category = 'info'): void {
 }
 
 // Context menus: every element can be right-clicked. Items show their keyboard shortcut.
-export interface MenuItem { label: string; icon?: string; shortcut?: string; run: () => void; disabled?: string }
+/** Entries with the same `group` fold into one line with that name. `groupIcon` on the first of them is its picture. */
+export interface MenuItem { label: string; icon?: string; shortcut?: string; run: () => void; disabled?: string; group?: string; groupIcon?: string }
 let menuHost: HTMLElement | null = null, menuOff: (() => void) | null = null;
 export function contextMenu(x: number, y: number, items: MenuItem[], look = ''): void {
-  items = items.map((i) => ('label' in i ? { ...i, label: zh(i.label) } : i));
+  items = items.map((i) => ('label' in i ? { ...i, label: zh(i.label), group: zh(i.group) } : i));
   menuOff?.(); menuHost?.remove();
   const before = document.activeElement as HTMLElement | null;
   const host = (menuHost = document.createElement('div'));
@@ -199,11 +200,18 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
     if (off) document.removeEventListener('pointerdown', off, true);
     if (restore && before?.isConnected) before.focus();
   };
+  let unfolded = '';
+  const entry = (i: MenuItem, inside = false) => html`<button role="menuitem" class=${inside ? 'inside' : ''} ?disabled=${!!i.disabled} title=${i.disabled ?? nothing} aria-keyshortcuts=${i.shortcut ? i.shortcut.replace('Ctrl', 'Control') : nothing} @click=${() => { close(); i.run(); }}>${i.icon && !plain() ? icon(i.icon) : nothing}<span>${i.label}</span>${i.shortcut ? html`<kbd>${i.shortcut}</kbd>` : nothing}</button>`;
+  const fold = (name: string) => { unfolded = unfolded === name ? '' : name; draw(); place(); };
+  // A search looks through everything. Without one, each group is a line that opens, one at a time.
+  const lines = (l: MenuItem[]) => { const done = new Set<string>(); return l.map((i) => {
+    const mine = i.group && !state.text ? l.filter((x) => x.group === i.group) : []; if (mine.length < 2) return entry(i); if (done.has(i.group!)) return nothing; done.add(i.group!); const on = unfolded === i.group;
+    return html`<button role="menuitem" class="fold" data-fold=${i.group!} aria-expanded=${String(on)} @click=${() => fold(i.group!)}>${i.groupIcon && !plain() ? icon(i.groupIcon) : nothing}<span>${i.group}</span>${plain() ? html`<b aria-hidden="true">${on ? '-' : '+'}</b>` : icon(on ? 'expand_less' : 'expand_more')}</button>${on ? mine.map((x) => entry(x, true)) : nothing}`; }); };
   const draw = () => {
     const found = filterBy(state, items, (i) => i.label, draw);
     render(html`${searchBox({ label: t('menu.filter'), state, onChange: draw, small: true })}
       <p class="sr-only" role="status">${tf('menu.count', { count: found.items.length })}</p>
-      <div role="menu">${found.items.map((i) => html`<button role="menuitem" ?disabled=${!!i.disabled} title=${i.disabled ?? nothing} aria-keyshortcuts=${i.shortcut ? i.shortcut.replace('Ctrl', 'Control') : nothing} @click=${() => { close(); i.run(); }}>${i.icon && !plain() ? icon(i.icon) : nothing}<span>${i.label}</span>${i.shortcut ? html`<kbd>${i.shortcut}</kbd>` : nothing}</button>`)}</div>
+      <div role="menu">${lines(found.items)}</div>
       ${found.items.length || found.pending || found.error ? nothing : html`<p class="help">${t('menu.noMatch')}</p>`}`, host);
   };
   // Escape empties the filter first, then closes.
@@ -233,6 +241,9 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
     const i = btns.indexOf(document.activeElement as HTMLElement);
     if (e.key === 'Escape') { e.preventDefault(); escape(); }
     if (e.key === 'ArrowDown') { btns[(i + 1) % btns.length]?.focus(); e.preventDefault(); }
+    const head = btns[i]?.dataset.fold, shut = e.key === (document.dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft'), opens = e.key === (document.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
+    if (head && ((opens && unfolded !== head) || (shut && unfolded === head))) { fold(head); e.preventDefault(); }
+    if (!head && shut && btns[i]?.classList.contains('inside')) { const was = unfolded; fold(was); [...host.querySelectorAll<HTMLElement>('.fold')].find((b) => b.dataset.fold === was)?.focus(); e.preventDefault(); }
     // Up from the first entry leads back to the search.
     if (e.key === 'ArrowUp') { (i === 0 ? host.querySelector<HTMLElement>('.search-row input') : btns[i < 0 ? btns.length - 1 : i - 1])?.focus(); e.preventDefault(); }
     if (e.key === 'Enter' && (e.target as HTMLElement).matches('.search-row input') && state.text) { btns[0]?.click(); e.preventDefault(); }

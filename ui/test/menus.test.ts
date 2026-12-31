@@ -35,6 +35,14 @@ describe('every menu has the search and pattern bar', () => {
     rx.click(); type('open'); key('ArrowDown', field); expect((document.activeElement as HTMLElement).textContent).toContain('Open the folder'); key('ArrowUp'); expect(document.activeElement).toBe(field);
     key('Enter', field); expect(ran.mock.calls).toEqual([['open']]); expect(document.querySelector('.context-menu')).toBeNull();
   });
+  it('folds groups into one line each, opens one at a time, and a search still finds what is inside', () => {
+    const ran = vi.fn(), g = (group: string, label: string) => ({ group, label, run: () => ran(label) });
+    contextMenu(5, 5, [{ label: 'Open', run: () => ran('open') }, g('Move', 'Left'), g('Move', 'Right'), g('Size', 'Wider'), g('Size', 'Taller'), g('Alone', 'Only one')]);
+    const menu = document.querySelector<HTMLElement>('.context-menu')!, shown = () => [...menu.querySelectorAll('[role=menuitem] > span')].map((x) => x.textContent), at = (t: string) => [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')].find((b) => b.querySelector('span')!.textContent === t)!, key = (k: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    expect(shown()).toEqual(['Open', 'Move', 'Size', 'Only one']); at('Move').click(); expect(shown()).toEqual(['Open', 'Move', 'Left', 'Right', 'Size', 'Only one']); expect(at('Move').getAttribute('aria-expanded')).toBe('true');
+    at('Size').focus(); key('ArrowRight'); expect(shown()).toEqual(['Open', 'Move', 'Size', 'Wider', 'Taller', 'Only one']); at('Taller').focus(); key('ArrowLeft'); expect(shown()).toEqual(['Open', 'Move', 'Size', 'Only one']); expect(document.activeElement).toBe(at('Size'));
+    const field = menu.querySelector<HTMLInputElement>('.search-row input')!; field.value = 'tall'; field.dispatchEvent(new Event('input', { bubbles: true })); expect(shown()).toEqual(['Taller']); at('Taller').click(); expect(ran.mock.calls).toEqual([['Taller']]);
+  });
   it('a text field has its usual actions, spelling first, and keeps a password to itself', () => {
     const act = vi.fn(async () => {}), l = editItems({ x: 0, y: 0, editable: true, word: 'teh', words: ['the', 'tea'], can: { undo: false, paste: true } }, act);
     expect(l.slice(0, 3).map((i) => i.label)).toEqual(['the', 'tea', 'Add "teh" to the dictionary']); expect(l.map((i) => i.label)).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Delete', 'Select all']));

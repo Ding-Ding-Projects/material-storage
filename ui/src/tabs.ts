@@ -136,12 +136,12 @@ export function tabMenu(key: string, beside?: (d: -1 | 1) => string | undefined)
   const moved = (from: TabState, d: -1 | 1) => (!beside ? moveBy(from, key, d) : beside(d) ? moveTo(from, key, beside(d)!) : from);
   const cannotMove = (d: -1 | 1) => (moved(s, d) === s ? t('tabs.edge') : undefined);
   return [
-    { label: pinned ? t('tabs.unpin') : t('tabs.pin'), run: () => pinTab(key) },
-    { label: t('tabs.moveLeft'), shortcut: 'Alt+Shift+Left', run: () => apply(moved(state(), -1)), disabled: cannotMove(-1) },
-    { label: t('tabs.moveRight'), shortcut: 'Alt+Shift+Right', run: () => apply(moved(state(), 1)), disabled: cannotMove(1) },
-    { label: t('tabs.close'), shortcut: shortcut('closeTab'), run: () => closeTab(key), disabled: pinned ? t('tabs.pinned.keep') : at < 0 ? t('tabs.edge') : undefined },
-    { label: t('tabs.closeOthers'), run: () => closeOtherTabs(key), disabled: closeKeys(s, s.openTabs.filter((k) => k !== key && !settings.get().workspace.locked.includes(k))).openTabs.length === s.openTabs.length ? t('tabs.noOthers') : undefined },
-    { label: t('tabs.reopen'), shortcut: shortcut('reopenTab'), run: reopenTab, disabled: s.closedTabs.length ? undefined : t('tabs.nothingClosed') },
-    { label: t('action.openEveryTab'), run: openEveryTab },
+    { label: pinned ? t('tabs.unpin') : t('tabs.pin'), icon: pinned ? 'keep_off' : 'keep', run: () => pinTab(key) },
+    { label: t('tabs.close'), icon: 'close', shortcut: shortcut('closeTab'), run: () => closeTab(key), disabled: pinned ? t('tabs.pinned.keep') : at < 0 ? t('tabs.edge') : undefined },
+    { label: t('tabs.closeOthers'), icon: 'tab_close', run: () => closeOtherTabs(key), disabled: closeKeys(s, s.openTabs.filter((k) => k !== key && !settings.get().workspace.locked.includes(k))).openTabs.length === s.openTabs.length ? t('tabs.noOthers') : undefined },
+    { label: t('tabs.reopen'), icon: 'restore_page', shortcut: shortcut('reopenTab'), run: reopenTab, disabled: s.closedTabs.length ? undefined : t('tabs.nothingClosed') },
+    { label: t('tabs.moveLeft'), group: t('dock.gMove'), groupIcon: 'open_with', icon: 'arrow_back', shortcut: 'Alt+Shift+Left', run: () => apply(moved(state(), -1)), disabled: cannotMove(-1) },
+    { label: t('tabs.moveRight'), group: t('dock.gMove'), icon: 'arrow_forward', shortcut: 'Alt+Shift+Right', run: () => apply(moved(state(), 1)), disabled: cannotMove(1) },
+    { label: t('action.openEveryTab'), group: t('dock.gTabs'), groupIcon: 'tab', icon: 'tab_group', run: openEveryTab },
   ];
 }
