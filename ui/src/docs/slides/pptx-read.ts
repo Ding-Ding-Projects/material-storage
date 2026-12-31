@@ -1,5 +1,5 @@
 // Reading a slide of a .pptx: its own boxes, and what its layout, master and theme give them.
-import { Package, LIMITS } from './package';
+import { Package, LIMITS, inBox } from './package';
 import { El, all, attrOf, child, children, elements, find, path, textOf } from './xml';
 import { rels, related, targetOf } from './opc';
 import { Align, Box, Cell, Fill, Item, Line, Para, Run, Slide, clamp, hex, length } from './model';
@@ -225,6 +225,31 @@ export function readText(body: El | undefined, src: TextSources, ctx: Ctx): Para
       after: after.pts ? clamp(num(after.pts, 'val') / 100, 0, 500) : undefined,
     };
   });
+}
+
+/**
+ * The text of a part, counted before anything is made of it; a box with too much is refused.
+ * `drawn` leaves out the empty places, which is what a layout or a master puts behind a slide.
+ */
+export function textSize(root: El): { all: number; drawn: number } {
+  const out = { all: 0, drawn: 0 };
+  const walk = (parent: El, placeholder: boolean) => {
+    for (const k of elements(parent)) {
+      if (k.tag !== 'p:txBody' && k.tag !== 'a:txBody') { walk(k, placeholder || (k.tag === 'p:sp' && !!phOf(k))); continue; }
+      let n = 0;
+      for (const p of children(k, 'a:p')) {
+        n = inBox(n + 1);
+        for (const r of elements(p)) {
+          if (r.tag === 'a:pPr' || r.tag === 'a:endParaRPr') continue;
+          n = inBox(n + Math.max(1, r.tag === 'a:r' || r.tag === 'a:fld' ? textOf(child(r, 'a:t') ?? { text: '', raw: null }).length : 1));
+        }
+      }
+      out.all += n;
+      if (!placeholder) out.drawn += n;
+    }
+  };
+  walk(root, false);
+  return out;
 }
 
 /* Shapes */

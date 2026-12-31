@@ -1,9 +1,9 @@
 // Changing a .pptx. Every command edits the XML of the parts it is about and nothing else.
-import { Package, LIMITS, sniff } from './package';
+import { Package, LIMITS, sniff, tooMuchText } from './package';
 import { El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, frag, isEl, path, remove, setAttr, textOf, Doc } from './xml';
 import { addRel, byExtension, free, override, relative, rels, related, relsOf, setRels, typeOf, REL } from './opc';
 import { Box, Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, Unit, clamp, fail, group, hex, length, restyle, retext, touched, unchanged } from './model';
-import { EMU, around, idOf, inherit, notesBody, presentationPart, properties, readSlide, readXfrm, slideRefs, tree, xfrmOf, Xfrm, phOf, SlideRef } from './pptx-read';
+import { EMU, around, idOf, inherit, notesBody, presentationPart, properties, readSlide, readXfrm, slideRefs, textSize, tree, xfrmOf, Xfrm, phOf, SlideRef } from './pptx-read';
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
@@ -86,11 +86,13 @@ function patched(props: El | undefined, format: TextFormat): El {
 /** Put new paragraphs in the place of the old ones, keeping the body's own settings. */
 function setParagraphs(body: El, paras: El[]): void {
   const first = body.kids.findIndex((k) => isEl(k) && k.tag === 'a:p');
-  body.kids = body.kids.filter((k) => !(isEl(k) && k.tag === 'a:p'));
-  body.kids.splice(first < 0 ? body.kids.length : first, 0, ...paras);
+  const rest = body.kids.filter((k) => !(isEl(k) && k.tag === 'a:p'));
+  const at = first < 0 ? rest.length : first;
+  // Not spread into a call: a box can hold more lines than a call takes arguments.
+  body.kids = [...rest.slice(0, at), ...paras, ...rest.slice(at)];
 }
 export function setText(body: El, text: string): void {
-  if (text.length > 200_000) throw fail('That is more text than a box can hold.', '文字太多，一個框裝唔落。');
+  if (text.length > LIMITS.boxText) throw tooMuchText();
   const old = children(body, 'a:p').map(unitsOf);
   setParagraphs(body, retext<El, El | null>(old, text.replace(/\u2028/g, BREAK), null).map(writeParagraph));
 }
@@ -172,6 +174,18 @@ export class Pptx implements Format {
   constructor(private pkg: Package) {
     const pres = presentationPart(pkg);
     if (!child(pkg.xml(pres)?.root, 'p:sldSz') || !pkg.has('[Content_Types].xml')) throw fail('This is not a PowerPoint presentation, or it is damaged.', '呢個唔係 PowerPoint 簡報，或者已經壞咗。');
+    this.checkText();
+  }
+  checkText(): void {
+    const size = (part: string | undefined) => (part ? this.pkg.measure(part, textSize) : undefined) ?? { all: 0, drawn: 0 };
+    let total = 0;
+    for (const { part } of slideRefs(this.pkg)) {
+      const layout = related(this.pkg, part, 'slideLayout');
+      const master = layout ? related(this.pkg, layout, 'slideMaster') : undefined;
+      // What the layout and the master write is read again for every slide, so it counts each time.
+      total += size(part).all + size(related(this.pkg, part, 'notesSlide')).all + size(layout).drawn + size(master).drawn;
+      if (total > LIMITS.deckText) throw tooMuchText();
+    }
   }
   private get pres() { return presentationPart(this.pkg); }
   size() {

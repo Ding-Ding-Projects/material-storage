@@ -1,9 +1,9 @@
 // Changing an .odp. All slides live in content.xml; the writer in xml.ts keeps the text of every
 // element nobody touched, so only the edited slide reads differently afterwards.
-import { Package, LIMITS, sniff } from './package';
+import { Package, LIMITS, sniff, tooMuchText } from './package';
 import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf } from './xml';
 import { Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, clamp, fail, group, hex, length, restyle, retext, touched, unchanged } from './model';
-import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf } from './odp-read';
+import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf, pageText, masterText } from './odp-read';
 
 const cm = (pt: number) => `${Math.round(length(pt) * 25400 / 72) / 10000}cm`;
 const MANIFEST = 'META-INF/manifest.xml';
@@ -52,7 +52,7 @@ function writeParagraph({ para, units }: ParaUnits<El, From>): El {
 
 /** New words in place of the old lines; new paragraphs sit beside the one they grew out of. */
 function setLines(holder: El, text: string): void {
-  if (text.length > 200_000) throw fail('That is more text than a box can hold.', '文字太多，一個框裝唔落。');
+  if (text.length > LIMITS.boxText) throw tooMuchText();
   let lines: Line[] = linesOf(holder);
   if (!lines.length) {
     const p = el('<text:p></text:p>');
@@ -187,6 +187,12 @@ export class Odp implements Format {
     const manifest = pkg.xml(MANIFEST)?.root;
     if (manifest && find(manifest, (e) => e.tag === 'manifest:encryption-data')) throw fail('This presentation is locked with a password, so it cannot be read.', '呢份簡報用密碼鎖住咗，讀唔到。');
     if (!pkg.has(CONTENT) || !child(child(pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')) throw fail('This is not an OpenDocument presentation, or it is damaged.', '呢個唔係 OpenDocument 簡報，或者已經壞咗。');
+    this.checkText();
+  }
+  checkText(): void {
+    const masters = this.pkg.measure(STYLES, masterText);
+    const total = (this.pkg.measure(CONTENT, pageText) ?? []).reduce((n, p) => n + p.size + (masters?.get(p.master) ?? 0), 0);
+    if (total > LIMITS.deckText) throw tooMuchText();
   }
   size() { return pageSize(this.pkg); }
   count() { return pagesOf(this.pkg).length; }

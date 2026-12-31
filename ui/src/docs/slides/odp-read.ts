@@ -1,5 +1,5 @@
 // Reading a slide of an .odp: its shapes, the styles they name and what the master page puts behind.
-import { Package, LIMITS } from './package';
+import { Package, LIMITS, inBox } from './package';
 import { El, XNode, all, attrOf, child, children, elements, find, isEl, textOf } from './xml';
 import { Align, Cell, Fill, Item, Para, ParaUnits, Run, Slide, Unit, clamp, hex, length } from './model';
 
@@ -9,6 +9,8 @@ export const SHAPE_TAGS = new Set(['draw:frame', 'draw:rect', 'draw:ellipse', 'd
 
 const UNIT: Record<string, number> = { cm: 72 / 2.54, mm: 72 / 25.4, in: 72, pt: 1, pc: 12, px: 0.75 };
 export function points(v: string | undefined, or = 0): number {
+  // No length is this long, and a pattern tried on a mile of blanks takes all day.
+  if (v && v.length > 64) return or;
   const m = /^\s*(-?[\d.]+(?:e-?\d+)?)\s*(cm|mm|in|pt|pc|px)?\s*$/.exec(v ?? '');
   return m ? length(Number(m[1]) * UNIT[m[2] ?? 'pt']) : or;
 }
@@ -62,11 +64,53 @@ export function linesOf(holder: El | undefined, depth = 0, list?: string, out: L
 }
 export const textHolder = (shape: El): El | undefined => (shape.tag === 'draw:frame' ? child(shape, 'draw:text-box') : shape);
 
-export function unitsOf(p: El): ParaUnits<El, From> {
-  const units: Unit<From>[] = [];
+const spacesIn = (e: El) => clamp(Number(attrOf(e, 'text:c') ?? 1), 0, LIMITS.boxText + 1, 1);
+const BOXES = new Set(['draw:text-box', 'table:table-cell', 'table:covered-table-cell', ...SHAPE_TAGS]);
+
+/** At least as many characters as `piecesOf` would give, found without making them. */
+function lineSize(e: El): number {
+  let n = 0;
+  for (const k of e.kids) {
+    if (!isEl(k)) n += 'text' in k ? k.text.replace(/[ \t\r\n]+/g, ' ').length : 0;
+    else if (k.tag === 'text:s') n += spacesIn(k);
+    else if (k.tag === 'text:span' || k.tag === 'text:a') n += lineSize(k);
+    else n += Math.max(1, textOf(k).length);
+  }
+  return n;
+}
+/** The text under an element, each line counted as one more; a box with too much is refused. */
+function textSize(e: El): number {
+  let total = 0;
+  const walk = (parent: El, box: { n: number }) => {
+    for (const k of elements(parent)) {
+      if (k.tag !== 'text:p' && k.tag !== 'text:h') { walk(k, BOXES.has(k.tag) ? { n: 0 } : box); continue; }
+      const n = 1 + lineSize(k);
+      box.n = inBox(box.n + n);
+      total += n;
+    }
+  };
+  walk(e, { n: 0 });
+  return total;
+}
+/** The text of each page of content.xml, with the master it takes. */
+export const pageText = (root: El): { master?: string; size: number }[] =>
+  children(child(child(root, 'office:body'), 'office:presentation'), 'draw:page').slice(0, LIMITS.slides).map((p) => ({ master: attrOf(p, 'draw:master-page-name'), size: textSize(p) }));
+/** What each master of styles.xml draws behind its slides. */
+export function masterText(root: El): Map<string | undefined, number> {
+  const out = new Map<string | undefined, number>();
+  for (const m of children(child(root, 'office:master-styles'), 'style:master-page')) {
+    const name = attrOf(m, 'style:name');
+    if (!out.has(name)) out.set(name, elements(m).filter((e) => SHAPE_TAGS.has(e.tag) && !attrOf(e, 'presentation:class')).reduce((n, e) => n + textSize(e), 0));
+  }
+  return out;
+}
+
+/** A paragraph as runs of text with one origin, so a run of many spaces is one string. */
+export function piecesOf(p: El): { text: string; from: From }[] {
+  const pieces: { text: string; from: From }[] = [];
   // Spaces in the file are layout; only one of a run of them counts.
   let space = true;
-  const add = (text: string, from: From) => { for (const ch of text) if (units.length < 200_000) units.push({ ch, from }); };
+  const add = (text: string, from: From) => { if (text) pieces.push({ text, from }); };
   const walk = (e: El, wrap: El[]) => {
     let here: From | undefined;
     const own = () => (here ??= { wrap });
@@ -77,7 +121,7 @@ export function unitsOf(p: El): ParaUnits<El, From> {
         if (space && t.startsWith(' ')) t = t.slice(1);
         if (t) space = t.endsWith(' ');
         add(t, own());
-      } else if (k.tag === 'text:s') { add(' '.repeat(clamp(Number(attrOf(k, 'text:c') ?? 1), 0, 500, 1)), own()); space = false; }
+      } else if (k.tag === 'text:s') { add(' '.repeat(spacesIn(k)), own()); space = false; }
       else if (k.tag === 'text:tab') { add('\t', own()); space = false; }
       else if (k.tag === 'text:line-break') { add('\v', own()); space = true; }
       else if (k.tag === 'text:span' || k.tag === 'text:a') walk(k, [...wrap, k]);
@@ -85,11 +129,20 @@ export function unitsOf(p: El): ParaUnits<El, From> {
         const t = k.tag === 'office:annotation' ? '' : textOf(k as XNode);
         if (t) { add(t, { wrap, field: k }); space = false; }
         // Comments, bookmarks and the like take no place in the text and are held where they are.
-        else if (units.length < 200_000) units.push({ ch: '', from: { wrap, field: k, held: true } });
+        else pieces.push({ text: '', from: { wrap, field: k, held: true } });
       }
     }
   };
   walk(p, []);
+  return pieces;
+}
+
+export function unitsOf(p: El): ParaUnits<El, From> {
+  const units: Unit<From>[] = [];
+  for (const { text, from } of piecesOf(p)) {
+    if (from.held) units.push({ ch: '', from });
+    else for (const ch of text) units.push({ ch, from });
+  }
   return { para: p, units };
 }
 
@@ -122,21 +175,21 @@ function readText(shape: El, holder: El | undefined, styles: Styles): Para[] {
     styles.props('paragraph', attrOf(shape, 'draw:text-style-name'), 'paragraph', para);
     styles.props('paragraph', name, 'paragraph', para);
     const text = styles.props('paragraph', name, 'text', base());
-    const units = unitsOf(p).units.filter((u) => u.ch);
+    const pieces = piecesOf(p).filter((x) => !x.from.held);
     const runs: Run[] = [];
     let from: From | undefined, run: Run | undefined;
-    for (const u of units) {
-      if (u.from !== from || u.ch === '\v' || run?.text === '\v') {
-        from = u.from;
+    for (const x of pieces) {
+      if (x.from !== from || x.text === '\v' || run?.text === '\v') {
+        from = x.from;
         const props = { ...text };
         for (const w of from.wrap) if (w.tag === 'text:span') styles.props('text', attrOf(w, 'text:style-name'), 'text', props);
         runs.push((run = look(props, '')));
       }
-      run!.text += u.ch;
+      run!.text += x.text;
     }
     if (!runs.length) runs.push(look(text, ''));
     let bullet: string | undefined;
-    if (depth && units.length) {
+    if (depth && pieces.length) {
       const level = elements(styles.list(list)).find((l) => attrOf(l, 'text:level') === String(depth));
       if (level?.tag === 'text:list-level-style-number') { numbers.length = depth + 1; bullet = `${(numbers[depth] = (numbers[depth] ?? 0) + 1)}.`; } else bullet = level ? [...(attrOf(level, 'text:bullet-char') ?? '•')][0] : '•';
     }
@@ -157,8 +210,9 @@ export function placeOf(e: El): Place | undefined {
   if (e.tag === 'draw:g') {
     const boxes = elements(e).filter((k) => SHAPE_TAGS.has(k.tag)).map(placeOf).filter((b): b is Place => !!b);
     if (!boxes.length) return undefined;
-    const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
-    return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y, rot: 0 };
+    // One at a time: a call cannot take as many arguments as a group can hold shapes.
+    const [x, y, right, low] = boxes.reduce(([l, t, r, b], s) => [Math.min(l, s.x), Math.min(t, s.y), Math.max(r, s.x + s.w), Math.max(b, s.y + s.h)], [Infinity, Infinity, -Infinity, -Infinity]);
+    return { x, y, w: right - x, h: low - y, rot: 0 };
   }
   if (attrOf(e, 'svg:width') === undefined) return undefined;
   const w = Math.max(0, points(attrOf(e, 'svg:width'))), h = Math.max(0, points(attrOf(e, 'svg:height')));
@@ -325,7 +379,7 @@ export function readSlide(pkg: Package, page: El): Slide {
   const extras: Slide['extras'] = [];
   if (own['presentation:transition-style'] && own['presentation:transition-style'] !== 'none' || find(page, (e) => e.name === 'anim:transitionFilter' && !!attrOf(e, 'smil:type'))) extras.push('transition');
   if (find(page, (e) => e.name === 'anim:par' && elements(e).length > 0 || e.tag === 'presentation:animations')) extras.push('animations');
-  const notes = linesOf(child(notesFrame(page), 'draw:text-box')).map((l) => unitsOf(l.p).units.map((u) => u.ch).join('')).join('\n');
+  const notes = linesOf(child(notesFrame(page), 'draw:text-box')).map((l) => piecesOf(l.p).map((x) => x.text).join('')).join('\n');
   const title = items.find((i) => i.placeholder === 'title');
   return {
     id: attrOf(page, 'draw:name') ?? '', items, behind, notes, extras,

@@ -3,9 +3,13 @@
 import { unzipSync, zipSync, Zippable } from 'fflate';
 import { readZip } from '../../tools/convert/archive';
 import { fail } from './model';
-import { Doc, parseXml, writeXml, MAX_XML } from './xml';
+import { Doc, El, parseXml, writeXml, MAX_XML } from './xml';
 
-export const LIMITS = { file: 300_000_000, unpacked: 500_000_000, parts: 20_000, slides: 2_000, items: 5_000, picture: 50_000_000, undo: 200 };
+export const LIMITS = { file: 300_000_000, unpacked: 500_000_000, parts: 20_000, slides: 2_000, items: 5_000, picture: 50_000_000, undo: 200, boxText: 200_000, deckText: 2_000_000 };
+
+export const tooMuchText = (): Error => fail('That is more text than a box or a presentation can hold.', '文字太多，一個框或者成份簡報裝唔落。');
+/** The characters of one box so far, refused once they are too many. */
+export const inBox = (n: number): number => { if (n > LIMITS.boxText) throw tooMuchText(); return n; };
 
 /** The unpacker's reasons, said in the chosen language. */
 function unpacking({ message }: Error): Error {
@@ -20,6 +24,7 @@ type Change = Map<string, { before?: Uint8Array; after?: Uint8Array }>;
 export class Package {
   private parts = new Map<string, Uint8Array>();
   private docs = new Map<string, Doc>();
+  private measured = new WeakMap<Uint8Array, unknown>();
   private open?: { touched: Map<string, Uint8Array | undefined>; edited: Set<string> };
   private done: Change[] = [];
   private undone: Change[] = [];
@@ -48,12 +53,31 @@ export class Package {
     if (known) return known;
     const b = this.parts.get(name);
     if (!b) return undefined;
+    const doc = this.parse(b);
+    this.docs.set(name, doc);
+    return doc;
+  }
+
+  private parse(b: Uint8Array): Doc {
     if (b.length > MAX_XML) throw fail('A part of this file is too large to read.', '呢個檔案有部分太大，讀唔到。');
     const wide = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : '';
     // The byte order mark stays in the text, so it is written back as it was.
-    const doc = parseXml(new TextDecoder(wide || 'utf-8', { ignoreBOM: !wide }).decode(b));
-    this.docs.set(name, doc);
-    return doc;
+    return parseXml(new TextDecoder(wide || 'utf-8', { ignoreBOM: !wide }).decode(b));
+  }
+
+  /**
+   * Something counted in a part, once for each version of its bytes. A tree read only for this is
+   * not kept. A part that cannot be read counts as nothing here; showing it says why.
+   */
+  measure<T>(name: string, count: (root: El) => T): T | undefined {
+    const b = this.parts.get(name);
+    if (!b) return undefined;
+    if (!this.measured.has(b)) {
+      let doc: Doc;
+      try { doc = this.docs.get(name) ?? this.parse(b); } catch { return undefined; }
+      this.measured.set(b, count(doc.root));
+    }
+    return this.measured.get(b) as T;
   }
 
   private note(name: string): void {
@@ -81,8 +105,8 @@ export class Package {
     this.open!.edited.delete(name);
   }
 
-  /** Run a change. When it fails, nothing has happened. */
-  change<T>(work: () => T): T {
+  /** Run a change. When it fails, or `check` refuses what it made, nothing has happened. */
+  change<T>(work: () => T, check: () => void = () => {}): T {
     this.open = { touched: new Map(), edited: new Set() };
     const { touched, edited } = this.open;
     try {
@@ -96,6 +120,7 @@ export class Package {
         const old = this.parts.get(name);
         if (!old || next.length !== old.length || next.some((v, i) => v !== old[i])) this.parts.set(name, next);
       }
+      check();
       const change: Change = new Map();
       for (const [name, before] of touched) { const after = this.parts.get(name); if (before !== after) change.set(name, { before, after }); }
       if (change.size) { this.done.push(change); this.undone = []; if (this.done.length > LIMITS.undo) this.done.shift(); }

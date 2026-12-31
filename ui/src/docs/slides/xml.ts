@@ -53,17 +53,21 @@ export const escapeAttr = (s: string) => escapeText(s).replace(/"/g, '&quot;').r
 export function parseXml(source: string): Doc {
   if (source.length > MAX_XML) throw bad('it is too large', '佢太大');
   const top: XNode[] = [];
-  const stack: { el: El; ns: Map<string, string> }[] = [];
-  let ns = new Map<string, string>([['xml', 'http://www.w3.org/XML/1998/namespace']]);
+  // One table of prefixes for the whole part: what an element declares is taken back when it ends,
+  // so the work grows with the declarations and not with declarations times elements.
+  type Before = [string, string | undefined][];
+  const stack: { el: El; before: Before }[] = [];
+  const ns = new Map<string, string>([['xml', 'http://www.w3.org/XML/1998/namespace']]);
+  const restore = (before: Before) => { for (let i = before.length - 1; i >= 0; i--) { const [p, uri] = before[i]; if (uri === undefined) ns.delete(p); else ns.set(p, uri); } };
   let root: El | undefined;
   let count = 0;
   const add = (n: XNode) => { if (++count > MAX_NODES) throw bad('it holds too many parts', '佢入面嘅部分太多'); (stack.length ? stack[stack.length - 1].el.kids : top).push(n); };
   const until = (mark: string, from: number) => { const e = source.indexOf(mark, from); if (e < 0) throw bad('it ends too early', '佢未完就斷咗'); return e + mark.length; };
-  const canon = (name: string, map: Map<string, string>, attribute: boolean) => {
+  const canon = (name: string, attribute: boolean) => {
     const colon = name.indexOf(':');
     if (attribute && colon < 0) return name;
     const prefix = colon < 0 ? '' : name.slice(0, colon);
-    const uri = map.get(prefix) ?? '';
+    const uri = ns.get(prefix) ?? '';
     const known = Object.hasOwn(PREFIX, uri) ? PREFIX[uri] : undefined;
     if (known === undefined) return name;
     return known ? `${known}:${name.slice(colon + 1)}` : name.slice(colon + 1);
@@ -88,7 +92,7 @@ export function parseXml(source: string): Doc {
       const open = stack.pop();
       if (!open || source.slice(at + 2, e - 1).trim() !== open.el.name) throw bad('its marks do not pair up', '啲記號唔成對');
       open.el.close = source.slice(at, e);
-      ns = stack.length ? stack[stack.length - 1].ns : new Map();
+      restore(open.before);
       at = e;
     } else {
       tagName.lastIndex = at + 1;
@@ -97,7 +101,6 @@ export function parseXml(source: string): Doc {
       let i = at + 1 + name.length;
       const attrs: Attr[] = [];
       const seen = new Set<string>();
-      let scope = stack.length ? stack[stack.length - 1].ns : ns;
       for (attr.lastIndex = i; ; attr.lastIndex = i) {
         const m = attr.exec(source);
         if (!m) break;
@@ -106,15 +109,16 @@ export function parseXml(source: string): Doc {
         attrs.push({ n: m[1], c: m[1], v: decode(m[2] ?? m[3]) });
         i = attr.lastIndex;
       }
-      for (const a of attrs) if (a.n === 'xmlns' || a.n.startsWith('xmlns:')) { if (scope === (stack.length ? stack[stack.length - 1].ns : ns)) scope = new Map(scope); scope.set(a.n === 'xmlns' ? '' : a.n.slice(6), a.v); }
-      for (const a of attrs) if (!a.n.startsWith('xmlns')) a.c = canon(a.n, scope, true);
+      const before: Before = [];
+      for (const a of attrs) if (a.n === 'xmlns' || a.n.startsWith('xmlns:')) { const p = a.n === 'xmlns' ? '' : a.n.slice(6); before.push([p, ns.get(p)]); ns.set(p, a.v); }
+      for (const a of attrs) if (!a.n.startsWith('xmlns')) a.c = canon(a.n, true);
       tail.lastIndex = i;
       const t = tail.exec(source);
       if (!t) throw bad('a mark is not closed', '有個記號冇收尾');
-      const el: El = { name, tag: canon(name, scope, false), attrs, kids: [], open: source.slice(at, tail.lastIndex), close: null };
+      const el: El = { name, tag: canon(name, false), attrs, kids: [], open: source.slice(at, tail.lastIndex), close: null };
       if (!stack.length) { if (root) throw bad('it has two roots', '佢有兩個根'); root = el; }
       add(el);
-      if (!t[1]) { if (stack.length >= MAX_DEPTH) throw bad('it is nested too deeply', '佢一層套一層，太深'); stack.push({ el, ns: scope }); }
+      if (!t[1]) { if (stack.length >= MAX_DEPTH) throw bad('it is nested too deeply', '佢一層套一層，太深'); stack.push({ el, before }); } else restore(before);
       at = tail.lastIndex;
     }
   }

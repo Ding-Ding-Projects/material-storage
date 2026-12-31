@@ -90,6 +90,8 @@ export interface Format {
   slide(index: number): Slide;
   layouts(): { id: string; name: string }[];
   apply(command: Command): Result;
+  /** Refuses a deck with more text in a box, or in all, than can be made into objects. */
+  checkText(): void;
 }
 
 export const clamp = (n: number, low: number, high: number, or = 0): number => (Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : or);

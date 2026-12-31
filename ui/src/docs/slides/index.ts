@@ -41,7 +41,7 @@ export class Deck {
   /** Called after every command, undo and redo. Returns the way to stop. */
   listen(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   run(command: Command): Result {
-    const result = this.pkg.change(() => this.format.apply(command));
+    const result = this.pkg.change(() => this.format.apply(command), () => this.format.checkText());
     this.changed();
     return result;
   }
