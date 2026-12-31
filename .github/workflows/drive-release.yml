@@ -112,3 +112,22 @@ jobs:
           where="--target $sha"; if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$sha" ]; then git fetch -q --depth 50 origin main; git diff --quiet "$sha" FETCH_HEAD -- .github/workflows || where=""; fi
           gh release create "$tag" $where --latest=false --title "Drive $version (build ${{ github.run_number }})" --notes-file notes.md out/*
           test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 3
+
+  # The version before this one is installed on a clean Windows. It has to find this one and replace itself.
+  update:
+    needs: publish
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - name: The version before finds this one by itself
+        run: |
+          $new = [version]'0.1.${{ github.run_number }}'
+          $all = 1..5 | ForEach-Object { gh api "repos/$env:GH_REPO/releases?per_page=100&page=$_" --jq '.[].tag_name' } | Where-Object { $_ -match '^drive-v(\d+\.\d+\.\d+)-' } | ForEach-Object { [pscustomobject]@{ Tag = $_; Version = [version]($_ -replace '^drive-v(\d+\.\d+\.\d+)-.*', '$1') } } | Where-Object { $_.Version -lt $new } | Sort-Object Version -Descending
+          if (-not $all) { 'There is no version before this one.'; exit 0 }
+          $old = $all[0]; "From $($old.Version) to $new"; gh release download $old.Tag --pattern '*-Setup.exe' --dir old; $setup = (Get-ChildItem old\*.exe).FullName
+          Start-Process $setup '/S' -Wait; $exe = "$env:LOCALAPPDATA\Programs\Material Storage Drive\Material Storage Drive.exe"; $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Material Storage Drive'; "Installed: $((Get-ItemProperty $key).DisplayVersion)"
+          Start-Process $exe '--tray'; Start-Sleep 15; Get-Process 'Material Storage Drive' | ForEach-Object { $_.CloseMainWindow() } | Out-Null  # without an account it opens its window, and it never replaces itself under someone's eyes
+          foreach ($n in 1..60) { Start-Sleep 5; $v = (Get-ItemProperty $key).DisplayVersion; if ([version]$v -ge $new) { "Now: $v after $($n * 5) seconds"; break } }
+          if ([version]$v -lt $new) { "FAILED it is still $v"; Get-ChildItem -Recurse "$env:LOCALAPPDATA\Material Storage Drive" | Select-Object -First 40 FullName, Length; exit 1 }
+          Start-Sleep 8; if (-not (Get-Process 'Material Storage Drive' -ErrorAction SilentlyContinue)) { 'FAILED it did not start again'; exit 1 }; 'It runs again.'
