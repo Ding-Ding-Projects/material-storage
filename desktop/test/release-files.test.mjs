@@ -104,6 +104,20 @@ test('the publish job gets every file and a sum for each, and refuses a release 
   rmSync(dir, { recursive: true, force: true });
 });
 
+// What main had gained in the drive's workflow before the publishing moved to the shared job.
+test('the drive keeps its check of host names, and the shared job tries an upload again', () => {
+  const read = (name) => readFileSync(join(root, '.github/workflows', name), 'utf8');
+  const drive = read('drive-release.yml'), shared = read('desktop-release.yml');
+  assert.match(drive, /127\.0\.0\.1 shelf\.local\\n' \| sudo tee -a \/etc\/hosts/);
+  assert.match(drive, /HOSTS=1 ENGINE_TOOL=\S+.*vpn\.test\.mjs/);
+  assert.match(shared, /for turn in [\d ]{3,}; do[^\n]*\n\s+if timeout \d+ gh release upload "\$TAG" "\$file" --clobber; then break; fi/);
+});
+
+test('the check of the installed app runs for every release that is out, also when reading it back failed', () => {
+  const check = readFileSync(join(root, '.github/workflows/setup-check.yml'), 'utf8');
+  assert.match(check, /select\(\.name == "publish"\) \| \.steps\[\] \| select\(\.name == "Publish the release"\) \| \.conclusion/);
+});
+
 test('a release never goes back to a number that is out for any app', () => {
   const at = (tagName, extra = {}) => ({ tagName, isDraft: false, isPrerelease: false, ...extra });
   const out = [at('desktop-v0.1.108-108-a'), at('desktop-linux-v0.1.108-108-a'), at('drive-v0.1.23-23-a'), at('phone-v0.1.46-a'), at('vpn-v0.2.0'), at('drive-v0.1.900-1-a', { isDraft: true })];

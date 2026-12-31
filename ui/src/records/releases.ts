@@ -40,8 +40,10 @@ export function estimateFrom(runs: any[]): number | undefined {
   return spans.length ? Math.round(spans[spans.length >> 1]) : undefined;
 }
 
-/** What the newest release build says about an update that is on its way. */
-export function describeBuild(runs: any[], jobs: any[], current: string, now: number): Build {
+/** What the newest release build says about an update that is on its way. `published` holds the
+ *  versions that are out. The same run goes on to try the release after publishing it, so how the run
+ *  ends does not say whether the version is there. */
+export function describeBuild(runs: any[], jobs: any[], current: string, now: number, published: string[] = []): Build {
   const run = runs?.[0];
   if (!run) return { state: 'none', stages: [] };
   const number = `0.1.${run.run_number}`;
@@ -52,8 +54,10 @@ export function describeBuild(runs: any[], jobs: any[], current: string, now: nu
     seconds: s.started_at ? Math.max(0, Math.round(((s.completed_at ? at(s.completed_at) : now) - at(s.started_at)) / 1000)) : undefined,
   })));
   const out = (state: BuildState): Build => ({ ...base, state, stages, runner: jobs?.[0]?.runner_name ?? undefined });
+  // The names are those of desktop-release.yml.
+  const released = published.includes(number) || (jobs ?? []).some((j) => j.name === 'publish' && (j.steps ?? []).some((s: any) => s.name === 'Publish the release' && s.conclusion === 'success'));
+  if (released || run.conclusion === 'success') return compareVersions(number, current) > 0 ? out('published') : { state: 'none', stages: [] };
   if (run.status === 'completed') {
-    if (run.conclusion === 'success') return compareVersions(number, current) > 0 ? out('published') : { state: 'none', stages: [] };
     if (run.conclusion === 'cancelled') return out('replaced');
     return compareVersions(number, current) > 0 ? out('failed') : { state: 'none', stages: [] };
   }
@@ -71,10 +75,10 @@ export const fetchReleases = async () => {
   const all: any[] = []; for (let page = 1; page <= 6; page++) { const l = await read(`${API}/releases?per_page=100&page=${page}`); all.push(...l); if (l.length < 100) break; }
   return publishedReleases(all);
 };
-export async function fetchBuild(current: string, now = Date.now()): Promise<Build> {
+export async function fetchBuild(current: string, published: string[] = [], now = Date.now()): Promise<Build> {
   try {
     const runs = (await read(`${API}/actions/workflows/desktop-release.yml/runs?branch=main&per_page=10`)).workflow_runs ?? [];
     const jobs = runs[0] && runs[0].conclusion !== 'success' ? (await read(`${API}/actions/runs/${runs[0].id}/jobs`)).jobs ?? [] : [];
-    return describeBuild(runs, jobs, current, now);
+    return describeBuild(runs, jobs, current, now, published);
   } catch { return { state: 'unknown', stages: [] }; }
 }

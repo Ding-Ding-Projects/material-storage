@@ -34,7 +34,7 @@ export async function checkForUpdates(): Promise<void> {
   } catch (e) {
     set({ phase: e instanceof TypeError || navigator.onLine === false ? 'offline' : 'failed', error: e instanceof Error ? e.message : String(e), checked: Date.now() });
   }
-  set({ build: await fetchBuild(updates.version) });
+  set({ build: await fetchBuild(updates.version, updates.all.map((r) => r.version)) });
 }
 
 export async function downloadUpdate(): Promise<void> {

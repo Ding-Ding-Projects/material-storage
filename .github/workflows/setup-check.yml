@@ -20,7 +20,7 @@ env:
   GH_TOKEN: ${{ github.token }}
 jobs:
   # A test of the drive that runs after the release can fail while the release is out. So the question is
-  # whether the job that publishes succeeded, not the whole run.
+  # whether the step that publishes succeeded, not the whole run.
   released:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -34,7 +34,7 @@ jobs:
           RUN: ${{ github.event.workflow_run.id }}
         run: |
           if [ -z "$RUN" ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          made=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | select(.name == "publish") | .conclusion')
+          made=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | select(.name == "publish") | .steps[] | select(.name == "Publish the release") | .conclusion')
           echo "yes=$([ "$made" = success ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
   windows:
     needs: released

@@ -232,6 +232,26 @@ describe('updates', () => {
     const done = describeBuild([{ ...run, status: 'completed', conclusion: 'success', run_started_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:06:00Z' }], [], '0.1.0', Date.parse('2026-01-02T00:00:00Z'));
     expect(done.elapsed).toBe(360);
   });
+  // The drive's update and the online installers are tried after the release is out, in the same run.
+  it('never calls a published version failed or still being built', () => {
+    const run = { run_number: 200, status: 'completed', conclusion: 'failure', run_started_at: new Date(0).toISOString(), updated_at: new Date(60_000).toISOString() };
+    const job = (name: string, conclusion: string | null, step = 'x') => ({ name, conclusion, steps: [{ name: step, status: conclusion ? 'completed' : 'in_progress', conclusion }] });
+    const out = job('publish', 'success', 'Publish the release');
+    for (const later of ['web-newest', 'update', 'online']) expect(describeBuild([run], [out, job(later, 'failure')], '0.1.108', 1).state).toBe('published');
+    // The release is already public when only reading it back failed.
+    const readBack = { name: 'publish', conclusion: 'failure', steps: [...out.steps, { name: 'Read the release back', status: 'completed', conclusion: 'failure' }] };
+    expect(describeBuild([run], [readBack], '0.1.108', 1).state).toBe('published');
+    expect(describeBuild([{ ...run, status: 'in_progress', conclusion: null }], [out, job('update', null)], '0.1.108', 1).state).toBe('published');
+    expect(describeBuild([{ ...run, conclusion: 'cancelled' }], [out], '0.1.108', 1).state).toBe('published');
+    // The list of releases says so too, also while a run is being repeated.
+    expect(describeBuild([run], [job('windows', 'failure')], '0.1.108', 1, ['0.1.200']).state).toBe('published');
+    expect(describeBuild([run], [out, job('update', 'failure')], '0.1.200', 1).state).toBe('none');
+    // A run that made no release has still failed.
+    expect(describeBuild([run], [job('publish', 'failure', 'Publish the release')], '0.1.108', 1, ['0.1.108']).state).toBe('failed');
+    expect(describeBuild([run], [job('publish', 'skipped')], '0.1.108', 1).state).toBe('failed');
+    // The names it looks for are the ones the workflow has.
+    expect(readFileSync(repo('.github/workflows/desktop-release.yml'), 'utf8')).toMatch(/\n  publish:\r?\n[\s\S]*?- name: Publish the release\r?\n/);
+  });
   it('numbers each release in the release workflow', () => {
     expect(readFileSync(repo('.github/workflows/desktop-release.yml'), 'utf8')).toContain('npm version "0.1.${{ github.run_number }}"');
   });
