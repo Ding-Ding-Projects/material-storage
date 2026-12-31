@@ -42,6 +42,7 @@ jobs:
       - run: npm ci
       - run: npx vite build -c drive/ui/vite.config.ts --logLevel error
       - run: timeout 200 node drive/test/fits.mjs google-chrome
+      - run: timeout 100 node drive/test/parity.mjs google-chrome
 
   windows:
     runs-on: windows-2025

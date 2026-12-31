@@ -8,6 +8,14 @@ An ordinary folder in Explorer that shows every file of your storage. A file com
 - **Windows 10 (version 1809 or newer) and Windows 11, 64-bit.** *Always keep on this device* and *Free up space* are in the first right-click menu of Windows 11, since Windows shows them itself. The upload choices are there only when an administrator put the program in: the program is unsigned, and Windows takes that from nobody else. For everyone else they are behind *Show more options*, which Shift and right-click opens at once. Setup says which one it became. Windows 10 has one menu, and they are in it.
 - **What it needs comes with it.** On an older Windows without the part that shows pages (WebView2), it fetches that from Microsoft by itself.
 
+| | |
+| --- | --- |
+| ![Setup, with the place, three choices and the build at the foot](pictures/setup.webp) | ![The end of Setup, which says that the upload choices are behind Show more options](pictures/setup-second-menu.webp) |
+| ![The overview of the drive](pictures/overview.webp) | ![Files on their way up](pictures/uploads.webp) |
+| ![What would come back if the disk were lost](pictures/lost.webp) | ![The right-click menu of Windows with the entry of the drive](pictures/menu.webp) |
+
+Real pictures, taken by GitHub Actions on Windows Server 2025. What it shares with our other apps: [SHARED.md](SHARED.md).
+
 ## How it keeps up
 
 - Your changes leave 2.5 seconds after you save. Changes from other devices are looked for every 60 seconds. Without a connection, changes wait and leave later.
