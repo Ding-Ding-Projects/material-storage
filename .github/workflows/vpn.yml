@@ -1,0 +1,105 @@
+# The program that carries the app's own transfers through a VPN: built, tried on Linux and Windows, and published.
+name: VPN helper
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['vpn/**', '!vpn/release.json', '!vpn/**/*.md', '.github/workflows/vpn.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vpn-${{ github.ref }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-22.04, for: linux, file: material-storage-vpn }
+          - { name: linux-arm64, os: ubuntu-22.04-arm, for: linux, file: material-storage-vpn }
+          - { name: win32-x64, os: ubuntu-24.04, for: windows, file: material-storage-vpn.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: vpn }
+      - uses: actions/cache@v4
+        with:
+          path: vpn/deps
+          key: vpn-${{ matrix.name }}-${{ hashFiles('vpn/deps.sh', 'vpn/lwip.patch') }}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build ${{ matrix.for == 'windows' && 'g++-mingw-w64-x86-64-posix' || '' }}
+      - run: vpn/build.sh ${{ matrix.for }}
+      - run: |
+          mkdir out; f="material-storage-vpn-${{ matrix.name }}"; [ ${{ matrix.for }} = windows ] && f="$f.exe"
+          cp "vpn/build-${{ matrix.for }}/${{ matrix.file }}" "out/$f"; vpn/licences.sh out/material-storage-vpn-licences.txt
+          sha256sum out/*; [ ${{ matrix.for }} = windows ] || { ldd "out/$f"; objdump -T "out/$f" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1; }
+      - uses: actions/upload-artifact@v4
+        with: { name: 'vpn-${{ matrix.name }}', path: out }
+
+  linux:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: vpn }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: 'vpn-${{ matrix.name }}', path: out }
+      - run: sudo apt-get update -q && sudo apt-get install -y -q openvpn tcpdump
+      - run: chmod +x out/material-storage-vpn-${{ matrix.name }} && sudo env "PATH=$PATH" vpn/test/linux.sh out/material-storage-vpn-${{ matrix.name }}
+
+  windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: vpn }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: vpn-win32-x64, path: out }
+      - run: choco install openvpn -y --no-progress
+      - run: ./vpn/test/windows.ps1 "$pwd\out\material-storage-vpn-win32-x64.exe"
+
+  release:
+    needs: [linux, windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: vpn }
+      - uses: actions/download-artifact@v4
+        with: { path: out, pattern: vpn-*, merge-multiple: true }
+      - run: |
+          v="$(jq -r .version vpn/package.json)"; tag="vpn-v$v"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is out already. Raise the version in vpn/package.json for a new one."; exit 0; fi
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          {
+            echo "The small program the app starts when a VPN's connection file was added. The app brings it along, so there is nothing to download here by hand."
+            echo; echo "- Built and tried by GitHub Actions: on Linux, and on Windows as a user without administrator rights, against a made-up VPN server."
+            echo "- What it does, and how it is used: [vpn/README.md](https://github.com/$GH_REPO/blob/$GITHUB_SHA/vpn/README.md)"
+          } > notes.md
+          for i in 1 2 3; do gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title "VPN helper $v" --notes-file notes.md out/* && break; gh release delete "$tag" --yes --cleanup-tag || true; sleep 10; done
+          test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 5
+          jq -n --arg v "$v" --arg u "https://github.com/$GH_REPO/releases/download/$tag" --rawfile s out/SHA256SUMS.txt '{version: $v, files: ($s | split("\n") | map(select(test("vpn-(win32|linux)-")) | capture("^(?<sha256>[0-9a-f]{64})  (?<name>.+)$")) | map({key: (.name | sub("material-storage-vpn-"; "") | sub("\\.exe$"; "")), value: (. + {url: ($u + "/" + .name)})}) | from_entries)}' > release.json
+          for n in $(jq -r '.files | keys[]' release.json); do s=$(stat -c %s "out/$(jq -r ".files[\"$n\"].name" release.json)"); jq ".files[\"$n\"].size = $s" release.json > r && mv r release.json; done
+          echo "For vpn/release.json:"; cat release.json
