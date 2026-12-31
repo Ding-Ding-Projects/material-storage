@@ -36,7 +36,7 @@ export async function createHost({ dir, web, open, proxies = 0, version = proces
   }
   async function api(req, res, path) {
     const [what, id] = path, is = (m, w, n = 1) => req.method === m && what === w && path.length === n;
-    if (is('GET', 'about')) return { name: 'Material Storage', version, accounts: accounts.count() === 0 ? 'first' : accounts.host.open ? 'open' : 'invite' };
+    if (is('GET', 'about')) return { name: 'Material Storage', id: accounts.host.id, version, accounts: accounts.count() === 0 ? 'first' : accounts.host.open ? 'open' : 'invite' };
     if (is('POST', 'accounts')) return accounts.create(await json(req), from(req));
     if (is('POST', 'sessions')) return accounts.signIn(await json(req), from(req));
     if (is('POST', 'recover')) return accounts.recover(await json(req), from(req));

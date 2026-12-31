@@ -41,19 +41,20 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- What this device remembers ----
   async function remember() {
     if (!me) return; const { email, vault: v, session, vk, record } = me;
-    await kv.set('me', { email, vault: v, host: hostFacts(me.host), record, locked: !!me.hold, secret: await platform.secret.put(JSON.stringify({ session, vk: b64(vk) })) });
+    await kv.set('me', { email, vault: v, host: hostFacts(me.host), hostId: me.hostId, record, locked: !!me.hold, secret: await platform.secret.put(JSON.stringify({ session, vk: b64(vk) })) });
   }
   async function forgetMe() { await kv.delete('me'); }
 
   // ---- Places ----
-  const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: p.base, dir: p.dir, added: p.added, web: p.web });
+  const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: me?.hostId && p.host === me.hostId ? me.session?.base ?? p.base : p.base, dir: p.dir, added: p.added, web: p.web });
   const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.id0 ?? ''}` : p.kind);
   /** null for a place that only another device can reach. */
   function makePlace(p) {
     if (platform.makePlace) { const own = platform.makePlace(p, { fetch: fetcher, device }); if (own !== undefined) return own; }
     if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: fetcher, ...(config.github ?? {}) });
     if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: fetcher, ...(config.docker ?? {}) });
-    if (p.kind === 'host') return hostPlace({ base: p.base, token: () => (me.session.kind === 'own' && me.session.base === p.base ? me.session.token : p.token), fetch: fetcher });
+    // The host of the account may be known by another address from here, such as the one of the home network.
+    if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: fetcher }); }
     return null;
   }
   function usePlaces() {
@@ -64,7 +65,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   async function begin(o, host) {
     me = { host, session: o.session, email: o.session.email ?? o.email, vk: o.vk, vault: o.vault, record: o.record, data: o.data ?? {} };
     // A host of your own keeps files too, so it is a storage place from the start.
-    if (host.kind === 'own' && !(me.data.places ?? []).some((p) => p.kind === 'host' && p.base === host.base)) await change((d) => ({ ...d, places: [...(d.places ?? []), { id: `host ${host.base}`, kind: 'host', base: host.base, added: now() }] })).catch(() => {});
+    if (host.kind === 'own') {
+      me.hostId = (await host.about().catch(() => null))?.id; const same = (p) => p.kind === 'host' && (p.base === host.base || (me.hostId && p.host === me.hostId));
+      const has = (me.data.places ?? []).find(same); if (!has || (me.hostId && !has.host)) await change((d) => ({ ...d, places: has ? d.places.map((p) => (p.id === has.id ? { ...p, host: me.hostId } : p)) : [...(d.places ?? []), { id: `host ${host.base}`, kind: 'host', base: host.base, host: me.hostId, added: now() }] })).catch(() => {});
+    }
     await openIt(); await remember();
     void change((d) => ({ ...d, devices: [...(d.devices ?? []).filter((x) => x.id !== device.id), { ...device, seen: now() }].slice(-40) })).catch(() => {});
     soon(200);
@@ -144,7 +148,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
           await w.step({ item: e.path.at(-1), items: { done: n, total: items } });
           if (e.kind === 'folder') { await dir(e.path); continue; }
           const at = await dir(e.path.slice(0, -1)), name = e.path.at(-1), had = vault.list(at).find((x) => x.kind === 'file' && x.name.toLowerCase() === name.normalize('NFC').toLowerCase());
-          if (had && clash === 'skip') { done += e.source.size; n++; continue; }
+          if (had && clash === 'skip') { await e.source.close?.(); done += e.source.size; n++; continue; }
           const base = done, tick = { v: Promise.resolve() }, o = { mtime: e.mtime, more: true, signal: w.signal, onPart: (d) => { tick.v = w.step({ done: base + d, total }); } };
           const source = { size: e.source.size, read: async (a, b) => { await tick.v; return e.source.read(a, b); } };
           try { made.push(had && clash === 'version' ? (await vault.write(had.id, source, o), had.id) : await vault.add(at, name, source, o)); } finally { await e.source.close?.(); }
@@ -288,8 +292,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     try {
       const host = hostOf(m.host);
       const s = await Promise.resolve(platform.secret.get(m.secret)).then(JSON.parse).catch(() => null);
-      if (m.locked || !s) { me = { host, email: m.email, vault: m.vault, record: m.record, hold: true, session: s?.session ?? null }; return; }
-      me = { host, session: s.session, email: m.email, vk: unb64(s.vk), vault: m.vault, record: m.record }; me.data = readData(m.record, me.vk);
+      if (m.locked || !s) { me = { host, hostId: m.hostId, email: m.email, vault: m.vault, record: m.record, hold: true, session: s?.session ?? null }; return; }
+      me = { host, hostId: m.hostId, session: s.session, email: m.email, vk: unb64(s.vk), vault: m.vault, record: m.record }; me.data = readData(m.record, me.vk);
       await openIt(); soon(400);
     } catch (e) { me = null; vault = null; emit('trouble', plainError(e)); }
   }

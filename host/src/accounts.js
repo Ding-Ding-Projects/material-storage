@@ -22,6 +22,8 @@ export async function createAccounts({ dir, now = Date.now, open = false }) {
   const host = { invites: [], open, ...(await read(hostFile).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; })) };
   for (const n of await readdir(join(dir, 'accounts')).catch(() => [])) if (/^[0-9a-f]{32}\.json$/.test(n)) { const a = await read(join(dir, 'accounts', n)); all.set(a.email, a); for (const s of a.sessions) byToken.set(s.h, a); }
   const save = (a) => saveFile(file(a.id), JSON.stringify(a)), saveHost = () => saveFile(hostFile, JSON.stringify(host));
+  // One host can have several addresses. This tells an app that they are the same one.
+  if (!host.id) { host.id = randomBytes(12).toString('hex'); await saveHost(); }
   /** One change at a time for each name, so two devices cannot both be "the next one". */
   const inLine = (k, work) => { const r = (lines.get(k) ?? Promise.resolve()).then(work), end = r.catch(() => {}); lines.set(k, end); void end.then(() => { if (lines.get(k) === end) lines.delete(k); }); return r; };
   /** Slower with every wrong try, for each email and for each address it comes from. */

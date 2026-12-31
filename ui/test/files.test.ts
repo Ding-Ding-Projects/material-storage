@@ -21,7 +21,7 @@ const LIST = [item('f', 'Trip', { kind: 'folder', size: 0, count: 2 }), item('a'
 const PLACE = { id: 'g', kind: 'github', owner: 'me', repo: 'r', away: false, off: false, bytes: 5e6, parts: 9 };
 let state: any, work: any[], asked: [string, any][]; const ears = new Map<string, (v: any) => void>();
 const answers: Record<string, (o: any) => unknown> = {
-  state: () => state, list: () => ({ folder: item('root', '', { kind: 'folder', parent: null }), path: [{ id: 'root', name: '' }], items: LIST }), recent: () => LIST.slice(1), starred: () => [LIST[3]], bin: () => [item('z', 'gone.txt', { trash: true })], everything: () => ({ stamp: 1, items: LIST }), folders: () => [LIST[0]], work: () => work, formats: () => [], shares: () => [],
+  state: () => state, list: () => ({ folder: item('root', '', { kind: 'folder', parent: null }), path: [{ id: 'root', name: '' }], items: LIST }), recent: () => LIST.slice(1), starred: () => [LIST[3]], bin: () => [item('z', 'gone.txt', { trash: true })], everything: () => ({ stamp: 1, items: LIST }), folders: () => [LIST[0]], work: () => work, formats: () => [], shares: () => [], read: () => new TextEncoder().encode('早晨'),
   'drive.state': () => ({ on: true, at: 'S:', letter: 'S:', letters: ['T:'], auto: false, can: true, kind: 'windows', limit: 50e6 }),
 };
 const show = (v: unknown) => { const el = document.createElement('div'); document.body.append(el); render(v as any, el); return el; };

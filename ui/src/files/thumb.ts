@@ -34,7 +34,7 @@ class Thumb extends HTMLElement {
   private look(): void { if (!this.item || !canThumb(this.item)) return; if (typeof IntersectionObserver !== 'function') { this.fill(); return; } this.watch?.disconnect(); this.watch = new IntersectionObserver((l) => { if (l.some((e) => e.isIntersecting)) { this.watch?.disconnect(); this.fill(); } }, { rootMargin: '200px' }); this.watch.observe(this); }
   private fill(): void {
     const x = this.item!, k = this.shown;
-    if (['text', 'code'].includes(groupOf(x.name))) { void call<Uint8Array>('read', { id: x.id, length: 1200 }).then((b) => { if (k !== this.shown) return; const p = document.createElement('pre'); p.textContent = new TextDecoder().decode(b).slice(0, 700); this.replaceChildren(p); this.dataset.full = 'text'; }, () => {}); return; }
+    if (['text', 'code'].includes(groupOf(x.name))) { void call<Uint8Array>('read', { id: x.id, length: 1200 }).then((b) => { if (k !== this.shown) return; const p = document.createElement('pre'); p.textContent = new TextDecoder().decode(b).slice(0, 700); this.replaceChildren(p); this.dataset.full = 'text'; }).catch(() => {}); return; }
     thumbOf(x, (url) => { if (!url || k !== this.shown) return; const i = new Image(); i.alt = ''; i.draggable = false; i.src = url; i.onload = () => { if (k === this.shown) { this.replaceChildren(i); this.dataset.full = 'picture'; } }; });
   }
 }

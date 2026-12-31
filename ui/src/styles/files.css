@@ -28,6 +28,7 @@
 .f-side-card > div { display: flex; align-items: center; gap: 8px; } .f-side-card > div span { flex: 1; } .f-side-card > div small { color: var(--on2); } .f-side-card md-icon { font-size: 18px; width: 18px; height: 18px; } .f-side-card .bad { color: var(--e); }
 
 /* The sheet */
+.f-sheet > * { flex-shrink: 0; }
 :root[data-style="google"] .dock-page:has(> div > .f-page) { background: none; } :root[data-style="google"] .dock-page > div:not(.c-page):has(> .f-page) { padding: 0; height: 100%; box-sizing: border-box; }
 .f-page { display: flex; align-items: stretch; gap: 12px; min-height: 100%; container-type: inline-size; }
 .f-sheet { flex: 1; min-width: 0; position: relative; background: var(--o0, var(--md-sys-color-surface)); border-radius: 24px 24px 0 0; padding: 18px 22px 96px; display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
@@ -93,7 +94,13 @@ f-thumb { display: grid; place-items: center; height: 136px; border-radius: 10px
 @media print { body * { visibility: hidden; } .f-once.one, .f-once.one * { visibility: visible; } .f-once.one { position: fixed; inset: 0; } .f-go { display: none !important; } }
 
 @media (max-width: 700px) {
-  .f-sheet { padding: 12px 14px 110px; border-radius: 20px 20px 0 0; } .f-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; } f-thumb { height: 104px; } .f-photos { grid-template-columns: repeat(3, 1fr); } .f-photos f-thumb { height: 31vw; } .f-filters { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px; padding: 0 14px; scrollbar-width: none; } .f-filters .f-gap { display: none; } .f-filters mr-select { flex: none; width: 150px; } .f-locked, .f-duck { display: none; } .f-find { height: 44px; } .title-bar .brand strong { display: none; } .f-table thead th:nth-child(2), .f-table tbody td:nth-child(2) { display: none; } .f-table thead th:nth-child(3) { width: 80px; } .f-words { grid-template-columns: repeat(2, 1fr); } .f-place { flex-wrap: wrap; } .f-once { padding: 20px; border-radius: 24px; } .f-turn { top: auto; bottom: 12px; } .f-picked { position: sticky; top: 0; z-index: 4; overflow-x: auto; }
+  .f-sheet { padding: 12px 14px 110px; border-radius: 20px 20px 0 0; } .f-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; } f-thumb { height: 104px; } .f-photos { grid-template-columns: repeat(3, 1fr); } .f-photos f-thumb { height: 31vw; } .f-filters { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px; padding: 0 14px; scrollbar-width: none; } .f-filters .f-gap { display: none; } .f-filters mr-select { flex: none; width: 150px; } .f-locked, .f-duck { display: none; } .f-find { height: 44px; }  .f-table thead th:nth-child(2), .f-table tbody td:nth-child(2) { display: none; } .f-table thead th:nth-child(3) { width: 80px; } .f-words { grid-template-columns: repeat(2, 1fr); } .f-place { flex-wrap: wrap; } .f-once { padding: 20px; border-radius: 24px; } .f-turn { top: auto; bottom: 12px; } .f-picked { position: sticky; top: 0; z-index: 4; overflow-x: auto; }
 }
 :root[data-m-off~="hover"] :is(.f-find, .f-tile) { transition: none; } :root[data-m-off~="result"] .f-canvas img { transition: none; }
 .toast.error { background: var(--ec); color: var(--onec); } .toast.error button { color: inherit; }
+@media (max-width: 700px) {
+  .title-bar { gap: 2px; } .app:not(.f-covered) .title-bar :is(.brand, .access-btn) { display: none; } .title-bar .f-find { min-width: 0; margin: 0; } .title-bar .bell[href="#/settings"] { display: none; }
+  :root .rail .fab.f-float, :root .fab.f-float { width: auto; position: fixed; z-index: 6; inset-inline-end: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); height: 56px; min-width: 56px; white-space: nowrap; padding: 0 20px 0 16px; display: inline-flex; align-items: center; gap: 10px; border-radius: 16px; font: inherit; font-weight: 560; box-shadow: var(--sh); } html:has(.sheet) .f-float, html:has(.f-picked) .f-float { display: none; }
+  .f-head > div:first-child { flex: 1 1 60%; } .f-place-size { margin-inline-start: 64px; text-align: start; display: flex; gap: 10px; align-items: baseline; flex: 1; } .f-place-text { flex-basis: calc(100% - 130px); } .f-place > :last-child { order: 3; }
+  :root body { padding-top: env(safe-area-inset-top); } .bottom-bar { padding-bottom: calc(4px + env(safe-area-inset-bottom)) !important; height: calc(64px + env(safe-area-inset-bottom)) !important; }
+}

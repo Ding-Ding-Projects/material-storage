@@ -190,13 +190,13 @@ function dockTools(): TemplateResult {
 const placeOf = (name: string) => [...name].reduce((n, c) => (n * 7 + c.charCodeAt(0)) % 101, 3) % 4;
 
 /** The one button for anything new: it opens where the finger already is. */
-function newButton(): TemplateResult {
+function newButton(more = ''): TemplateResult {
   const items = (): MenuItem[] => { const at = hereFolder(); return [
     { label: tp('New folder', '新資料夾'), icon: 'create_new_folder', shortcut: 'Shift+F', run: () => void newFolder(at) }, { label: tp('Add files', '加檔案'), icon: 'upload_file', shortcut: 'Shift+U', run: () => choose(at, 'files') }, { label: tp('Add a folder', '加成個資料夾'), icon: 'drive_folder_upload', shortcut: 'Shift+I', run: () => choose(at, 'folder') },
     { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(at) }, { label: tp('Connect a storage place', '接駁儲存地方'), icon: 'cloud', run: () => { location.hash = '#/places'; } }, { label: tp('Open a tool', '開個工具'), icon: 'handyman', run: () => { location.hash = '#/tools'; } },
   ]; };
   const label = tp('New', '新增');
-  return html`<button class="fab" aria-label=${label} title=${label} aria-haspopup="menu" @click=${(e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom + 6, items()); document.querySelector('.context-menu')?.classList.add('starts'); }}>${icon('add')}<span>${label}</span></button>`;
+  return html`<button class="fab${more}" aria-label=${label} title=${label} aria-haspopup="menu" @click=${(e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom + 6, items()); document.querySelector('.context-menu')?.classList.add('starts'); }}>${icon('add')}<span>${label}</span></button>`;
 }
 
 let drawnAt = '';
@@ -225,7 +225,7 @@ function drawNow(): void {
         ${aidStrip(draw)}
         <main id="content" class="dock-main" tabindex="-1"><div class="dock-host"></div></main>
       </div>
-      ${narrow ? html`<div class="foot"><div class="work-host"></div>${bottomBar()}</div>` : nothing}
+      ${narrow ? html`<div class="foot"><div class="work-host"></div>${bottomBar()}</div>${newButton(' f-float')}` : nothing}
     </div>
     ${narrow ? nothing : html`<div class="work-host"></div>`}
   </div>`, root);
