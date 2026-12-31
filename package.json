@@ -17,6 +17,7 @@
     "words": "node scripts/check-public-language.mjs",
     "check": "npm run words && npm test",
     "build": "npm run build -w ui && npm run vendor -w desktop",
+    "shops": "node share/shops/start.mjs",
     "start": "npm run build && npm start -w desktop"
   },
   "engines": {

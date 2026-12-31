@@ -7,6 +7,7 @@ COPY core/package.json core/
 COPY host/package.json host/
 COPY ui/package.json ui/
 COPY desktop/package.json desktop/
+COPY share/package.json share/
 RUN npm ci --ignore-scripts --no-audit --no-fund --workspace core --workspace host --workspace ui --include-workspace-root
 COPY . .
 ARG BUILD_COMMIT= BUILD_CHANGED= STORAGE_VERSION=0.1.0

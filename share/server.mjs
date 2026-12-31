@@ -10,15 +10,17 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
+import { gzipSync } from 'node:zlib';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { createGrandma, RULES } from './grandma.mjs';
 
 const NAME = /^s[a-z2-7]{26}$|^p[a-z2-7]{26}$/, ORDER = /^[a-z0-9]{32}$/;
-const MOST_ORDERS = 200, AT_ONCE = 3, ASKS = 12, KEEP = 6 * 3_600_000, WAIT = [1000, 2000, 5000, 10_000, 20_000, 30_000];
+const MOST_ORDERS = 1000, AT_ONCE = 3, ASKS = 12, KEEP = 6 * 3_600_000, WAIT = [1000, 2000, 5000, 10_000, 20_000, 30_000];
 
 /** Who asks. The server listens only to the tunnel beside it, and Cloudflare writes this header itself, over whatever a visitor sent. Kept as a mixed-up mark in memory, never on disk. */
 export const visitor = (req) => { const a = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? ''); return a.includes(':') && !a.includes('.') ? a.split(':').slice(0, 4).join(':') : a; };
 export function createShareServer({ page, list, have, read, far = new Map(), store, until, now = Date.now, fetch = globalThis.fetch, saved, save = () => {}, onEnd = () => {}, speed = 0, cores = 0, cooks = 3, whole = false, who = visitor, rules = RULES }) {
+  const packed = gzipSync(page, { level: 9 }); page = Buffer.from(page);
   const secret = saved?.secret ? Buffer.from(saved.secret, 'base64url') : randomBytes(24), grandma = createGrandma({ now, rules, secret, saved: saved?.grandma }), late = monitorEventLoopDelay({ resolution: 20 }); late.enable();
   const orders = new Map(saved?.orders ?? []), asks = new Map(saved?.asks ?? []), running = new Set(); let end = until, closed = false, busy = 0, trouble = null, timer, cooking = 0, rest = 0;
   const known = (n) => NAME.test(n) && (have(n) !== undefined || far.has(n));
@@ -85,7 +87,8 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
     let out; if (have(name) !== undefined) out = await share(() => read(name, from, to)); else if (store?.has(name)) out = await store.read(name, from, to);
     else { const gone = new AbortController(); res.on('close', () => gone.abort()); let r; try { r = await open(name, m ? { range: `bytes=${from}-${to - 1}` } : {}, gone.signal); } catch (e) { if (gone.signal.aborted) return; throw Object.assign(no(e.status === 429 || e.status === 403 ? 429 : 502, 'away'), { wait: e.wait || 10 }); } if (m && r.status !== 206) { const b = new Uint8Array(await r.arrayBuffer()); out = b.subarray(from, to); } else out = Readable.fromWeb(r.body); }
     res.writeHead(m ? 206 : 200, head); const it = out instanceof Uint8Array ? [...Array(Math.ceil(out.length / 65536))].map((_, i) => out.subarray(i * 65536, (i + 1) * 65536)) : out;
-    try { for await (const c of it) { await pace(c.length); if (res.destroyed) break; if (!res.write(c)) await new Promise((ok) => { res.once('drain', ok); res.once('close', ok); }); } res.end(); } catch { res.destroy(); } finally { out.destroy?.(); }
+    let go = () => {}; res.on('drain', () => go()); res.on('close', () => go());
+    try { for await (const c of it) { await pace(c.length); if (res.destroyed) break; if (!res.write(c)) await new Promise((ok) => { go = ok; }); } res.end(); } catch { res.destroy(); } finally { out.destroy?.(); }
   }
   // ---- Not too much for one visitor, and not too much for this computer ----
   /** Lets the bytes out no faster than the person allows. */
@@ -97,7 +100,7 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
     try {
       const u = new URL(req.url, 'http://x'), p = u.pathname, me = grandma.mark(who(req)); let m; const may = grandma.request(me, p === '/' ? 'open' : 'other'); if (!may.ok) throw Object.assign(no(429, may.why), { wait: may.wait });
       if (over()) { if (p === '/' && req.method === 'GET') { res.writeHead(410, { ...HEAD, 'content-type': 'text/html; charset=utf-8' }); res.end(page); return; } throw no(410, 'over'); }
-      if ((p === '/' || p === '/index.html') && /^(GET|HEAD)$/.test(req.method)) { res.writeHead(200, { ...HEAD, 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(page), 'x-frame-options': 'DENY' }); res.end(req.method === 'HEAD' ? undefined : page); return; }
+      if ((p === '/' || p === '/index.html') && /^(GET|HEAD)$/.test(req.method)) { const small = /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), b = small ? packed : page; res.writeHead(200, { ...HEAD, 'content-type': 'text/html; charset=utf-8', 'content-length': b.length, vary: 'accept-encoding', ...(small ? { 'content-encoding': 'gzip' } : {}), 'x-frame-options': 'DENY' }); res.end(req.method === 'HEAD' ? undefined : b); return; }
       if (p === '/api/share' && req.method === 'GET') { sweep(); json(res, 200, { list, now: now(), until: end, orders: orders.size, collects: far.size > 0 }); return; }
       if ((m = /^\/p\/([a-z0-9]{27})\.bin$/.exec(p)) && /^(GET|HEAD)$/.test(req.method)) { await part(req, res, m[1]); return; }
       // Everything that is kept about whoever asks, read from where it is kept. Only their own.
