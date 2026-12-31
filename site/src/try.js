@@ -12,7 +12,7 @@ export function setup({ t, lang, core, still, wait, List, $, $$ }) {
   const seam = $('#seam'), line = $('#seam-x'), at = (v) => seam.style.setProperty('--x', v); let touched = false;
   line.addEventListener('input', () => { touched = true; at(line.value); });
   for (const e of ['pointerdown', 'keydown']) line.addEventListener(e, () => (touched = true));
-  if (!still() && scrollY < 200) { const to = +line.value, from = 92, t0 = performance.now() + 350; at(from); (function step(n) { if (touched) return at(line.value); const x = Math.min(1, Math.max(0, (n - t0) / 1300)), k = 1 - (1 - x) ** 4; at((from + (to - from) * k).toFixed(2)); if (x < 1) requestAnimationFrame(step); })(performance.now()); }
+  if (!still() && scrollY < 200) { const to = +line.value, from = 92, t0 = performance.now() + 350; let rest = false; at(from); setTimeout(() => { rest = true; at(line.value); }, 2400); (function step(n) { if (touched || rest) return at(line.value); const x = Math.min(1, Math.max(0, (n - t0) / 1300)), k = 1 - (1 - x) ** 4; at((from + (to - from) * k).toFixed(2)); if (x < 1) requestAnimationFrame(step); })(performance.now()); }
 
   /* Locking for real */
   const go = $('#lock-go'), openB = $('#lock-open'), badB = $('#lock-bad'), out = $('#lock-out'); let last, turn = 0;
