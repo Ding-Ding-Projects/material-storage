@@ -9,5 +9,7 @@
   {"id": "host", "icon": "home", "t": "Your own host", "d": "The web version on a machine of yours.", "file": "docs/OWN-HOST.md", "next": ["accounts", "places"], "yue": {"t": "你自己嘅主機", "d": "網頁版喺你自己部機行。"}},
   {"id": "page", "icon": "palette", "t": "How this page works", "d": "Shortcuts, looks, the 🐤 tab and the Codex meter.", "next": ["start", "plan"], "yue": {"t": "呢版點用", "d": "快捷鍵、外觀、🐤 分頁同 Codex 重置計。"}},
   {"id": "plan", "icon": "list", "t": "The plan", "d": "Every decision with its reason.", "file": "docs/PLAN.md", "next": ["format", "places"], "yue": {"t": "計劃", "d": "每個決定同佢嘅原因。英文。"}},
-  {"id": "format", "icon": "lock", "t": "The vault format", "d": "Exact enough to write your own reader.", "file": "docs/VAULT-FORMAT.md", "next": ["plan", "public"], "yue": {"t": "倉庫格式", "d": "寫到夠清楚，你可以自己寫個程式讀。英文。"}}
+  {"id": "format", "icon": "lock", "t": "The vault format", "d": "Exact enough to write your own reader.", "file": "docs/VAULT-FORMAT.md", "next": ["plan", "public"], "yue": {"t": "倉庫格式", "d": "寫到夠清楚，你可以自己寫個程式讀。英文。"}},
+  {"id": "changes", "icon": "clock", "t": "What changed", "d": "Every version, step by step.", "made": true, "next": ["start", "plan"], "yue": {"t": "改咗乜", "d": "每個版本，逐步睇。英文。"}},
+  {"id": "all", "icon": "list", "t": "All guides on one page", "d": "To print, or to save as a PDF.", "made": true, "next": ["start"], "yue": {"t": "所有教學放喺一版", "d": "可以列印，或者存做 PDF。"}}
 ]

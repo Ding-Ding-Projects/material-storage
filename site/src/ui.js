@@ -46,9 +46,10 @@ export function sheet(t, o) {
 <nav class="h-sheet-nav" aria-label="${esc(t.menu)}">${navLinks(t).map(([h, n, i]) => `<a class="h-mi" href="${o.home || ''}${h}">${icon(i)}${esc(n)}</a>`).join('')}</nav>
 <div><span class="h-lb-l">${esc(t.theme)}</span><div class="h-seg" role="group" aria-label="${esc(t.theme)}">${th('system', 'sliders', t.system)}${th('light', 'light', t.light)}${th('dark', 'dark', t.dark)}</div></div>
 ${o.lang}
+<div id="sheet-more">${o.more || ''}</div>
 <button type="button" class="h-switch" role="switch" aria-checked="${!!o.plain}" data-act="plain"><span><b>${esc(t.plain)}</b><small>${esc(t.plainD)}</small></span><i class="h-sw"></i></button>
 <button type="button" class="h-switch" role="switch" aria-checked="true" data-act="dim"><span><b>${esc(t.dim)}</b><small id="dim-say">${esc(t.dimD)}</small></span><i class="h-sw"></i></button>
-<div class="h-sheet-end"><button type="button" class="h-btn h-gho" data-act="tour">${icon('play')}${esc(t.tour)}</button><button type="button" class="h-btn h-gho" data-act="palette">${icon('search')}${esc(t.palette)}</button></div></div>`;
+<div class="h-sheet-end"><button type="button" class="h-btn h-gho" data-act="voice">${icon('audio')}${esc(t.voice)}</button><button type="button" class="h-btn h-gho" data-act="tour">${icon('play')}${esc(t.tour)}</button><button type="button" class="h-btn h-gho" data-act="palette">${icon('search')}${esc(t.palette)}</button></div></div>`;
 }
 export const navLinks = (t) => [['#try', t.navTry, 'play'], ['#free', t.navFree, 'money'], ['#what', t.navWhat, 'spark'], ['#get', t.navGet, 'down'], ['#designs', t.navDesigns, 'palette'], ['#guides', t.navGuides, 'book'], ['#questions', t.navAsk, 'info']];
 export const context = (items) => items.map((x) => (x === '-' ? '<hr class="h-sep">' : `<button type="button" class="h-mi" role="menuitem" data-do="${x[0]}">${icon(x[1])}${esc(x[2])}</button>`)).join('');

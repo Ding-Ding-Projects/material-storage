@@ -57,3 +57,6 @@
 h1 .h-2{font-size:.46em;line-height:1.2;margin-top:.3em;font-weight:600}h2 .h-2{font-size:.5em;margin-top:.25em}h3 .h-2{font-size:.66em}
 .h-btn .h-2,.h-seg .h-2,.h-chip .h-2,.h-nav .h-2,.m-chip .h-2,.s-win .h-2,.h-link .h-2{display:inline;font-size:.82em;margin:0 0 0 .4em}
 .h-nav .h-2{display:none}
+
+#hue-box{display:none}.l-voice{display:grid;gap:10px}.l-bar{position:fixed;bottom:8px;left:8px;background:var(--soft);border:1px solid var(--edge);padding:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;z-index:9}.l-bar em{font-style:normal}.is-read{outline:2px solid var(--link)}.h-body button[disabled]{opacity:.6;cursor:not-allowed}
+@media print{.h-bar,.g-print,.g-side,.g-next,footer{display:none!important}.g-all section{break-before:page}.g-all section:first-child{break-before:auto}}

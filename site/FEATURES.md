@@ -4,6 +4,11 @@
 - Its own designs and those of the app, on the page itself, searchable, usable, and downloadable one by one (HTML or SVG) or all in one zip
 - Downloads that follow the newest release by themselves, the newest file for each kind of computer, a list of versions, checksums, and "coming" for what is not there yet
 - A plain look, light and dark colours, and the system's choice
+- A main colour from the whole circle, checked for contrast at every preset, and a choice of letters
+- A voice that reads the page aloud: off until a person switches it on, with a voice, a speed and a pitch to choose, one voice for each language
+- The whole site without a connection, once a person switches that on, and as an app where the browser offers it
+- What changed in each version, from the releases and the commits between them
+- All guides on one page, to print or to save as a PDF
 - English, Hong Kong Cantonese, or both at once, also in the guides
 - Every list is the page's own, with a search that also takes patterns
 - Find anything, with Ctrl + Shift + F, also in the text of the guides
@@ -16,10 +21,6 @@
 - Works with a keyboard, with less motion, at 320 pixels, and reads without scripts
 
 ## Not yet
-- A choice of colours and letters beyond light and dark
 - Tabs inside the page like those of a browser
 - A lock for the page, and a school mode
-- A voice that reads the page aloud
-- The guide as a PDF, and the page as an app that works offline
 - Pictures and a recording of the app
-- A list of changes for each version

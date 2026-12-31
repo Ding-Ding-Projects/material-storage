@@ -4,5 +4,6 @@
   var theme = get('theme'), plain = get('look') === 'plain';
   var dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
   h.classList.add(dark ? 'dark' : 'light', 'js');
+  var tint = get('tint'), face = get('face'); if (tint) { var s = document.createElement('style'); s.id = 'css-tint'; s.textContent = tint; document.head.appendChild(s); } if (/^[a-z]+$/.test(face || '')) h.classList.add('f-' + face);
   if (plain) { h.classList.add('plain'); document.getElementById('css-modern').media = 'not all'; document.getElementById('css-plain').media = 'all'; }
 })();

@@ -6,6 +6,8 @@ import { REPO } from './src/page.mjs';
 import { states } from './src/data.mjs';
 const here = new URL('./', import.meta.url), root = new URL('../', here);
 export const LIST = JSON.parse(readFileSync(new URL('guides/list.json', here), 'utf8'));
+/** Texts that the build makes, by the id of their guide. */
+export const MADE = {};
 const DOC = Object.fromEntries(LIST.filter((g) => g.file).map((g) => [g.file.split('/').pop(), g.id]));
 const to = (u, from) => { const f = u.split('#')[0].split('/').pop(); if (/^https:\/\//.test(u) || u[0] === '#') return u; if (DOC[f]) return `${DOC[f]}.html`; const p = new URL(u, 'https://x/' + (from ? from.replace(/[^/]*$/, '') : '')).pathname; return `${REPO}/blob/main${p}`; };
 function line(s, from) {
@@ -33,11 +35,12 @@ const S = states();
 /** The names of a guide in a language, and whether its text is there in Cantonese. */
 export const named = (g, lang = 'en') => ({ ...g, t: say(lang)(g.t, g.yue.t), d: say(lang)(g.d, g.yue.d) });
 const inYue = (g) => existsSync(new URL(`guides/yue/${g.id}.md`, here));
-export const text = (g, lang = 'en') => readFileSync(lang === 'yue' && inYue(g) ? new URL(`guides/yue/${g.id}.md`, here) : g.file ? new URL(g.file, root) : new URL(`guides/${g.id}.md`, here), 'utf8').replace(/^> \[(\w+)\] (.*)\n\n?/gm, (m, k, x) => { if (!(k in S)) throw new Error(`${g.id}.md asks about "${k}", which is not in src/data.mjs`); return S[k] === 'works' ? '' : `> ${x}\n\n`; });
+export const text = (g, lang = 'en') => g.made ? MADE[g.id] || '' : readFileSync(lang === 'yue' && inYue(g) ? new URL(`guides/yue/${g.id}.md`, here) : g.file ? new URL(g.file, root) : new URL(`guides/${g.id}.md`, here), 'utf8').replace(/^> \[(\w+)\] (.*)\n\n?/gm, (m, k, x) => { if (!(k in S)) throw new Error(`${g.id}.md asks about "${k}", which is not in src/data.mjs`); return S[k] === 'works' ? '' : `> ${x}\n\n`; });
 export const plainText = (g, lang) => (lang === 'both' && inYue(g) ? [text(g), text(g, 'yue')].join(' ') : text(g, lang)).replace(/[`*#>|\[\]()-]+/g, ' ').replace(/\s+/g, ' ');
 /** The middle of the page of one guide. */
 export function guide(g, t, lang = 'en') {
-  const L = LIST.map((x) => named(x, lang)), by = (id) => L.find((x) => x.id === id), y = inYue(g), part = (l) => `<div lang="${l === 'yue' && y ? 'yue-Hant-HK' : 'en'}">${render(text(g, l), l === 'yue' && y ? '' : g.file)}</div>`;
+  const L = LIST.map((x) => named(x, lang)), by = (id) => L.find((x) => x.id === id), y = inYue(g), partOf = (g, l) => { const y = l === 'yue' && inYue(g); return `<div lang="${y ? 'yue-Hant-HK' : 'en'}">${render(text(g, l), y ? '' : g.file)}</div>`; }, part = (l) => partOf(g, l);
+  if (g.id === 'all') { const one = (x) => (x.made ? '' : `<section>${lang === 'both' && inYue(x) ? partOf(x, 'en') + partOf(x, 'yue') : partOf(x, lang === 'yue' && inYue(x) ? 'yue' : 'en')}</section>`.replace(/ id="[^"]*"/g, '')); return `<main class="h-wrap g-all" id="top"><p class="g-print"><button type="button" class="h-btn h-pri" id="print">${icon('down')}${esc(t.print)}</button></p><article class="g-text">${LIST.map(one).join('')}</article></main>`; }
   const body = lang === 'both' && y ? `<div class="g-two">${part('en')}${part('yue').replace(/ id="([^"]*)"/g, ' id="yue-$1"')}</div>` : part(lang === 'both' ? 'en' : lang);
   return `<main class="h-wrap g-main" id="top"><nav class="g-side" aria-label="${esc(t.guideOn)}">${L.map((x) => `<a href="${x.id}.html"${x.id === g.id ? ' aria-current="page"' : ''}>${icon(x.icon)}<span>${esc(x.t)}</span></a>`).join('')}</nav><article class="g-text">${body}<div class="g-next"><h2>${esc(t.guideNext)}</h2><ul class="m-gl">${g.next.map(by).map((x) => `<li><a href="${x.id}.html">${icon(x.icon)}<span><b>${esc(x.t)}</b><small>${esc(x.d)}</small></span></a></li>`).join('')}</ul></div></article></main>`;
 }

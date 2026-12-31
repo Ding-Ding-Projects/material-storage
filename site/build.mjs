@@ -10,19 +10,21 @@ import { tokenCss, light, dark } from './src/tokens.mjs';
 import { esc } from './src/ui.js';
 import { appBoard } from './app-boards.mjs';
 import { boards, draw } from './boards.mjs';
-import { LIST, guide, named, plainText } from './guides.mjs';
+import { LIST, MADE, guide, named, plainText } from './guides.mjs';
+import { changes } from './changes.mjs';
 import { parts, html as alone, svg } from './src/export.js';
 import { zip, xhtml } from './zip.mjs';
 import { OPEN, openBody, openCss } from './open.mjs';
 const here = new URL('./', import.meta.url), dist = new URL('dist/', here), read = (p) => readFileSync(new URL(p, here), 'utf8');
 const out = (p, s) => { mkdirSync(new URL('./', new URL(p, dist)), { recursive: true }); writeFileSync(new URL(p, dist), s); };
 rmSync(dist, { recursive: true, force: true });
-const releases = process.argv[2] ? pick(JSON.parse(readFileSync(process.argv[2], 'utf8'))).slice(0, 40) : [];
+const raw = process.argv[2] ? JSON.parse(readFileSync(process.argv[2], 'utf8')) : [], releases = pick(raw).slice(0, 40); MADE.changes = changes(raw);
 
 const fonts = (up) => `@font-face{font-family:'Google Sans Flex';src:url(${up}fonts/google-sans-flex.woff2) format('woff2');font-weight:400 700;font-stretch:100% 125%;font-display:swap}\n@font-face{font-family:'Google Sans Code';src:url(${up}fonts/google-sans-code.woff2) format('woff2');font-weight:300 800;font-display:swap}\n`;
 out('assets/site.css', fonts('../') + tokenCss + read('src/site.css') + read('src/meter.css') + read('src/page.css') + openCss);
-out('assets/plain.css', read('src/plain.css'));
-for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js', 'open.js', 'both.js']) out('assets/' + f, read('src/' + f));
+out('assets/plain.css', read('src/plain.css')); out('assets/tokens.js', `export const light = ${JSON.stringify(light)}, dark = ${JSON.stringify(dark)};\n`); out('sw.js', read('src/sw.js'));
+const OFF = { v: '@@V@@', size: 11e10 };
+for (const f of ['site.js', 'ui.js', 'icons.js', 'releases.js', 'early.js', 'art.js', 'live.js', 'try.js', 'export.js', 'reset.js', 'meter.js', 'more-meter.js', 'panels.js', 'jobs.js', 'lock.js', 'board.js', 'open.js', 'both.js', 'extra.js', 'looks.js', 'voice.js', 'tint.js']) out('assets/' + f, read('src/' + f));
 mkdirSync(new URL('fonts/', dist));
 for (const f of ['google-sans-flex.woff2', 'google-sans-code.woff2', 'LICENSE-google-sans-flex.txt', 'LICENSE-google-sans-code.txt']) copyFileSync(new URL('fonts/' + f, here), new URL('fonts/' + f, dist));
 out('icon.svg', read('icons/icon.svg')); out('.nojekyll', '');
@@ -66,7 +68,7 @@ out('assets/dishes.json', JSON.stringify(dishes));
 const site = 'https://ding-ding-projects.github.io/material-storage/', social = readFileSync(new URL('icons/social.png', here)), mark = createHash('sha256').update(social).digest('hex').slice(0, 10);
 writeFileSync(new URL('social-preview.png', dist), social); copyFileSync(new URL('icons/icon-180.png', here), new URL('icon-180.png', dist));
 const card = `<meta property="og:site_name" content="Material Storage"><meta property="og:image" content="${site}social-preview.png?v=${mark}"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><meta property="og:image:alt" content="A window of files, half of it turned into locked blocks"><meta name="twitter:card" content="summary_large_image">`;
-const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://github.com https://*.githubusercontent.com; font-src 'self'; connect-src 'self' https://api.github.com https://codex-reset.com; frame-src 'self'; base-uri 'none'; form-action 'none'";
+const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https://github.com https://*.githubusercontent.com; font-src 'self'; connect-src 'self' https://api.github.com https://codex-reset.com; frame-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'";
 const R = road(), S = states(R), index = (lang) => LIST.map((x) => named(x, lang)).map((g) => ({ id: g.id, icon: g.icon, t: g.t, d: g.d, x: plainText(g, lang).slice(0, 6000) }));
 const shell = ({ l, t, up, path, title, desc, body, data }) => `<!doctype html>
 <html lang="${l.tag}" class="h"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -75,7 +77,7 @@ const shell = ({ l, t, up, path, title, desc, body, data }) => `<!doctype html>
 <meta name="theme-color" content="${light.bg}" media="(prefers-color-scheme: light)"><meta name="theme-color" content="${dark.bg}" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="${site}${path}">${LANGS.filter((x) => x.id !== 'both').map((x) => `<link rel="alternate" hreflang="${x.tag}" href="${site}${x.path}${path.slice(l.path.length)}">`).join('')}
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:type" content="website">${card}<link rel="apple-touch-icon" href="${up}icon-180.png"><meta property="og:url" content="${site}${path}">
-<link rel="icon" href="${up}icon.svg" type="image/svg+xml">
+<link rel="icon" href="${up}icon.svg" type="image/svg+xml"><link rel="manifest" href="${up}manifest.webmanifest">
 <link rel="stylesheet" id="css-modern" href="${up}assets/site.css"><link rel="stylesheet" id="css-plain" href="${up}assets/plain.css" media="not all">
 <script src="${up}assets/early.js"></script><script type="module" src="${up}assets/site.js"></script></head>
 <body class="h-body">${body}<script type="application/json" id="data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script></body></html>
@@ -83,11 +85,11 @@ const shell = ({ l, t, up, path, title, desc, body, data }) => `<!doctype html>
 for (const l of LANGS) {
   const up = l.path ? '../' : './', t = T[l.id], L = list(l.id, page), o = { lang: l.id, tag: l.tag, releases, road: R, state: S, designs: up + 'designs/', base: up, guides: LIST.map((g) => named(g, l.id)), show: 9, zip: bundle.length, ...L };
   o.versionBox = P.versionBox(t, o); o.groupBox = P.groupBox(t, o);
-  out(l.path + 'index.html', settle(shell({ l, t, up, path: l.path, title: t.title, desc: t.description, body: P.body(t, o), data: { lang: l.id, base: up, home: '', t, zip: bundle.length, core: coreSize, releases, groups: L.groups, langs: LANGS, guides: index(l.id).map(({ x, ...g }) => g) } })));
+  out(l.path + 'index.html', settle(shell({ l, t, up, path: l.path, title: t.title, desc: t.description, body: P.body(t, o), data: { lang: l.id, base: up, home: '', t, zip: bundle.length, core: coreSize, releases, groups: L.groups, langs: LANGS, offline: OFF, guides: index(l.id).map(({ x, ...g }) => g) } })));
 }
 for (const l of LANGS) {
   const t = T[l.id], up = l.path ? '../../' : '../', all = index(l.id);
-  for (const g of LIST) { const n = named(g, l.id === 'both' ? 'en' : l.id), path = `${l.path}guides/${g.id}.html`; out(path, settle(shell({ l, t, up, path, title: `${n.t}, Material Storage`, desc: n.d, body: `<a class="h-skip" href="#top">${esc(t.skip)}</a>${P.bar(t, { home: '../' })}${guide(g, t, l.id)}${P.foot(t)}`, data: { lang: l.id, base: up, home: '../', guide: g.id, t, zip: bundle.length, releases, groups: [], langs: LANGS, guides: all.map(({ x, ...y }) => y) } }))); }
+  for (const g of LIST) { const n = named(g, l.id === 'both' ? 'en' : l.id), path = `${l.path}guides/${g.id}.html`; out(path, settle(shell({ l, t, up, path, title: `${n.t}, Material Storage`, desc: n.d, body: `<a class="h-skip" href="#top">${esc(t.skip)}</a>${P.bar(t, { home: '../' })}${guide(g, t, l.id)}${P.foot(t)}`, data: { lang: l.id, base: up, home: '../', guide: g.id, t, zip: bundle.length, releases, groups: [], langs: LANGS, offline: OFF, guides: all.map(({ x, ...y }) => y) } }))); }
   out(`${l.path}guides/search.json`, JSON.stringify(all));
 }
 // Shared links lead here. Nothing on this page asks anyone but the place where the locked file is, and nothing about the visit is passed on.
@@ -98,4 +100,10 @@ out('open/index.html', `<!doctype html>
 <body class="h-body">${openBody(OPEN.en)}<script type="application/json" id="data">${JSON.stringify({ t: OPEN }).replace(/</g, '\\u003c')}</script></body></html>
 `);
 out('404.html', `<!doctype html><html lang="en" class="h"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Not found</title><link rel="stylesheet" href="/material-storage/assets/site.css"></head><body class="h-body"><main class="h-wrap" style="padding-top:96px"><h1 class="h-h1" style="margin:0">This page is not here</h1><p class="h-lead">It may have moved. The start page has everything.</p><div class="h-acts"><a class="h-btn h-pri h-big" href="/material-storage/">Go to the start page</a></div></main></body></html>\n`);
+out('manifest.webmanifest', JSON.stringify({ name: 'Material Storage, the page', short_name: 'Storage page', description: T.en.description, start_url: './', scope: './', display: 'standalone', background_color: light.bg, theme_color: light.bg, icons: [{ src: 'icon.svg', type: 'image/svg+xml', sizes: 'any' }, { src: 'icon-180.png', type: 'image/png', sizes: '180x180' }] }));
+// What the page keeps when a person wants it without a connection: everything but the big zip and the page's own designs. The mark changes with any of the files.
+const walk = (d) => readdirSync(new URL(d, dist), { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? walk(`${d}${x.name}/`) : [d + x.name])), files = walk('').filter((f) => !/^(\.nojekyll|sw\.js|social-preview\.png|404\.html|designs\/(page\/|all-designs\.zip))/.test(f)).sort();
+const sum = createHash('sha256'); let size = 0; for (const f of files) { const b = readFileSync(new URL(f, dist)); size += b.length; sum.update(f).update(b); }
+const mark2 = sum.digest('hex').slice(0, 12); for (const f of files.filter((f) => f.endsWith('.html'))) { const s = readFileSync(new URL(f, dist), 'utf8'); if (s.includes('@@V@@')) writeFileSync(new URL(f, dist), s.replace('"v":"@@V@@","size":110000000000', `"v":"${mark2}","size":${size}`)); }
+out('offline.json', JSON.stringify({ v: mark2, size, files }));
 console.log(`Built: ${app.length} app designs, ${boards.length} page designs, ${LIST.length} guides, ${releases.length} versions, ${dishes.length} dishes, all designs in ${(bundle.length / 1e6).toFixed(1)} MB, locking code ${(coreSize / 1e6).toFixed(1)} MB`);

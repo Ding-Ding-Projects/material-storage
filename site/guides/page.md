@@ -10,7 +10,7 @@ A right click shows a menu for whatever is under the pointer. Hold `Shift` for t
 
 ## Make it yours
 
-**Page options** has colours, language and the plain look. The plain look swaps everything for ordinary controls and uses less memory. Your choices stay in this browser. Clear the data of this site to start fresh.
+**Page options** has light and dark, a main colour, the letters, the language and the plain look. **Read aloud** there reads the page with a voice of your device. **Keep this site for offline** lets it open without the internet. The plain look swaps everything for ordinary controls and uses less memory. Your choices stay in this browser. Clear the data of this site to start fresh.
 
 ## The 🐤 tab
 

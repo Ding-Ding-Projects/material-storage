@@ -10,6 +10,7 @@ import * as Jobs from './jobs.js';
 import * as N from './panels.js';
 import * as Both from './both.js';
 import { fill } from './both.js';
+import { setup as extra } from './extra.js';
 const D = JSON.parse(document.getElementById('data').textContent), t = D.t, yue = D.lang === 'yue';
 if (D.lang === 'both') Both.watch(document.body);
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -188,8 +189,8 @@ const langs = D.langs.map((l) => ({ v: l.id, t: l.name, s: l.also === l.name ? '
 function openSheet() {
   sh = el(U.sheet(t, { home: D.home, theme: theme(), plain: plain(), lang: U.listbox(t, { id: 'lang', label: t.language, value: D.lang, all: langs, options: langs }) })); opt.after(sh); opt.setAttribute('aria-expanded', 'true');
   new List({ id: 'lang', root: sh, label: t.language, find: t.findLang, value: D.lang, all: langs, onopen: (o) => sh?.classList.toggle('has-pop', o), onpick: toLang });
-  sh.addEventListener('click', (e) => { const b = e.target.closest('button,a'); if (!b) return; const a = b.dataset.act; if (b.dataset.theme) setTheme(b.dataset.theme, b); else if (a === 'close-sheet') closeSheet(true); else if (a === 'plain') { setPlain(!plain()); b.setAttribute('aria-checked', plain()); } else if (a === 'dim') { b.setAttribute('aria-checked', 'false'); $('#dim-say').textContent = t.dimNo; setTimeout(() => b.setAttribute('aria-checked', 'true'), still() ? 120 : 420); } else if (a === 'tour') { closeSheet(); tour(); } else if (a === 'palette') { closeSheet(true); openPalette(); } else if (b.matches('a')) closeSheet(); });
-  $('.h-ib', sh).focus({ preventScroll: true });
+  sh.addEventListener('click', (e) => { const b = e.target.closest('button,a'); if (!b) return; const a = b.dataset.act; if (b.dataset.theme) setTheme(b.dataset.theme, b); else if (a === 'close-sheet') closeSheet(true); else if (a === 'plain') { setPlain(!plain()); b.setAttribute('aria-checked', plain()); } else if (a === 'dim') { b.setAttribute('aria-checked', 'false'); $('#dim-say').textContent = t.dimNo; setTimeout(() => b.setAttribute('aria-checked', 'true'), still() ? 120 : 420); } else if (a === 'tour') { closeSheet(); tour(); } else if (a === 'voice') { closeSheet(true); xtra.openVoice(); } else if (a === 'palette') { closeSheet(true); openPalette(); } else if (b.matches('a')) closeSheet(); });
+  $('.h-ib', sh).focus({ preventScroll: true }); xtra.into(sh);
 }
 const toLang = (v) => { const l = D.langs.find((x) => x.id === v); if (v !== D.lang) location.href = D.base + l.path + (D.guide ? `guides/${D.guide}.html` : location.hash.startsWith('#design=') ? '' : location.hash); };
 function closeSheet(back) { if (!sh) return; sh.remove(); sh = null; opt.setAttribute('aria-expanded', 'false'); if (back) opt.focus({ preventScroll: true }); }
@@ -199,12 +200,15 @@ on('pointerdown', (e) => { if (sh && !sh.contains(e.target) && !opt.contains(e.t
 /* A dialog that closes with a press beside it */
 function dialog(cls, label) { const d = el(`<dialog class="m-dlg ${cls}" aria-label="${U.esc(label)}"></dialog>`), back = document.activeElement; body.append(d); d.showModal(); d.addEventListener('click', (e) => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } }); d.addEventListener('close', () => { d.remove(); if (!d.dataset.gone) back?.focus?.({ preventScroll: true }); }); return d; }
 
+const xtra = extra({ t, D, List, store, el, $, $$, dialog, snack, say: U.say, still, relook: () => { tint(); repaint(); } });
+$('#print')?.addEventListener('click', () => print());
+
 /* Find anything: parts, designs, guides with their words, and actions */
 let pal, words;
 function choices() {
   const go = (hash) => () => { if (D.guide) location.href = D.home + hash; else { location.hash = hash; $(hash)?.scrollIntoView({ behavior: still() ? 'auto' : 'smooth' }); } }, act = (icon, name, f) => ({ k: 'do', icon, t: name, f });
   return [...U.navLinks(t).map(([h, n, i]) => ({ k: 'part', icon: i, t: n, f: go(h) })), { k: 'part', icon: 'done', t: t.standH, f: go('#stand') }, { k: 'part', icon: 'retry', t: t.mTitle, f: go('#reset') },
-    act('tune', t.options, () => openSheet()), act(dark() ? 'light' : 'dark', dark() ? t.toLight : t.toDark, () => setTheme(dark() ? 'light' : 'dark')), act('speed', t.plain, () => setPlain(!plain())), act('info', t.now, () => openNow()), ...(D.guide ? [] : [act('play', t.tour, () => tour())]), ...D.langs.filter((l) => l.id !== D.lang).map((l) => act('book', l.name, () => toLang(l.id))), act('link', t.share, () => send()), act('up', t.top, () => scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' })),
+    act('tune', t.options, () => openSheet()), act(dark() ? 'light' : 'dark', dark() ? t.toLight : t.toDark, () => setTheme(dark() ? 'light' : 'dark')), act('speed', t.plain, () => setPlain(!plain())), act('info', t.now, () => openNow()), act('audio', t.voice, () => xtra.openVoice()), ...(D.guide ? [] : [act('play', t.tour, () => tour())]), ...D.langs.filter((l) => l.id !== D.lang).map((l) => act('book', l.name, () => toLang(l.id))), act('link', t.share, () => send()), act('up', t.top, () => scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' })),
     ...D.guides.map((g) => ({ k: 'guide', icon: g.icon, t: g.t, d: g.d, x: words?.[g.id], f: () => (location.href = `${D.guide ? '' : 'guides/'}${g.id}.html`) })), ...cards.map((c) => ({ k: 'design', icon: 'palette', t: c.t, d: c.gn, f: () => openView(c.id) }))];
 }
 function openPalette() {
