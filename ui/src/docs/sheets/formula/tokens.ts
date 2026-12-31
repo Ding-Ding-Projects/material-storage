@@ -8,7 +8,9 @@ export type Token =
   | { t: 'num' | 'str' | 'err' | 'name' | 'func' | 'op' | 'ws' | 'other'; s: string }
   | { t: 'ref'; s: string; ref: Ref };
 
-const SHEET = /(?:'(?:[^']|'')*'|[\p{L}\p{N}_.\[\]]+(?::[\p{L}\p{N}_.]+)?)!/uy;
+// A sheet name before a cell: 'quoted'!, or a run of name characters, with an optional second name.
+const NAME_RUN = /[\p{L}\p{N}_.\[\]]*/uy;
+const NAME_END = /(?::[\p{L}\p{N}_.]+)?!/uy;
 const BODY = /(?:\$?[A-Za-z]{1,3}\$?\d{1,7}(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![\p{L}\p{N}_.(!\[])/uy;
 const RULES: [Exclude<Token['t'], 'ref'>, RegExp][] = [
   ['ws', /\s+/y],
@@ -32,10 +34,27 @@ export function tokenize(formula: string): Token[] {
   const out: Token[] = [];
   let at = 0;
   const match = (re: RegExp, from: number) => { re.lastIndex = from; return re.exec(formula)?.[0]; };
+  // A run of name characters and a quoted text are each looked through once, however many places
+  // in them are tried, so the time grows with the length of the formula and not with its square.
+  let runEnd = 0, tail: string | undefined, quoteEnd = 0;
+  const sheetAt = (from: number): string | undefined => {
+    if (formula[from] === "'") {
+      if (from < quoteEnd) return undefined;
+      let end = from + 1;
+      while (end < formula.length && !(formula[end] === "'" && formula[end + 1] !== "'")) end += formula[end] === "'" ? 2 : 1;
+      quoteEnd = end;
+      return formula[end] === "'" && formula[end + 1] === '!' ? formula.slice(from, end + 2) : undefined;
+    }
+    if (from >= runEnd) {
+      runEnd = from + (match(NAME_RUN, from)?.length ?? 0);
+      tail = runEnd > from ? match(NAME_END, runEnd) : undefined;
+    }
+    return from < runEnd && tail !== undefined ? formula.slice(from, runEnd) + tail : undefined;
+  };
   scan: while (at < formula.length) {
     const ch = formula[at];
     if (ch !== '"' && ch !== '#') {
-      const sheet = match(SHEET, at);
+      const sheet = sheetAt(at);
       const body = match(BODY, at + (sheet?.length ?? 0));
       if (body) {
         const [x, y] = body.split(':');

@@ -174,7 +174,7 @@ function legacy(files: Entries, name: string, shifts: Shifts) {
     for (const s of shifts) if (s.axis === axis && i >= s.at) i = s.n > 0 ? i + s.n : Math.max(s.at, i + s.n);
     return i;
   };
-  const next = text.replace(/<v:shape[\s>][\s\S]*?<\/v:shape>/g, (shape) => {
+  const moveShape = (shape: string) => {
     let gone = false;
     let out = shape;
     for (const [tag, axis] of [['Row', 'r'], ['Column', 'c']] as const) {
@@ -191,7 +191,18 @@ function legacy(files: Entries, name: string, shifts: Shifts) {
       return `${a}${n.join(', ')}${z}`;
     });
     return gone ? '' : out;
-  });
+  };
+  // Each shape is found once; a start with no end stops the search.
+  const open = /<v:shape[\s>]/g;
+  let next = '', done = 0;
+  for (let m = open.exec(text); m; m = open.exec(text)) {
+    const end = text.indexOf('</v:shape>', open.lastIndex);
+    if (end < 0) break;
+    const stop = end + '</v:shape>'.length;
+    next += text.slice(done, m.index) + moveShape(text.slice(m.index, stop));
+    done = open.lastIndex = stop;
+  }
+  next += text.slice(done);
   if (next !== text) files[name] = utf8(next);
 }
 
@@ -210,6 +221,7 @@ export function moveReferences(files: Entries, wb: Workbook, meta: XlsxMeta) {
     return next;
   });
 
+  const moved = new Set<string>();
   for (const entry of was) {
     if (!entry.now || !entry.part) continue;
     const { name: here } = entry, { shifts } = entry.now;
@@ -218,7 +230,8 @@ export function moveReferences(files: Entries, wb: Workbook, meta: XlsxMeta) {
       if (shifts.length) anchors(edits, root, shifts);
     });
     for (const rel of relations(files, entry.part)) {
-      if (rel.external) continue;
+      if (rel.external || moved.has(rel.target)) continue;
+      moved.add(rel.target);
       if (rel.type === 'table') change(files, rel.target, (root, edits) => {
         for (const local of ['calculatedColumnFormula', 'totalsRowFormula']) for (const f of find(root, local)) words(edits, f, rewrite(textOf(f), here));
       });

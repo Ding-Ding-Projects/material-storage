@@ -1,5 +1,5 @@
 // Reading xlsx. Only what the editor works with is taken out; the package is kept beside it.
-import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Value, Workbook, keyOf, newSheet, parseRange, parseRef, styleIndex } from '../model';
+import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Value, Workbook, keyOf, newSheet, parseRange, parseRef } from '../model';
 import { XNode, attr, find, kid, kids, textOf } from '../xml';
 import { translate, tokenize } from '../formula/tokens';
 import { parseDate } from '../format';
@@ -17,6 +17,15 @@ export interface XlsxMeta {
   names: Workbook['names'];
   /** By sheet id: what was read, to tell what the person changed. */
   sheets: Map<number, { name: string; part?: string; frozen: Sheet['frozen']; filter: Sheet['filter'] }>;
+}
+
+/** What has been used up so far, over the whole file. */
+interface Spent { columns: number; shared: number; rows: number; merges: number; read: Set<string>; dated: Map<number, number> }
+
+/** Names that all point at one large part would have it read over and over. */
+function once(spent: Spent, name: string) {
+  if (spent.read.has(name)) throw new SheetError('This workbook uses one of its parts twice.', '呢本活頁簿有個部件用咗兩次。');
+  spent.read.add(name);
 }
 
 /** The most formula text that shared formulas may expand to. */
@@ -65,12 +74,15 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
   if (!listed.length) throw new SheetError('This workbook has no sheets.', '呢本活頁簿冇工作表。');
   if (listed.length > LIMITS.sheets) throw new SheetError('This workbook has too many sheets.', '呢本活頁簿嘅工作表太多喇。');
   let total = 0;
-  const spent = { columns: 0, shared: 0 };
+  const spent: Spent = { columns: 0, shared: 0, rows: 0, merges: 0, read: new Set(), dated: new Map() };
+  const byId = new Map<string, (typeof rels)[number]>();
+  for (const r of rels) if (!byId.has(r.id)) byId.set(r.id, r);
   for (const entry of listed) {
     const sheet = newSheet(wb, entry.attrs.name ?? `Sheet${wb.sheets.length + 1}`);
     sheet.dirty = false;
-    const rel = rels.find((r) => r.id === attr(entry, 'id'));
+    const rel = byId.get(attr(entry, 'id') ?? '');
     if (rel && !rel.external) sheet.part = rel.target;
+    if (sheet.part) once(spent, sheet.part);
     wb.sheets.push(sheet);
     // Chart sheets and macro sheets are listed but have no cells to read.
     if (rel?.type === 'worksheet' && sheet.part) total += readSheet(files, sheet, wb, meta.sst, total, spent);
@@ -86,7 +98,7 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
   return meta;
 }
 
-function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], before: number, spent: { columns: number; shared: number }): number {
+function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], before: number, spent: Spent): number {
   const doc = part(files, sheet.part!);
   if (!doc) return 0;
   const { text } = doc;
@@ -108,7 +120,6 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
   }
 
   const shared = new Map<string, { f: string; r: number; c: number }>();
-  const dateStyle = new Map<number, number>();
   let count = 0, r = -1;
   for (const row of kids(kid(root, 'sheetData'), 'row')) {
     r = row.attrs.r ? Number(row.attrs.r) - 1 : r + 1;
@@ -116,7 +127,9 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
     const { r: _r, spans: _s, ht, hidden, ...rest } = row.attrs;
     const tall = ht !== undefined && rest.customHeight !== undefined && rest.customHeight !== '0';
     const gone = hidden === '1' || hidden === 'true';
-    if (tall || gone || Object.keys(rest).some((k) => !k.includes(':'))) sheet.rows.set(r, { size: ht === undefined ? undefined : Math.round((Number(ht) * 96) / 72), hidden: gone, attrs: rest });
+    const own = tall || gone || Object.keys(rest).some((k) => !k.includes(':'));
+    if (own && ++spent.rows > LIMITS.lines) throw new SheetError('This workbook has more rows with their own settings than can be opened.', '呢本活頁簿有自己設定嘅行太多，開唔到。');
+    if (own) sheet.rows.set(r, { size: ht === undefined ? undefined : Math.round((Number(ht) * 96) / 72), hidden: gone, attrs: rest });
     let c = -1;
     for (const node of row.kids) {
       if (typeof node === 'string' || node.local !== 'c') continue;
@@ -142,8 +155,12 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
           const date = parseDate(vText, wb.date1904);
           v = date ? date.serial : vText;
           if (date && wb.styles[s].numFmt === 'General') {
-            let made = dateStyle.get(s);
-            if (made === undefined) dateStyle.set(s, (made = styleIndex(wb, { ...wb.styles[s], numFmt: 'yyyy-mm-dd' })));
+            let made = spent.dated.get(s);
+            // Added without looking for a like one: that search would be run once for every style.
+            if (made === undefined) {
+              if (wb.styles.length >= LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.', '呢本活頁簿嘅儲存格樣式太多喇。');
+              spent.dated.set(s, (made = wb.styles.push({ ...wb.styles[s], numFmt: 'yyyy-mm-dd' }) - 1));
+            }
             s = made;
           }
         } else if (vText !== '') v = Number.isFinite(Number(vText)) ? Number(vText) : vText;
@@ -181,7 +198,7 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
   }
 
   const merges = kids(kid(root, 'mergeCells'), 'mergeCell');
-  if (merges.length > LIMITS.merges) throw new SheetError('This workbook has too many merged cells.', '呢本活頁簿嘅合併儲存格太多喇。');
+  if ((spent.merges += merges.length) > LIMITS.merges) throw new SheetError('This workbook has too many merged cells.', '呢本活頁簿嘅合併儲存格太多喇。');
   for (const m of merges) { const g = parseRange(m.attrs.ref ?? ''); if (g) sheet.merges.push(g); }
 
   const filter = kid(root, 'autoFilter');
@@ -195,8 +212,10 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
     sheet.filter = { range, columns };
   }
 
-  for (const rel of relations(files, sheet.part!)) {
+  const linked = relations(files, sheet.part!);
+  for (const rel of linked) {
     if (rel.external || (rel.type !== 'table' && rel.type !== 'pivotTable')) continue;
+    once(spent, rel.target);
     const other = part(files, rel.target);
     if (!other) continue;
     const top = kids(other.root)[0];
@@ -207,8 +226,9 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
 
   // Comments and links are kept by position, so sorting may not move cells out from under them.
   const spots = kids(kid(root, 'hyperlinks'), 'hyperlink').map((n) => n.attrs.ref ?? '');
-  for (const rel of relations(files, sheet.part!)) {
+  for (const rel of linked) {
     if (rel.external || (rel.type !== 'comments' && rel.type !== 'threadedComment')) continue;
+    once(spent, rel.target);
     const top = kids(part(files, rel.target)?.root)[0];
     const list = top?.local === 'comments' ? kids(kid(top, 'commentList'), 'comment') : kids(top, 'threadedComment');
     for (const n of list) spots.push(n.attrs.ref ?? '');

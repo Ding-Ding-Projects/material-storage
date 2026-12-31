@@ -55,7 +55,7 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 type Piece = { lit: string } | { code: string };
 function sections(fmt: string): { pieces: Piece[]; color?: string }[] {
   const out: { pieces: Piece[]; color?: string }[] = [{ pieces: [] }];
-  const re = /"([^"]*)"?|\\(.)|_(.)|\*(.)|\[([^\]]*)\]|(;)|(General)|(AM\/PM|A\/P)|([yY]+|[mM]+|[dD]+|[hH]+|[sS]+)|(E[+-])|([0#?.,%@/])|([\s\S])/giy;
+  const re = /"([^"]*)"?|\\(.)|_(.)|\*(.)|\[([^\[\]]*)\]|(;)|(General)|(AM\/PM|A\/P)|([yY]+|[mM]+|[dD]+|[hH]+|[sS]+)|(E[+-])|([0#?.,%@/])|([\s\S])/giy;
   let m: RegExpExecArray | null;
   while ((m = re.exec(fmt))) {
     const now = out[out.length - 1];

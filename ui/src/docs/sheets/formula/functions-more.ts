@@ -100,7 +100,7 @@ define('DATE', 3, 3, (a, x) => {
 define('DATEVALUE', 1, 1, (a, x) => Math.floor(readNumber(str(a[0], x), x.date1904) ?? fail()));
 define('TIME', 3, 3, (a, x) => { const t = (int(a[0], x) * 3600 + int(a[1], x) * 60 + int(a[2], x)) / 86_400; return t < 0 ? fail('#NUM!') : t % 1; });
 define('TIMEVALUE', 1, 1, (a, x) => {
-  const m = /(\d{1,2}):(\d\d)(?::(\d\d))?\s*([AP]M)?\s*$/i.exec(str(a[0], x));
+  const m = /(\d{1,2}):(\d\d)(?::(\d\d))?\s*(?:([AP]M)\s*)?$/i.exec(str(a[0], x));
   if (!m) return fail();
   const h = m[4] ? (Number(m[1]) % 12) + (m[4].toUpperCase() === 'PM' ? 12 : 0) : Number(m[1]);
   return ((h * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0)) / 86_400) % 1;

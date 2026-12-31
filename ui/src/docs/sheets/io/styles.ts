@@ -55,22 +55,33 @@ function collections(root: XNode): Sheetful {
 export function readStyles(root: XNode | null, theme: string[]): Style[] {
   if (!root) return [{ numFmt: 'General' }];
   const c = collections(root);
+  // Very many cell formats may share one font, fill or border, so each of those is looked through once.
+  const children = new Map<XNode, Map<string, XNode>>();
+  const first = (n: XNode | undefined, local: string): XNode | undefined => {
+    if (!n) return undefined;
+    let found = children.get(n);
+    if (!found) {
+      children.set(n, (found = new Map()));
+      for (const k of kids(n)) if (!found.has(k.local)) found.set(k.local, k);
+    }
+    return found.get(local);
+  };
   const out = c.xfs.map((xf, i): Style => {
     const style: Style = { numFmt: 'General', base: i };
     const fmt = Number(xf.attrs.numFmtId ?? 0);
     style.numFmt = c.numFmts.get(fmt) ?? BUILTIN[fmt] ?? 'General';
     const font = c.fonts[Number(xf.attrs.fontId ?? 0)];
-    if (on(kid(font, 'b'))) style.bold = true;
-    if (on(kid(font, 'i'))) style.italic = true;
-    if (kid(font, 'u') && attr(kid(font, 'u'), 'val') !== 'none') style.underline = true;
-    const ink = colourOf(kid(font, 'color'), theme);
+    if (on(first(font, 'b'))) style.bold = true;
+    if (on(first(font, 'i'))) style.italic = true;
+    if (first(font, 'u') && attr(first(font, 'u'), 'val') !== 'none') style.underline = true;
+    const ink = colourOf(first(font, 'color'), theme);
     // The theme's plain text colour is no colour of its own.
     if (ink && ink !== '#000000') style.color = ink;
-    const pattern = kid(c.fills[Number(xf.attrs.fillId ?? 0)], 'patternFill');
+    const pattern = first(c.fills[Number(xf.attrs.fillId ?? 0)], 'patternFill');
     if (pattern && pattern.attrs.patternType === 'solid') style.fill = colourOf(kid(pattern, 'fgColor'), theme);
     const border = c.borders[Number(xf.attrs.borderId ?? 0)];
     for (const side of SIDES) {
-      const e = kid(border, side);
+      const e = first(border, side);
       if (e?.attrs.style && e.attrs.style !== 'none') (style.border ??= {})[side] = { style: e.attrs.style, color: colourOf(kid(e, 'color'), theme) };
     }
     const align = kid(xf, 'alignment');

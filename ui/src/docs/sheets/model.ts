@@ -16,6 +16,8 @@ export const LIMITS = {
   formula: 8_192,
   styles: 65_000,
   merges: 100_000,
+  /** Rows and columns with their own size or visibility, over all sheets. */
+  lines: 1_000_000,
 };
 
 /** A refusal a person reads, so it is always given in both languages. */

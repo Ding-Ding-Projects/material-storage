@@ -4,7 +4,7 @@ import { Cell, CellError, Sheet, Workbook, colOf, extent, rangeName, refName, ro
 import { XNode, Splice, append, attrs, escapeXml, kid, kids, parseXml, retag, setChild, splice } from '../xml';
 import { tokenize } from '../formula/tokens';
 import { moveReferences } from './xlsx-refs';
-import { Entries, part, relations, relsOf, utf8, writePackage } from './package';
+import { Entries, folderOf, part, relations, relsOf, utf8, writePackage } from './package';
 import { SKELETON_STYLES, extendStyles } from './styles';
 import { XlsxMeta, px } from './xlsx-read';
 import { NEWER } from './common';
@@ -190,7 +190,7 @@ function cellXml(p: string, cell: Cell, ref: string, shared: (cell: Cell) => num
 
 function writeStrings(files: Entries, meta: XlsxMeta, fresh: string[]) {
   if (!fresh.length) return;
-  const name = meta.strings ?? meta.main.replace(/[^/]*$/, 'sharedStrings.xml');
+  const name = meta.strings ?? `${folderOf(meta.main)}sharedStrings.xml`;
   const doc = part(files, name);
   const items = (p: string) => fresh.map((s) => `<${p}si>${tText(p, s)}</${p}si>`).join('');
   if (doc) {
@@ -222,8 +222,9 @@ function addPart(files: Entries, main: string, name: string, type: string, conte
 
 function dropParts(files: Entries, main: string, names: Set<string>) {
   if (!names.size) return;
+  const ids = new Set(relations(files, main).filter((r) => names.has(r.target)).map((r) => r.id));
   for (const [path, match] of [
-    [relsOf(main), (n: XNode) => relations(files, main).some((r) => r.id === n.attrs.Id && names.has(r.target))],
+    [relsOf(main), (n: XNode) => ids.has(n.attrs.Id)],
     ['[Content_Types].xml', (n: XNode) => names.has((n.attrs.PartName ?? '').replace(/^\//, ''))],
   ] as const) {
     const doc = part(files, path);
@@ -257,11 +258,13 @@ function writeBook(files: Entries, wb: Workbook, meta: XlsxMeta, parts: Map<numb
   if (restructured) {
     const rels = relations(files, meta.main);
     const old = kids(kid(root, 'sheets'), 'sheet');
+    const idOf = new Map(rels.map((r) => [r.target, r.id]));
+    const byRid = new Map(old.map((n) => [n.attrs['r:id'] ?? Object.entries(n.attrs).find(([k]) => k.endsWith(':id'))?.[1], n]));
     let next = Math.max(0, ...old.map((n) => Number(n.attrs.sheetId) || 0));
     const list = wb.sheets.map((sheet) => {
-      const rid = newIds.get(sheet.id) ?? rels.find((r) => r.target === parts.get(sheet.id))!.id;
+      const rid = newIds.get(sheet.id) ?? idOf.get(parts.get(sheet.id)!)!;
       // A new sheet may be given the id of a deleted one; it takes nothing else from it.
-      const was = newIds.has(sheet.id) ? undefined : old.find((n) => n.attrs['r:id'] === rid || Object.entries(n.attrs).some(([k, v]) => k.endsWith(':id') && v === rid));
+      const was = newIds.has(sheet.id) ? undefined : byRid.get(rid);
       return was ? `<${p}sheet${attrs({ ...was.attrs, name: sheet.name })}/>` : `<${p}sheet${attrs({ name: sheet.name, sheetId: ++next, 'xmlns:r': R, 'r:id': rid })}/>`;
     });
     put('sheets', `<${p}sheets>${list.join('')}</${p}sheets>`);

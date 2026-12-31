@@ -3,7 +3,8 @@
 import { Format, SheetError, Workbook, createWorkbook, LIMITS } from './model';
 import { readPackage } from './io/package';
 import { readDelimited, writeDelimited } from './io/csv';
-import { readOds, writeOds } from './io/ods';
+import { readOds } from './io/ods';
+import { writeOds } from './io/ods-write';
 import { XlsxMeta, readXlsxPackage } from './io/xlsx-read';
 import { writeXlsxPackage } from './io/xlsx-write';
 

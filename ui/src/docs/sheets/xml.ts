@@ -155,7 +155,7 @@ export function setChild(text: string, parent: XNode, local: string, xml: string
 /** Adds text at the end of an element, opening it up first if it was written as empty. */
 export function append(text: string, node: XNode, xml: string): Splice {
   if (node.close !== node.end) return [node.close, node.close, xml];
-  return [node.start, node.end, `${text.slice(node.start, node.end).replace(/\s*\/>$/, '>')}${xml}</${node.name}>`];
+  return [node.start, node.end, `${text.slice(node.start, node.end - 2).trimEnd()}>${xml}</${node.name}>`];
 }
 /** The opening tag with some attributes set or (undefined) removed. */
 export function retag(node: XNode, change: Record<string, string | undefined>, empty = false): string {

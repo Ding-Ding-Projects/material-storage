@@ -42,7 +42,9 @@ export function part(files: Entries, name: string): { text: string; root: XNode 
 
 export interface Rel { id: string; type: string; target: string; external: boolean }
 
-export const relsOf = (name: string) => name.replace(/([^/]*)$/, '_rels/$1.rels');
+/** The folder of a part, with its slash. */
+export const folderOf = (name: string) => name.slice(0, name.lastIndexOf('/') + 1);
+export const relsOf = (name: string) => `${folderOf(name)}_rels/${name.slice(folderOf(name).length)}.rels`;
 
 export function relations(files: Entries, name: string): Rel[] {
   const doc = part(files, relsOf(name));

@@ -4,27 +4,48 @@ import { tokenize, Ref, refText, quoteSheet } from '../formula/tokens';
 import { colName } from '../model';
 import { NEWER } from './common';
 
+/** The quote that ends what `from` opens, with a doubled quote standing for one; -1 if none. */
+function closing(text: string, from: number, quote: string): number {
+  for (let i = from + 1; ; i += 2) {
+    i = text.indexOf(quote, i);
+    if (i < 0 || text[i + 1] !== quote) return i;
+  }
+}
+
 /** Null when the formula points into another file; it is then kept exactly as written. */
 export function fromOdf(text: string): string | null {
   const body = text.replace(/^(of:|oooc:|msoxl:)?=/, '');
   let out = '', braces = 0;
-  const re = /"(?:[^"]|"")*"|\[((?:'(?:[^']|'')*'|[^\]'])*)\]|([\s\S])/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(body))) {
-    if (m[1] !== undefined) {
-      if (m[1].includes('#') && m[1].includes("'file")) return null;
-      const ends = /^(\$?(?:'(?:[^']|'')*'|[^.:']*))\.([^:]*)(?::(\$?(?:'(?:[^']|'')*'|[^.:']*))\.(.*))?$/.exec(m[1]);
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === '"') {
+      const end = closing(body, i, '"');
+      // A string or a reference that never ends: the formula is kept as written.
+      if (end < 0) return null;
+      out += body.slice(i, end + 1);
+      i = end;
+    } else if (c === '[') {
+      let end = i + 1;
+      while (end < body.length && body[end] !== ']' && body[end] !== '[') {
+        if (body[end] === "'") end = closing(body, end, "'");
+        if (end < 0) return null;
+        end++;
+      }
+      if (body[end] !== ']') return null;
+      const ref = body.slice(i + 1, end);
+      i = end;
+      if (ref.includes('#') && ref.includes("'file")) return null;
+      const ends = /^(\$?(?:'(?:[^']|'')*'|[^.:']*))\.([^:]*)(?::(\$?(?:'(?:[^']|'')*'|[^.:']*))\.(.*))?$/.exec(ref);
       if (!ends) return null;
       const sheet = ends[1].replace(/^\$/, '').replace(/^'|'$/g, '').replace(/''/g, "'");
       const other = ends[3]?.replace(/^\$/, '').replace(/^'|'$/g, '').replace(/''/g, "'");
       if (other && other !== sheet) return null;
       out += (sheet ? `${quoteSheet(sheet)}!` : '') + ends[2] + (ends[4] !== undefined ? `:${ends[4]}` : '');
-    } else if (m[2] !== undefined) {
-      const c = m[2];
+    } else {
       if (c === '{') braces++;
       if (c === '}') braces--;
       out += c === ';' ? ',' : c === '|' && braces > 0 ? ';' : c;
-    } else out += m[0];
+    }
   }
   return out.replace(/\b(?:COM\.MICROSOFT\.|ORG\.OPENOFFICE\.)/g, '');
 }
