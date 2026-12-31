@@ -37,11 +37,11 @@ function whole(lang, th, phone) {
 }
 const panel = (title, inner, w = '') => `<section style="min-width:0;${w}"><h2 class="h-h3" style="margin:0 0 20px;font-size:24px">${esc(title)}</h2>${inner}</section>`;
 const boards = [
-  { id: 'Page', w: 1440, h: 11920, name: { en: 'The page, light', yue: '成版，淺色' }, draw: () => whole('en', 'light') },
-  { id: 'PageDark', w: 1440, h: 11920, name: { en: 'The page, dark', yue: '成版，深色' }, draw: () => whole('en', 'dark') },
-  { id: 'Phone', w: 390, h: 19590, name: { en: 'The page on a phone', yue: '手機版' }, draw: () => whole('en', 'light', true) },
-  { id: 'Cantonese', w: 1440, h: 11510, name: { en: 'The page in Cantonese', yue: '廣東話版' }, draw: () => whole('yue', 'light') },
-  { id: 'Released', w: 1440, h: 1910, name: { en: 'Downloads', yue: '下載' }, draw: () => { const [t, o] = base('en', { releases: SOON }); return { css, html: wrap('light', `<div style="padding:32px 0">${P.get(t, o)}</div>`) }; } },
+  { id: 'Page', w: 1440, h: 12080, name: { en: 'The page, light', yue: '成版，淺色' }, draw: () => whole('en', 'light') },
+  { id: 'PageDark', w: 1440, h: 12080, name: { en: 'The page, dark', yue: '成版，深色' }, draw: () => whole('en', 'dark') },
+  { id: 'Phone', w: 390, h: 19800, name: { en: 'The page on a phone', yue: '手機版' }, draw: () => whole('en', 'light', true) },
+  { id: 'Cantonese', w: 1440, h: 11680, name: { en: 'The page in Cantonese', yue: '廣東話版' }, draw: () => whole('yue', 'light') },
+  { id: 'Released', w: 1440, h: 2110, name: { en: 'Downloads', yue: '下載' }, draw: () => { const [t, o] = base('en', { releases: SOON }); return { css, html: wrap('light', `<div style="padding:32px 0">${P.get(t, o)}</div>`) }; } },
   { id: 'Seam', w: 1440, h: 750, name: { en: 'The line, almost all the way', yue: '條線差唔多拉到盡' }, draw: () => ({ css, html: wrap('light', `<div class="h-wrap" style="padding-top:20px">${seam(T.en, 16)}</div>`) }) },
   { id: 'Lists', w: 1440, h: 1210, name: { en: 'Lists with search', yue: '有搜尋嘅清單' }, draw: lists },
   { id: 'Menus', w: 1440, h: 1380, name: { en: 'Page options and the right-click menu', yue: '版面選項同右鍵選單' }, draw: menus },
@@ -49,13 +49,13 @@ const boards = [
   { id: 'Duck', w: 1440, h: 950, name: { en: '🐤', yue: '🐤' }, draw: duck },
   { id: 'Meter', w: 1440, h: 1240, name: { en: 'Codex reset meter', yue: 'Codex 重置計' }, draw: () => ({ css, html: wrap('light', `<div class="h-wrap" style="padding-top:40px;padding-bottom:40px">${meter('en')}</div>`) }) },
   { id: 'Moments', w: 1440, h: 950, name: { en: 'Moments', yue: '動起上嚟嘅一刻' }, draw: moments },
-  { id: 'Both', w: 1440, h: 13910, name: { en: 'Both languages at once', yue: '兩種語言一齊睇' }, draw: () => whole('both', 'light') },
+  { id: 'Both', w: 1440, h: 14080, name: { en: 'Both languages at once', yue: '兩種語言一齊睇' }, draw: () => whole('both', 'light') },
   { id: 'Tabs', w: 1440, h: 1310, name: { en: 'The page as tabs', yue: '變做分頁' }, draw: tabbed },
   { id: 'Voice', w: 1440, h: 940, name: { en: 'Read aloud, and the lock for fun', yue: '讀出嚟，同玩嘅鎖' }, draw: spoken },
   { id: 'Guide', w: 1440, h: 1410, name: { en: 'A guide', yue: '一篇教學' }, draw: () => ({ css, html: wrap('light', P.bar(T.en, {}) + guide(LIST.find((g) => g.id === 'places'), T.en)) }) },
   { id: 'Viewer', w: 1440, h: 900, name: { en: 'A design, opened', yue: '打開咗嘅設計圖' }, draw: () => ({ html: `<div class="h light" style="position:relative;height:900px"><div class="h-body" style="height:100%"><div class="h-view on" style="position:absolute">${viewer(T.en, { t: 'My files', g: 'The app', w: 'wide', inside: live('Main', 1408) })}</div></div></div>`, css: css + appCss }) },
   { id: 'Parts', w: 1440, h: 1160, name: { en: 'Colours, type and shapes', yue: '顏色、字體同形狀' }, draw: kit },
-  { id: 'Plain', w: 1440, h: 9190, name: { en: 'The plain look', yue: '樸素外觀' }, draw: () => { const [t, o] = base('en', { show: 200, noMore: true }); return { html: wrap('light plain', P.body(t, o)), css: plain }; } },
+  { id: 'Plain', w: 1440, h: 9300, name: { en: 'The plain look', yue: '樸素外觀' }, draw: () => { const [t, o] = base('en', { show: 200, noMore: true }); return { html: wrap('light plain', P.body(t, o)), css: plain }; } },
 ];
 function lists() {
   const [t, o] = base('en', { releases: SOON }), V = P.versions(t, o), G = P.groups(t, o), X = formats(t), of = (all, q, rx) => { const m = match(q, rx); return { all, q, rx, bad: m.bad, options: all.filter((x) => m.ok(x.t) || m.ok(x.t + ' ' + x.s)) }; };
