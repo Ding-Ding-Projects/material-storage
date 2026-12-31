@@ -12,6 +12,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [ ] Firebase, for real
 - [x] Recovery key, at both kinds of host
+- [ ] Recovery key, from a storage place when the account host is gone: every place keeps the copy for it, but nothing in the app reads that copy yet
 - [x] Adding a phone by a code for its camera, at a host of your own
 
 ## Storage places
