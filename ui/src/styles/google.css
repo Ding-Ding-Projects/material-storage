@@ -1,0 +1,88 @@
+/* The default look: Google's own Material 3, with a little glass. It comes after glass.css and holds only while
+   the window wears it (data-style="google"). Colours are roles from roles.ts, depth is tone before shadow,
+   corners come from Google's scale (4, 8, 12, 16, 20, 28, full), and movement is the person's own choice.
+   Glass is only on what floats over the page for a while, one layer at a time. test/look.test.ts keeps it so. */
+:root[data-style="google"] {
+  --sheen: linear-gradient(transparent, transparent); --rimsh: 0 0 0 0 transparent; --blur: none; --hi: var(--pc); --onhi: var(--onpc);
+  --r-xs: 8px; --r-s: 12px; --r-m: 16px; --r-l: 20px; --r-xl: 28px; --gap: 16px; --mr-select-radius: 12px; --float: var(--pop); --float-blur: blur(20px) saturate(1.4); --sel-blur: var(--float-blur);
+  --md-filled-tonal-button-container-color: var(--sc); --md-outlined-text-field-container-shape: 12px; --md-filter-chip-container-shape: 8px; --md-filter-chip-container-height: 32px; --md-dialog-container-shape: 28px;
+  --md-filled-button-label-text-weight: 500; --md-filled-tonal-button-label-text-weight: 500; --md-text-button-label-text-weight: 500; --md-outlined-button-label-text-weight: 500;
+}
+:root[data-glass="solid"] { --float-blur: none; }
+
+/* Type: Google Sans Flex at its normal width, on Google's scale */
+:root[data-style="google"] :is(h1, h1.md-typescale-headline-large, .h-hero h1, .page-header h1) { font-size: clamp(1.75rem, 1.4rem + 1.2cqi, 2.25rem); font-weight: 480; font-variation-settings: 'wdth' 100, 'ROND' 60; letter-spacing: 0; line-height: 1.22; }
+:root[data-style="google"] :is(h2, .card h2, .brand strong, .h-numbers strong, .c-av b, .h-big, .lost h1, .onboarding h1) { font-variation-settings: 'wdth' 100, 'ROND' 60; letter-spacing: 0; }
+:root[data-style="google"] :is(h2, .card h2) { font-size: 1.25rem; font-weight: 500; line-height: 1.4; } :root[data-style="google"] h3 { font-weight: 550; } :root[data-style="google"] :is(.h-big, .h-numbers strong) { font-weight: 480; }
+:root[data-style="google"] :is(.material-symbols-rounded, md-icon) { font-variation-settings: 'FILL' var(--fill, 0), 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+
+/* The frame: page is surface, navigation is a container beside it */
+:root[data-style="google"] .sky { display: none; }
+:root[data-style="google"] .title-bar { height: 64px; } :root[data-style="google"] .brand strong { font-weight: 500; font-size: 1.15rem; }
+:root[data-style="google"] .palette-btn, :root[data-style="google"] .palette-btn:hover { height: 48px; border-radius: 24px; max-width: 640px; background: var(--o3); box-shadow: none; } :root[data-style="google"] .palette-btn:hover { background: var(--s4); } :root[data-style="google"] .palette-btn kbd { background: transparent; }
+:root[data-style="google"] :is(.bell, .access-btn, .window-controls button):hover { border-radius: 22px; }
+:root[data-style="google"] .rail:not(.bottom-bar) { width: 88px; margin: 0; padding: 8px 0 12px; border-radius: 0 28px 28px 0; background: var(--o2); box-shadow: none; } :root[data-style="google"] .rail::before { content: none !important; }
+:root[data-style="google"] .rail :is(a, .more-btn) { font-weight: 500; width: 80px; } :root[data-style="google"] .rail :is(a, .more-btn) md-icon { width: 56px; height: 32px; line-height: 32px; border-radius: 16px; } :root[data-style="google"] .rail :is(a, .more-btn):hover md-icon { border-radius: 16px; }
+:root[data-style="google"] .rail a.active { font-weight: 600; } :root[data-style="google"] .rail :is(a, .more-btn).active md-icon { width: 56px; background: var(--sc); color: var(--onsc); }
+:root[data-style="google"] .fab { width: 56px; height: 56px; border-radius: 16px; background: var(--pc); color: var(--onpc); box-shadow: none; } :root[data-style="google"] .fab:hover { border-radius: 20px; transform: none; box-shadow: var(--sh); } :root[data-style="google"] .fab md-icon { font-size: 24px; width: 24px; height: 24px; }
+:root[data-style="google"] .bottom-bar.rail { background: var(--o2); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+:root[data-style="google"] .dock-host .dv-active-tab { background: var(--sc) !important; color: var(--onsc); box-shadow: none; } :root[data-style="google"] .dv-active-tab .mr-tab > md-icon { color: inherit; } :root[data-style="google"] .dock-host .dv-tab:hover { border-radius: 19px; } :root[data-style="google"] .mr-tab { font-weight: 500; }
+:root[data-style="google"] :is(.mr-dock .dv-resize-container, .mr-dock .dv-floating-groupview) { border-radius: 28px; background: var(--o1); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-style="google"] .dock-page > div:not(.c-page) { padding: 20px clamp(16px, 2.6vw, 32px) 40px; gap: 24px; }
+
+/* Cards and lists: solid, one tone above what they lie on, no line and no shadow */
+:root[data-style="google"] :is(.card, .t-panel, .settings-panel, .filters, .project-status, .h-data, .error-panel, .settings-nav, .wb-left, .wb-right, .wb-stage) { border-radius: 20px; background: var(--s1); box-shadow: none; } :root[data-style="google"] :is(.card, .t-panel, .settings-panel)::before { content: none; }
+:root[data-style="google"] .card { padding: 20px 24px 24px; } :root[data-style="google"] .card:is(.h-list, .c-lib) { padding: 12px; }
+:root[data-style="google"] :is(.card, .t-panel, .settings-panel, .sheet) :is(.card, .t-panel) { border-radius: 16px; background: var(--s2); }
+:root[data-style="google"] :is(.card.h-warm, .card.h-cost, .h-warm.card) { background: var(--pc); color: var(--onpc); --on: var(--onpc); --on2: var(--onpc); --p: var(--page-p); --onp: var(--page-onp); --s2: color-mix(in srgb, var(--onpc) 8%, transparent); --s3: color-mix(in srgb, var(--onpc) 12%, transparent); --s4: color-mix(in srgb, var(--onpc) 20%, transparent); --ln: color-mix(in srgb, var(--onpc) 20%, transparent); --md-sys-color-primary: var(--onpc); --md-text-button-label-text-color: var(--onpc); --md-icon-button-icon-color: var(--onpc); --md-icon-button-hover-icon-color: var(--onpc); --md-filled-tonal-button-container-color: var(--page-p); --md-filled-tonal-button-label-text-color: var(--page-onp); --md-filled-tonal-button-icon-color: var(--page-onp); --md-filled-tonal-button-hover-label-text-color: var(--page-onp); --md-filled-tonal-button-pressed-label-text-color: var(--page-onp); --md-filled-tonal-button-focus-label-text-color: var(--page-onp); }
+:root[data-style="google"] .h-warm { --md-filled-button-disabled-container-color: var(--onpc); --md-filled-button-disabled-label-text-color: var(--onpc); --md-filled-button-disabled-icon-color: var(--onpc); --md-filled-tonal-button-disabled-container-color: var(--onpc); --md-filled-tonal-button-disabled-label-text-color: var(--onpc); --md-filled-tonal-button-disabled-icon-color: var(--onpc); }
+:root[data-style="google"] .h-warm mr-select { --sel-ink: var(--onpc); --sel-bg: transparent; --sel-ln: var(--onpc); } :root[data-style="google"] .h-warm .h-bar { background: color-mix(in srgb, var(--onpc) 20%, transparent); }
+:root[data-style="google"] .card.h-danger { background: var(--ec); color: var(--onec); --on: var(--onec); --on2: var(--onec); } :root[data-style="google"] .card.h-live { background: var(--sc); }
+:root[data-style="google"] :is(li:not(li *) > .h-repo, ul.h-repos:not(.card *) .h-repo, .notices > .notice:not(.card *), .t-note.plain, .h-kinds button:not(.card *, .on), .c-ideas button) { background: var(--s1); box-shadow: none; } :root[data-style="google"] .notices > .notice.unread:not(.card *) { background: var(--sc); }
+:root[data-style="google"] :is(.h-rows > li, .h-repo, .card .h-repo, .c-lib li, .h-list li > a, .h-picks button, .h-pick button, .setting-item, .t-list > li, .activity li, .notice) { border-radius: 4px; }
+:root[data-style="google"] :is(:is(.h-rows, .c-lib ul, .h-list ul) > li:first-child, :is(.h-list, .h-repos) li:first-child > :is(a, .h-repo), .h-picks > li:first-child > button, .settings-panel > header + .setting-item, .t-list > li:first-child, .activity li:first-child, .notices > li:first-child) { border-top-left-radius: 16px; border-top-right-radius: 16px; }
+:root[data-style="google"] :is(:is(.h-rows, .c-lib ul, .h-list ul) > li:last-child, :is(.h-list, .h-repos) li:last-child > :is(a, .h-repo), .h-picks > li:last-child > button, .setting-item:last-child, .t-list > li:last-child, .activity li:last-child, .notices > li:last-child) { border-bottom-left-radius: 16px; border-bottom-right-radius: 16px; }
+:root[data-style="google"] :is(.h-list li > a.on, .h-list .on > a, .c-lib li.on, .h-picks button.on, .h-pick button.on) { border-radius: 16px; }
+:root[data-style="google"] .h-map > * { border-radius: 16px; background-image: none; } :root[data-style="google"] .h-big-card { border-radius: 28px; background: var(--k1); box-shadow: none; } :root[data-style="google"] .h-car .h-big-card:is(:hover, :focus-within) { border-radius: 28px; } :root[data-style="google"] .h-big-card strong { font-variation-settings: 'wdth' 100, 'ROND' 60; font-weight: 550; } :root[data-style="google"] .h-big-card::before { background: currentColor; opacity: .06; } :root[data-style="google"] .h-big-card :is(.label-chip, md-icon-button) { background: color-mix(in srgb, currentColor 10%, transparent); }
+:root[data-style="google"] header.h-repo, :root[data-style="google"] header.h-repo:hover { border-radius: 28px; background: var(--o2); box-shadow: none; } :root[data-style="google"] header.h-repo h1 { font-size: clamp(1.6rem, 1.2rem + 1.6cqi, 2.25rem); }
+:root[data-style="google"] .h-card > :is(a, button), :root[data-style="google"] .h-card > :is(a, button):hover { border-radius: 20px; background: var(--s1); box-shadow: none; transform: none; } :root[data-style="google"] .h-card > :is(a, button):hover { background: var(--s2); } :root[data-style="google"] .card .h-card > :is(a, button) { background: var(--s2); } :root[data-style="google"] .h-card.on > button { background: var(--sc); } :root[data-style="google"] .h-data:hover { border-radius: 20px; background: var(--s1); }
+:root[data-style="google"] :is(.h-spc > a, .h-spc > a:hover) { border-radius: 20px; background: linear-gradient(135deg, var(--from), var(--to)); box-shadow: none; }
+
+/* Buttons and choices */
+:root[data-style="google"] :is(md-filled-button, md-filled-tonal-button, md-outlined-button, md-text-button):active { transform: none; }
+:root[data-style="google"] :is(md-outlined-button:not(.card *, .t-panel *, .sheet *, .settings-panel *), md-text-button:is(.page-header *)) { background: none; box-shadow: none; --md-outlined-button-outline-width: 1px; }
+:root[data-style="google"] .shine::after { box-shadow: inset 0 1px 0 rgb(255 255 255 / .3); }
+:root[data-style="google"] :is(.h-pill:not(.on), .h-near a:not(.on), .state-link:not(.active), .h-tabs :is(a, button):not(.on, .active, [aria-selected="true"], [aria-current="page"]), .c-seg button:not(.on), .h-search, .seg button:not([aria-pressed="true"])):not(.card *, .t-panel *, .settings-panel *, .sheet *, .c-page *, .palette *) { background: var(--o3); box-shadow: none; }
+:root[data-style="google"] :is(.h-pill, .pill, .state-link, .id-chip, .h-near a) { font-weight: 500; } :root[data-style="google"] :is(.h-tabs :is(a, button), .c-seg button, .seg button) { font-weight: 500; border-radius: 8px; } :root[data-style="google"] :is(.h-tabs, .c-seg, .seg) > :is(a, button):first-child { border-radius: 20px 8px 8px 20px; } :root[data-style="google"] :is(.h-tabs, .c-seg, .seg) > :is(a, button):last-child { border-radius: 8px 20px 20px 8px; }
+:root[data-style="google"] :is(.h-tabs, .c-seg, .seg) > :is(a, button):is(.on, .active, [aria-selected="true"], [aria-pressed="true"], [aria-current="page"]) { background: var(--sc); color: var(--onsc); font-weight: 550; border-radius: 20px; } :root[data-style="google"] .h-near a.on, :root[data-style="google"] .sub-tabs a.active { background: var(--sc); color: var(--onsc); }
+:root[data-style="google"] :is(.h-kinds, .h-choice, .h-shapes) button.on, :root[data-style="google"] .t-choices button[aria-checked="true"] { background: var(--sc); color: var(--onsc); --on2: var(--onsc); border-radius: 20px; }
+:root[data-style="google"] :is(md-outlined-text-field, mr-select, md-filter-chip):not(.card *, .t-panel *, .settings-panel *, .sheet *, .c-list *, .c-side *, .wb-left *, .wb-right *) { background: none; box-shadow: none; --sel-bg: transparent; --sel-ln: var(--ln2); border-radius: 12px; --md-outlined-text-field-outline-color: var(--ln2); --md-filter-chip-outline-color: var(--ln2); }
+:root[data-style="google"] .label-chip:not(.card *, .t-panel *, .settings-panel *, .sheet *) { box-shadow: none; } :root[data-style="google"] :is(.badge, .label-chip, .t-badge) { border-radius: 8px; font-weight: 550; }
+
+/* The chat: solid bubbles and a solid box to write in */
+:root[data-style="google"] .c-box { border-radius: 28px; background: var(--o3); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+
+/* The only glass: menus, tooltips, dialogs, the bar and the sheet of running work, and a short announcement */
+:root[data-style="google"] :is(.context-menu, .sheet, .palette, .super-confirm, .onboarding, .dim-sum, .work-row, .work-panel, .guide-card, .panel-float, .mr-moment > div, .mr-moment.is-failed > div) { background: var(--float); -webkit-backdrop-filter: var(--float-blur); backdrop-filter: var(--float-blur); box-shadow: var(--sh); }
+:root[data-style="google"] :is(.sheet, .palette, .super-confirm, .onboarding) { border-radius: 28px; } :root[data-style="google"] :is(.work-row, .work-panel) { border-radius: 28px; } :root[data-style="google"] .context-menu { border-radius: 16px; padding: 8px 0; } :root[data-style="google"] .context-menu button { border-radius: 0; background: none; font-weight: 450; } :root[data-style="google"] .context-menu button:is(:hover, :focus-visible):not(:disabled) { background: var(--s3); color: var(--on); border-radius: 0; }
+:root[data-style="google"] .scrim { background: color-mix(in srgb, #000 32%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; } :root[data-style="google"] .scrim :is(.sheet, .palette, .super-confirm, .onboarding) { background: var(--float); -webkit-backdrop-filter: var(--float-blur); backdrop-filter: var(--float-blur); }
+/* One layer at a time: while a dialog is open, everything else that floats is solid. */
+:root[data-style="google"]:has(.scrim) :is(.context-menu, .work-row, .work-panel, .guide-card, .panel-float, .dim-sum, .mr-moment > div) { background: var(--o2); -webkit-backdrop-filter: none; backdrop-filter: none; } :root[data-style="google"]:has(.scrim) { --sel-pop: var(--o2); --sel-blur: none; }
+:root[data-style="google"]:has(.context-menu, .work-panel) .work-row { background: var(--o2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-style="google"] .mr-travel { background: var(--o2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-style="google"] .toast { border-radius: 8px; background: var(--on); }
+:root[data-style="google"] .ob-art { background: var(--pc); }
+
+/* The search of a menu: the same bar as in every dropdown, always in view. */
+.context-menu[popover] { margin: 0; inset: auto; }
+.context-menu .search-box.small { position: sticky; top: -8px; z-index: 1; margin: -8px 0 4px; padding: 10px 10px 6px; background: inherit; border-radius: inherit; }
+.search-box.small .search-row { display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; position: relative; }
+.search-box.small .search-row > md-icon { position: absolute; inset-inline-start: 12px; font-size: 19px; width: 19px; height: 19px; pointer-events: none; color: var(--md-sys-color-on-surface-variant); }
+.search-box.small input[type="search"] { flex: 1; min-width: 0; height: 42px; box-sizing: border-box; margin: 0; padding: 0 14px 0 38px; border: 0; border-radius: 21px; background: var(--s2, var(--md-sys-color-surface-container-lowest)); box-shadow: inset 0 0 0 1px var(--ln2, var(--md-sys-color-outline-variant)); color: inherit; font: inherit; font-size: 14px; }
+.search-box.small input[type="search"]:focus { outline: 0; box-shadow: inset 0 0 0 2px var(--md-sys-color-primary); }
+.context-menu .search-box.small button.rx { flex: none; display: grid; place-items: center; place-content: center; gap: 0; width: 46px; min-width: 46px; height: 42px; min-height: 42px; margin: 0; padding: 0; border: 0; border-radius: 21px; background: var(--s3, transparent); color: inherit; font: 700 13px var(--mono); }
+.context-menu .search-box.small button.rx[aria-pressed="true"] { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); border-radius: 13px; }
+.context-menu .search-box.small button.rx:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 1px; }
+.context-menu .search-box.small .regex-error { padding: 6px 12px 0; } .context-menu .search-box.small .regex-builder { margin-top: 8px; }
+.context-menu > .help { margin: 4px 16px 10px; }
+.context-menu [role="menuitem"]:disabled { opacity: .5; cursor: default; }

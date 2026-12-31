@@ -86,11 +86,11 @@ The plain bytes are:
 
     length of content, 8 bytes || content || zeros
 
-The zeros fill the plain bytes up to the next of these sizes: 64 KiB, 256 KiB, 1, 4, 16 or 64 MiB.
+The zeros fill the plain bytes up to the next power of two, from 64 KiB to 64 MiB.
 
 ## 4. Files
 
-A file is cut into chunks of 1 MiB, or 4 MiB when it is larger than 256 MiB. The last one is shorter.
+A file is cut into chunks of 1,044,480 bytes, or 4,177,920 bytes when it is larger than 256 MiB, so that a whole number of them fills an object. The last one is shorter.
 
 - **Name of a chunk:** `b64(hash(16, K_id, chunk))`. Equal chunks are kept once in a vault. Nobody
   without the key can test whether a vault holds a known file.

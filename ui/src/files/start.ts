@@ -1,0 +1,32 @@
+// Joins the files to the rest of the window: the work bar, the tabs, a first visit, and coming back.
+import { provide } from '../workbar';
+import { tp } from '../i18n';
+import { settings } from '../settings';
+import { refresh } from '../load';
+import { startOnboarding } from '../onboarding';
+import { nameFolders } from '../tabs';
+import { bytes } from '../kit/format';
+import { cover } from './auth';
+import { call } from './client';
+import { askLink } from './link';
+import { everything, jobsNow, me, open, start as startState } from './state';
+
+const ICON: Record<string, string> = { in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin' };
+const WAY: Record<string, [string, string]> = { in: ['Locking', '上緊鎖'], out: ['Taking out', '攞緊出嚟'], check: ['Checking', '檢查緊'], keep: ['Fetching', '攞緊'] };
+export function start(): void {
+  provide('files', () => jobsNow().filter((w) => !w.ended).map((w) => ({
+    id: `f:${w.id}`, icon: ICON[w.kind], title: w.title, waiting: w.state === 'waiting', held: w.state === 'paused', share: w.total ? w.done / w.total : undefined, href: w.kind === 'in' ? (w.more?.parent && w.more.parent !== 'root' ? `#/files/${w.more.parent}` : '#/files') : undefined,
+    detail: [tp(...WAY[w.kind]), w.items?.total && w.items.total > 1 ? tp(`${w.items.done} of ${w.items.total}`, `${w.items.done} / ${w.items.total}`) : '', w.unit === 'bytes' && w.total ? `${bytes(w.done)} / ${bytes(w.total)}` : '', w.speed ? tp(`${bytes(w.speed)} a second`, `每秒 ${bytes(w.speed)}`) : ''].filter(Boolean).join(', '),
+    pause: w.state === 'paused' ? undefined : () => void call('work.pause', { id: w.id }), resume: w.state === 'paused' ? () => void call('work.resume', { id: w.id }) : undefined, stop: () => void call('work.stop', { id: w.id }),
+  })));
+  provide('sync', () => { const y = me().sync; return y?.state === 'working' && y.total ? [{ id: 'f:sync', icon: 'cloud_upload', title: tp('Copies for your storage places', '抄緊去你啲儲存地方'), share: y.done / y.total, href: '#/places', detail: tp(`Part ${Math.min(y.done + 1, y.total)} of ${y.total}`, `第 ${Math.min(y.done + 1, y.total)} 份，總共 ${y.total}`) }] : []; });
+  nameFolders((id) => everything().value?.items.find((x) => x.id === id)?.name);
+  startState();
+  // What the desktop app says: where a pressed message leads, and a program it is fetching for itself.
+  const told = (globalThis as any).materialStorage?.told; let coming: { id: string; name: string; step: string; done: number; total: number }[] = [];
+  told?.go((href: string) => { location.hash = href; }); told?.bringing((l: typeof coming) => { coming = l; refresh(); });
+  provide('bringing', () => coming.map((b) => ({ id: `b:${b.id}`, icon: 'download', title: tp(`Getting ${b.name}`, `攞緊 ${b.name}`), detail: b.total ? `${bytes(b.done)} / ${bytes(b.total)}` : '', share: b.total ? b.done / b.total : undefined })));
+  // The setup begins once the recovery key has been kept.
+  const first = setInterval(() => { if (!open() || cover()) return; clearInterval(first); if (!settings.get().onboarded) startOnboarding(); }, 400);
+  const shared = () => { const m = /^#1\./.test(location.hash) ? location.href : ''; if (m) { history.replaceState(null, '', '#/home'); askLink(m); } }; shared(); addEventListener('hashchange', shared);
+}

@@ -95,3 +95,11 @@ test('an account that began on one device moves to a host with everything', asyn
   const a = await app(); await a.call('create', local()); await a.call('write', { name: 'x', text: '1' }); const { sheet } = await a.call('rehost', { password: PW, host }); await a.call('place.host', { base: host.base, email: 'a@b.co', password: PW }); await a.call('sync');
   const b = await app(); await b.call('recover', { ...local({ host }), sheet, password: 'a whole new one 77' }); await b.call('sync'); assert.ok(b.vault.find('x')); 
 });
+
+test('a device without a key store asks for the password after a restart, and nothing is lost', async () => {
+  const kept = new Map(), weak = () => { const mine = new Map(); return { put: async (t) => { const k = `k${mine.size}`; mine.set(k, t); return k; }, get: async (k) => { if (!mine.has(k)) throw new Error('No key ring.'); return mine.get(k); } }; };
+  const a = await app(tmp('weak'), { secret: weak() }); await a.call('create', local()); await a.call('write', { name: 'x.txt', text: 'hi' }); await a.close(); assert.equal(kept.size, 0);
+  const b = await app(a.dir, { secret: weak() }), s = await b.call('state'); assert.deepEqual([s.signedIn, s.locked, s.email], [true, true, 'a@b.co']);
+  await assert.rejects(b.call('unlock', { password: 'not it at all' }), /not the password/); await b.call('unlock', { password: PW });
+  assert.equal((await b.call('list')).items[0].name, 'x.txt'); await b.call('changePassword', { old: PW, password: 'another fine pass 9' });
+});

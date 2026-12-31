@@ -2,13 +2,13 @@
 // this device first and then copied to the storage places, so nothing waits for the network.
 import { b64, concat, text, utf8 } from './bytes.js';
 import { Damaged, newId, vaultKeys } from './keys.js';
-import { isName, MOST, newName, open, openRange, seal } from './object.js';
+import { fits, isName, MOST, newName, open, openRange, seal } from './object.js';
 import { deflate, inflate } from './squeeze.js';
 import { hash } from './sodium.js';
 import { createTree, ROOT } from './tree.js';
 
 const MIB = 1 << 20, SNAP_AFTER = 64, GRACE = 14 * 86_400_000;
-export const cutFor = (size) => (size > 256 * MIB ? 4 * MIB : MIB);
+export const cutFor = (size) => (size > 256 * MIB ? 4 * MIB - 16384 : MIB - 4096);
 export const bytesSource = (b) => ({ size: b.length, read: async (from, to) => b.subarray(from, to) });
 const badName = /[\u0000-\u001f\u007f/\\]/;
 /** Names have to work on Windows too, because the vault can be a drive there. */
@@ -63,12 +63,19 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   // ---- Packs ----
   let pack = null; // { list, parts, size }
   const waiting = new Map(); // chunks in the pack that is being filled
+  /** How many of the first parts go into the next object, so that little of it is filled with nothing. */
+  function portion(parts) {
+    const all = parts.reduce((n, p) => n + p.length, 0), whole = fits(all); if (whole <= MIB || whole - all <= all / 4) return parts.length;
+    const size = whole / 2 - 8; let n = 0, k = 0; while (k < parts.length && n + parts[k].length <= size) n += parts[k++].length;
+    return n >= size * 0.75 ? k : parts.length;
+  }
   async function flush() {
-    if (!pack) return;
-    const p = pack, name = newName('p'); pack = null;
-    try { await store(name, seal(keys.obj, name, concat(...p.parts))); } catch (e) { pack = p; throw e; }
-    op({ o: 'pack', p: name, c: p.list });
-    for (const c of p.list) waiting.delete(c[0]);
+    while (pack) {
+      const p = pack, k = portion(p.parts), name = newName('p'), mine = p.parts.slice(0, k), used = mine.reduce((n, x) => n + x.length, 0);
+      pack = k < p.parts.length ? { parts: p.parts.slice(k), list: p.list.slice(k).map(([c, off, ...r]) => [c, off - used, ...r]), size: p.size - used } : null;
+      try { await store(name, seal(keys.obj, name, concat(...mine))); } catch (e) { pack = p; throw e; }
+      op({ o: 'pack', p: name, c: p.list.slice(0, k) }); for (const [c] of p.list.slice(0, k)) waiting.delete(c);
+    }
   }
   async function putChunk(plain) {
     const id = b64(hash(16, keys.id, plain));

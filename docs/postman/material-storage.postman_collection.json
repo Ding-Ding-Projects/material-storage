@@ -1,0 +1,120 @@
+{
+ "info": {
+  "name": "Material Storage host",
+  "description": "The requests of a host of your own. Everything a person stores arrives locked; docs/OWN-HOST.md explains each one.",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "auth": {
+  "type": "bearer",
+  "bearer": [
+   {
+    "key": "token",
+    "value": "{{token}}",
+    "type": "string"
+   }
+  ]
+ },
+ "variable": [
+  {
+   "key": "host",
+   "value": "http://localhost:8787"
+  },
+  {
+   "key": "token",
+   "value": ""
+  }
+ ],
+ "item": [
+  {
+   "name": "Account",
+   "item": [
+    {
+     "name": "About this host",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{host}}/api/v1/about",
+      "auth": {
+       "type": "noauth"
+      }
+     }
+    },
+    {
+     "name": "Read the locked record",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{host}}/api/v1/account"
+     }
+    },
+    {
+     "name": "Sign out",
+     "request": {
+      "method": "DELETE",
+      "header": [],
+      "url": "{{host}}/api/v1/sessions"
+     }
+    }
+   ]
+  },
+  {
+   "name": "Locked parts",
+   "item": [
+    {
+     "name": "List the parts",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{host}}/api/v1/parts"
+     }
+    },
+    {
+     "name": "Fetch a part",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{host}}/api/v1/parts/{{part}}"
+     }
+    }
+   ]
+  },
+  {
+   "name": "For the owner",
+   "item": [
+    {
+     "name": "Accounts and room",
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": "{{host}}/api/v1/host"
+     }
+    },
+    {
+     "name": "Open or close the host to new accounts",
+     "request": {
+      "method": "PUT",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": "{{host}}/api/v1/host",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n \"open\": false\n}"
+      }
+     }
+    },
+    {
+     "name": "Make an invitation",
+     "request": {
+      "method": "POST",
+      "header": [],
+      "url": "{{host}}/api/v1/host/invite"
+     }
+    }
+   ]
+  }
+ ]
+}

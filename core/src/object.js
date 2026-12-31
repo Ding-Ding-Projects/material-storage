@@ -1,13 +1,14 @@
 // Section 3: what is stored at a place. Each object is locked in frames of 256 KiB, so any part can be
-// read by itself, and it is filled up to one of six sizes.
+// read by itself, and it is filled up to the next power of two.
 import { concat, nameOf, readU64, u64, utf8 } from './bytes.js';
 import { Damaged } from './keys.js';
 import { hash, lock, random, unlock } from './sodium.js';
 
 export const FRAME = 262144, TAG = 16, HEAD = 24;
-export const SIZES = [16, 18, 20, 22, 24, 26].map((n) => 2 ** n);
+export const SIZES = Array.from({ length: 11 }, (_, i) => 2 ** (16 + i));
 /** The most one object can hold. */
 export const MOST = SIZES.at(-1) - 8;
+export const fits = (n) => SIZES.find((s) => s >= n + 8);
 const MAGIC = new Uint8Array([0x4d, 0x53, 0x56, 0x31, 1, 0, 0, 0]), LAST = new Uint8Array([1]), MORE = new Uint8Array([0]);
 
 export const newName = (kind) => kind + nameOf(random(16));
@@ -16,7 +17,7 @@ const keyOf = (objKey, name) => hash(32, objKey, utf8(name));
 const nonce = (n, i) => concat(n, u64(i));
 
 export function sealWith(key, content, salt = random(16)) {
-  const size = SIZES.find((s) => s >= content.length + 8);
+  const size = fits(content.length);
   if (!size) throw new Error('That is too much for one object.');
   const plain = new Uint8Array(size); plain.set(u64(content.length)); plain.set(content, 8);
   const frames = Math.ceil(size / FRAME), out = new Uint8Array(HEAD + size + frames * TAG);

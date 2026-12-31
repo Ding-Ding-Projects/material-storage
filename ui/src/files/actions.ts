@@ -1,0 +1,83 @@
+// Everything that can be done with files, in one list: the menus, the bar over a selection, the keys and
+// the details panel all take their actions from here, so none of them can do less than another.
+import { tp } from '../i18n';
+import { toast, copy as toClipboard, MenuItem, superConfirm, sound } from '../ui';
+import { settings } from '../settings';
+import { act, folder, me, open } from './state';
+import { inApp, Item } from './client';
+import * as pick from './pick';
+import { askClash, askColor, askExport, askFolder, askName, askNote, askShare } from './dialogs';
+import { view } from './viewer';
+import { shows } from './kinds';
+
+export const go = (id: string): void => { location.hash = id === 'root' ? '#/files' : `#/files/${id}`; };
+export function openItem(x: Item): void { if (x.kind === 'folder') go(x.id); else view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
+const names = (l: Item[]) => (l.length === 1 ? l[0].name : tp(`${l.length} items`, `${l.length} 樣嘢`));
+const undo = (text: string, back: () => unknown) => toast(text, { action: tp('Undo', '還原'), onAction: () => void back(), timeout: 8000 });
+
+export async function newFolder(parent: string): Promise<void> { const name = await askName(tp('New folder', '新資料夾'), tp('Untitled folder', '未命名資料夾')); if (!name) return; const r = await act('folder', { parent, name }); if (r?.id) pick.set([r.id]); }
+export async function newText(parent: string): Promise<void> { const name = await askName(tp('New text file', '新文字檔'), tp('Untitled.md', '未命名.md')); if (!name) return; const r = await act('write', { parent, name: /\.\w+$/.test(name) ? name : `${name}.md`, text: '' }); if (r?.id) { const x = await act<Item>('item', { id: r.id }); if (x) view(x, undefined, true); } }
+export async function rename(x: Item): Promise<void> { const name = await askName(tp('Rename', '改名'), x.name, x.kind === 'file'); if (!name || name === x.name) return; if (await act('rename', { id: x.id, name })) undo(tp(`Renamed to ${name}`, `改咗名做 ${name}`), () => act('rename', { id: x.id, name: x.name })); }
+export async function bin(l: Item[]): Promise<void> { if (!l.length) return; const ids = l.map((x) => x.id); if (await act('trash', { ids })) { sound('success'); undo(tp(`${names(l)} went to the bin`, `${names(l)} 掉咗入垃圾桶`), () => act('trash', { ids, on: false })); } }
+export async function restore(l: Item[]): Promise<void> { if (await act('trash', { ids: l.map((x) => x.id), on: false })) toast(tp(`${names(l)} is back`, `${names(l)} 返嚟咗`)); }
+export async function forget(l: Item[]): Promise<void> { const one = l.length === 1; if (await superConfirm(one ? tp('this', '呢樣嘢') : tp(`${l.length} items`, `${l.length} 樣嘢`), one ? l[0].name : String(l.length), tp('Delete forever', '永久刪除'))) await act('forget', { ids: l.map((x) => x.id) }); }
+export async function moveTo(ids: string[], parent: string): Promise<void> { const r = await act('move', { ids, parent }); if (r) undo(tp(`Moved ${ids.length}`, `搬咗 ${ids.length} 樣`), async () => { for (const [id, p] of r.was) await act('move', { ids: [id], parent: p }); }); }
+export async function move(l: Item[]): Promise<void> { const to = await askFolder(tp(`Move ${names(l)} to`, `將 ${names(l)} 搬去`), l.filter((x) => x.kind === 'folder').map((x) => x.id)); if (to) await moveTo(l.map((x) => x.id), to); }
+export async function copyInto(l: Item[]): Promise<void> { const to = await askFolder(tp(`Copy ${names(l)} to`, `將 ${names(l)} 複製去`), []); if (to && await act('copy', { ids: l.map((x) => x.id), parent: to })) toast(tp('Copied', '複製咗')); }
+export async function star(l: Item[]): Promise<void> { const on = !l.every((x) => x.star); await act('mark', { ids: l.map((x) => x.id), field: 'star', value: on }); }
+export function cut(l: Item[], isCut: boolean): void { pick.clip.ids = l.map((x) => x.id); pick.clip.cut = isCut; toast(isCut ? tp(`${names(l)} is ready to move. Paste it in a folder.`, `${names(l)} 準備好搬，去資料夾貼上。`) : tp(`${names(l)} is ready to copy. Paste it in a folder.`, `${names(l)} 準備好複製，去資料夾貼上。`)); }
+export async function paste(parent: string): Promise<void> { const { ids, cut: c } = pick.clip; if (!ids.length) return; if (c) { await moveTo(ids, parent); pick.clip.ids = []; } else await act('copy', { ids, parent }); }
+
+// ---- Files coming in ----
+const topNames = (l: File[]) => [...new Set(l.map((f) => ((f as any).webkitRelativePath || f.name).split('/')[0]))];
+async function clashFor(parent: string, list: string[]): Promise<'version' | 'both' | 'skip' | null> { const same = await act<string[]>('clashes', { parent, names: list }); return same?.length ? askClash(same) : 'version'; }
+export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length) return; const clash = await clashFor(parent, topNames(files)); if (!clash) return; const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; await act('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); }
+export function choose(parent: string, what: 'files' | 'folder'): void {
+  const i = document.createElement('input'); i.type = 'file'; i.multiple = true; if (what === 'folder') (i as any).webkitdirectory = true;
+  i.onchange = () => void bringFiles(parent, [...(i.files ?? [])]); i.click();
+}
+/** Something dropped on the page: files and whole folders. */
+export async function dropped(parent: string, data: DataTransfer): Promise<void> {
+  const mine = data.getData('application/x-material-storage'); if (mine) { await moveTo(JSON.parse(mine), parent); return; }
+  if (inApp()) { await bringFiles(parent, [...data.files]); return; }
+  const out: File[] = [], entries = [...data.items].map((i) => (i as any).webkitGetAsEntry?.()).filter(Boolean);
+  const walk = async (e: any, at: string): Promise<void> => { if (e.isFile) { const f: File = await new Promise((ok, no) => e.file(ok, no)); Object.defineProperty(f, 'webkitRelativePath', { value: at + f.name }); out.push(f); } else { const r = e.createReader(); for (;;) { const l: any[] = await new Promise((ok, no) => r.readEntries(ok, no)); if (!l.length) break; for (const x of l) await walk(x, `${at}${e.name}/`); } } };
+  if (entries.length) for (const e of entries) await walk(e, ''); else out.push(...data.files); await bringFiles(parent, out);
+}
+
+// ---- Files going out ----
+export async function download(l: Item[], format?: string): Promise<void> { const ids = l.map((x) => x.id), pack = format ?? (l.length === 1 && l[0].kind === 'file' ? 'plain' : inApp() ? 'plain' : 'zip'); await act('send', { ids, format: pack, to: { downloads: true }, name: l.length === 1 ? l[0].name : 'Material Storage' }); }
+export const exportThem = (l: Item[]): void => askExport(l);
+export const share = (x: Item): void => askShare(x);
+
+/** What can be done with these, for a menu. */
+export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', parent = 'root'): MenuItem[] {
+  const one = l.length === 1 ? l[0] : undefined, file = one?.kind === 'file', can = me().can;
+  if (!l.length) return [
+    { label: tp('New folder', '新資料夾'), icon: 'create_new_folder', shortcut: 'Shift+F', run: () => void newFolder(parent) }, { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(parent) },
+    { label: tp('Add files', '加檔案'), icon: 'upload_file', shortcut: 'Shift+U', run: () => choose(parent, 'files') }, { label: tp('Add a folder', '加成個資料夾'), icon: 'drive_folder_upload', shortcut: 'Shift+I', run: () => choose(parent, 'folder') },
+    ...(pick.clip.ids.length ? [{ label: tp(`Paste ${pick.clip.ids.length}`, `貼上 ${pick.clip.ids.length} 樣`), icon: 'content_paste', shortcut: 'Ctrl+V', run: () => void paste(parent) }] : []), { label: tp('Pick everything', '全部揀晒'), icon: 'select_all', shortcut: 'Ctrl+A', run: pick.all },
+  ];
+  if (where === 'bin') return [{ label: tp('Put back', '放返出嚟'), icon: 'restore_from_trash', run: () => void restore(l) }, { label: tp('Delete forever', '永久刪除'), icon: 'delete_forever', shortcut: 'Delete', run: () => void forget(l) }];
+  return [
+    ...(one ? [{ label: tp('Open', '打開'), icon: 'open_in_full', shortcut: 'Enter', run: () => openItem(one) }] : []),
+    ...(one?.kind === 'folder' ? [{ label: tp('Open in a new tab', '喺新分頁打開'), icon: 'tab', shortcut: 'Ctrl+Enter', run: () => { location.hash = `#/folder/${one.id}`; } }] : []),
+    ...(file && can.disk && (globalThis as any).materialStorage?.storage?.outside ? [{ label: tp('Open in another program', '用第二個程式開'), icon: 'open_in_new', run: () => void (globalThis as any).materialStorage.storage.outside(one!.id) }] : []),
+    ...(file ? [{ label: tp('Share a locked link', '分享上咗鎖嘅連結'), icon: 'link', run: () => share(one!) }] : []),
+    { label: tp('Download', '下載'), icon: 'download', shortcut: 'Ctrl+S', run: () => void download(l) }, { label: tp('Export as Zip, 7z, Tar…', '匯出做 Zip、7z、Tar…'), icon: 'folder_zip', shortcut: 'Ctrl+E', run: () => exportThem(l) },
+    ...(one ? [{ label: tp('Rename', '改名'), icon: 'edit', shortcut: 'F2', run: () => void rename(one) }] : []),
+    { label: tp('Move to…', '搬去…'), icon: 'drive_file_move', shortcut: 'Z', run: () => void move(l) }, { label: tp('Copy to…', '複製去…'), icon: 'file_copy', run: () => void copyInto(l) },
+    { label: tp('Cut', '剪下'), icon: 'content_cut', shortcut: 'Ctrl+X', run: () => cut(l, true) }, { label: tp('Copy', '複製'), icon: 'content_copy', shortcut: 'Ctrl+C', run: () => cut(l, false) },
+    { label: l.every((x) => x.star) ? tp('Take the star off', '除咗粒星') : tp('Star', '加星'), icon: 'star', shortcut: 'S', run: () => void star(l) },
+    ...(l.every((x) => x.kind === 'folder') ? [{ label: tp('Folder colour', '資料夾顏色'), icon: 'palette', run: () => askColor(l) }] : []), ...(one ? [{ label: tp('Tags and note', '標籤同備註'), icon: 'sell', run: () => askNote(one) }] : []),
+    { label: tp('Keep on this device', '留喺呢部機'), icon: 'offline_pin', run: () => void act('keepHere', { ids: l.map((x) => x.id) }) },
+    ...(one ? [{ label: tp('Copy the name', '複製個名'), icon: 'badge', run: () => void toClipboard(one.name, tp('The name', '個名')) }, { label: tp('Details', '詳情'), icon: 'info', shortcut: 'I', run: () => details(true) }] : []),
+    { label: tp('Move to the bin', '掉入垃圾桶'), icon: 'delete', shortcut: 'Delete', run: () => void bin(l) },
+  ];
+}
+export const canShow = (x: Item): boolean => x.kind === 'file' && !!shows(x.name);
+
+const KEY = 'material-storage.panel.v1'; let panel = typeof localStorage !== 'undefined' && localStorage.getItem(KEY) !== 'off';
+export const panelOpen = (): boolean => panel;
+export function details(on = !panel): void { panel = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* no storage */ } settings.set({}); }
+export const ready = open; export { folder };

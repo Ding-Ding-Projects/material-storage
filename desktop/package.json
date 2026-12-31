@@ -1,0 +1,106 @@
+{
+  "name": "material-storage-desktop",
+  "productName": "Material Storage",
+  "version": "0.1.0",
+  "description": "Your files, locked on your device and kept in free places. Windows and Linux app.",
+  "author": "Ding-Ding-Projects",
+  "license": "MIT",
+  "main": "src/main.mjs",
+  "type": "module",
+  "scripts": {
+    "prepare-ui": "node scripts/copy-ui.mjs",
+    "vendor": "node scripts/bundle-engine.mjs",
+    "start": "npm run vendor && npm run prepare-ui && electron .",
+    "test": "node --test test/*.test.mjs",
+    "dist:win": "npm run vendor && npm run prepare-ui && electron-builder --win squirrel portable --publish never",
+    "dist:dir": "npm run vendor && npm run prepare-ui && electron-builder --dir --publish never",
+    "dist:linux": "npm run vendor && npm run prepare-ui && electron-builder --linux deb AppImage tar.gz --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "electron-builder-squirrel-windows": "26.18.0",
+    "esbuild": "0.27.2",
+    "resedit": "1.7.2",
+    "@material-storage/core": "*"
+  },
+  "build": {
+    "appId": "dev.dingding.materialstorage",
+    "productName": "Material Storage",
+    "artifactName": "Material-Storage-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "!src/engine.mjs",
+      "app-engine/**",
+      "app-ui/**",
+      "app-editor/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "squirrel",
+        "portable"
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false
+    },
+    "squirrelWindows": {
+      "name": "MaterialStorage",
+      "iconUrl": "https://raw.githubusercontent.com/Ding-Ding-Projects/material-storage/main/desktop/build/icon.ico",
+      "artifactName": "Material-Storage-${version}-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Material-Storage-${version}-portable.exe"
+    },
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "maintainer": "Ding-Ding-Projects <noreply@github.com>",
+      "executableName": "material-storage",
+      "artifactName": "Material-Storage-${version}-linux-${arch}-portable.${ext}",
+      "synopsis": "Your files, locked on your device",
+      "description": "Material Storage locks your files on your device and keeps the copies in free places: GitHub, Docker Hub, Radicle, a folder or a host of your own."
+    },
+    "afterPack": "./scripts/brand-exe.mjs",
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
+    "buildDependenciesFromSource": false,
+    "deb": {
+      "artifactName": "Material-Storage-${version}-linux-${arch}.deb",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "fuse3"
+      ]
+    },
+    "appImage": {
+      "artifactName": "Material-Storage-${version}-linux-${arch}.AppImage"
+    },
+    "asarUnpack": [
+      "app-engine/**"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ding-Ding-Projects/material-storage"
+  },
+  "dependencies": {
+    "smol-toml": "1.9.1"
+  }
+}

@@ -5,11 +5,18 @@
   "description": "Your own files, locked on your device and kept at places that cost nothing: apps for Windows, Linux, Android, iPhone and the web.",
   "license": "MIT",
   "type": "module",
-  "workspaces": ["core", "host"],
+  "workspaces": [
+    "core",
+    "host",
+    "ui",
+    "desktop"
+  ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
     "words": "node scripts/check-public-language.mjs",
     "check": "npm run words && npm test"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

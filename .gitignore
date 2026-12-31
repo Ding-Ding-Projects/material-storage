@@ -6,3 +6,8 @@ release/
 .DS_Store
 .env*
 __pycache__/
+desktop/app-ui/
+desktop/app-editor/
+desktop/app-engine/
+ui/dist-editor/
+ui/src/build-facts.json

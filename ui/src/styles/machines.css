@@ -1,0 +1,42 @@
+/* Machine tools: the rows and facts the shared tool styles do not have. */
+.m-line { gap: 10px; padding: 8px 12px 8px 16px; }
+.t-list .t-grow > .muted { display: block; }
+.m-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 12px 6px 16px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.m-row .t-grow, .m-head .t-grow { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.m-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.m-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+.m-facts dd { margin: 0; overflow-wrap: anywhere; }
+.t-list > li.m-machine { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px 10px 16px; }
+.m-head { display: flex; align-items: center; gap: 12px; }
+.m-badge { padding: 2px 8px; border-radius: 6px; background: var(--md-sys-color-surface-container-highest); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.m-badge.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.m-snaps ul { margin: 0 0 8px; padding: 0; list-style: none; }
+.m-snaps li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; min-height: 48px; }
+.m-snaps li .t-grow { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+.m-busy { font-weight: 600; }
+/* The answer to the last action stays in view, however far down its button is. */
+.m-said { position: sticky; top: 0; z-index: 2; background: var(--md-sys-color-surface); }
+.m-said:empty { display: none; }
+
+.t-list > li.m-machine > div.m-snaps { display: block; padding: 0 0 0 4px; }
+.m-change { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 12px; border-top: 1px solid var(--md-sys-color-outline-variant); }
+.m-change h3 { margin: 0; font-size: 1rem; }
+.m-files { margin: 0; padding: 0; list-style: none; max-height: 320px; overflow: auto; }
+.m-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 0; }
+.m-files .t-grow { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.m-three { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+.m-disks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; } .m-disks button { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; width: 100%; padding: 10px 14px; border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; } .m-disks button:hover { background: var(--s2); } .m-disks .on button { background: var(--sc); color: var(--onsc); } .m-disks small { display: block; } .m-disks strong { overflow-wrap: anywhere; }
+.m-disks progress, .m-parts progress { width: 100%; height: 8px; accent-color: var(--p); } .m-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; } .m-parts li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 16px; background: var(--s2); } .m-parts strong { min-width: 34px; }
+.m-chain { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 26px; } .m-chain li { position: relative; display: grid; gap: 4px; min-width: 150px; padding: 12px 16px; border-radius: 16px; background: var(--s2); } .m-chain li:not(:first-child)::before { content: '›'; position: absolute; left: -18px; top: calc(50% - .7em); } .m-chain .on { background: var(--pc); color: var(--onpc); } .m-chain strong { overflow-wrap: anywhere; }
+.t-split.wide { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); } @container (max-width: 800px) { .t-split.wide { grid-template-columns: minmax(0, 1fr); } } .t-split.wide > .t-col > .card { margin: 0; } .m-how > * { flex: 1 1 220px; } .t-more > summary { cursor: pointer; padding: 6px 0; color: var(--p); font-weight: 600; } .h-half.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); } .m-change { padding: 14px; border-radius: 18px; background: var(--s2); }
+@container (max-width: 460px) { .m-disks button { grid-template-columns: minmax(0, 1fr) auto; } .m-used { grid-row: 2; grid-column: 1 / -1; } }
+.m-code { font: 600 1.5rem var(--mono, ui-monospace, monospace); letter-spacing: .08em; padding: 8px 16px; border-radius: 14px; background: var(--sc, transparent); color: var(--onsc, inherit); }
+.m-jobs { list-style: none; margin: 0; } .m-jobs > li + li { border-top: 1px solid var(--md-sys-color-outline-variant); padding-top: 14px; }
+.m-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .m-steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, 160px); gap: 10px; align-items: center; min-height: 32px; opacity: .6; } .m-steps li.done, .m-steps li.running, .m-steps li.broken { opacity: 1; } .m-steps li.running, .m-steps li.broken { font-weight: 600; } .m-steps progress { width: 100%; accent-color: var(--p); }
+/* The pages of an installer, drawn small and in order. */
+.i-flow { display: grid; gap: 8px; } .i-flow ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 14px; } .i-flow li { position: relative; }
+.i-flow li:not(:last-child)::after { content: ''; position: absolute; left: 100%; top: 50%; width: 14px; height: 2px; background: var(--md-sys-color-outline); }
+.i-page { font: inherit; color: inherit; width: 148px; height: 128px; padding: 0 10px 10px; display: grid; grid-template-rows: auto 1fr auto auto; justify-items: center; align-items: center; gap: 4px; text-align: center; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 16px; overflow: hidden; background: var(--md-sys-color-surface-container-low); }
+button.i-page { cursor: pointer; } button.i-page:is(:hover, :focus-visible) { border-color: var(--md-sys-color-primary); }
+.i-page small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .i-bar { justify-self: stretch; margin: 0 -10px; padding: 3px 10px; font-size: .7rem; text-align: start; background: var(--md-sys-color-surface-container-highest); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.i-page.off { border-style: dashed; background: none; } .i-page.off > :not(small) { opacity: .45; }

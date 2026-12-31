@@ -1,0 +1,50 @@
+# Questions and answers
+
+## How do I start? {#start}
+Type an email and a password, or let the app make one. Keep the recovery key it shows. Then drop files on the window. That is all: they are locked on this device at once. Connect a free storage place whenever you like.
+[Open Storage places](#/places)
+
+## Is it really free? {#free}
+The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Radicle takes a few small files. The places can change their rules, so keep two copies.
+[See your places](#/places)
+
+## Can GitHub or Docker Hub see my files? {#who-sees}
+No. Before anything leaves this device it is squeezed, locked and cut into blocks with random names. They see how many blocks there are, their rounded sizes and when they came. They do not see names, folders, real sizes or contents.
+
+## What if I forget my password? {#forgot}
+Use the recovery key you kept when you made the account. Press "I forgot it" on the sign-in screen and choose a new password. Without the password and without the key nobody can open the files, and that includes the people who made this app.
+[Open Account](#/account)
+
+## What if the account host disappears? {#host-gone}
+Every storage place also holds a locked copy of what is needed to begin again. It opens with your recovery key only.
+
+## Can I run everything myself? {#own-host}
+Yes. The web version runs in Docker on any computer. It keeps accounts and locked files, and it opens the whole app in a browser.
+[See how](#/host)
+
+## How do I get my files on my phone? {#phone}
+Sign in there with the same email and password. If your account lives on one device only, first move it to a host on the Account page.
+[Open Account](#/account)
+
+## Can I use it like a normal disk? {#drive}
+Yes, on Windows and Linux. Turn on the drive and every program can open and save your files. Windows opens files of up to 50 MB there until you raise one setting, and up to 4 GB after that. Inside the app there is no such limit.
+[Open Drives](#/drives)
+
+## Can I take everything out again? {#export}
+Always. Pick files or folders and press Export: as they are, or as Zip, 7z, Tar with several kinds of squeezing, or Gzip. Zip and 7z can have a password of their own.
+[Open your files](#/files)
+
+## Can I really delete something? {#delete}
+From this app, yes: empty the bin and the blocks nobody needs are removed from GitHub, Docker Hub and your own host after two weeks. A copy that someone made of a public place cannot be taken back, and Radicle never deletes. Those copies stay locked.
+[Open the bin](#/bin)
+
+## What does a shared link give away? {#share}
+One file, and nothing else. It is locked again with a key of its own, and that key is the part of the link after the #. Browsers do not send that part to any website. Whoever has the whole link can open the file until you stop sharing.
+[Open Shared](#/shared)
+
+## Why is a button grey? {#grey-buttons}
+The reason is written beside the button or shown when you hold the pointer over it.
+
+## When do my Codex limits reset? {#codex-resets}
+Codex itself shows your own times. Type them into the Codex reset meter and it counts them down, together with the last reset for everyone and a community estimate of the next one. The estimate is a guess, not OpenAI's word, and this app is not tied to OpenAI.
+[Open the Codex reset meter](#/resets)

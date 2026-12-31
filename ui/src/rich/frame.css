@@ -1,0 +1,29 @@
+/* The formatted editor in the app's own colours; the app sends them. */
+html, body { margin: 0; background: var(--md-sys-color-surface-container-lowest, transparent); color: var(--md-sys-color-on-surface); font: 15px/1.55 var(--font, system-ui, sans-serif); }
+body { overflow: hidden; }
+#text { box-sizing: border-box; min-height: 96px; max-height: var(--max, 420px); overflow: auto; padding: 12px 16px; outline: none; overflow-wrap: anywhere; }
+#text > :first-child { margin-top: 0; } #text > :last-child { margin-bottom: 0; }
+#text a { color: var(--md-sys-color-primary); }
+#text img { max-width: 100%; border-radius: 12px; }
+#text code { font: .92em var(--mono, ui-monospace, monospace); background: var(--md-sys-color-surface-container-high); border-radius: 6px; padding: 1px 5px; }
+#text pre { font: .92em/1.5 var(--mono, ui-monospace, monospace); background: var(--md-sys-color-surface-container-high); border-radius: 12px; padding: 12px; white-space: pre-wrap; }
+#text pre code { padding: 0; background: none; }
+#text blockquote { margin: 12px 0; padding: 2px 14px; border-inline-start: 4px solid var(--md-sys-color-primary); color: var(--md-sys-color-on-surface-variant); }
+#text table { border-collapse: collapse; } #text th, #text td { border: 1px solid var(--md-sys-color-outline-variant); padding: 6px 10px; min-width: 48px; text-align: start; }
+#text th { background: var(--md-sys-color-surface-container-high); }
+#text hr { border: 0; border-top: 1px solid var(--md-sys-color-outline-variant); }
+#text:focus-visible, #text.mce-edit-focus { outline: none; }
+.tox, .tox * { font-family: var(--font, system-ui, sans-serif) !important; }
+#bar .tox-tinymce-inline { position: static !important; width: 100% !important; max-width: none !important; }
+.tox .tox-editor-container, .tox.tox-tinymce-inline .tox-editor-header { border: 0 !important; box-shadow: none !important; background: transparent !important; padding: 0 !important; }
+.tox .tox-toolbar, .tox .tox-toolbar__primary, .tox .tox-toolbar-overlord, .tox .tox-pop__dialog { background: var(--md-sys-color-surface-container) !important; }
+.tox .tox-pop__dialog { border: 1px solid var(--md-sys-color-outline-variant) !important; border-radius: 16px !important; } .tox .tox-pop::before, .tox .tox-pop::after { display: none !important; }
+.tox .tox-toolbar__group { border: 0 !important; padding: 2px 6px !important; }
+.tox .tox-tbtn { min-width: 36px; height: 36px !important; margin: 2px 1px !important; border-radius: 12px !important; color: var(--md-sys-color-on-surface-variant) !important; background: transparent !important; box-shadow: none !important; cursor: pointer; }
+.tox .tox-tbtn svg { fill: currentColor !important; }
+.tox .tox-tbtn:hover { background: var(--md-sys-color-surface-container-highest) !important; }
+.tox .tox-tbtn--enabled, .tox .tox-tbtn--enabled:hover { background: var(--md-sys-color-secondary-container) !important; color: var(--md-sys-color-on-secondary-container) !important; }
+.tox .tox-tbtn:focus-visible { outline: 2px solid var(--md-sys-color-primary) !important; outline-offset: -2px; } .tox .tox-tbtn::after { display: none !important; }
+.tox .tox-tbtn--disabled, .tox .tox-tbtn:disabled { opacity: .38; cursor: default; }
+[data-plain=true] .tox .tox-tbtn, [data-plain=true] #text pre, [data-plain=true] #text code, [data-plain=true] #text img, [data-plain=true] .tox .tox-pop__dialog { border-radius: 0 !important; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

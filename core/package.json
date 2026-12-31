@@ -5,6 +5,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.js",
+    "./storage": "./src/storage.js",
+    "./node": "./src/platform/node.js",
+    "./web": "./src/platform/web.js",
+    "./config": "./src/config.js",
     "./*": "./src/*.js"
   },
   "scripts": {

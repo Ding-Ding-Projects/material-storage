@@ -1,0 +1,126 @@
+// Material Storage desktop: a frameless Material 3 window. Everything that needs the disk
+// or another program happens here or in the helper process; the page only asks for it.
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell, Tray } from 'electron';
+import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { existsSync } from 'node:fs';
+import { POLICIES, resolveInside } from './app-protocol.mjs';
+import { runSetupStep, setupStep } from './squirrel.mjs';
+import { retryCommand } from './on-path.mjs';
+import { registerHandlers } from './ipc.mjs';
+import { createEditors } from './editors.mjs';
+import { pathInfo } from './paths.mjs';
+import { createVault } from './vault.mjs';
+import { createMachines } from './machines/index.mjs';
+import { createRunnerPack } from './machines/runner-pack.mjs';
+import { run } from './records/run.mjs';
+import { setUpDataFolders, registerRecords } from './records/register.mjs';
+import { answerMenus, giveMenus } from './menus.mjs';
+import { createEngine } from './engine-door.mjs';
+import { serveFile } from './serve-file.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const roots = { ui: join(here, '..', 'app-ui'), editor: join(here, '..', 'app-editor') };
+const step = setupStep(process.argv);
+if (process.env.MS_PROFILE) app.setPath('userData', resolve(process.env.MS_PROFILE)); // the app's own tests use a throwaway profile
+// Before the app is ready, so the chosen profile folder is the one that is opened.
+const folders = step ? null : setUpDataFolders();
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
+
+const isInside = (root, path, same = false) => { const r = resolve(root), p = resolve(path); return p === r ? same : p.startsWith(r + sep); };
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1400, height: 900, minWidth: 420, minHeight: 560, frame: false, titleBarStyle: 'hidden', backgroundColor: '#eef0fc', show: false, title: 'Material Storage',
+    webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, plugins: true },
+  });
+  win.once('ready-to-show', () => win.show());
+  giveMenus(win, { bar: true });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
+  // The window keeps the preload bridge, so it never leaves the app's own pages.
+  win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('app://ui/')) event.preventDefault(); });
+  void win.loadURL('app://ui/index.html');
+  return win;
+}
+
+const main = () => BrowserWindow.getAllWindows().find((w) => !w.getParentWindow() && w.webContents.getURL().startsWith('app://ui/'));
+let tray, engine, quitting = false, onDrive = false;
+const back = () => { const w = main(); if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } else createWindow(); };
+/** While the files are a drive, closing the window must not take it away. The app then waits beside the clock. */
+function waitInTray() {
+  try { tray ??= new Tray(join(here, 'tray.png')); } catch { return false; } // a desktop without such a place
+  tray.setToolTip('Material Storage: your drive is on'); tray.removeAllListeners('click'); tray.on('click', back);
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Material Storage', click: back }, { label: 'Quit and turn the drive off', click: () => app.quit() }]));
+  return true;
+}
+
+async function start() {
+  protocol.handle('app', async (req) => {
+    const u = new URL(req.url);
+    if (u.hostname === 'files') return serveFile(engine, req, POLICIES.files);
+    const root = roots[u.hostname];
+    if (!root) return new Response('Not found', { status: 404 });
+    let file = resolveInside(root, u.pathname);
+    if (!file || !existsSync(file)) file = join(root, 'index.html'); // the page routes by itself
+    const res = await net.fetch(pathToFileURL(file).toString());
+    const headers = new Headers(res.headers);
+    headers.set('content-security-policy', POLICIES[u.hostname]);
+    headers.set('x-content-type-options', 'nosniff');
+    if (/\.wasm$/.test(u.pathname)) headers.set('content-type', 'application/wasm');
+    return new Response(res.body, { status: res.status, headers });
+  });
+  // The page may copy text, and nothing else that needs a permission.
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, allow) => allow(permission === 'clipboard-sanitized-write'));
+
+  void retryCommand(process.execPath);
+  const profile = app.getPath('userData');
+  process.env.MS_DATA = profile;
+  const local = await import('./local/actions.mjs'); // after MS_DATA is known
+  local.startGameSchedules();
+  const tell = (channel, value) => { const w = main(); if (w && !w.isDestroyed()) w.webContents.send(channel, value); };
+  const need = local.startBringing((list) => tell('told:bringing', list));
+  engine = createEngine({
+    file: join(here, '..', 'app-engine', 'engine.mjs').replace('app.asar', 'app.asar.unpacked'), dir: profile, safeStorage, need, proxy: () => session.defaultSession.resolveProxy('https://api.github.com'),
+    show: (path) => shell.openPath(path), news: (name, value) => { if (name === 'drive') void engine.call('drive.state').then((r) => { onDrive = !!r.value?.on; }); tell('storage:news', { name, value }); },
+  });
+  let stopped = false;
+  app.on('before-quit', (event) => {
+    quitting = true; if (stopped) return; event.preventDefault();
+    // The drive goes and the last changes are written down before the app does.
+    Promise.race([Promise.allSettled([engine.close(), local.stopGameServers()]), new Promise((r) => { setTimeout(r, 20_000); })]).finally(() => { stopped = true; app.quit(); });
+  });
+  const workspace = join(app.getPath('documents'), 'Material Storage');
+  // The seed of the passwords of runner jobs has a file of its own, which the page has no way to ask for.
+  const seeds = createVault({ file: join(profile, 'runner-pack.json'), safeStorage });
+  const runnerPack = createRunnerPack({ need: () => need('gh'), dir: join(profile, 'runner-pack'), gh: (args, input, ms) => run('gh', args, input, ms), spawnGh: (args) => spawn('gh', args, { windowsHide: true, env: { ...process.env, NO_COLOR: '1' } }), secret: { get: () => seeds.get('seed'), put: (v) => seeds.put('seed', v) } });
+  registerHandlers({
+    engine, workspace, need,
+    machines: createMachines({ runnerPack, appData: app.getPath('appData'), documents: app.getPath('documents'), tools: join(profile, 'installer-tools') }),
+    editors: createEditors({ file: join(profile, 'editors.json'), exportDir: join(profile, 'exports'), workspace, isInside }),
+    pathInfo: (path) => pathInfo(path, { workspace, isInside }),
+    localRun: local.runAction,
+    vault: { vault: createVault({ file: join(profile, 'vault.json'), safeStorage }), dataDir: profile, shell },
+  });
+  registerRecords(folders, () => need('gh'));
+  answerMenus(ipcMain);
+  ipcMain.on('window', (e, what) => {
+    const w = BrowserWindow.fromWebContents(e.sender);
+    if (!w) return;
+    if (what === 'minimize') w.minimize();
+    if (what === 'maximize') (w.isMaximized() ? w.unmaximize() : w.maximize());
+    if (what === 'close') w.close();
+  });
+  createWindow();
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+}
+
+if (step) runSetupStep(step, { app, shell });
+else if (!process.env.MS_PROFILE && !app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', back);
+  app.whenReady().then(start).catch((e) => { dialog.showErrorBox('Material Storage could not start', String(e?.stack ?? e)); app.exit(1); });
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin' && !(!quitting && onDrive && waitInTray())) app.quit(); });
+}

@@ -1,0 +1,32 @@
+// The helper process that locks, opens, sends and mounts. The window stays quick while it works, and it
+// keeps the keys away from the page. It speaks with the main process only.
+import { createStorage, packError } from '@material-storage/core/storage';
+import { nodePlatform } from '@material-storage/core/node';
+import config from '@material-storage/core/config';
+import { createDrive } from './drive/index.mjs';
+import { createOutside } from './outside.mjs';
+
+const door = process.parentPort, waiting = new Map(); let n = 0;
+const ask = (what, value) => new Promise((ok, no) => { waiting.set(++n, { ok, no }); door.postMessage({ ask: what, id: n, value }); });
+const news = (name, value) => door.postMessage({ news: name, value });
+const { dir, name, temp } = JSON.parse(process.env.MS_ENGINE);
+
+let storage, drive;
+const kvLater = {};
+const platform = nodePlatform({ dir, name, config, secret: { put: (t) => ask('seal', t), get: (t) => ask('open', t) }, drive: { unmount: async () => { await drive?.unmount(); await outside?.close(); } } });
+Object.assign(kvLater, platform.kv);
+let outside;
+const ready = (async () => {
+  storage = await createStorage(platform, { emit: news });
+  const vault = () => { const s = storage.me; return s && !s.hold ? storage.vault : null; }, changed = () => { storage.soon(1500); };
+  drive = createDrive({ vault, changed, kv: platform.kv, dir, need: (id) => ask('need', id), tell: () => news('drive', {}) });
+  outside = createOutside({ vault, changed, temp, open: (p) => ask('show', p) });
+  let was = false; const look = () => { const on = !!vault(); if (on && !was) void drive.again().then(() => news('drive', {})); was = on; }; look(); setInterval(look, 1500).unref();
+  return { ...drive.ops, 'drive.open': async () => { if (drive.at) await ask('show', process.platform === 'win32' ? `${drive.at}\\` : drive.at); return {}; }, outside: (o) => outside.open(o.id) };
+})();
+
+door.on('message', async ({ data: m }) => {
+  if (m.answer) { const w = waiting.get(m.answer); waiting.delete(m.answer); if (m.error) w?.no(new Error(m.error)); else w?.ok(m.value); return; }
+  if (m.op === 'close') { await ready.catch(() => {}); await drive?.unmount().catch(() => {}); await outside?.close(); await storage?.close(); door.postMessage({ id: m.id, value: {} }); return; }
+  try { const more = await ready, value = Object.hasOwn(more, m.op) ? await more[m.op](m.o ?? {}) : await storage.call(m.op, m.o); door.postMessage({ id: m.id, value }); } catch (e) { door.postMessage({ id: m.id, failed: packError(e) }); }
+});

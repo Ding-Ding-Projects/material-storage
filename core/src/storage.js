@@ -172,6 +172,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     formats: () => FORMATS,
     'host.about': async (h) => hostOf(h.kind === 'own' ? { ...h, base: hostAddress(h.base ?? '') } : h).about(),
 
+    'host.look': () => { need(); return me.host.kind === 'own' ? me.host.look(me.session).catch((e) => { if (e.status === 403) return null; throw e; }) : null; },
+    'host.set': (o) => { need(); return me.host.set(me.session, o); }, 'host.invite': () => { need(); return me.host.invite(me.session); }, 'host.limit': ({ id, limit }) => { need(); return me.host.limit(me.session, id, limit); },
+
     // ---- Account ----
     async create({ email, password, host, invite }) { const h = hostOf(host), o = await createAccount(h, { email, password, invite, cost, data: { made: now(), copies: 2 } }); await begin({ ...o, email }, h); return { sheet: o.sheet }; },
     async signIn({ email, password, host }) {
@@ -197,6 +200,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async lock() { need(); work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); me.hold = true; await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
+      // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
+      if (!me.session) try { const r = await signIn(me.host, { email: me.email, password, cost }); me.session = r.session; me.record = r.record; o = r; } catch (e) { if (me.host.kind === 'device') throw e; me.session = {}; }
       me.vk = o.vk; me.data = o.data; await openIt(); me.hold = false; tellState(); await remember(); soon(200); return {};
     },
     /** For a fingerprint or a face, after the device itself said yes. */
@@ -282,8 +287,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     const m = await kv.get('me'); if (!m) return;
     try {
       const host = hostOf(m.host);
-      if (m.locked) { me = { host, email: m.email, vault: m.vault, record: m.record, hold: true, session: JSON.parse(await platform.secret.get(m.secret)).session }; return; }
-      const s = JSON.parse(await platform.secret.get(m.secret)); me = { host, session: s.session, email: m.email, vk: unb64(s.vk), vault: m.vault, record: m.record }; me.data = readData(m.record, me.vk);
+      const s = await Promise.resolve(platform.secret.get(m.secret)).then(JSON.parse).catch(() => null);
+      if (m.locked || !s) { me = { host, email: m.email, vault: m.vault, record: m.record, hold: true, session: s?.session ?? null }; return; }
+      me = { host, session: s.session, email: m.email, vk: unb64(s.vk), vault: m.vault, record: m.record }; me.data = readData(m.record, me.vk);
       await openIt(); soon(400);
     } catch (e) { me = null; vault = null; emit('trouble', plainError(e)); }
   }

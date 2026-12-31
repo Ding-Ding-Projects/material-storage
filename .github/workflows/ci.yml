@@ -30,6 +30,19 @@ jobs:
           python3 core/test/second-reader.py
         if: runner.os == 'Linux'
 
+  screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: The screens and the helper process build
+        run: |
+          npm run build -w ui
+          node desktop/scripts/bundle-engine.mjs
+
   firebase:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

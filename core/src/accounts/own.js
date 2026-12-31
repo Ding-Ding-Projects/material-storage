@@ -31,5 +31,7 @@ export function ownHost({ base, fetch = (...a) => globalThis.fetch(...a) }) {
     async recover({ email, recoveryProof, proof, record }) { return session(await call('POST', 'recover', { body: { email, recoveryProof, proof, record } })); },
     remove: (s, { proof }) => call('DELETE', 'account', { session: s, body: { proof } }),
     needsMail: false,
+    /** For the person who owns the host. */
+    look: (s) => call('GET', 'host', { session: s }), set: (s, o) => call('PUT', 'host', { session: s, body: o }), invite: (s) => call('POST', 'host/invite', { session: s, body: {} }), limit: (s, id, limit) => call('PUT', `host/accounts/${encodeURIComponent(id)}`, { session: s, body: { limit } }),
   };
 }
