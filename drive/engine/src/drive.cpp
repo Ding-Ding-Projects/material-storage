@@ -88,7 +88,7 @@ void Drive::passLoop() {
       L l(m_); if (full) issues_.clear(); issues_.erase("*"); for (auto& [p, w] : r.later) if (w != "This one is being read.") issues_[p] = w; questions_ = json::array(); for (auto& q : s->m->questions()) questions_.push_back({{"id", q.id}, {"kind", q.kind}, {"more", q.more}}); safe_ = nullptr;
     } catch (const Fault& f) { bad = f.what(); tries++; L l(m_); if (f.code != "stopped") issues_["*"] = bad; } catch (const std::exception& e) { bad = e.what(); tries++; L l(m_); issues_["*"] = bad; }
     if (!bad.empty() || r.again) { std::lock_guard l(q_); if (!bad.empty() || full) full_ = true; else dirs_.insert(dirs.begin(), dirs.end()); if (tries > 3) full_ = true; passAt_ = std::min(passAt_, nowMs() + std::min<int64_t>(3000ll << std::min(tries, 6), 120000)); }
-    if (r.up || r.moved || r.binned || r.kept) poke(200); else if (!s->out->list().empty()) poke(200); if (r.down) { std::lock_guard l(q_); bringAt_ = nowMs() + 500; } goBring_.notify_all(); say("files");
+    if (r.up || r.moved || r.binned || r.kept) poke(200); else if (!s->out->list().empty()) poke(200); bool wanted; { L l(m_); wanted = !soon_.empty(); } if (r.down || wanted) { std::lock_guard l(q_); bringAt_ = nowMs() + (wanted ? 0 : 500); } goBring_.notify_all(); say("files");
   }
 }
 
@@ -126,8 +126,10 @@ void Drive::bringLoop() {
     auto s = have(); if (!s || hold_ || !s->d) continue; bool all, low; int64_t days; { L l(m_); all = settings_["everything"] == true || settings_["keepNew"] == true; days = settings_["freeAfter"]; low = settings_["freeLow"] == true; } if (low && pc_.facts) low = pc_.facts().value("low", false); else low = false;
     struct Want { std::string path; uint64_t size; }; std::vector<Want> down, up; uint64_t bytes = 0; try { std::function<void(const std::string&)> go = [&](const std::string& d) { s->stop.check(); for (auto& e : s->d->list(d)) { std::string p = d.empty() ? e.name : d + "/" + e.name; if (e.folder) { go(p); continue; } if (e.online && (e.pinned || (all && !e.unpinned))) { down.push_back({p, e.size}); bytes += e.size; } else if (!e.online && e.ours && e.inSync && e.size && (e.unpinned || (!e.pinned && !all && ((days > 0 && e.used && nowMs() - e.used > days * 86400000ll) || low)))) up.push_back({p, e.size}); } }; go(""); } catch (const std::exception&) { continue; }
     for (auto& w : up) try { s->d->free(w.path); } catch (const std::exception&) {}
+    // Someone asked for these before they were stored. A changed one is in use again, so it stays.
+    bool waits = false; std::map<std::string, Soon> soon; { L l(m_); soon = soon_; } for (auto& [p, w] : soon) try { auto e = s->d->look(p); bool over = !e || e->online || e->pinned || e->size != w.size || std::abs(e->mtime - w.mtime) >= 2000; if (!over && e->ours && e->inSync) { s->d->pin(p, false); s->d->free(p); over = true; up.push_back({p, w.size}); } if (over) { L l(m_); soon_.erase(p); } } catch (const std::exception&) { waits = true; }
     size_t left = down.size(); bool bad = false; for (auto& w : down) { if (s->stop.on || end_) break; if (!pausedWhy().empty()) { bad = true; break; } { L l(m_); bringing_ = {{"left", left}, {"bytes", bytes}, {"name", w.path}, {"total", down.size()}}; } emit_("drive", json::object()); try { s->d->bring(w.path); } catch (const Fault& f) { bad = true; L l(m_); if (f.code == "full") { issues_[w.path] = f.what(); break; } } catch (const std::exception&) { bad = true; } left--; bytes -= w.size; }
-    { L l(m_); bringing_ = nullptr; safe_ = nullptr; } if (bad) { std::lock_guard l(q_); bringAt_ = nowMs() + 30000; } if (!down.empty() || !up.empty()) say("files");
+    { L l(m_); bringing_ = nullptr; safe_ = nullptr; } if (bad || waits) { std::lock_guard l(q_); bringAt_ = nowMs() + (waits ? 3000 : 30000); } if (!down.empty() || !up.empty()) say("files");
   }
 }
 

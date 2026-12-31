@@ -12,7 +12,7 @@ Read from the help pages of the desktop apps of OneDrive and Dropbox in December
 | Free up space by itself after a time, or when the disk is low | Yes | 14, 30 or 60 days. Storage Sense of Windows works too |
 | Choose which folders are on this computer | Yes | Folders |
 | Upload later, one amount for all uploads, a part of one file for now | Yes | Neither of the two has this |
-| Many files at once: send, wait, pause, go first | Yes | In the window and in the right-click menu |
+| Many files at once: send, wait, pause, go first | Yes | In the window and in the right-click menu. On Windows 11 behind *Show more options*, unless an administrator put the program in |
 | Pause for 2, 8 or 24 hours, or until told | Yes | |
 | Pause on battery saver and on a metered network | Yes | Each can be switched off |
 | Limits for speed up and down, and a proxy | Yes | |

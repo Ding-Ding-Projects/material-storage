@@ -8,7 +8,7 @@ import { on, storage } from './door';
 export type SendState = 'waiting' | 'going' | 'later' | 'paused' | 'part' | 'limit';
 export interface Upload { path: string; size: number; state: SendState; got: number; upTo: number | null; first: boolean; since: number; backup?: string }
 export interface Now {
-  app?: { version: string; portable: boolean; menu: boolean };
+  app?: { version: string; portable: boolean; menu: boolean; where?: '' | 'first' | 'more' | 'menu' };
   signedIn: boolean; locked: boolean; email?: string; root?: string; looked: number; device: { id: string; name: string }; settings: any; sync: { state: string; at: number; done: number; total: number; errors: { place?: string; message: string }[]; holes: number };
   paused: { why: string; until: number } | null; questions: { id: string; kind: 'two' | 'vanished'; more: any }[]; issues: { path: string; message: string }[]; bringing: { left: number; total: number; bytes: number; name: string } | null; lately: { what: string; path: string; id: string; at: number }[]; work: any[];
   facts: { battery?: boolean; metered?: boolean; encrypted?: 'yes' | 'no' | 'unknown'; drive?: string; free?: number; total?: number }; uploads?: Upload[]; limit?: { on: boolean; bytes: number; used: number; then: string; since: number };

@@ -42,5 +42,5 @@ void trayOpen(); void trayClose(); void trayLook(); LRESULT trayMessage(WPARAM w
 // machine.cpp
 Machine machine(); json facts(); fs::path known(const std::string& name); void startWithWindows(bool on); bool startsWithWindows(); void openPath(const fs::path& p, bool select); void openWeb(const std::string& url); fs::path pickFolder(HWND w); Bytes sealHere(View v); Bytes unsealHere(View v); void clipboard(const std::string& text); bool regText(HKEY k, const std::wstring& path, const wchar_t* name, const std::wstring& v); std::wstring regRead(HKEY k, const std::wstring& path, const wchar_t* name);
 // setup.cpp
-fs::path homeOfApp(); void install(const json& how, const std::function<void(double, const std::string&)>& step); void uninstall(); bool menuOn(); std::string menuSwitch(bool on); json updateStatus(); json updateDownload(const std::string& tag); bool updateRestart(); void updateLook(); DWORD build();
+fs::path homeOfApp(); void install(const json& how, const std::function<void(double, const std::string&)>& step); void uninstall(); bool menuOn(); std::string menuWhere(); std::string menuSwitch(bool on); json updateStatus(); json updateDownload(const std::string& tag); bool updateRestart(); void updateLook(); DWORD build();
 }  // namespace ms

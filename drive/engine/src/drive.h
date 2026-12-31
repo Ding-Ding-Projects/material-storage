@@ -43,7 +43,7 @@ class Drive {
 
   Machine pc_; std::function<void(const std::string&, const json&)> emit_; Http http_; Work work_; Kdf* cost_ = nullptr;
   mutable std::recursive_mutex m_; std::mutex writing_; std::optional<Account> me_; json meRow_, device_, settings_; bool hold_ = false; S s_; std::vector<std::pair<json, PlacePtr>> places_; std::map<std::string, json> trouble_; std::map<std::string, int64_t> copied_; std::string hostId_;
-  json sync_; int64_t looked_ = 0; json questions_ = json::array(); std::map<std::string, std::string> issues_; int64_t pausedUntil_ = 0; std::string why_; json safe_; int64_t safeAt_ = 0; uint64_t safeStamp_ = 0; json bringing_; std::map<std::string, std::string> recent_; std::deque<json> lately_;
+  json sync_; int64_t looked_ = 0; json questions_ = json::array(); std::map<std::string, std::string> issues_; int64_t pausedUntil_ = 0; std::string why_; json safe_; int64_t safeAt_ = 0; uint64_t safeStamp_ = 0; json bringing_; struct Soon { uint64_t size; int64_t mtime; }; std::map<std::string, Soon> soon_;  /* wanted online only, as soon as they are stored */ std::map<std::string, std::string> recent_; std::deque<json> lately_;
   std::mutex q_; std::condition_variable go_, goTalk_, goBring_, goBack_, goTell_; std::vector<std::function<void(const S&)>> tasks_; std::set<std::string> dirs_; bool tell_ = false, full_ = false, end_ = false, passing_ = false, talking_ = false, bringing2_ = false, backing_ = false; int64_t passAt_ = 0, talkAt_ = 0, bringAt_ = 0, backAt_ = 0; Stop stop_; std::vector<std::thread> t_;
   friend struct DriveTest;
 };

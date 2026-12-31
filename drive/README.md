@@ -4,7 +4,7 @@ An ordinary folder in Explorer that shows every file of your storage. A file com
 
 - **Get it:** the newest release whose name begins with `Drive`. `…-Setup.exe` installs it for you alone, without an administrator. `…-Portable.exe` installs nothing and keeps its lists in a folder beside itself.
 - **Unsigned:** Windows may show a warning about an unknown publisher.
-- **Windows 10 (version 1809 or newer) and Windows 11, 64-bit.** The upload choices are in the first right-click menu of Windows 11, and in the ordinary menu of Windows 10.
+- **Windows 10 (version 1809 or newer) and Windows 11, 64-bit.** *Always keep on this device* and *Free up space* are in the first right-click menu of Windows 11, since Windows shows them itself. The upload choices are there only when an administrator put the program in: the program is unsigned, and Windows takes that from nobody else. For everyone else they are behind *Show more options*, which Shift and right-click opens at once. Setup says which one it became. Windows 10 has one menu, and they are in it.
 - **What it needs comes with it.** On an older Windows without the part that shows pages (WebView2), it fetches that from Microsoft by itself.
 
 ## How it keeps up

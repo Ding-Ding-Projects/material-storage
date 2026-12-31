@@ -17,8 +17,9 @@ fs::path homeOfApp() { return known("data") / L"Programs" / APP; }
 DWORD build() { using F = LONG(WINAPI*)(OSVERSIONINFOW*); OSVERSIONINFOW v{sizeof v}; static auto f = reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"))); if (f) f(&v); return v.dwBuildNumber; }
 
 // ---- The menu of Explorer ----
-// Windows 11 shows an entry in its first menu when it comes with a package. Ours is unsigned, which Windows takes
-// for one person when the package says so. On older Windows, or if that fails, it goes into the ordinary menu.
+// Windows 11 shows an entry in its first menu when it comes with a package. Ours is unsigned, and Windows takes an
+// unsigned package with a program in it only from an administrator. For everyone else, and on older Windows, the entry
+// goes into the ordinary menu, which Windows 11 keeps behind "Show more options". The pages say which one it became.
 static fs::path menuDir() { return host.data / L"menu" / wide(host.version); }
 static void classic(const fs::path& dll) { std::wstring c = std::wstring(L"Software\\Classes\\CLSID\\") + CLS; regText(HKEY_CURRENT_USER, c, nullptr, L"Material Storage Drive"); regText(HKEY_CURRENT_USER, c + L"\\InprocServer32", nullptr, dll.wstring()); regText(HKEY_CURRENT_USER, c + L"\\InprocServer32", L"ThreadingModel", L"Apartment"); for (auto k : {L"*", L"Directory"}) { std::wstring s = std::wstring(L"Software\\Classes\\") + k + L"\\shell\\MaterialStorageDrive"; regText(HKEY_CURRENT_USER, s, L"ExplorerCommandHandler", CLS); regText(HKEY_CURRENT_USER, s, L"MUIVerb", L"Material Storage"); } }
 static void noClassic() { RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\CLSID\\") + CLS).c_str()); for (auto k : {L"*", L"Directory"}) RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + k + L"\\shell\\MaterialStorageDrive").c_str()); }
@@ -29,6 +30,8 @@ static std::string onPackage(const fs::path& dir) { try { offPackage(); dep::Pac
 #else
 static void offPackage() {} static std::string onPackage(const fs::path&) { return ""; }
 #endif
+/// Where the entry is: "first", "more" (behind "Show more options" of Windows 11), "menu" (older Windows, which has one menu) or nothing.
+std::string menuWhere() { auto k = regRead(HKEY_CURRENT_USER, ROW, L"Menu"); return k.empty() ? "" : k == L"first" ? "first" : build() >= 22000 ? "more" : "menu"; }
 bool menuOn() { return !regRead(HKEY_CURRENT_USER, ROW, L"Menu").empty(); }
 std::string menuSwitch(bool on) {
   std::error_code e; auto dir = menuDir(); if (!on) { noClassic(); if (build() >= 22000) try { offPackage(); } catch (...) {} RegDeleteKeyValueW(HKEY_CURRENT_USER, ROW, L"Menu"); SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr); fs::remove_all(host.data / L"menu", e); return ""; }
