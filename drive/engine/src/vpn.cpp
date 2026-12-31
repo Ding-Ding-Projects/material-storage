@@ -3,7 +3,9 @@
 #include <cstring>
 #include <set>
 #ifdef _WIN32
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <csignal>
@@ -63,11 +65,11 @@ static json wireguardFile(const std::string& text) {
   return {{"ok", true}, {"kind", "wireguard"}, {"proto", "UDP"}, {"server", got["Endpoint"]}, {"user", false}, {"left", left}, {"text", out}};
 }
 json readVpnFile(const std::string& name, const std::string& content) {
-  std::string leaf = name.substr(name.find_last_of("/\\") + 1), small = low(leaf), label; for (auto x : {".conf", ".ovpn", ".txt"}) if (ends(small, x)) { leaf.resize(leaf.size() - std::strlen(x)); break; }
+  std::string leaf = name.substr(name.find_last_of("/\\") + 1), plain = low(leaf), label; for (auto x : {".conf", ".ovpn", ".txt"}) if (ends(plain, x)) { leaf.resize(leaf.size() - std::strlen(x)); break; }
   for (size_t i = 0; i < leaf.size(); i++) { bool gap = leaf[i] == '.' || leaf[i] == '_'; if (!gap) label += leaf[i]; else if (!i || (leaf[i - 1] != '.' && leaf[i - 1] != '_')) label += ' '; } label = cut(trim(label), 80); if (label.empty()) label = "VPN";
   auto done = [&](json r) { r["file"] = cut(name, 200); r["name"] = label; return r; }; const char* NOT = "This is not a connection file.";
-  for (auto x : {".der", ".cer", ".crt", ".pem", ".p12", ".pfx", ".mobileconfig", ".sswan", ".pbk"}) if (ends(small, x)) return done(no("This belongs to IKEv2. That way of connecting is a setting of the whole computer, so it cannot be kept to this app. Take the WireGuard or OpenVPN file instead."));
-  if (ends(small, ".zip")) return done(no("Open the zip first, then add the files that are in it.")); if (content.size() > (256u << 10)) return done(no("This is too large for a connection file.")); if (!goodUtf8(content) || content.find('\0') != std::string::npos) return done(no(NOT));
+  for (auto x : {".der", ".cer", ".crt", ".pem", ".p12", ".pfx", ".mobileconfig", ".sswan", ".pbk"}) if (ends(plain, x)) return done(no("This belongs to IKEv2. That way of connecting is a setting of the whole computer, so it cannot be kept to this app. Take the WireGuard or OpenVPN file instead."));
+  if (ends(plain, ".zip")) return done(no("Open the zip first, then add the files that are in it.")); if (content.size() > (256u << 10)) return done(no("This is too large for a connection file.")); if (!goodUtf8(content) || content.find('\0') != std::string::npos) return done(no(NOT));
   std::string text = begins(content, "\xEF\xBB\xBF") ? content.substr(3) : content; bool wg = false, ov = false;
   for (auto& raw : linesOf(text)) { std::string l = trim(raw); wg = wg || begins(low(l), "[interface]"); if (begins(l, "--")) l = l.substr(2); for (std::string w : {"remote", "client", "dev"}) ov = ov || (begins(l, w.c_str()) && (l.size() == w.size() || !wordy(l.substr(w.size(), 1), false))); }
   return done(wg ? wireguardFile(text) : ov ? openvpnFile(text) : no("This is not a connection file. A WireGuard file ends in .conf, an OpenVPN file in .ovpn."));
