@@ -209,8 +209,9 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
   const down = (menuOff = onTop(host, escape));
   // Its own size, not the size it has while it still grows.
   // Wrapped labels and the filter box can make a menu taller than the window.
-  Object.assign(host.style, { boxSizing: 'border-box', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' });
-  const place = () => { host.style.left = `${Math.max(8, Math.min(x, innerWidth - host.offsetWidth - 8))}px`; host.style.top = `${Math.max(8, Math.min(y, innerHeight - host.offsetHeight - 8))}px`; };
+  Object.assign(host.style, { boxSizing: 'border-box', maxHeight: 'calc(100vh - 16px - var(--edge-top) - var(--edge-bottom))', overflowY: 'auto' });
+  const edge = parseFloat(getComputedStyle(document.querySelector('.app') ?? document.body).paddingTop) || 0; // the clock of a phone
+  const place = () => { host.style.left = `${Math.max(8, Math.min(x, innerWidth - host.offsetWidth - 8))}px`; host.style.top = `${Math.max(8 + edge, Math.min(y, innerHeight - host.offsetHeight - 8 - edge / 2))}px`; };
   place();
   // It belongs to the page it was opened on.
   addEventListener('hashchange', () => { if (host.isConnected) close(false); }, { once: true });

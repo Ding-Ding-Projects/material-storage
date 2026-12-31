@@ -4,7 +4,7 @@ Your own files, locked with your password on your own device, then kept at place
 their own limits: GitHub, Docker Hub, Radicle, or a machine of yours.
 
 > **Early.** The app for Windows and Linux can be [downloaded](https://github.com/Ding-Ding-Projects/material-storage/releases).
-> The web version [runs in Docker](docs/OWN-HOST.md). The Android app is there too, tried on a pretend phone only; the iPhone app is being tried. [ROADMAP.md](ROADMAP.md) says what is done and what was
+> The web version [runs in Docker](docs/OWN-HOST.md). The phone apps are there too, tried on pretend phones only; the one for iPhone still has to be signed with an Apple account. [ROADMAP.md](ROADMAP.md) says what is done and what was
 > tested for real. Keep another copy of what matters to you while this is young.
 
 <p align="center"><img src="docs/pictures/walkthrough.webp" width="820" alt="A recording of the app: an account is made, a folder opens with two presses, a picture is looked at, and a file is found again"></p>

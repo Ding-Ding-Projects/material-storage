@@ -77,7 +77,7 @@
   .palette-btn { flex: none; width: 48px; height: 48px; padding: 0; justify-content: center; margin-left: auto; }
   .busy { min-width: 0; } .busy span { display: none; }
   .demo-pill { padding: 2px 8px; white-space: nowrap; font-size: .7rem; }
-  .toast-host { bottom: 88px; }
+  .toast-host { bottom: calc(88px + var(--edge-bottom)); }
 }
 
 /* Long bilingual labels must wrap instead of widening the page. */
@@ -102,4 +102,4 @@
 .foot { flex: none; } .foot .work-row { padding: 6px 10px; }
 .tab-emoji { font-size: 1.15rem; line-height: 1; }
 /* A message stays clear of the buttons of a dialog, which stand at the bottom. */
-body:has(.onboarding, dialog[open], md-dialog[open], [role="dialog"], [role="alertdialog"]) .toast-host { bottom: auto; top: 16px; }
+body:has(.onboarding, dialog[open], md-dialog[open], [role="dialog"], [role="alertdialog"]) .toast-host { bottom: auto; top: calc(16px + var(--edge-top)); }

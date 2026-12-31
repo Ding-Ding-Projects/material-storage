@@ -161,6 +161,12 @@ ul.h-settings.card { padding: 4px 12px; margin: 0; } ul.h-settings > li { paddin
 f-thumb > md-icon { display: none; }
 strong + small, .f-fact > small, .f-tile button { margin-inline-start: 6px; } .f-side-card > small, .f-side-card > div { display: block; padding: 0 8px; } .f-side-card > div > small { margin-inline-start: 6px; }
 .title-bar .f-find { display: flex; align-items: center; gap: 4px; margin: 0 8px; } f-thumb img { max-width: 120px; max-height: 90px; display: block; } f-thumb pre { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin: 2px 0; }
-body:has(.onboarding, dialog[open], md-dialog[open], [role="dialog"], [role="alertdialog"]) .toast-host { bottom: auto; top: 8px; }
+body:has(.onboarding, dialog[open], md-dialog[open], [role="dialog"], [role="alertdialog"]) .toast-host { bottom: auto; top: calc(8px + var(--edge-top)); }
 .f-bars { display: grid; min-width: 0; } .f-bars > * { grid-area: 1 / 1; min-width: 0; } .f-bars > .f-picked { align-self: start; } .f-bars.picked > .f-filters { visibility: hidden; }
 .f-bars { min-height: 40px; }
+
+/* A phone draws its clock and its home line over the page. Android tells their size in a variable of the app, iPhone in env(). */
+:root { --edge-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); --edge-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
+.app.app { box-sizing: border-box; padding-top: var(--edge-top); } .f-viewer { box-sizing: border-box; padding: var(--edge-top) 0 var(--edge-bottom); }
+.scrim { box-sizing: border-box; padding-top: max(10vh, calc(var(--edge-top) + 12px)); padding-bottom: var(--edge-bottom); }
+.f-in-help { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .app.app { padding-bottom: var(--edge-bottom); }
