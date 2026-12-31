@@ -81,9 +81,13 @@ void Mirror::takeIn(const std::string& dir, const std::string& parent, const Ent
 }
 void Mirror::changedHere(const std::string& path, Row r, const Entry& e, Work& w) {
   Seen seen{e.size, e.stamp}; auto it = v_.item(r.id);
-  if (e.inSync || e.online) if (auto i = d_.identity(path); i && i->id == r.id) { r.version = i->version; r.size = e.size; r.stamp = e.stamp; r.pending = false; if (!e.inSync) { auto n = d_.adopt(path, *i, seen, true); r.stamp = n.stamp; r.file = n.file; } n_.put(r); return; }  // only its date, or our own doing before a power cut
+  if (e.inSync || e.online) if (auto i = d_.identity(path); i && i->id == r.id) {
+    // Windows leaves a file in step when only its date changes. The date goes up all the same.
+    if (e.inSync && it && it->version == i->version && std::abs(e.mtime - it->mtime) >= 2000 && !goneFromVault(r.id)) if (auto x = v_.look([&](auto& tr) { return tr.version(r.id); })) { r.version = v_.writeReady(r.id, {x->size, x->cs, json(x->c)}, e.mtime, true); r.pending = !e.online; n_.put(r); auto n = d_.adopt(path, {r.id, r.version}, seen, e.online); r.size = e.size; r.stamp = n.stamp; r.file = n.file; n_.put(r); return; }
+    r.version = i->version; r.size = e.size; r.stamp = e.stamp; r.pending = false; if (!e.inSync) { auto n = d_.adopt(path, *i, seen, true); r.stamp = n.stamp; r.file = n.file; } n_.put(r); return; }  // only its date, or our own doing before a power cut
   Source s = d_.open(path, seen);
-  if (it && v_.sameContent(r.id, it->version, s)) { s = {}; r.version = it->version; r.size = e.size; r.pending = true; auto n = d_.adopt(path, {r.id, r.version}, seen, false); r.stamp = n.stamp; r.file = n.file; n_.put(r); return; }
+  // The same bytes with another date: the date goes up too, as a version that shares every part with the one before.
+  if (it && v_.sameContent(r.id, it->version, s)) { s = {}; std::string at = it->version; if (std::abs(e.mtime - it->mtime) >= 2000) if (auto x = v_.look([&](auto& tr) { return tr.version(r.id); })) at = v_.writeReady(r.id, {x->size, x->cs, json(x->c)}, e.mtime, true); r.version = at; r.size = e.size; r.pending = true; auto n = d_.adopt(path, {r.id, r.version}, seen, false); r.stamp = n.stamp; r.file = n.file; n_.put(r); return; }
   auto ready = readied(prepare ? prepare(path, e, s) : v_.prepare(s)); s = {};
   if (!it) { n_.drop(r.id); w.r.again = true; return; }  // gone for good elsewhere, changed here: it comes in as new
   if (goneFromVault(r.id)) { std::vector<std::string> up; v_.look([&](auto& t) { for (std::string at = r.id; at != ROOT && !at.empty(); at = t.parentOf(at)) if (t.item(at)->trash) up.push_back(at); return 0; }); v_.trash(up, false, true); }
