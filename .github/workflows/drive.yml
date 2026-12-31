@@ -1,0 +1,27 @@
+# The Windows drive in C++: its rules are tried on Linux, then it is built and tried on Windows.
+name: Drive
+on:
+  push:
+    branches: [main]
+    paths: ['drive/**', 'core/src/**', 'core/test/vectors.json', '.github/workflows/drive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: drive-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libsodium-dev libcurl4-openssl-dev nlohmann-json3-dev libutf8proc-dev libsqlite3-dev zlib1g-dev
+      - run: cmake -S drive/engine -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && ninja -C build
+      - name: It reads and writes the same storage as the other apps
+        run: ENGINE_TOOL=$PWD/build/engine-tool node --test drive/engine/test/interop.test.mjs
+      - name: Two computers, lost power, lost connections
+        run: for i in 0 1 2 3; do build/mirror-test $((1 + i * 1000)) 1000 30 > out$i.txt & done; wait; tail -n 3 out?.txt; ! grep -lE 'FAILED|bad' out?.txt

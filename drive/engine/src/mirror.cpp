@@ -3,10 +3,12 @@
 #include <regex>
 
 namespace ms {
-static const std::string ROOT = Tree::ROOT;
+static const std::string ROOT = Tree::ROOT, ASIDE = ".~moving ";
 static std::string join(const std::string& a, const std::string& b) { return a.empty() ? b : a + "/" + b; }
 static std::pair<std::string, std::string> cutExt(const std::string& n) { auto d = n.rfind('.'); if (d == std::string::npos || d == 0) return {n, ""}; return {n.substr(0, d), n.substr(d)}; }
 
+/// Two devices can put two folders into each other at once. The vault has decided then, and this disk follows.
+static void put(Vault& v, const std::string& id, const std::string& parent) { try { v.move(id, parent, true); } catch (const Fault& f) { if (f.code != "loop") throw; } }
 struct Mirror::Work { PassResult r; bool all = true; std::set<uint64_t> here; std::vector<std::string> missing; std::set<std::string> leave; };
 
 std::string Mirror::legal(const std::string& name) {
@@ -33,13 +35,14 @@ std::string Mirror::freeName(const std::string& dir, const std::string& parent, 
 void Mirror::look(const std::string& dir, const std::string& id, Work& w) {
   std::vector<Entry> list; try { list = d_.list(dir); } catch (const Fault& f) { if (f.code == "root") throw; w.leave.insert(id); w.r.again = true; return; }  // a folder that cannot be read is not an empty one
   for (auto& e : list) {
-    if (e.skip || leftOut(e.name)) continue; std::string path = join(dir, e.name); auto r = e.file ? n_.byFile(e.file) : std::nullopt; if (r && r->folder != e.folder) r.reset(); if (e.file && !w.here.insert(e.file).second) continue;
+    bool aside = e.name.rfind(ASIDE, 0) == 0; if (e.skip || (!aside && leftOut(e.name))) continue; std::string path = join(dir, e.name); auto r = e.file ? n_.byFile(e.file) : std::nullopt; if (r && r->folder != e.folder) r.reset(); if (e.file && !w.here.insert(e.file).second) continue;
     try {
       if (!r) { takeIn(dir, id, e, w); continue; }
       if (r->held) { r->held = false; n_.put(*r); }
-      if (r->parent != id || r->local != e.name) {  // moved or renamed here
+      if (aside) { if (r->parent != id || r->local != e.name || !r->name.empty()) { r->parent = id; r->local = e.name; r->name.clear(); n_.put(*r); } }  // the power went while two names changed over
+      else if (r->parent != id || r->local != e.name) {  // moved or renamed here
         auto it = v_.item(r->id); std::string name = nfc(e.name); bool renamed = r->local != e.name;
-        if (it && !goneFromVault(r->id)) { if (renamed && it->name != name) { auto t = nameTrouble(name); if (!t.empty()) throw Fault("name", t); v_.rename(r->id, name, true); } if (r->parent != id && it->parent != id) v_.move(r->id, id, true); w.r.moved++; note("moved", path, r->id); }
+        if (it && !goneFromVault(r->id)) { if (renamed && it->name != name) { auto t = nameTrouble(name); if (!t.empty()) throw Fault("name", t); v_.rename(r->id, name, true); } if (r->parent != id && it->parent != id) put(v_, r->id, id); w.r.moved++; note("moved", path, r->id); }
         r->parent = id; r->local = e.name; if (renamed) r->name = v_.item(r->id) ? v_.item(r->id)->name : name; n_.put(*r);
       }
       if (e.folder) { if (w.all) look(path, r->id, w); }
@@ -51,12 +54,12 @@ void Mirror::look(const std::string& dir, const std::string& id, Work& w) {
 static Vault::Ready readied(const std::optional<Vault::Ready>& r) { if (!r) throw Fault("waiting", "This one is being read.", false); return *r; }
 
 void Mirror::takeIn(const std::string& dir, const std::string& parent, const Entry& e, Work& w) {
-  std::string path = join(dir, e.name), name = nfc(e.name); Seen seen{e.size, e.stamp};
+  bool aside = e.name.rfind(ASIDE, 0) == 0; std::string path = join(dir, e.name), name = nfc(aside ? "Recovered " + e.name.substr(ASIDE.size()) : e.name); Seen seen{e.size, e.stamp};
   if (e.ours) if (auto i = d_.identity(path)) {  // back from the recycle bin, or the notebook is older than the disk
     auto it = v_.item(i->id); auto other = n_.byId(i->id); bool twice = other && other->file != e.file && (w.here.count(other->file) || d_.where(other->file));
     if (it && it->folder == e.folder && !twice && !hidden(i->id)) {
       if (goneFromVault(i->id)) { std::vector<std::string> up; v_.look([&](auto& t) { for (std::string at = i->id; at != ROOT && !at.empty(); at = t.parentOf(at)) if (t.item(at) && t.item(at)->trash) up.push_back(at); return 0; }); v_.trash(up, false, true); }
-      Row r; r.id = i->id; r.parent = parent; r.local = e.name; r.name = legal(it->name) == e.name ? it->name : name; r.folder = e.folder; r.file = e.file; r.version = i->version; r.size = e.size; r.stamp = e.inSync ? e.stamp : e.stamp - 1; r.pending = !e.folder && !e.inSync; n_.put(r);
+      Row r; r.id = i->id; r.parent = parent; r.local = e.name; r.name = aside ? "" : legal(it->name) == e.name ? it->name : name; r.folder = e.folder; r.file = e.file; r.version = i->version; r.size = e.size; r.stamp = e.inSync ? e.stamp : e.stamp - 1; r.pending = !e.folder && !e.inSync; n_.put(r);
       if (e.folder) look(path, r.id, w); else if (!e.inSync) changedHere(path, r, e, w); return;
     }
   }
@@ -78,7 +81,7 @@ void Mirror::takeIn(const std::string& dir, const std::string& parent, const Ent
 }
 void Mirror::changedHere(const std::string& path, Row r, const Entry& e, Work& w) {
   Seen seen{e.size, e.stamp}; auto it = v_.item(r.id);
-  if (e.inSync) if (auto i = d_.identity(path); i && i->id == r.id && (i->version == r.version || (it && it->version == i->version && it->size == e.size))) { r.version = i->version; r.size = e.size; r.stamp = e.stamp; r.pending = false; n_.put(r); return; }  // only its date, or our own doing before a power cut
+  if (e.inSync || e.online) if (auto i = d_.identity(path); i && i->id == r.id) { r.version = i->version; r.size = e.size; r.stamp = e.stamp; r.pending = false; if (!e.inSync) { auto n = d_.adopt(path, *i, seen, true); r.stamp = n.stamp; r.file = n.file; } n_.put(r); return; }  // only its date, or our own doing before a power cut
   Source s = d_.open(path, seen);
   if (it && v_.sameContent(r.id, it->version, s)) { s = {}; r.version = it->version; r.size = e.size; r.pending = true; auto n = d_.adopt(path, {r.id, r.version}, seen, false); r.stamp = n.stamp; r.file = n.file; n_.put(r); return; }
   auto ready = readied(prepare ? prepare(path, e, s) : v_.prepare(s)); s = {};
@@ -96,6 +99,12 @@ void Mirror::keepBoth(const std::string& path, const Row& r, const Entry& e, con
   json q = n_.value("two"); if (!q.is_array()) q = json::array(); q.push_back({{"id", r.id}, {"copy", c.id}, {"name", r.name}, {"mine", e.mtime}, {"at", nowMs()}}); n_.value("two", q); w.r.kept++; note("two", join(dir, free), c.id);
 }
 
+/// Someone else changed a file while we did, and ours was the newer one. Theirs gets a name of its own.
+void Mirror::clashes() {
+  for (auto& c : v_.clashes()) { auto it = v_.item(c.id); auto x = v_.look([&](auto& t) { return t.version(c.id, c.version); }); if (!it || !x || goneFromVault(c.id)) continue; std::string who = legal(rules.nameOf ? rules.nameOf(c.dev) : c.dev); auto [a, b] = cutExt(it->name); std::string name = a + " (" + who + ")" + b; for (int i = 2; v_.look([&](auto& t) { return !t.find(it->parent, name).empty(); }); i++) name = a + " (" + who + " " + std::to_string(i) + ")" + b;
+    std::string copy = v_.addReady(it->parent, name, {x->size, x->cs, json(x->c)}, x->mtime, true); json q = n_.value("two"); if (!q.is_array()) q = json::array(); q.push_back({{"id", c.id}, {"copy", copy}, {"name", it->name}, {"theirs", true}, {"who", who}, {"mine", it->mtime}, {"other", x->mtime}, {"at", nowMs()}}); n_.value("two", q); note("two", name, copy); }
+}
+
 /// What is no longer where it was: moved somewhere else, or deleted here.
 void Mirror::vanished(Work& w) {
   std::vector<Row> gone; std::vector<std::string> todo = w.missing; std::set<std::string> done;
@@ -103,8 +112,8 @@ void Mirror::vanished(Work& w) {
     if (!done.insert(todo[i]).second) continue; auto r = n_.byId(todo[i]); if (!r || w.here.count(r->file)) continue; bool out = false; for (std::string at = r->parent; at != ROOT; ) { if (w.leave.count(at)) out = true; auto p = n_.byId(at); if (!p) break; at = p->parent; } if (out || w.leave.count(ROOT) || w.leave.count(r->id)) continue;
     if (auto at = d_.where(r->file)) {  // only this look has not been there
       auto slash = at->rfind('/'); std::string dir = slash == std::string::npos ? "" : at->substr(0, slash), name = slash == std::string::npos ? *at : at->substr(slash + 1), pid = idAt(dir);
-      if (leftOut(name)) { gone.push_back(*r); continue; } if (pid.empty() || (r->parent == pid && r->local == name)) { w.r.again = true; continue; } w.here.insert(r->file); std::string clean = nfc(name);
-      if (!goneFromVault(r->id)) { if (r->local != name) v_.rename(r->id, clean, true); if (r->parent != pid) v_.move(r->id, pid, true); w.r.moved++; } r->parent = pid; if (r->local != name) r->name = clean; r->local = name; n_.put(*r); continue;
+      if (name.rfind(ASIDE, 0) == 0) continue; if (leftOut(name)) { gone.push_back(*r); continue; } if (pid.empty() || (r->parent == pid && r->local == name)) { w.r.again = true; continue; } w.here.insert(r->file); std::string clean = nfc(name);
+      if (!goneFromVault(r->id)) { if (r->local != name) v_.rename(r->id, clean, true); if (r->parent != pid) put(v_, r->id, pid); w.r.moved++; } r->parent = pid; if (r->local != name) r->name = clean; r->local = name; n_.put(*r); continue;
     }
     if (r->folder) for (auto& k : n_.kids(r->id)) todo.push_back(k.id); gone.push_back(*r);  // what was in it may have moved out before
   }
@@ -123,15 +132,18 @@ void Mirror::vanished(Work& w) {
 void Mirror::bringDown(Work& w) {
   std::function<void(const std::string&, const std::string&)> go = [&](const std::string& id, const std::string& dir) {
     auto kids = v_.look([&](auto& t) { std::vector<Item> o; for (auto& k : t.kids(id)) { auto i = t.item(k); if (i && !i->trash) o.push_back(*i); } return o; });
+    // Two things with one name, made on two devices. The older one keeps it, and every device decides the same.
+    { std::map<std::string, std::vector<Item*>> same; for (auto& it : kids) same[lower(legal(it.name))].push_back(&it); for (auto& [n, l] : same) { if (l.size() < 2) continue; std::sort(l.begin(), l.end(), [&](Item* a, Item* b) { return v_.look([&](auto& t) { return later(t.born(a->id), t.born(b->id)); }) < 0; });
+        for (size_t i = 1; i < l.size(); i++) { auto [a, b] = l[i]->folder ? std::pair{l[i]->name, std::string()} : cutExt(l[i]->name); for (int k = 2;; k++) { std::string name = a + " (" + std::to_string(k) + ")" + b; if (same.count(lower(legal(name)))) continue; auto taken = std::any_of(kids.begin(), kids.end(), [&](Item& o) { return lower(legal(o.name)) == lower(legal(name)); }); if (taken) continue; v_.rename(l[i]->id, name, true); l[i]->name = name; break; } } } }
     for (auto& it : kids) {
       if (rules.hidden.count(it.id) || w.leave.count(it.id)) continue; auto r = n_.byId(it.id); if (r && r->held) continue; std::string want = legal(it.name);
       try {
         // Someone who still has this name but is about to get another one steps aside first.
-        for (auto& k : n_.kids(id)) if (k.id != it.id && lower(k.local) == lower(want) && !k.held && !w.leave.count(k.id)) { auto x = v_.item(k.id); if (x && !goneFromVault(k.id) && (x->parent != id || x->name != k.name)) { std::string aside = ".~moving " + k.id; d_.move(join(dir, k.local), join(dir, aside)); k.local = aside; k.name = ""; n_.put(k); } }
+        for (auto& k : n_.kids(id)) if (k.id != it.id && lower(k.local) == lower(want) && !k.held && !w.leave.count(k.id)) { auto x = v_.item(k.id); if (x && !goneFromVault(k.id) && (x->parent != id || lower(legal(x->name)) != lower(k.local))) { std::string aside = ASIDE + k.id; d_.move(join(dir, k.local), join(dir, aside)); k.local = aside; k.name = ""; n_.put(k); } }
         if (!r) {
           std::string local = freeName(dir, id, want, ""); if (local != want) if (auto e = d_.look(join(dir, want)); e && !n_.byFile(e->file)) { w.r.again = true; continue; }  // something new is there: it is taken in first
           Entry e = it.folder ? d_.makeFolder(join(dir, local), {it.id, ""}) : d_.makeFile(join(dir, local), {it.id, it.version}, it.size, it.mtime); Row n; n.id = it.id; n.parent = id; n.local = local; n.name = it.name; n.folder = it.folder; n.version = it.version; n.size = it.size; n.file = e.file; n.stamp = e.stamp; n_.put(n); r = n; w.r.down++; if (!it.folder) note("down", join(dir, local), it.id);
-        } else if (r->parent != id || r->name != it.name) {
+        } else if (r->parent != id || r->name != it.name || (r->local != want && freeName(dir, id, want, it.id) == want)) {
           std::string from = pathOf(it.id), local = freeName(dir, id, want, it.id), to = join(dir, local); if (from != to) { d_.move(from, to); w.r.moved++; } r->parent = id; r->local = local; r->name = it.name; n_.put(*r);
         }
         std::string path = join(dir, r->local);
@@ -162,9 +174,9 @@ PassResult Mirror::pass(const std::set<std::string>* dirs) {
   d_.ready(); Work w; w.all = !dirs; n_.begin();
   try {
     if (!dirs) look("", ROOT, w); else for (auto& p : *dirs) { std::string id = p.empty() ? ROOT : idAt(p); if (!id.empty()) look(p, id, w); }
-    vanished(w); v_.done();  // the vault first, the notebook after it: the other way round a power cut could look like a deletion
+    vanished(w); clashes(); v_.done();  // the vault first, the notebook after it: the other way round a power cut could look like a deletion
     n_.commit(); n_.begin(); bringDown(w); v_.done(); n_.commit();
-  } catch (...) { try { v_.done(); n_.commit(); } catch (...) {} throw; }
+  } catch (const Fault&) { try { v_.done(); n_.commit(); } catch (...) {} throw; }  // after anything else, open the notebook and the vault again
   return w.r;
 }
 size_t Mirror::settle() {
@@ -177,7 +189,7 @@ void Mirror::answer(const std::string& id, const std::string& what) {
   if (id == "vanished") { json q = n_.value("vanished"); if (q.is_object()) { if (what == "bin") n_.value("vanished-ok", true); else for (auto& x : q.at("ids")) { auto r = n_.byId(x.get<std::string>()); if (r && r->held) n_.drop(r->id); } n_.value("vanished", nullptr); } }
   else { json t = n_.value("two"), rest = json::array(); if (t.is_array()) for (auto& q : t) { if (q.at("copy") != id) { rest.push_back(q); continue; }
       // Both versions stay in the history of the one that keeps the name.
-      std::string a = q.at("id"), c = q.at("copy"); auto x = v_.look([&](auto& tr) { return tr.version(c); }); if (what == "mine" && x && v_.item(a)) { Vault::Ready r{x->size, x->cs, json(x->c)}; v_.writeReady(a, r, x->mtime, true); v_.trash({c}, true, true); } else if (what == "theirs" && v_.item(c)) v_.trash({c}, true, true); } n_.value("two", rest.empty() ? json() : rest); v_.done(); }
+      std::string a = q.at("id"), c = q.at("copy"); auto x = v_.look([&](auto& tr) { return tr.version(c); }); bool theirs = q.value("theirs", false); if ((what == "mine") != theirs && what != "both" && x && v_.item(a)) { Vault::Ready r{x->size, x->cs, json(x->c)}; v_.writeReady(a, r, x->mtime, true); v_.trash({c}, true, true); } else if (what != "both" && v_.item(c)) v_.trash({c}, true, true); } n_.value("two", rest.empty() ? json() : rest); v_.done(); }
   n_.commit();
 }
 }  // namespace ms

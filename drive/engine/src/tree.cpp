@@ -77,4 +77,5 @@ json Tree::dump() const {
   for (auto& [n, x] : nodes_) if (!dead_.count(n)) { for (auto& [f, v] : x.f) o.push_back({{"o", "set"}, {"n", n}, {"f", f}, {"x", v.x}, {"t", v.t.toJson()}}); for (auto& [k, v] : x.vers) o.push_back({{"o", "ver"}, {"n", n}, {"id", v.id}, {"size", v.size}, {"mtime", v.mtime}, {"cs", v.cs}, {"c", v.c}, {"t", v.t.toJson()}}); }
   return o;
 }
+Time Tree::born(const std::string& id) const { auto n = nodes_.find(id); if (n == nodes_.end()) return {}; auto k = n->second.f.find("kind"); return k == n->second.f.end() ? Time{} : k->second.t; }
 }  // namespace ms

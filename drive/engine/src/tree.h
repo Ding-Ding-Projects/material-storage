@@ -28,6 +28,7 @@ class Tree {
   std::string find(const std::string& parent, const std::string& name) const;
   std::vector<Version> versions(const std::string& id) const;
   std::optional<Version> version(const std::string& id, const std::string& ver = "") const;
+  Time born(const std::string& id) const;  // when it was made
   std::vector<Piece> where(const std::string& chunk) const;
   std::optional<int64_t> idle(const std::string& pack) const;
   bool dropped(const std::string& pack) const { return gone_.count(pack) > 0; }

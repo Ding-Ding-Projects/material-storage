@@ -44,19 +44,20 @@ class Disk {
 struct Row { std::string id, parent, local, name, version; bool folder = false, pending = false, held = false; uint64_t size = 0, file = 0; int64_t stamp = 0; };
 class Notebook {
  public:
-  explicit Notebook(const std::filesystem::path& p); ~Notebook();
+  /// `key`: 32 bytes. Everything in the file is locked with it.
+  Notebook(const std::filesystem::path& p, Bytes key); ~Notebook();
   std::optional<Row> byId(const std::string& id) const; std::optional<Row> byFile(uint64_t file) const; std::vector<Row> kids(const std::string& parent) const;
   void put(const Row& r); void drop(const std::string& id); size_t count() const { return rows_.size(); }
   template <class F> void each(F f) const { for (auto& [k, v] : rows_) f(v); }
   json value(const std::string& key) const; void value(const std::string& key, const json& v);
   void begin(); void commit();
  private:
-  void run(const char* sql); sqlite3* db_ = nullptr; std::unordered_map<std::string, Row> rows_; std::unordered_map<uint64_t, std::string> files_; std::unordered_map<std::string, std::set<std::string>> kids_; std::map<std::string, json> values_; int deep_ = 0;
+  void run(const char* sql); Bytes shut(const std::string& key, const json& v) const; json undo(const std::string& key, const Bytes& b) const; Bytes key_; sqlite3* db_ = nullptr; std::unordered_map<std::string, Row> rows_; std::unordered_map<uint64_t, std::string> files_; std::unordered_map<std::string, std::set<std::string>> kids_; std::map<std::string, json> values_; int deep_ = 0;
 };
 
 struct Question { std::string id, kind; json more; };  // kind: "vanished" or "two"
 struct PassResult { size_t up = 0, down = 0, moved = 0, binned = 0, kept = 0; std::vector<std::pair<std::string, std::string>> later; bool again = false; };
-struct MirrorRules { size_t manyFiles = 50; bool keepNew = false; std::vector<std::string> leaveOut; std::set<std::string> hidden; std::string device = "this computer"; };
+struct MirrorRules { size_t manyFiles = 50; bool keepNew = false; std::vector<std::string> leaveOut; std::set<std::string> hidden; std::string device = "this computer"; std::function<std::string(const std::string& dev)> nameOf; };
 
 class Mirror {
  public:
@@ -78,7 +79,7 @@ class Mirror {
   static std::string legal(const std::string& name);  // a name this disk takes
 
  private:
-  struct Work; void look(const std::string& dir, const std::string& id, Work& w); void takeIn(const std::string& dir, const std::string& parent, const Entry& e, Work& w); void changedHere(const std::string& path, Row r, const Entry& e, Work& w); void vanished(Work& w); void bringDown(Work& w); void keepBoth(const std::string& path, const Row& r, const Entry& e, const Vault::Ready& ready, Work& w);
+  struct Work; void look(const std::string& dir, const std::string& id, Work& w); void takeIn(const std::string& dir, const std::string& parent, const Entry& e, Work& w); void changedHere(const std::string& path, Row r, const Entry& e, Work& w); void clashes(); void vanished(Work& w); void bringDown(Work& w); void keepBoth(const std::string& path, const Row& r, const Entry& e, const Vault::Ready& ready, Work& w);
   std::string freeName(const std::string& dir, const std::string& parent, const std::string& want, const std::string& self); void dropTree(const std::string& id); bool goneFromVault(const std::string& id) const; bool hidden(const std::string& id) const;
   void note(const std::string& w, const std::string& p, const std::string& i) { if (told) told(w, p, i); }
   Vault& v_; Disk& d_; Notebook& n_;

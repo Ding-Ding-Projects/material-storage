@@ -4,13 +4,14 @@
 #include "places.h"
 #include "tree.h"
 #include <future>
+#include <utility>
 #include <shared_mutex>
 
 namespace ms {
 /// Something that can be read in pieces: a file on the disk, or bytes.
 struct Source { uint64_t size = 0; std::function<Bytes(uint64_t from, uint64_t to)> read; };
 Source bytesSource(Bytes b);
-struct SyncResult { std::vector<std::pair<std::string, std::string>> errors; size_t sent = 0; bool changed = false, safe = false; size_t holes = 0; std::string firstCode; int64_t until = 0; };
+struct SyncResult { std::vector<std::pair<std::string, std::string>> errors; size_t sent = 0; uint64_t fresh = 0; bool changed = false, safe = false; size_t holes = 0; std::string firstCode; int64_t until = 0; };  // fresh: bytes that were nowhere before
 using Told = std::function<void(uint64_t done, uint64_t total)>;
 std::string nameTrouble(const std::string& name);
 
@@ -31,8 +32,10 @@ class Vault {
   std::string add(const std::string& parent, const std::string& name, const Source& s, int64_t mtime, bool more = false, const Told& told = {}, const Stop* stop = nullptr);
   std::string write(const std::string& id, const Source& s, int64_t mtime, bool more = false, const Told& told = {}, const Stop* stop = nullptr);
   /// Cuts, squeezes and locks something without saying yet where it goes. Any thread may do this.
-  struct Ready { uint64_t size = 0, cs = 0; json chunks; };
+  struct Ready { uint64_t size = 0, cs = 0; json chunks; uint64_t got() const { return std::min(size, chunks.is_array() ? chunks.size() * cs : 0); } };
   Ready prepare(const Source& s, const Told& told = {}, const Stop* stop = nullptr);
+  /// The same in steps: goes on where `r` stands until `upTo` bytes are in, and closes the last pack.
+  void prepareMore(Ready& r, const Source& s, uint64_t upTo, const Told& told = {}, const Stop* stop = nullptr);
   std::string addReady(const std::string& parent, const std::string& name, const Ready& r, int64_t mtime, bool more = false);
   std::string writeReady(const std::string& id, const Ready& r, int64_t mtime, bool more = false);
   /// Whether a version holds exactly this content.
@@ -52,6 +55,8 @@ class Vault {
   std::pair<int, int> safe(const std::string& id, const std::string& version = "") const;
   std::map<std::string, bool> whereIs(const std::string& id) const;
 
+  /// Versions of others that came after a newer one was written here without knowing of them: { file, version }.
+  struct Clash { std::string id, version, dev; }; std::vector<Clash> clashes() { std::lock_guard l(m_); return std::exchange(clash_, {}); }
   SyncResult sync(const Told& told = {}, const Stop* stop = nullptr);
   bool tidy(int64_t grace = 14ll * 86400000, bool force = false);
   /// Lets go of contents on this computer that are safe elsewhere. Gives the bytes freed.
@@ -63,6 +68,7 @@ class Vault {
 
  private:
   struct Pack { std::vector<std::pair<std::string, Piece>> list; std::vector<Bytes> parts; uint64_t size = 0; };
+  void piece(Ready& r, const Source& s, const Told& told, const Stop* stop);
   void learn(const std::string& name, const Bytes& stored);
   void store(const std::string& name, const Bytes& b);
   std::string commit(); void flush(); void op(json o); void set(const std::string& n, const char* f, json x);
@@ -76,6 +82,9 @@ class Vault {
   Bytes vk_; VaultKeys keys_; std::string dev_; PlacePtr local_; Tree tree_; Tree::Now now_; std::vector<PlacePtr> places_; int copies_ = 2;
   std::set<std::string> seen_, here_, missing_; std::map<std::string, uint64_t> sizes_; std::map<std::string, std::map<std::string, uint64_t>> at_;
   int64_t seq_ = 0; std::map<std::string, int64_t> snap_, lastOf_; std::map<std::string, std::set<int64_t>> got_; std::map<std::string, std::pair<std::string, int64_t>> madeBy_; size_t lists_ = 0;
+  struct Needs { std::vector<std::string> packs, chunks; }; std::map<std::string, Needs> needs_;  // our own lists that may still wait for their contents
+  void needsOf(const std::string& list, const json& ops); bool ready(const Needs& n) const; bool anywhere(const std::string& name) const;
+  std::vector<Clash> clash_; void meet(const json& ops);
   json ops_ = json::array(); std::unique_ptr<Pack> pack_; std::map<std::string, uint64_t> waiting_;
   std::mutex cacheM_; std::map<std::string, std::pair<Bytes, int64_t>> cache_; uint64_t cacheSize_ = 0; std::set<std::string> fetching_; std::condition_variable_any fetched_;  // whole objects read lately
 };

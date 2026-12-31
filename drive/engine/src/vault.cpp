@@ -19,17 +19,29 @@ std::vector<PlacePtr> Vault::places() const { Lock l(m_); return places_; }
 // ---- Lists of changes ----
 void Vault::learn(const std::string& name, const Bytes& stored) {
   if (seen_.count(name)) return; json j = parse(str(view(inflate(view(openObject(view(keys_.obj), name, view(stored))))))); if (j.value("v", 0) != 1) throw damaged("This storage was changed by a newer version of the app. Update this one.");
-  for (auto& o : j.at("ops")) tree_.apply(o); seen_.insert(name); lists_++;
+  if (!here_.count(name)) meet(j.at("ops")); for (auto& o : j.at("ops")) tree_.apply(o); seen_.insert(name); lists_++;
   if (j.contains("snap") && j["snap"].is_object()) for (auto& [d, n] : j["snap"].items()) { int64_t k = n; snap_[d] = std::max(snap_[d], k); lastOf_[d] = std::max(lastOf_[d], k); if (d == dev_) seq_ = std::max(seq_, k); }
-  else { std::string d = j.at("dev"); int64_t k = j.at("seq"); madeBy_[name] = {d, k}; lastOf_[d] = std::max(lastOf_[d], k); got_[d].insert(k); if (d == dev_) seq_ = std::max(seq_, k); }
+  else { std::string d = j.at("dev"); int64_t k = j.at("seq"); madeBy_[name] = {d, k}; lastOf_[d] = std::max(lastOf_[d], k); got_[d].insert(k); if (d == dev_) { seq_ = std::max(seq_, k); needsOf(name, j.at("ops")); } }
+}
+void Vault::needsOf(const std::string& list, const json& ops) { Needs n; for (auto& o : ops) { auto k = o.value("o", ""); if (k == "pack") n.packs.push_back(o.at("p")); else if (k == "ver") for (auto& c : o.at("c")) n.chunks.push_back(c); } if (!n.packs.empty() || !n.chunks.empty()) needs_[list] = std::move(n); }
+bool Vault::anywhere(const std::string& name) const { return std::any_of(places_.begin(), places_.end(), [&](auto& p) { return has(p->id, name); }); }
+/// Whether everything a list speaks of is at a place, so nobody ever sees a file without its parts.
+bool Vault::ready(const Needs& n) const {
+  for (auto& p : n.packs) if (!tree_.dropped(p) && !anywhere(p)) return false;
+  for (auto& c : n.chunks) { if (waiting_.count(c)) return false; auto w = tree_.where(c); if (!w.empty() && std::none_of(w.begin(), w.end(), [&](auto& x) { return anywhere(x.pack); })) return false; } return true;
 }
 size_t Vault::holes() const { size_t n = 0; for (auto& [d, k] : lastOf_) { auto s = snap_.find(d); auto g = got_.find(d); for (int64_t i = (s == snap_.end() ? 0 : s->second) + 1; i <= k; i++) n += g == got_.end() || !g->second.count(i); } return n; }
 bool Vault::covered(const std::string& n) const { auto i = madeBy_.find(n); if (i == madeBy_.end()) return false; auto s = snap_.find(i->second.first); return i->second.second <= (s == snap_.end() ? 0 : s->second); }
 void Vault::store(const std::string& n, const Bytes& b) { local_->put(n, b, nullptr); sizes_[n] = b.size(); here_.insert(n); }
 /// Writes what changed as one list. Contents are always stored before the list that names them.
+/// What arrives now was unknown when we wrote ours. If ours is the newer one, theirs would vanish behind it.
+void Vault::meet(const json& ops) {
+  for (auto& o : ops) { if (!o.is_object() || o.value("o", "") != "ver" || !o.contains("t") || !o["t"].is_array() || o["t"].size() != 3 || !o.contains("n") || !o.contains("id") || !o.contains("c")) continue; std::string n = o.at("n"), id = o.at("id"); auto cur = tree_.version(n); if (!cur || cur->t.dev != dev_ || tree_.version(n, id)) continue; Time t{o.at("t")[0], o.at("t")[1], o.at("t")[2]}; if (t.dev == dev_ || later(t, cur->t) > 0 || o.at("c") == json(cur->c)) continue;
+    bool old = false; for (auto& v : tree_.versions(n)) old = old || (v.t.dev == t.dev && later(v.t, t) > 0) || json(v.c) == o.at("c"); if (old) continue; for (auto& c : clash_) if (c.id == n && c.dev == t.dev) { c.version = id; old = true; } if (!old) clash_.push_back({n, id, t.dev}); }
+}
 std::string Vault::commit() {
   flush(); if (ops_.empty()) return ""; json mine = std::move(ops_); ops_ = json::array(); std::string name = newName('l');
-  try { json j{{"v", 1}, {"dev", dev_}, {"seq", seq_ + 1}, {"ops", mine}}; auto t = j.dump(-1, ' ', false, json::error_handler_t::replace); store(name, seal(view(keys_.obj), name, view(deflate(view(t))))); } catch (...) { ops_ = std::move(mine); throw; }
+  try { json j{{"v", 1}, {"dev", dev_}, {"seq", seq_ + 1}, {"ops", mine}}; auto t = j.dump(-1, ' ', false, json::error_handler_t::replace); store(name, seal(view(keys_.obj), name, view(deflate(view(t))))); needsOf(name, mine); } catch (...) { ops_ = std::move(mine); throw; }
   seq_++; seen_.insert(name); madeBy_[name] = {dev_, seq_}; lists_++; lastOf_[dev_] = seq_; got_[dev_].insert(seq_); if (changed) changed(); return name;
 }
 void Vault::done() { Lock l(m_); commit(); }
@@ -56,10 +68,9 @@ std::string Vault::putChunk(View plain) {
   pack_->list.push_back({id, {"", pack_->size, body.size(), plain.size(), z}}); pack_->size += body.size(); pack_->parts.push_back(std::move(body)); waiting_[id] = plain.size(); return id;
 }
 static uint64_t cutFor(uint64_t size) { return size > 256 * MIB ? 4 * MIB - 16384 : MIB - 4096; }
-Vault::Ready Vault::prepare(const Source& s, const Told& told, const Stop* stop) {
-  Ready r{s.size, cutFor(s.size), json::array()};
-  for (uint64_t i = 0; i < s.size; i += r.cs) { if (stop) stop->check(); uint64_t e = std::min(s.size, i + r.cs); Bytes b = s.read(i, e); if (b.size() != e - i) throw Fault("moving", "The file changed while it was read.", true); r.chunks.push_back(putChunk(view(b))); if (told) told(e, s.size); } return r;
-}
+Vault::Ready Vault::prepare(const Source& s, const Told& told, const Stop* stop) { Ready r{s.size, cutFor(s.size), json::array()}; for (uint64_t i = 0; i < s.size; i = r.got()) piece(r, s, told, stop); return r; }
+void Vault::piece(Ready& r, const Source& s, const Told& told, const Stop* stop) { if (stop) stop->check(); uint64_t i = r.got(), e = std::min(r.size, i + r.cs); Bytes b = s.read(i, e); if (b.size() != e - i) throw Fault("moving", "The file changed while it was read.", true); r.chunks.push_back(putChunk(view(b))); if (told) told(e, r.size); }
+void Vault::prepareMore(Ready& r, const Source& s, uint64_t upTo, const Told& told, const Stop* stop) { if (!r.chunks.is_array()) r = {s.size, cutFor(s.size), json::array()}; if (r.size != s.size) throw Fault("moving", "The file changed while it was read.", true); while (r.got() < std::min(upTo, r.size)) piece(r, s, told, stop); Lock l(m_); commit(); }
 bool Vault::sameContent(const std::string& id, const std::string& ver, const Source& s) const {
   auto v = look([&](auto& t) { return t.version(id, ver); }); if (!v || v->size != s.size || (s.size && !v->cs)) return false;
   for (uint64_t i = 0, k = 0; i < s.size; i += v->cs, k++) { uint64_t e = std::min(s.size, i + v->cs); Bytes b = s.read(i, e); if (b.size() != e - i || k >= v->c.size() || b64(view(hash(16, view(keys_.id), view(b)))) != v->c[k]) return false; } return true;
@@ -136,14 +147,17 @@ SyncResult Vault::sync(const Told& told, const Stop* stop) {
     try { b = local ? local_->get(n, 0, UINT64_MAX, stop) : whole(n, up, stop); } catch (const Stopped&) { throw; } catch (const std::exception& e) { wrong(p, e); return; }  // this one part only
     try { p->put(n, b, stop); Lock l(m_); at_[p->id][n] = b.size(); } catch (const Stopped&) { throw; } catch (const std::exception& e) { wrong(p, e); failed.insert(p->id); }
   };
-  for (auto& [p, n] : jobs) { if (told) told(sentBytes, total); send(p, n); { Lock l(m_); sentBytes += sizes_[n]; } r.sent++; }
-  { Lock l(m_); r.safe = std::all_of(packs.begin(), packs.end(), [&](auto& n) { return std::any_of(places_.begin(), places_.end(), [&](auto& p) { return has(p->id, n); }); }); }
-  if (r.safe) for (auto& p : firm) if (!failed.count(p->id)) for (auto& n : known) { bool go; { Lock l(m_); go = !has(p->id, n) && here_.count(n) && !covered(n); } if (go) send(p, n); }
+  for (auto& [p, n] : jobs) { if (told) told(sentBytes, total); bool was, is; { Lock l(m_); was = anywhere(n); } send(p, n); { Lock l(m_); sentBytes += sizes_[n]; is = anywhere(n); if (!was && is) r.fresh += sizes_[n]; } r.sent++; }
+  std::vector<std::string> go, own; { Lock l(m_); r.safe = std::all_of(packs.begin(), packs.end(), [&](auto& n) { return anywhere(n); });
+    // Our own lists go out in the order they were made, up to the first that still waits for its contents.
+    for (auto& n : known) { auto i = madeBy_.find(n); if (i != madeBy_.end() && i->second.first == dev_) own.push_back(n); else if (i != madeBy_.end() || r.safe) go.push_back(n); }
+    std::sort(own.begin(), own.end(), [&](auto& a, auto& b) { return madeBy_[a].second < madeBy_[b].second; }); for (auto& n : own) { auto i = needs_.find(n); if (i != needs_.end()) { if (!anywhere(n) && !ready(i->second)) break; needs_.erase(i); } go.push_back(n); } }
+  for (auto& p : firm) if (!failed.count(p->id)) for (auto& n : go) { bool yes; { Lock l(m_); yes = !has(p->id, n) && here_.count(n) && !covered(n); } if (yes) send(p, n); if (failed.count(p->id)) break; }
   if (told) told(total, total); Lock l(m_); r.holes = holes(); return r;
 }
 bool Vault::tidy(int64_t grace, bool force) {
   std::lock_guard one(talk_); std::vector<std::string> drop, old; std::vector<PlacePtr> all; std::string snap; Bytes box;
-  { Lock l(m_); commit(); if (holes() || !missing_.empty()) return false; auto need = tree_.needed(); std::vector<std::string> free; all = places_;
+  { Lock l(m_); commit(); if (holes() || !missing_.empty()) return false; for (auto& p : tree_.packs()) if (!places_.empty() && !anywhere(p)) return false; auto need = tree_.needed(); std::vector<std::string> free; all = places_;
     for (auto& p : tree_.packs()) { bool used = false; for (auto& [c, x] : tree_.inside(p)) if (need.count(c)) { bool other = false; for (auto& w : tree_.where(c)) other = other || (w.pack != p && !tree_.idle(w.pack)); used = used || !other; } if (!used) free.push_back(p); }
     // First a part is only marked. It goes after two weeks, so a device that was away can still say it needs it.
     for (auto& p : free) if (!tree_.idle(p)) op({{"o", "idle"}, {"p", p}, {"t", tree_.tick().toJson()}}); for (auto& p : free) if (now_() - *tree_.idle(p) >= grace) drop.push_back(p); for (auto& p : drop) op({{"o", "drop"}, {"p", p}, {"t", tree_.tick().toJson()}}); commit();
