@@ -147,6 +147,14 @@ the file.
 nothing and nobody can put one piece in the place of another. The object named in the link is the list, in JSON:
 `{v: 2, title, made, until, look, cut, parts, files: [[path, size, time, offset]], folders}`. The list is written last.
 
+A large file that already lies at a public storage place need not be copied. Then its row has a fifth field, one entry for
+each of its chunks: `[object, offset, stored length, plain length, compressed 0 or 1]`, or a number of bytes that come from
+the pieces like everything else. `object` counts in `objects: [[name, key, size]]`, and `key` is `K` from section 3, which
+opens that one object. Only an object that holds nothing but the shared files is used, because `K` opens all of it. The
+computer that serves the share passes these objects on, still locked. **What this means:** the page stops at its end like
+any other, but the object stays at the storage place, so someone who opened the link while it worked and kept its keys
+could still fetch and open those files later. They could have saved the files themselves just as well.
+
 A computer that serves a share holds the pieces and the name of the list. It never has the key, so it sees how many
 pieces there are and which are fetched, and no name, no type and no content. The zip is made in the visitor's browser.
 

@@ -2,7 +2,7 @@
 // this device first and then copied to the storage places, so nothing waits for the network.
 import { b64, concat, text, utf8 } from './bytes.js';
 import { Damaged, newId, vaultKeys } from './keys.js';
-import { fits, isName, MOST, newName, open, openRange, seal } from './object.js';
+import { fits, isName, keyOf, MOST, newName, open, openRange, seal } from './object.js';
 import { deflate, inflate } from './squeeze.js';
 import { hash } from './sodium.js';
 import { createTree, ROOT } from './tree.js';
@@ -176,6 +176,12 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
 
     // ---- Storage places ----
     setPlaces(list, n = copies) { places = list; copies = n; for (const p of list) if (!at.has(p.id)) at.set(p.id, new Map()); },
+    /** Which chunks of these files can be read from where they already lie, by someone who has neither the vault nor its key. Only an object
+     *  with nothing in it but these very files counts, because its key opens all of it. Gives, for each file, one entry for each chunk. */
+    lies(ids, has) {
+      const mine = new Set(ids.flatMap((id) => tree.version(id)?.c ?? [])), clean = new Map(), good = (p) => { if (!clean.has(p)) clean.set(p, tree.idle(p) === undefined && tree.packChunks(p).every(([c]) => mine.has(c)) && has(p)); return clean.get(p); };
+      return ids.map((id) => { const v = tree.version(id); let left = v.size; return v.c.map((c) => { const n = Math.min(v.cs, left); left -= n; const w = tree.where(c).find(([p]) => good(p)); return w ? { name: w[0], key: keyOf(keys.obj, w[0]), size: sizes.get(w[0]), off: w[1], len: w[2], plain: w[3], z: w[4] } : n; }); });
+    },
     /** Where the parts of a file are: { place id: how many of its packs }, and how many there are. */
     whereIs(id) { const ps = new Set((tree.version(id)?.c ?? []).map((c) => tree.where(c)[0]?.[0]).filter(Boolean)), out = {}; for (const p of places) out[p.id] = [...ps].filter((x) => at.get(p.id).has(x)).length; return { packs: ps.size, places: out, here: [...ps].filter((x) => here.has(x)).length }; },
     /** Fetches what others changed and sends what is only here. One place that fails does not stop the rest. */

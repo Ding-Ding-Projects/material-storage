@@ -10,6 +10,8 @@ export async function githubStandIn({ login = 'sam', token = 'gho_test' } = {}) 
     if (p === '/login/device/code') return send(200, { device_code: 'd', user_code: 'WDJB-MJHT', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 });
     if (p === '/login/oauth/access_token') return send(200, s.answers.shift() ?? { access_token: token });
     if (p.startsWith('/raw/')) { const a = [...s.repos.values()].flatMap((r) => r.releases).flatMap((r) => r.assets).find((x) => x.id === Number(p.slice(5))); if (req.headers.authorization) return send(400, { message: 'Only one auth mechanism allowed' }); const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range ?? ''); const b = m ? a.data.subarray(Number(m[1]), Number(m[2]) + 1) : a.data; res.writeHead(m ? 206 : 200); return res.end(b); }
+    const pub = /^\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/([^/]+)$/.exec(p); // what anyone can fetch, without a sign-in
+    if (pub) { const r = pub[1] === login && s.repos.get(pub[2]), f = !r?.private && r?.releases.find((y) => y.tag_name === pub[3])?.assets.find((y) => y.name === pub[4]); if (!f) return send(404, {}); const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range ?? ''), b = m ? f.data.subarray(Number(m[1]), Number(m[2]) + 1) : f.data; res.writeHead(m ? 206 : 200, { 'content-length': b.length }); return res.end(b); }
     if (req.headers.authorization && !mine) return send(401, { message: 'Bad credentials' });
     if (s.limit > 0 && s.limit-- === 1) return send(403, { message: 'You have exceeded a secondary rate limit' }, { 'retry-after': '30' });
     if (p === '/user') return mine ? send(200, { login }) : send(401, {});

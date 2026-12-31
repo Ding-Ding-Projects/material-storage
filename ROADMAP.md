@@ -57,8 +57,8 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Firebase, which needs a project (`FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` as repository variables, then the rules in `firebase/`)
 - Shared links from a storage place: the page that opens them in a browser is online, but no link from a real place has been opened there yet
 - Sharing straight from a computer: tried with this computer's own address in place of the tunnel, from the app, from Docker, and from Docker over SSH. No real Cloudflare tunnel has been opened yet, because its terms are for the person who shares to accept. Open: the speed through a real tunnel, and whether a very large download survives one
-- Sharing pieces that already lie at GitHub or Docker Hub without a second copy: the page's server can pass them on (tried against stand-ins), the app does not use it yet
-- Saving very large shares in Safari on a real iPhone
+- Sharing large files that already lie at GitHub or Docker Hub without a second copy, from a container: tried against stand-ins, not with the real places
+- Saving very large shares in Safari on a real iPhone. A zip of 5.8 GB came out whole in the engines of Chrome, Firefox and Safari on computers (`share/test/large.mjs`)
 - Very large collections: the largest try had some 30 MB
 - The phone apps on a real phone, and an iPhone renewing its signature there. Deleting the app deletes what is only on that phone, as with every app
 

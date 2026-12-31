@@ -16,7 +16,7 @@ They are attached to the releases of this repository, under random names. They c
 that is not here. Changing or deleting something here can lose files of that person.
 `;
 
-export function githubPlace({ owner, repo = REPO, token, fetch = (...a) => globalThis.fetch(...a), api = 'https://api.github.com', uploads = 'https://uploads.github.com', perRelease = PER_RELEASE, gap = 1000, ...rest }) {
+export function githubPlace({ owner, repo = REPO, token, fetch = (...a) => globalThis.fetch(...a), api = 'https://api.github.com', uploads = 'https://uploads.github.com', web = 'https://github.com', perRelease = PER_RELEASE, gap = 1000, ...rest }) {
   const t = talker({ who: 'GitHub', fetch, gap, ...rest }), at = `${api}/repos/${owner}/${repo}`;
   const head = (more = {}) => ({ accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', ...(token ? { authorization: `Bearer ${token}` } : {}), ...more });
   const parts = new Map(); let releases = null; // name -> { id, size, release }; releases: [{ id, n, count }]
@@ -59,6 +59,8 @@ export function githubPlace({ owner, repo = REPO, token, fetch = (...a) => globa
       const b = new Uint8Array(await res.arrayBuffer());
       return b.length === end - from ? b : b.slice(from, end); // a server that ignores the range sends all of it
     },
+    /** Where anyone can fetch it without a sign-in. */
+    publicAt: (name) => { const p = parts.get(name); return p && { url: `${web}/${owner}/${repo}/releases/download/parts-${p.release.n}/${name}.bin` }; },
     async remove(name, { signal } = {}) {
       const p = parts.get(name);
       if (!p && name[0] === 's') { const path = `${at}/contents/${name}.bin`, f = await t.ask(`${path}?ref=shared`, { headers: head(), signal, ok: [404] }); if (f.ok) await t.ask(path, { method: 'DELETE', headers: head(), signal, body: JSON.stringify({ message: 'Stop sharing', branch: 'shared', sha: (await f.json()).sha }) }); return true; }

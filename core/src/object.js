@@ -13,7 +13,7 @@ const MAGIC = new Uint8Array([0x4d, 0x53, 0x56, 0x31, 1, 0, 0, 0]), LAST = new U
 
 export const newName = (kind) => kind + nameOf(random(16));
 export const isName = (n) => /^[plrs][a-z2-7]{26}$/.test(n);
-const keyOf = (objKey, name) => hash(32, objKey, utf8(name));
+export const keyOf = (objKey, name) => hash(32, objKey, utf8(name));
 const nonce = (n, i) => concat(n, u64(i));
 
 export function sealWith(key, content, salt = random(16)) {
@@ -44,9 +44,10 @@ export function openWith(key, bytes) {
 export const open = (objKey, name, bytes) => openWith(keyOf(objKey, name), bytes);
 
 /** Reads `length` bytes of the content from `from` on. `get(a, b)` gives the stored bytes a up to b. */
-export async function openRange(objKey, name, size, from, length, get) {
+export const openRange = (objKey, name, ...rest) => openRangeWith(keyOf(objKey, name), ...rest);
+export async function openRangeWith(key, size, from, length, get) {
   if (!length) return new Uint8Array(0);
-  const key = keyOf(objKey, name), frames = Math.ceil((size - HEAD) / (FRAME + TAG)), a = Math.floor((from + 8) / FRAME), b = Math.floor((from + 8 + length - 1) / FRAME);
+  const frames = Math.ceil((size - HEAD) / (FRAME + TAG)), a = Math.floor((from + 8) / FRAME), b = Math.floor((from + 8 + length - 1) / FRAME);
   if (b >= frames) throw new Damaged();
   const start = HEAD + a * (FRAME + TAG), end = Math.min(size, HEAD + (b + 1) * (FRAME + TAG));
   const [first, part] = await Promise.all([get(0, HEAD), get(start, end)]), salt = head(first), out = [];

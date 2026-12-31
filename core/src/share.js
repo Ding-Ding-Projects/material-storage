@@ -1,9 +1,10 @@
 // Section 6: files locked with a key of their own that is only in the link, after the "#". A link that
 // begins with 1 is one file in one object. One that begins with 2 is a list of files, cut into pieces.
 import { b64, concat, nameOf, text, unb64, utf8 } from './bytes.js';
-import { isName, MOST, newName, open, openWith, seal, sealedSize, sealWith } from './object.js';
+import { isName, MOST, newName, open, openRangeWith, openWith, seal, sealedSize, sealWith } from './object.js';
 import { hash, random } from './sodium.js';
 import { PlaceError } from './places/memory.js';
+import { inflate } from './squeeze.js';
 
 export const PAGE = 'https://ding-ding-projects.github.io/material-storage/open/';
 const TYPES = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml', heic: 'image/heic', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', zip: 'application/zip', html: 'text/html' };
@@ -23,21 +24,25 @@ export async function makeShare({ name, bytes, type = typeOf(name) }, places, { 
 /** What one piece holds, so that it fills its object exactly and a browser may fetch it from GitHub. */
 export const CUT = 2 ** 23 - 8;
 const partName = (key, i) => `s${nameOf(hash(16, key, utf8(`part ${i}`)))}`;
-const listOf = ({ title, made, until, look, cut, parts, files, folders }) => utf8(JSON.stringify({ v: 2, title, made, ...(until ? { until } : {}), ...(look ? { look } : {}), cut, parts, files, ...(folders?.length ? { folders: folders.map((p) => p.join('/')) } : {}) }));
+const listOf = ({ title, made, until, look, cut, parts, files, folders, objects }) => utf8(JSON.stringify({ v: 2, title, made, ...(until ? { until } : {}), ...(look ? { look } : {}), cut, parts, files, ...(objects?.length ? { objects } : {}), ...(folders?.length ? { folders: folders.map((p) => p.join('/')) } : {}) }));
 /** Every object of a share: the list first, then its pieces. */
 export const partsOf = ({ id, key, parts }) => [id, ...Array.from({ length: parts }, (_, i) => partName(typeof key === 'string' ? unb64(key) : key, i))];
-/** `files`: { path: [names], size, mtime, stream() }. `put(name, bytes)` keeps one object. The list goes last, so a link never works by half. */
+/** `files`: { path: [names], size, mtime, stream() }. `put(name, bytes)` keeps one object. The list goes last, so a link never works by half.
+ *  A file with `lies` is not copied: that is a list with one entry for each of its chunks, { name, key, size, off, len, plain, z } for one
+ *  that is read from a locked object at a storage place, or the number of its bytes for one that is copied like the rest. */
 export async function makeBundle({ title, files, folders, until, look }, put, { signal, onPart = () => {}, cut = CUT, made = Date.now() } = {}) {
-  const key = random(32), id = newName('s'), total = files.reduce((n, f) => n + f.size, 0), rows = []; let at = 0, held = new Uint8Array(cut), n = 0, parts = 0;
-  const flush = async () => { signal?.throwIfAborted(); const name = partName(key, parts); await put(name, seal(key, name, held.subarray(0, n))); parts++; n = 0; onPart(Math.min(at, total), total); };
+  const key = random(32), id = newName('s'), total = files.reduce((n, f) => n + f.size, 0), rows = [], objects = [], known = new Map(), copied = files.reduce((n, f) => n + (f.lies ? f.lies.reduce((k, x) => k + (typeof x === 'number' ? x : 0), 0) : f.size), 0); let at = 0, held = new Uint8Array(cut), n = 0, parts = 0;
+  const flush = async () => { signal?.throwIfAborted(); const name = partName(key, parts); await put(name, seal(key, name, held.subarray(0, n))); parts++; n = 0; onPart(Math.min(at, copied), copied); };
+  const take = (o) => { if (!known.has(o.name)) { known.set(o.name, objects.length); objects.push([o.name, b64(o.key), o.size]); } return [known.get(o.name), o.off, o.len, o.plain, o.z ? 1 : 0]; };
+  const own = async function* (f) { let x = 0; for (const c of f.lies) { const k = typeof c === 'number' ? c : c.plain; if (typeof c === 'number') yield f.read(x, x + k); x += k; } };
   for (const f of files) {
-    rows.push([f.path.join('/'), f.size, Math.round(f.mtime ?? 0), at]); const from = at;
-    for await (const c of f.stream()) { const b = await c; for (let i = 0; i < b.length;) { const k = Math.min(cut - n, b.length - i); held.set(b.subarray(i, i + k), n); n += k; i += k; at += k; if (n === cut) await flush(); } }
-    if (at - from !== f.size) throw new Error('The file changed while it was read.');
+    rows.push([f.path.join('/'), f.size, Math.round(f.mtime ?? 0), at, ...(f.lies ? [f.lies.map((x) => (typeof x === 'number' ? x : take(x)))] : [])]); const from = at, want = f.lies ? f.lies.reduce((k, x) => k + (typeof x === 'number' ? x : 0), 0) : f.size;
+    for await (const c of f.lies ? own(f) : f.stream()) { const b = await c; for (let i = 0; i < b.length;) { const k = Math.min(cut - n, b.length - i); held.set(b.subarray(i, i + k), n); n += k; i += k; at += k; if (n === cut) await flush(); } }
+    if (at - from !== want) throw new Error('The file changed while it was read.');
   }
   if (n) await flush(); held = null;
-  const list = listOf({ title, made, until, look, cut, parts, files: rows, folders }); if (list.length > MOST) throw new PlaceError('That is too many files for one link.', { code: 'large' });
-  await put(id, seal(key, id, list)); return { id, key: b64(key), parts, total };
+  const list = listOf({ title, made, until, look, cut, parts, files: rows, folders, objects }); if (list.length > MOST) throw new PlaceError('That is too many files for one link.', { code: 'large' });
+  await put(id, seal(key, id, list)); return { id, key: b64(key), parts, total, copied };
 }
 /** The same share without a copy of it: each object is made when it is asked for. `files` have read(from, to) here. */
 export function planBundle({ title, files, folders, until, look }, { cut = CUT, made = Date.now() } = {}) {
@@ -75,10 +80,10 @@ export function readLink(link) {
 const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f/\\]/g, '_').slice(0, 240) || 'File';
 /** A name from someone else never leads out of the folder it is saved to. */
 const cleanPath = (p) => String(p).split('/').filter((x) => x && x !== '.' && x !== '..').map(clean).slice(0, 60);
-async function fetchPart(url, fetch, config, signal) {
-  let res; try { res = await fetch(config.shared ? config.shared(url) : url, { signal }); } catch (e) { signal?.throwIfAborted(); throw new PlaceError('The shared file could not be fetched. Check the connection.', { again: true, cause: e }); }
+async function fetchPart(url, fetch, config, signal, range) {
+  let res; try { res = await fetch(config.shared ? config.shared(url) : url, { signal, ...(range ? { headers: { range: `bytes=${range[0]}-${range[1] - 1}` } } : {}) }); } catch (e) { signal?.throwIfAborted(); throw new PlaceError('The shared file could not be fetched. Check the connection.', { again: true, cause: e }); }
   if (!res.ok) throw new PlaceError(res.status === 404 || res.status === 410 ? 'This link has been switched off, or it is not whole.' : 'The shared file could not be fetched.', { status: res.status });
-  return new Uint8Array(await res.arrayBuffer());
+  const b = new Uint8Array(await res.arrayBuffer()); return range && res.status !== 206 ? b.slice(...range) : b;
 }
 export async function openShare(link, { fetch = (...a) => globalThis.fetch(...a), config = {} } = {}) {
   const l = readLink(link); if (l.v !== 1) throw bad();
@@ -99,11 +104,20 @@ export async function openBundle(link, { fetch = (...a) => globalThis.fetch(...a
   // A few pieces are kept: two files often meet in one, and the next ones are fetched while this one is used.
   const near = new Map(), get = (i, signal) => { if (!near.has(i)) { const name = partName(l.key, i), p = patient(async () => { const b = await fetchPart(l.at(name), fetch, config, signal); try { return open(l.key, name, b); } catch { throw new PlaceError('A part of this file is damaged where it is kept.', { code: 'damaged', again: true }); } }, { signal, onWait }); near.set(i, p); p.catch(() => near.delete(i)); while (near.size > ahead + 2) near.delete(near.keys().next().value); } return near.get(i); };
   const piece = (i, signal, end) => { const p = get(i, signal); for (let k = i + 1; k <= Math.min(end, i + ahead); k++) get(k, signal); return p; };
-  const used = new Set(), files = o.files.map(([p, size, mtime, at]) => {
+  // Files that were not copied for this share: their chunks lie in locked objects at a storage place, and each has its key in the list.
+  const objects = (o.objects ?? []).map(([name, k, size]) => { if (!/^p[a-z2-7]{26}$/.test(name) || !(size > 0)) throw bad(); return { name, key: unb64(k), size }; });
+  const near2 = new Map(), chunk = (c, signal) => { const [n, off, len, plain, z] = c, w = objects[n], id = `${n} ${off}`; if (!w) throw bad();
+    if (!near2.has(id)) { const p = patient(async () => { try { const b = await openRangeWith(w.key, w.size, off, len, (a, b) => (a ? fetchPart(l.at(w.name), fetch, config, signal, [a, b]) : (w.head ??= fetchPart(l.at(w.name), fetch, config, undefined, [a, b]).catch((e) => { w.head = undefined; throw e; })))), out = z ? await inflate(b) : b; if (out.length !== plain) throw new Error('length'); return out; } catch (e) { if (e instanceof PlaceError) throw e; signal?.throwIfAborted(); throw new PlaceError('A part of this file is damaged where it is kept.', { code: 'damaged', again: true }); } }, { signal, onWait }); near2.set(id, p); p.catch(() => near2.delete(id)); while (near2.size > ahead + 3) near2.delete(near2.keys().next().value); } return near2.get(id); };
+  const used = new Set(), files = o.files.map(([p, size, mtime, at, runs]) => {
     let path = cleanPath(p); if (!path.length) path = ['File']; for (let i = 2, b = path.at(-1); used.has(path.join('/').toLowerCase()); i++) { const d = b.lastIndexOf('.'); path[path.length - 1] = d > 0 ? `${b.slice(0, d)} (${i})${b.slice(d)}` : `${b} (${i})`; } used.add(path.join('/').toLowerCase());
-    return { name: path.at(-1), path, type: typeOf(path.at(-1)), size: Number(size), mtime: Number(mtime), async* stream(signal) { for (let x = at; x < at + size;) { const i = Math.floor(x / o.cut), from = x - i * o.cut, k = Math.min(o.cut - from, at + size - x), b = await piece(i, signal, Math.floor((at + size - 1) / o.cut)); if (b.length < from + k) throw new PlaceError('This link has been switched off, or it is not whole.'); yield b.subarray(from, from + k); x += k; } },
+    return { name: path.at(-1), path, type: typeOf(path.at(-1)), size: Number(size), mtime: Number(mtime), async* stream(signal) {
+        if (!runs) { yield* copied(at, size, signal); return; } let x = at, all = 0;
+        for (let i = 0; i < runs.length; i++) { const r = runs[i]; if (typeof r === 'number') { yield* copied(x, r, signal); x += r; all += r; continue; } const c = chunk(r, signal); for (let k = i + 1; k <= i + ahead + 1 && Array.isArray(runs[k]); k++) chunk(runs[k], signal); const b = await c; all += b.length; yield b; }
+        if (all !== size) throw bad();
+      },
       /** The names of the objects this file lies in. */
-      parts: () => { const l = []; for (let i = Math.floor(at / o.cut); size && i <= Math.floor((at + size - 1) / o.cut); i++) l.push(partName(l0, i)); return l; } };
+      parts: () => { const l = new Set(), own = runs ? runs.reduce((n, r) => n + (typeof r === 'number' ? r : 0), 0) : size; for (let i = Math.floor(at / o.cut); own && i <= Math.floor((at + own - 1) / o.cut); i++) l.add(partName(l0, i)); for (const r of runs ?? []) if (Array.isArray(r) && objects[r[0]]) l.add(objects[r[0]].name); return [...l]; } };
   });
+  async function* copied(at, size, signal) { for (let x = at; x < at + size;) { const i = Math.floor(x / o.cut), from = x - i * o.cut, k = Math.min(o.cut - from, at + size - x), b = await piece(i, signal, Math.floor((at + size - 1) / o.cut)); if (b.length < from + k) throw new PlaceError('This link has been switched off, or it is not whole.'); yield b.subarray(from, from + k); x += k; } }
   return { id: l.id, title: clean(o.title ?? 'Files'), made: o.made, until: o.until, look: o.look, folders: (o.folders ?? []).map(cleanPath).filter((p) => p.length), total: files.reduce((n, f) => n + f.size, 0), files, live: l.live };
 }

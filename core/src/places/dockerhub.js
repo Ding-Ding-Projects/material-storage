@@ -63,6 +63,8 @@ export function dockerPlace({ user, repo = DOCKER_REPO, token, fetch = (...a) =>
   }
   return {
     id: `docker ${name}`, kind: 'dockerhub', user, repo, web: `https://hub.docker.com/r/${name}`, pausedUntil: t.pausedUntil,
+    /** Where anyone can fetch it without a sign-in. */
+    publicAt: (n) => { const p = tags.get(n); return p && { registry, repo: name, digest: p.digest }; },
     async list({ signal } = {}) { await load(signal); return new Map([...tags].map(([n, p]) => [n, p.size])); },
     async put(n, bytes, { signal } = {}) { tags.set(n, await keep(n, bytes, signal)); },
     async get(n, from = 0, to = Infinity, { signal } = {}) { if (!tags.has(n)) await load(signal); const p = tags.get(n); if (!p) throw new PlaceError('This part is not there.', { missing: true }); return fetchBlob(p, from, Math.min(to, p.size), signal); },

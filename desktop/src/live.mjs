@@ -59,10 +59,10 @@ export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThi
       try { await begin(); r.answers = await reach(r.url, step, signal); running.set(id, r); tell(); return { url: r.url, name: '', stop: () => r.server.stop() }; } catch (e) { r.line?.stop(); await r.server.stop(); throw e; }
     },
     /** A container of its own. It gets the locked parts as they are made; the key stays here. */
-    async open({ run, where = '', until, size, signal, step }) {
+    async open({ run, where = '', until, size, far, signal, step }) {
       if (run === 'ssh' && !HOST.test(where)) throw new Error('Write it as user@computer.'); const k = await need(run, run === 'ssh' ? where : undefined), box = await boxAt(run === 'ssh' ? where : ''), line = []; let wake = () => {}, list, over = false, failed, name;
       const parts = (async function* () { for (;;) { if (failed) throw failed; while (line.length) { const x = line.shift(); x.go(); yield x.part; } if (over) return; await new Promise((ok) => { wake = ok; }); } })(), words = { build: 'Preparing the container', start: 'Starting the container', tunnel: 'Asking for an address' };
-      const whole = box.start({ id: `${Math.random().toString(36).slice(2)}${now().toString(36)}`, list: () => list, seconds: seconds(until), size, parts, speed: k.speed, step: (w) => { if (words[w]) step(words[w]); }, onName: (n) => { name = n; } }); whole.catch((e) => { failed = e; for (const x of line) x.no(e); }); signal?.addEventListener('abort', () => { failed = signal.reason; wake(); }, { once: true });
+      const whole = box.start({ id: `${Math.random().toString(36).slice(2)}${now().toString(36)}`, list: () => list, seconds: seconds(until), size, parts, far, speed: k.speed, step: (w) => { if (words[w]) step(words[w]); }, onName: (n) => { name = n; } }); whole.catch((e) => { failed = e; for (const x of line) x.no(e); }); signal?.addEventListener('abort', () => { failed = signal.reason; wake(); }, { once: true });
       return { put: (n, b) => (failed ? Promise.reject(failed) : new Promise((go, no) => { line.push({ part: [n, b], go, no }); wake(); })), async start(id) { list = id; over = true; wake(); const r = await whole; await reach(r.url, step, signal); return { url: r.url, name: r.name }; }, async stop() { failed ??= new Error('Stopped.'); wake(); await whole.catch(() => {}); if (name) await box.stop(name); } };
     },
     runs: (id) => running.has(id),

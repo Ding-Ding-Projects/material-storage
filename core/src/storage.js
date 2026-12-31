@@ -147,10 +147,20 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- Links ----
   /** Each shared page gets a colour and a made-up shop of its own. */
   const lookOf = () => ({ hue: [70, 145, 25, 300, 230, 185][Math.floor(Math.random() * 6)], shop: Math.floor(Math.random() * 1000) });
-  const CLASSIC = 20_000_000, mostOf = (p) => p.mostShared ?? 60 << 20;
+  const CLASSIC = 20_000_000, FAR = config.far ?? 64 << 20, mostOf = (p) => p.mostShared ?? 60 << 20;
   function picked(ids) {
     const found = [...tree(ids)], list = found.filter((e) => e.kind === 'file'), full = new Set(list.flatMap((e) => e.path.map((_, i) => e.path.slice(0, i).join('/')))), folders = found.filter((e) => e.kind === 'folder' && !full.has(e.path.join('/'))).map((e) => e.path); if (!list.length) throw new Error('There is nothing to share in there.');
     const first = vault.item(ids[0]), name = ids.length === 1 ? first.name : `${list.length} files`; return { list, folders, name, total: list.reduce((n, e) => n + e.size, 0) };
+  }
+  /** A large file whose locked objects already lie where anyone may fetch them needs no second copy: the page passes them on from there. Asks
+   *  each place without the sign-in first, so a private one never counts. */
+  async function lying(list, signal) {
+    const large = list.filter((e) => e.size > FAR), open = [], far = {}; if (!large.length) return { list, far };
+    for (const p of places) if (p.publicAt && !p.away && !trouble.has(p.id)) try { const n = vault.tree.packs().find((x) => p.publicAt(x)); if (!n) continue; const at = p.publicAt(n), q = at.url ? null : dockerPlace({ user: p.user, repo: p.repo, fetch: fetcher, ...(config.docker ?? {}) }); if (q) { await q.list({ signal }); await q.get(n, 0, 1, { signal }); } else { const r = await fetcher(at.url, { headers: { range: 'bytes=0-0' }, signal }); await r.body?.cancel?.(); if (!r.ok) continue; } open.push(p); } catch { signal.throwIfAborted(); }
+    if (!open.length) return { list, far }; open.sort((a, b) => (a.kind === 'github' ? 0 : 1) - (b.kind === 'github' ? 0 : 1));
+    const lies = vault.lies(large.map((e) => e.id), (n) => open.some((p) => p.publicAt(n))), of = new Map(large.map((e, i) => [e, lies[i]]));
+    for (const l of lies) for (const c of l) if (typeof c !== 'number') far[c.name] ??= { size: c.size, from: open.map((p) => p.publicAt(c.name)).filter(Boolean) };
+    return { list: list.map((e) => (of.get(e)?.some((c) => typeof c !== 'number') ? { ...e, lies: of.get(e) } : e)), far };
   }
   async function keepShare(o, ids, { name, total, list }) { const s = { ...o, item: ids[0], name, size: total, count: list.length, made: now() }; await change((d) => ({ ...d, shares: [...(d.shares ?? []), { ...s, key: s.link }] })); return s; }
 
@@ -336,8 +346,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
           // The app itself makes each part when it is asked for, so even many gigabytes start at once and take no room.
           if (run === 'app') { const still = vault, plan = planBundle({ title: name, files: list, folders, until, look: lookOf() }); s = plan; on = await L.start({ ...facts, id: s.id, part: (n) => { if (vault !== still) throw new Error('Locked.'); return plan.part(n); }, size: plan.size }); }
           else {
-            const box = await L.open(facts); on = { stop: box.stop };
-            s = await makeBundle({ title: name, files: list, folders, until, look: lookOf() }, (n, b) => box.put(n, b), { signal: h.signal, onPart: (done, all) => { void h.step({ done, total: all, detail: 'Sending the locked files' }).catch(() => {}); } });
+            const there = await lying(list, h.signal), copied = there.list.reduce((n, e) => n + (e.lies ? e.lies.reduce((k, c) => k + (typeof c === 'number' ? c : 0), 0) : e.size), 0), box = await L.open({ ...facts, size: copied, ...(Object.keys(there.far).length ? { far: there.far } : {}) }); on = { stop: box.stop };
+            s = await makeBundle({ title: name, files: there.list, folders, until, look: lookOf() }, (n, b) => box.put(n, b), { signal: h.signal, onPart: (done, all) => { void h.step({ done, total: all, detail: 'Sending the locked files' }).catch(() => {}); } });
             on = { ...on, ...(await box.start(s.id)) };
           }
           return await keepShare({ id: s.id, parts: s.parts, link: linkOf({ ...s, where: { s: 1 } }, `${on.url}/`), live: { run, where, until, name: on.name, device: device.id, on: device.name } }, ids, { name, total, list });
