@@ -38,7 +38,7 @@ extern Host host;
 // window.cpp
 void showWindow(const std::string& hash = ""); void showSmall(POINT at); void showSetup(bool leaving); void tellWindows(const std::string& name, const json& value); void closeWindows(); bool anyWindow(); json hostCall(const std::string& what, const json& o, const std::vector<std::string>& files, HWND from);
 // tray.cpp
-void trayOpen(); void trayClose(); void trayLook(); LRESULT trayMessage(WPARAM w, LPARAM l); void notice(const std::string& title, const std::string& body, const std::string& hash);
+void trayOpen(); bool trayIn(); void trayClose(); void trayLook(); LRESULT trayMessage(WPARAM w, LPARAM l); void notice(const std::string& title, const std::string& body, const std::string& hash);
 // machine.cpp
 Machine machine(); json facts(); fs::path known(const std::string& name); void startWithWindows(bool on); bool startsWithWindows(); void openPath(const fs::path& p, bool select); void openWeb(const std::string& url); fs::path pickFolder(HWND w); Bytes sealHere(View v); Bytes unsealHere(View v); void clipboard(const std::string& text); bool regText(HKEY k, const std::wstring& path, const wchar_t* name, const std::wstring& v); std::wstring regRead(HKEY k, const std::wstring& path, const wchar_t* name);
 // setup.cpp
