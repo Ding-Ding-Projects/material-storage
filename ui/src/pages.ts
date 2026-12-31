@@ -17,6 +17,7 @@ export const PAGES: Page[] = [
   { id: 'bin', key: 'nav.bin', icon: 'delete', group: 'files' },
   { id: 'search', key: 'nav.search', icon: 'search', group: 'files' },
   { id: 'places', key: 'nav.places', icon: 'cloud', group: 'files' },
+  { id: 'vpn', key: 'nav.vpn', icon: 'vpn_lock', group: 'files' },
   { id: 'host', key: 'nav.host', icon: 'dns', group: 'files' },
   { id: 'account', key: 'nav.account', icon: 'account_circle', group: 'mine' },
   { id: 'activity', key: 'nav.activity', icon: 'swap_horiz', group: 'work' },

@@ -9,7 +9,7 @@
   "type": "module",
   "scripts": {
     "prepare-ui": "node scripts/copy-ui.mjs",
-    "vendor": "node scripts/bundle-engine.mjs",
+    "vendor": "node scripts/bundle-engine.mjs && node scripts/get-vpn.mjs",
     "start": "npm run vendor && npm run prepare-ui && electron .",
     "test": "node --test test/*.test.mjs",
     "dist:win": "npm run vendor && npm run prepare-ui && electron-builder --win squirrel portable --publish never",
@@ -39,6 +39,12 @@
       "app-ui/**",
       "app-editor/**",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "app-vpn",
+        "to": "vpn"
+      }
     ],
     "win": {
       "target": [

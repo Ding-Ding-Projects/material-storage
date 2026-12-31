@@ -11,14 +11,18 @@ export interface Full extends Item { path: Crumb[]; where?: { packs: number; pla
 export interface PlaceError { message: string; code?: string; signIn?: boolean; again?: boolean; until?: number; full?: boolean; empty?: boolean }
 export interface Place { id: string; kind: 'github' | 'dockerhub' | 'radicle' | 'host' | 'folder'; name?: string; repo?: string; owner?: string; user?: string; base?: string; dir?: string; web?: string; added?: number; away: boolean; off: boolean; pausedUntil?: number; trouble?: PlaceError; bytes: number; parts: number }
 export type HostKind = { kind: 'firebase' } | { kind: 'device' } | { kind: 'own'; base: string };
+export interface VpnFile { id: string; name: string; kind: 'wireguard' | 'openvpn'; proto: string; server: string; user: boolean; added: number }
+export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stopped'; why: string; code: string; server: string; since: number; sent: number; got: number }
+export interface Vpn { can: boolean; use: string | null; up: boolean; down: boolean; list: VpnFile[]; now: VpnNow }
 export interface State {
+  vpn?: Vpn;
   signedIn: boolean; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number }[]; copies?: number; settings?: any;
   can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean }; ready: { firebase?: boolean; github?: boolean };
   places?: Place[]; here?: { bytes: number; parts: number }; code?: { code: string; page: string; minutes: number } | null;
   sync?: { state: 'idle' | 'working' | 'trouble'; at: number; done: number; total: number; errors: (PlaceError & { place?: string })[]; holes: number };
 }
 export interface Job { id: string; kind: 'in' | 'out' | 'check' | 'keep'; title: string; detail?: string; state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'stopped'; done: number; total: number; unit: string; items?: { done: number; total?: number }; item?: string; error?: string; code?: string; started?: number; ended?: number; speed?: number; more?: Record<string, any> }
-export interface News { state: State; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number }; trouble: PlaceError; drive: any }
+export interface News { state: State; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number }; trouble: PlaceError; drive: any; vpn: VpnNow }
 
 export class Refused extends Error { code?: string; signIn?: boolean; empty?: boolean; constructor(e: PlaceError) { super(zh(e.message) ?? e.message); Object.assign(this, { code: e.code, signIn: e.signIn, empty: e.empty }); } }
 interface Door { call(op: string, o?: unknown): Promise<any>; on(name: string, fn: (v: any) => void): () => void }

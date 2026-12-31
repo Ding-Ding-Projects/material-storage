@@ -1,10 +1,11 @@
 // Names of the files' pages, settings and commands, as [English, Hong Kong Cantonese].
 export const FILES_COPY: Record<string, [string, string]> = {
   'nav.files': ['My files', '我的檔案'], 'nav.drives': ['Drives', '磁碟'], 'nav.photos': ['Photos', '相片'], 'nav.shared': ['Shared', '分享'], 'nav.recent': ['Recent', '最近'], 'nav.starred': ['Starred', '加星'], 'nav.bin': ['Bin', '垃圾桶'],
-  'nav.search': ['Search', '搵嘢'], 'nav.places': ['Storage places', '儲存地方'], 'nav.host': ['Your host', '你部主機'],
+  'nav.search': ['Search', '搵嘢'], 'nav.places': ['Storage places', '儲存地方'], 'nav.vpn': ['Through a VPN', '經 VPN'], 'nav.host': ['Your host', '你部主機'],
   'settings.section.connection': ['Account and places', '戶口同地方'],
   'files.set.account': ['Account', '戶口'], 'files.set.account.help': ['Your devices, the host and signing out.', '你啲裝置、主機同登出。'],
   'files.set.places': ['Storage places', '儲存地方'], 'files.set.places.help': ['Where the locked copies are kept.', '上咗鎖嘅副本擺喺邊。'],
+  'files.set.vpn': ['Transfers through a VPN', '經 VPN 傳送'], 'files.set.vpn.help': ['Uploads and downloads through the connection file of your VPN. The rest of the computer stays as it is.', '上載同下載經你個 VPN 嘅連線檔案，電腦其他嘢照舊。'],
   'files.set.password': ['Password', '密碼'], 'files.set.password.help': ['It locks everything and is never sent anywhere.', '佢鎖住所有嘢，永遠唔會送出去。'],
   'x.files-idle': ['Your files stay open until you lock them or close the app. With a time here, the password is asked again after that long without a touch, or when you come back to the app. On a phone your face or finger opens them too.', '你啲檔案會一直開住，直到你鎖或者閂咗個程式。揀咗時間，咁耐冇掂過或者返嚟嗰陣就會再問密碼。喺電話用個樣或者手指都開到。'],
   'files.set.idle': ['Lock by itself', '自己鎖'], 'files.set.idle.help': ['Asks for your password again after a while without a touch. Work that still runs is finished first.', '一段時間冇掂過就會再問密碼。做緊嘅嘢會做埋先。'],
@@ -40,6 +41,7 @@ export const FILES_COPY: Record<string, [string, string]> = {
   'set.api.reload': ['Fetch everything again', '全部攞過'],
   'x.files-account': ['The account is a name and a password. It brings your files, places and settings to every device where you sign in.', '戶口就係一個名同一個密碼。喺邊部裝置登入，啲檔案、地方同設定就跟到邊。'],
   'x.files-places': ['Each file is kept at as many places as you choose. A place holds locked parts only, so losing one loses nothing.', '每個檔案擺幾多個地方由你揀。每個地方淨係有上咗鎖嘅部分，冇咗一個都唔會少嘢。'],
+  'x.files-vpn': ['A WireGuard file (.conf) or an OpenVPN file (.ovpn), such as NordVPN gives for manual setup. It needs no administrator. When the VPN drops, transfers wait instead of going out without it.', 'WireGuard 檔案（.conf）或者 OpenVPN 檔案（.ovpn），例如 NordVPN 手動設定俾嗰啲。唔使管理員。VPN 斷咗，傳送會等，唔會冇佢都照送。'],
   'x.files-password': ['Changing it takes a moment and moves no files. The other devices ask for the new one.', '改密碼一陣就得，唔使郁啲檔案。其他裝置會問你攞新嗰個。'],
   'x.files-room': ['Only contents that are safe at enough other places leave this device. Names, folders and small pictures stay.', '淨係喺其他地方夠安全嘅內容先會離開呢部機。檔名、資料夾同細圖會留低。'],
   'motion.kind.result.help': ['The short full-window moment when something big is done or goes wrong.', '大件事做完或者出事嗰陣，全個視窗嘅一瞬間。'],

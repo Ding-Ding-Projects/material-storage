@@ -63,5 +63,5 @@ export function statusLine(): TemplateResult {
   if (!inside()) return html`<footer class="status-line"><span>${tp('Locked on this device', '喺呢部機上鎖')}</span><i></i><a href="#/updates">${build()}</a></footer>`;
   return html`<footer class="status-line"><span class="on" data-user-text>${s.email}</span>
     <a href="#/places">${!on.length ? tp('Only on this device', '淨係喺呢部機') : y?.state === 'working' ? (y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : tp('Looking for changes', '睇緊有冇改動')) : y?.state === 'trouble' ? tp('A place needs a look', '有個地方要睇下') : tp(`Copied to ${on.length} ${on.length === 1 ? 'place' : 'places'}`, `抄咗去 ${on.length} 個地方`)}</a>
-    ${more()}<i></i><span>${tp(`${bytes(s.here?.bytes ?? 0)} on this device`, `呢部機有 ${bytes(s.here?.bytes ?? 0)}`)}</span><a href="#/updates">${build()}</a></footer>`;
+    ${s.vpn?.use && (s.vpn.up || s.vpn.down) ? html`<a href="#/vpn" data-vpn=${s.vpn.now.state}>${s.vpn.now.state === 'connected' ? tp('Through a VPN', '經 VPN') : s.vpn.now.state === 'failed' ? tp('VPN not connected', 'VPN 接唔通') : tp('Waiting for the VPN', '等緊 VPN')}</a>` : nothing}${more()}<i></i><span>${tp(`${bytes(s.here?.bytes ?? 0)} on this device`, `呢部機有 ${bytes(s.here?.bytes ?? 0)}`)}</span><a href="#/updates">${build()}</a></footer>`;
 }

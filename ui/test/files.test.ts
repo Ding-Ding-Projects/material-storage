@@ -1,6 +1,6 @@
 // The file screens, with a pretend helper process behind the door.
 import { readFileSync, readdirSync } from 'node:fs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'lit';
 import { useDoor } from '../src/files/client';
 import { start as startState, me, open } from '../src/files/state';
@@ -18,6 +18,7 @@ import { settings } from '../src/settings';
 import { allWork, statusLine, workBar } from '../src/workbar';
 import { activityView } from '../src/views/activity';
 import { makePassword } from '../src/files/auth';
+import { addVpn, vpnPage } from '../src/files/vpn';
 
 const item = (id: string, name: string, o = {}) => ({ id, kind: 'file', name, parent: 'root', trash: false, star: false, color: '', note: '', tags: [], size: 1000, mtime: Date.now(), versions: 1, version: `v${id}`, ...o });
 const LIST = [item('f', 'Trip', { kind: 'folder', size: 0, count: 2 }), item('a', 'Rent.pdf'), item('b', '早晨.txt', { note: 'greeting' }), item('c', '<b>odd</b>.jpg', { star: true })];
@@ -93,7 +94,7 @@ describe('getting in', () => {
   });
   it('says every refusal of the storage in Cantonese too', () => {
     const table = JSON.parse(readFileSync('src/yue.json', 'utf8')), plain = (t: string) => t.replace(/\$?\{[^{}]*\}/g, '{}'), have = new Set(Object.keys(table).map(plain)), missing: string[] = [];
-    for (const at of readdirSync('../core/src', { recursive: true, encoding: 'utf8' })) if (at.endsWith('.js')) for (const m of readFileSync(`../core/src/${at}`, 'utf8').matchAll(/(?:PlaceError|AccountError|WrongPassword|Error)\((?:'[a-z-]+', )?(?:'([A-Z][^'\n]+[.?!])'|`([A-Z][^`\n]+[.?!])`)/g)) { const t = plain((m[1] ?? m[2]).replace(/\\\\/g, '\\')); if (!have.has(t)) missing.push(`${at}: ${t}`); }
+    for (const at of readdirSync('../core/src', { recursive: true, encoding: 'utf8' })) if (at.endsWith('.js')) for (const m of readFileSync(`../core/src/${at}`, 'utf8').matchAll(/(?:PlaceError|AccountError|WrongPassword|Error|\bno)\((?:'[a-z-]+', )?(?:'([A-Z][^'\n]+[.?!])'|`([A-Z][^`\n]+[.?!])`)/g)) { const t = plain((m[1] ?? m[2]).replace(/\\\\/g, '\\')); if (!have.has(t)) missing.push(`${at}: ${t}`); }
     expect(missing).toEqual([]);
   });
   it('makes passwords that are long and never the same', () => { const l = new Set(Array.from({ length: 50 }, makePassword)); expect(l.size).toBe(50); for (const p of l) expect(p.length).toBeGreaterThan(20); });
@@ -112,6 +113,21 @@ describe('places and the drive', () => {
     expect(show(placesPage()).textContent).toContain('only on this device'); ears.get('state')!({ ...state, places: [{ ...PLACE, trouble: { message: 'Sign in again.', signIn: true } }] }); expect(show(placesPage()).textContent).toMatch(/GitHub/); expect(me().places).toHaveLength(1);
   });
   it('tells where the drive is and what Windows allows', async () => { show(drivesPage()); await settle(); const t = show(drivesPage()).textContent!; expect(t).toContain('S:'); expect(t).toContain('50 MB'); });
+});
+describe('transfers through a VPN', () => {
+  const F = { id: 'v', name: 'Zurich', kind: 'wireguard', proto: 'UDP', server: '198.51.100.24:51820', user: false, added: 1 }, O = { ...F, id: 'o', name: 'Toronto', kind: 'openvpn', user: true }, now = { state: 'off', why: '', code: '', server: '', since: 0, sent: 0, got: 0 };
+  const tell = (v: any) => ears.get('state')!({ ...state, vpn: { can: true, use: 'v', up: true, down: true, list: [F, O], now, ...v } });
+  it('says in words how it goes, and that nothing goes out beside it', () => {
+    tell({ now: { ...now, state: 'connected', since: Date.now() - 65_000 } }); let t = show(vpnPage()).textContent!; expect(t).toContain('Connected'); expect(t).toContain('0:01:05'); expect(t).toContain('Zurich');
+    tell({ now: { ...now, state: 'reconnecting' } }); expect(show(vpnPage()).textContent).toContain('Transfers wait'); tell({ now: { ...now, state: 'failed', why: 'Wrong.' } }); t = show(vpnPage()).textContent!; expect(t).toContain('Wrong.'); expect(t).toContain('Nothing goes out beside it');
+    tell({ use: null }); expect(show(vpnPage()).textContent).toContain('Not in use');
+  });
+  it('chooses a file with one press, and lets go of it with another', async () => { tell({}); const r = [...show(vpnPage()).querySelectorAll<HTMLElement>('[role="radio"]')]; expect(r.map((x) => x.getAttribute('aria-checked'))).toEqual(['true', 'false']); r[1].click(); r[0].click(); await settle(); expect(asked.filter(([op]) => op === 'vpn.use')).toEqual([['vpn.use', { id: 'o' }], ['vpn.use', { id: null }]]); });
+  it('reads files before they are kept, asks for a password only where one is needed, and says what cannot work', async () => {
+    answers['vpn.read'] = ({ files }: any) => files.map((f: any) => f.name.endsWith('.der') ? { file: f.name, name: 'x', ok: false, why: 'This is not a connection file.' } : { file: f.name, name: 'Toronto', ok: true, kind: 'openvpn', proto: 'UDP', server: 's:1', user: true, left: ['up'] });
+    addVpn(['t.ovpn', 'n.der'].map((name) => ({ name, size: 1, arrayBuffer: async () => new ArrayBuffer(1) }) as any)); await vi.waitFor(() => expect(document.querySelectorAll('.f-vpn-new')).toHaveLength(2)); const m = document.querySelector('.sheet')!; expect(m.textContent).toContain('1 line was left out'); expect(m.textContent).toContain('not a connection file'); expect(m.querySelectorAll('.f-vpn-new')).toHaveLength(2);
+    [...m.querySelectorAll<HTMLElement>('.btn, md-filled-button, button')].find((b) => b.textContent!.trim() === 'Add the file')!.click(); await settle(); expect(document.querySelector('.sheet')!.textContent).toContain('needs its user name and password'); expect(asked.some(([op]) => op === 'vpn.add')).toBe(false);
+  });
 });
 describe('the bar of running work', () => {
   it('names what runs, counts what waits, and pauses it', async () => {
