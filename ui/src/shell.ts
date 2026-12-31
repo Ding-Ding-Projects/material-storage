@@ -47,7 +47,7 @@ import { drivesPage } from './files/drives';
 import { hostPage } from './files/host-page';
 import { accountPage } from './files/account';
 import { cover } from './files/auth';
-import { me, open as inside, places, ready } from './files/state';
+import { copyPlaces, me, open as inside, places, ready } from './files/state';
 import { choose, newFolder, newText } from './files/actions';
 import { placeIcon, placeName } from './files/details';
 import { bytes } from './kit/format';
@@ -128,9 +128,9 @@ const moreButton = (shown: string[]) => html`<button class="more-btn ${shown.som
 
 /** What is connected, how much is there, and whether everything has its copies. */
 function placesCard(): TemplateResult {
-  const l = places().filter((p) => !p.off), y = me().sync;
-  return html`<div class="f-side-card"><a href="#/places"><strong>${t('nav.places')}</strong>${plain() ? nothing : icon('chevron_right')}</a>${l.length ? l.slice(0, 4).map((p) => html`<div class=${p.trouble ? 'bad' : ''}>${plain() ? nothing : icon(p.trouble ? 'error' : placeIcon(p.kind))}<span>${placeName(p)}</span><small>${p.trouble ? tp('look', '睇下') : bytes(p.bytes)}</small></div>`) : nothing}
-    <small class="muted">${!l.length ? tp('Only on this device so far. Connect a free one.', '暫時淨係喺呢部機。接駁個免費嘅。') : y?.state === 'working' && y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : l.length < (me().copies ?? 2) ? tp('One copy. Add another place for two.', '得一份。加多個地方就有兩份。') : tp(`Every file goes to ${me().copies} places.`, `每個檔案擺 ${me().copies} 個地方。`)}</small></div>`;
+  const l = places().filter((p) => !p.off), n = copyPlaces().length, copies = Math.min(me().copies ?? 2, n), y = me().sync;
+  return html`<div class="f-side-card"><a href="#/places"><strong>${t('nav.places')}</strong>${plain() ? nothing : icon('chevron_right')}</a>${l.length ? l.slice(0, 4).map((p) => html`<div class=${p.trouble ? 'bad' : ''}>${plain() ? nothing : icon(p.trouble ? 'error' : placeIcon(p.kind))}<span>${placeName(p)}</span><small>${p.trouble ? tp('look', '睇下') : p.away ? tp('another device', '另一部機') : bytes(p.bytes)}</small></div>`) : nothing}
+    <small class="muted">${!n ? tp('Only on this device so far. Connect a free one.', '暫時淨係喺呢部機。接駁個免費嘅。') : y?.state === 'working' && y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : n === 1 && (me().copies ?? 2) > 1 ? tp('One copy. Add another place for two.', '得一份。加多個地方就有兩份。') : tp(`Every file goes to ${copies} ${copies === 1 ? 'place' : 'places'}.`, `每個檔案擺 ${copies} 個地方。`)}</small></div>`;
 }
 const SHOWN = () => RAIL.filter((id) => id !== 'drives' || me().can.drive);
 function rail(): TemplateResult {

@@ -8,7 +8,7 @@ import { bytes } from '../kit/format';
 import { copy, formatTime, superConfirm } from '../ui';
 import { filterBy, newSearch, searchBox, SearchState } from '../regex/search-box';
 import type { Item, Crumb } from './client';
-import { act, everything, keep, list, me, places, shares, again } from './state';
+import { act, copyPlaces, everything, keep, list, me, places, shares, again } from './state';
 import { groupOf } from './kinds';
 import { arrange, files, filters, pickedBar, sieve, viewSwitch, placeIcon, placeName } from './view';
 import { detailsPanel } from './details';
@@ -58,7 +58,7 @@ export function sharedPage(): TemplateResult {
 
 // ---- Home ----
 export function homePage(): TemplateResult {
-  const s = me(), recent = list('recent').value as Item[] | undefined, all = everything().value?.items, total = all?.reduce((n, x) => n + (x.kind === 'file' ? x.size : 0), 0) ?? 0, count = all?.filter((x) => x.kind === 'file').length ?? 0, l = (recent ?? []).slice(0, 8), on = places().filter((p) => !p.off), busy = s.sync?.state === 'working' && s.sync.total > 0; pick.show(l, 'home');
+  const s = me(), recent = list('recent').value as Item[] | undefined, all = everything().value?.items, total = all?.reduce((n, x) => n + (x.kind === 'file' ? x.size : 0), 0) ?? 0, count = all?.filter((x) => x.kind === 'file').length ?? 0, l = (recent ?? []).slice(0, 8), on = copyPlaces(), busy = s.sync?.state === 'working' && s.sync.total > 0; pick.show(l, 'home');
   const hour = new Date().getHours(), hello = hour < 5 ? tp('Still up?', '仲未瞓？') : hour < 12 ? tp('Good morning', '早晨') : hour < 18 ? tp('Good afternoon', '午安') : tp('Good evening', '晚安');
   return html`<div class="f-page"><section class="f-sheet f-home"><header class="f-head"><div><h1>${hello}</h1><p class="muted">${count ? tp(`${count} ${count === 1 ? 'file' : 'files'}, ${bytes(total)}, locked with your key.`, `${count} 個檔案，${bytes(total)}，用你條鎖匙鎖住。`) : tp('Your storage is empty. Drop something in.', '你個儲存係空嘅，掉啲嘢入嚟啦。')}</p></div><div class="f-tools">${btn(tp('Add files', '加檔案'), () => a.choose('root', 'files'), { icon: 'upload_file', important: true })}</div></header>
     <div class="f-cards">

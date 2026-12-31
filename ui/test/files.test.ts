@@ -80,6 +80,15 @@ describe('getting in', () => {
   });
   it('makes passwords that are long and never the same', () => { const l = new Set(Array.from({ length: 50 }, makePassword)); expect(l.size).toBe(50); for (const p of l) expect(p.length).toBeGreaterThan(20); });
 });
+describe('how many copies there are', () => {
+  it('counts only places that this device reaches and that take every file', async () => {
+    const said = async (...l: any[]) => { ears.get('state')!({ ...state, places: l }); show(homePage()); await settle(); return [show(statusLine()).textContent!, show(homePage()).textContent!]; };
+    const folder = { ...PLACE, id: 'f', kind: 'folder', dir: 'E:\\Box' }, elsewhere = { ...folder, id: 'e', away: true }, stars = { ...PLACE, id: 'r', kind: 'radicle' };
+    let [line, home] = await said(folder, elsewhere, stars); expect(line).toContain('Copied to 1 place'); expect(line).not.toContain('places'); expect(home).toContain('Everything is copied');
+    [line, home] = await said(elsewhere, stars); expect(line).toContain('Only on this device'); expect(home).not.toContain('Everything is copied');
+    expect((await said(folder, PLACE))[0]).toContain('Copied to 2 places');
+  });
+});
 describe('places and the drive', () => {
   it('says so when there is only one copy, and names what is wrong', () => {
     expect(show(placesPage()).textContent).toContain('only on this device'); ears.get('state')!({ ...state, places: [{ ...PLACE, trouble: { message: 'Sign in again.', signIn: true } }] }); expect(show(placesPage()).textContent).toMatch(/GitHub/); expect(me().places).toHaveLength(1);

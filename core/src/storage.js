@@ -146,18 +146,19 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       let done = 0, n = 0; const folders = new Map([['', parent]]), made = []; w.title = title;
       const dir = async (names) => { const k = names.join('/'); if (!folders.has(k)) folders.set(k, await vault.folders(parent, names)); return folders.get(k); };
       try {
-        for await (const e of entries) {
+        for await (const e of entries) try {
           await w.step({ item: e.path.at(-1), items: { done: n, total: items } });
           if (e.kind === 'folder') { await dir(e.path); continue; }
           const at = await dir(e.path.slice(0, -1)), name = e.path.at(-1), had = vault.list(at).find((x) => x.kind === 'file' && x.name.toLowerCase() === name.normalize('NFC').toLowerCase());
-          if (had && clash === 'skip') { await e.source.close?.(); done += e.source.size; n++; continue; }
-          const base = done, tick = { v: Promise.resolve() }, o = { mtime: e.mtime, more: true, signal: w.signal, onPart: (d) => { tick.v = w.step({ done: base + d, total }); } };
+          if (had && clash === 'skip') { done += e.source.size; n++; continue; }
+          const base = done, tick = { v: Promise.resolve() }, o = { mtime: e.mtime, more: true, signal: w.signal, onPart: (d) => { tick.v = w.step({ done: base + d, total }); tick.v.catch(() => {}); } };
           const source = { size: e.source.size, read: async (a, b) => { await tick.v; return e.source.read(a, b); } };
-          try { made.push(had && clash === 'version' ? (await vault.write(had.id, source, o), had.id) : await vault.add(at, name, source, o)); } finally { await e.source.close?.(); }
+          made.push(had && clash === 'version' ? (await vault.write(had.id, source, o), had.id) : await vault.add(at, name, source, o));
           done = base + e.source.size; n++;
           if (n % 25 === 0) await vault.done();
           await w.step({ done, total, items: { done: n, total: items } });
-        }
+          // The file is open already when its turn comes, so it is closed however that turn ends.
+        } finally { await e.source?.close?.(); }
       } finally { await vault.done(); }
       return { items: made };
     }, { total: total ?? 0, items: { done: 0, total: items }, more: { parent } });

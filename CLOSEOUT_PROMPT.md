@@ -22,8 +22,10 @@ Next, in this order:
 (Done since, by another session: opening from a storage place when the account host is gone, with
 'fromPlace' in core/src/storage.js and "I forgot it" > "The host is gone?"; the message that covered
 the buttons of the setup; "1 items".)
-1. Try "The host is gone?" with a folder in the packaged app.
-2. Look at the pictures of every page, also in Cantonese, the plain look and narrow windows.
+(Also done: opening from a folder with the recovery key, tried in the packaged app with two fresh
+profiles. The folder went in through the same call as the form, because the folder window of Windows
+cannot be pressed by a script. GitHub and Docker Hub were tried against stand-ins only.)
+1. Look at the pictures of every page, also in Cantonese, the plain look and narrow windows.
 
 Not tried on this computer: the published installer and portable app, updating, GitHub, Docker Hub and
 Firebase for real, "Raise it" for large files on the drive, and files over 50 MB there.

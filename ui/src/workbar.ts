@@ -9,7 +9,7 @@ import { redraw } from './load';
 import { workChanged } from './work-news';
 import { jobs } from './jobs';
 import { bytes } from './kit/format';
-import { me, open as inside } from './files/state';
+import { copyPlaces, me, open as inside } from './files/state';
 import { theBuild } from './build';
 import { formatTime } from './ui';
 
@@ -59,7 +59,7 @@ let more: () => unknown = () => nothing;
 export const alsoOnLine = (f: typeof more): void => { more = f; };
 /** The thin line under everything: who is signed in, what goes on, and which version this is. */
 export function statusLine(): TemplateResult {
-  const s = me(), y = s.sync, on = s.places?.filter((p) => !p.off) ?? [];
+  const s = me(), y = s.sync, on = copyPlaces();
   if (!inside()) return html`<footer class="status-line"><span>${tp('Locked on this device', '喺呢部機上鎖')}</span><i></i><a href="#/updates">${build()}</a></footer>`;
   return html`<footer class="status-line"><span class="on" data-user-text>${s.email}</span>
     <a href="#/places">${!on.length ? tp('Only on this device', '淨係喺呢部機') : y?.state === 'working' ? (y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : tp('Looking for changes', '睇緊有冇改動')) : y?.state === 'trouble' ? tp('A place needs a look', '有個地方要睇下') : tp(`Copied to ${on.length} ${on.length === 1 ? 'place' : 'places'}`, `抄咗去 ${on.length} 個地方`)}</a>

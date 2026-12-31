@@ -30,6 +30,15 @@ test('begins without a host, takes files in, and has them after a restart', asyn
   await b.close(); assert.ok(!readdirSync(a.dir, { recursive: true }).some((f) => /Trip/.test(f)));
 });
 
+test('every file that was opened is closed, also when the job is stopped between two files or in the middle of one', async () => {
+  for (const [stopAt, state] of [[null, 'done'], ['before', 'stopped'], ['inside', 'stopped']]) {
+    let opened = 0, closed = 0, id; const a = await app(tmp('app'), { look: async () => ({ files: 3, folders: 0, bytes: 12 << 20, title: 'three', entries: (async function* () {
+      for (const n of [1, 2, 3]) { opened++; if (n === 2 && stopAt === 'before') await a.call('work.stop', { id }); yield { kind: 'file', path: [`${n}.bin`], mtime: 1, source: { size: 4 << 20, read: async (x, y) => { if (n === 2 && stopAt === 'inside' && x > 0) await a.call('work.stop', { id }); return new Uint8Array(y - x).fill(n); }, close: async () => { closed++; } } }; }
+    })() }) });
+    await a.call('create', local()); id = (await a.call('bring', { from: { paths: ['x'] } })).work; assert.equal((await a.ended(id)).state, state); assert.equal(opened, stopAt ? 2 : 3); assert.equal(closed, opened, String(stopAt)); await a.close();
+  }
+});
+
 test('the same name again makes a new version, or is skipped, or both are kept', async () => {
   const a = await app(), src = tmp('src'), f = join(src, 'n.txt'); await a.call('create', local());
   const bring = async (text, clash) => { writeFileSync(f, text); const r = await a.call('bring', { from: { paths: [f] }, clash }); await a.ended(r.work); };

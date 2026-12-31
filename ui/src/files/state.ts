@@ -16,6 +16,8 @@ export const ready = (): boolean => known;
 export const open = (): boolean => known && now.signedIn && !now.locked && !now.opening;
 export const jobsNow = (): Job[] => work;
 export const places = (): Place[] => now.places ?? [];
+/** The places that hold a copy of every file and that this device reaches. Radicle only takes starred files. */
+export const copyPlaces = (): Place[] => places().filter((p) => !p.off && !p.away && p.kind !== 'radicle');
 export const stampNow = (): number => stamp;
 const both = () => { redraw(); redrawModals(); };
 

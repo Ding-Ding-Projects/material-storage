@@ -14,7 +14,9 @@ test('the command starts the version that is installed, beside it', () => {
 
 test('PATH keeps everything else, on Windows', { skip: !windows && 'only on Windows' }, async (t) => {
   const key = `Software\\MaterialStorageTest${process.pid}`, reg = (...a) => execFileSync('reg', a, { encoding: 'utf8' });
-  const read = () => /Path\s+(REG_\w+)\s+(.*)/i.exec(reg('query', `HKCU\\${key}`))?.slice(1, 3).map((s) => s.trim());
+  // reg prints in the old code page of the computer, which has no letters such as é everywhere. This way none is lost.
+  const look = `$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${key}'); if (@($k.GetValueNames()) -contains 'Path') { [string]$k.GetValueKind('Path') + ' ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))) }`;
+  const read = () => { const [kind, v] = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', look], { encoding: 'utf8' }).trim().split(' '); return kind ? [{ ExpandString: 'REG_EXPAND_SZ', String: 'REG_SZ', MultiString: 'REG_MULTI_SZ' }[kind], Buffer.from(v ?? '', 'base64').toString('utf8')] : undefined; };
   t.after(() => reg('delete', `HKCU\\${key}`, '/f'));
   const base = mkdtempSync(join(tmpdir(), 'mhf path é ')), exe = join(base, 'app-1.0.0', 'The App.exe'), dir = join(base, 'bin');
   mkdirSync(join(base, 'app-1.0.0'));
