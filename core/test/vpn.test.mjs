@@ -72,5 +72,7 @@ test('files are kept in the locked record and never shown again', async () => {
   await s.call('vpn.add', { files: [{ name: 'z.conf', text: WG, as: 'Zurich' }, { name: 't.ovpn', text: OVPN, user: 'someone', password: 'a-made-up-word' }] }); await tick(20);
   const st = await s.call('state'); assert.equal(st.vpn.list.length, 2); assert.equal(st.vpn.now.state, 'connected'); assert.equal(st.vpn.use, st.vpn.list[0].id); for (const x of [KEY, 'a-made-up-word', 'someone']) assert.ok(!JSON.stringify(st).includes(x)); assert.ok(!JSON.stringify(s.me.record).includes('a-made-up-word'));
   await s.call('vpn.use', { id: st.vpn.list[1].id }); await tick(20); assert.deepEqual([runs.at(-1).user, runs.at(-1).password], ['someone', 'a-made-up-word']); assert.equal((await s.call('vpn.try')).ok, true);
+  // Connecting a host of one's own as a storage place goes through it too, from the first request on.
+  const plain = globalThis.fetch; let beside = 0; globalThis.fetch = async () => { beside++; throw new TypeError('no way'); }; await s.call('place.host', { base: 'https://fdisk.example.com', email: 'a@example.com', password: PW }).catch(() => {}); globalThis.fetch = plain; assert.equal(beside, 0);
   await s.call('vpn.remove', { id: st.vpn.list[1].id }); assert.equal((await s.call('state')).vpn.now.state, 'off'); await s.call('lock'); await s.close();
 });
