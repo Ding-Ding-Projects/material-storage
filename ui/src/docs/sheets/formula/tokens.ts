@@ -1,0 +1,133 @@
+// Formulas cut into pieces. References are found here, so they can be moved when rows, columns or
+// sheets move, even inside a formula whose functions this engine does not know.
+import { colIndex, colName, MAX_COLS, MAX_ROWS } from '../model';
+
+export interface Point { r?: number; c?: number; absR?: boolean; absC?: boolean }
+export interface Ref { sheet?: string; a: Point; b?: Point; /** Points into another workbook. Never followed. */ external?: boolean }
+export type Token =
+  | { t: 'num' | 'str' | 'err' | 'name' | 'func' | 'op' | 'ws' | 'other'; s: string }
+  | { t: 'ref'; s: string; ref: Ref };
+
+const SHEET = /(?:'(?:[^']|'')*'|[\p{L}\p{N}_.\[\]]+(?::[\p{L}\p{N}_.]+)?)!/uy;
+const BODY = /(?:\$?[A-Za-z]{1,3}\$?\d{1,7}(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![\p{L}\p{N}_.(!\[])/uy;
+const RULES: [Exclude<Token['t'], 'ref'>, RegExp][] = [
+  ['ws', /\s+/y],
+  ['str', /"(?:[^"]|"")*"/y],
+  ['err', /#(?:NULL!|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A|SPILL!|CALC!|CIRC!|GETTING_DATA)/y],
+  ['num', /(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y],
+  ['func', /[\p{L}_][\p{L}\p{N}_.]*(?=\()/uy],
+  ['name', /[\p{L}_\\][\p{L}\p{N}_.\\?]*/uy],
+  ['op', /<>|<=|>=|[-+*/^&=<>%(),:;{}]/y],
+];
+
+function point(text: string): Point | null {
+  const m = /^(\$?)([A-Za-z]*)(\$?)(\d*)$/.exec(text)!;
+  const p: Point = {};
+  if (m[2]) { p.c = colIndex(m[2]); p.absC = !!m[1]; if (p.c >= MAX_COLS) return null; }
+  if (m[4]) { p.r = Number(m[4]) - 1; p.absR = !!(m[2] ? m[3] : m[1] || m[3]); if (p.r < 0 || p.r >= MAX_ROWS) return null; }
+  return p;
+}
+
+export function tokenize(formula: string): Token[] {
+  const out: Token[] = [];
+  let at = 0;
+  const match = (re: RegExp, from: number) => { re.lastIndex = from; return re.exec(formula)?.[0]; };
+  scan: while (at < formula.length) {
+    const ch = formula[at];
+    if (ch !== '"' && ch !== '#') {
+      const sheet = match(SHEET, at);
+      const body = match(BODY, at + (sheet?.length ?? 0));
+      if (body) {
+        const [x, y] = body.split(':');
+        const a = point(x), b = y === undefined ? undefined : point(y);
+        if (a && b !== null) {
+          const ref: Ref = { a, b };
+          if (sheet) {
+            let name = sheet.slice(0, -1);
+            if (name.startsWith("'")) name = name.slice(1, -1).replace(/''/g, "'");
+            ref.sheet = name;
+            if (/[\[\]:]/.test(name)) ref.external = true;
+          }
+          const s = (sheet ?? '') + body;
+          out.push({ t: 'ref', s, ref });
+          at += s.length;
+          continue;
+        }
+      }
+      // A sheet name in front of something that is not a cell, such as a deleted reference.
+      if (sheet) { out.push({ t: 'other', s: sheet }); at += sheet.length; continue; }
+    }
+    for (const [t, re] of RULES) {
+      const s = match(re, at);
+      if (s) { out.push({ t, s }); at += s.length; continue scan; }
+    }
+    out.push({ t: 'other', s: ch });
+    at++;
+  }
+  return out;
+}
+
+export const quoteSheet = (name: string) => (/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name) && !/^[A-Za-z]{1,3}\d+$/.test(name) && !/^(true|false)$/i.test(name) ? name : `'${name.replace(/'/g, "''")}'`);
+
+const pointText = (p: Point) => (p.c === undefined ? '' : (p.absC ? '$' : '') + colName(p.c)) + (p.r === undefined ? '' : (p.absR ? '$' : '') + (p.r + 1));
+export const refText = (ref: Ref) => (ref.sheet === undefined ? '' : `${quoteSheet(ref.sheet)}!`) + pointText(ref.a) + (ref.b ? `:${pointText(ref.b)}` : '');
+
+/** Rewrites each reference; null makes it #REF!, and the same object leaves its text alone. */
+export function mapRefs(formula: string, change: (ref: Ref) => Ref | null): string {
+  let changed = false;
+  const out = tokenize(formula).map((tok) => {
+    if (tok.t !== 'ref' || tok.ref.external) return tok.s;
+    const next = change(tok.ref);
+    if (next === tok.ref) return tok.s;
+    changed = true;
+    return next ? refText(next) : '#REF!';
+  });
+  return changed ? out.join('') : formula;
+}
+
+/** A formula as it reads after being copied `dr` rows down and `dc` columns right. */
+export function translate(formula: string, dr: number, dc: number): string {
+  const move = (p: Point): Point | null => {
+    const r = p.r === undefined || p.absR ? p.r : p.r + dr;
+    const c = p.c === undefined || p.absC ? p.c : p.c + dc;
+    if ((r !== undefined && (r < 0 || r >= MAX_ROWS)) || (c !== undefined && (c < 0 || c >= MAX_COLS))) return null;
+    return { ...p, r, c };
+  };
+  return mapRefs(formula, (ref) => {
+    const a = move(ref.a), b = ref.b && move(ref.b);
+    return a && b !== null ? { ...ref, a, b } : null;
+  });
+}
+
+/** `n` rows or columns put in before `at`, or (negative) taken out from `at` on. Null: gone. */
+export function shiftSpan(from: number, to: number, at: number, n: number): [number, number] | null {
+  if (n >= 0) return [from >= at ? from + n : from, to >= at ? to + n : to];
+  const gone = -n;
+  const a = from < at ? from : Math.max(at, from - gone);
+  const b = to < at ? to : to < at + gone ? at - 1 : to - gone;
+  return b < a ? null : [a, b];
+}
+
+/** A formula after rows or columns moved on the sheet `target`; `here` is the formula's own sheet. */
+export function shiftRefs(formula: string, here: string, target: string, axis: 'r' | 'c', at: number, n: number): string {
+  const low = target.toLowerCase();
+  return mapRefs(formula, (ref) => {
+    if ((ref.sheet ?? here).toLowerCase() !== low) return ref;
+    const from = ref.a[axis];
+    if (from === undefined) return ref;
+    const to = ref.b?.[axis] ?? from;
+    const span = shiftSpan(Math.min(from, to), Math.max(from, to), at, n);
+    const max = axis === 'r' ? MAX_ROWS : MAX_COLS;
+    if (!span || span[0] >= max) return null;
+    const [x, y] = [span[0], Math.min(span[1], max - 1)];
+    if (x === Math.min(from, to) && y === Math.max(from, to)) return ref;
+    const swap = from > to;
+    return { ...ref, a: { ...ref.a, [axis]: swap ? y : x }, b: ref.b && { ...ref.b, [axis]: swap ? x : y } };
+  });
+}
+
+/** References to a renamed sheet follow it; to a deleted one (null) they become #REF!. */
+export function renameRefs(formula: string, old: string, next: string | null): string {
+  const low = old.toLowerCase();
+  return mapRefs(formula, (ref) => (ref.sheet?.toLowerCase() !== low ? ref : next === null ? null : { ...ref, sheet: next }));
+}

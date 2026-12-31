@@ -1,0 +1,63 @@
+// The sheet editor's engine: open a file, change it through the editor, save it again, and mount a
+// plain grid on it.
+import { Format, SheetError, Workbook, createWorkbook, LIMITS } from './model';
+import { readPackage } from './io/package';
+import { readDelimited, writeDelimited } from './io/csv';
+import { readOds, writeOds } from './io/ods';
+import { XlsxMeta, readXlsxPackage } from './io/xlsx-read';
+import { writeXlsxPackage } from './io/xlsx-write';
+
+const XLSX = new WeakMap<Workbook, XlsxMeta>();
+
+/** The format of a file, from its name and its first bytes. */
+export function formatOf(bytes: Uint8Array, name: string): Format {
+  const end = name.toLowerCase().split('.').pop() ?? '';
+  const zipped = bytes[0] === 0x50 && bytes[1] === 0x4b;
+  if (/^(xlsx|xlsm|xltx|xltm)$/.test(end)) return 'xlsx';
+  if (/^(ods|ots)$/.test(end)) return 'ods';
+  if (end === 'tsv' || end === 'tab') return 'tsv';
+  if (end === 'csv') return 'csv';
+  if (end === 'xls' || end === 'xlsb') throw new SheetError(`The old .${end} format cannot be opened. Save the file as .xlsx first.`);
+  if (!zipped) return 'csv';
+  // An OpenDocument file names its type in its first entry.
+  return new TextDecoder('latin1').decode(bytes.subarray(0, 100)).includes('opendocument.spreadsheet') ? 'ods' : 'xlsx';
+}
+
+export function open(bytes: Uint8Array, name: string): Workbook {
+  if (bytes.length > LIMITS.fileBytes) throw new SheetError('This file is too large to open here.');
+  const format = formatOf(bytes, name);
+  if (format === 'csv' || format === 'tsv') {
+    const wb = readDelimited(bytes, format, name);
+    wb.source = { bytes: bytes.slice(), files: {} };
+    return wb;
+  }
+  const source = bytes.slice();
+  const files = readPackage(source);
+  if (format === 'ods') return readOds(files, source);
+  const wb = createWorkbook('xlsx', []);
+  wb.dirty = false;
+  wb.source = { bytes: source, files };
+  XLSX.set(wb, readXlsxPackage(files, wb));
+  return wb;
+}
+
+/**
+ * The workbook as a file, in its own format unless another is asked for. An unchanged workbook gives
+ * back the bytes it was opened from. A CSV or TSV holds only the sheet named by `sheet`.
+ */
+export function save(wb: Workbook, format: Format = wb.format, sheet = 0): Uint8Array {
+  if (format === wb.format && !wb.dirty && wb.source) return wb.source.bytes.slice();
+  if (format === 'csv' || format === 'tsv') return writeDelimited(wb, format, sheet);
+  if (format === 'ods') return writeOds(wb);
+  return writeXlsxPackage(wb, XLSX.get(wb));
+}
+
+export * from './model';
+export { Editor, parseInput, checkSheetName } from './commands';
+export type { Input, SortKey, StylePatch } from './commands';
+export { Engine } from './formula/engine';
+export type { Report } from './formula/engine';
+export { FUNCTIONS } from './formula/functions';
+export { formatValue, toSerial, fromSerial, isDateFormat } from './format';
+export { mount } from './grid';
+export type { GridHandle, GridOptions } from './grid';

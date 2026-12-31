@@ -1,0 +1,105 @@
+// A formula into a tree. Anything this engine cannot work out (another workbook, a table's column
+// names, a union of ranges) is refused here, and the cell then keeps the value the file had.
+import { tokenize, Token, Ref } from './tokens';
+
+export type Node =
+  | { k: 'lit'; v: number | string | boolean }
+  | { k: 'err'; code: string }
+  | { k: 'ref'; ref: Ref }
+  | { k: 'name'; name: string }
+  | { k: 'call'; name: string; args: Node[] }
+  | { k: 'bin'; op: string; a: Node; b: Node }
+  | { k: 'un'; op: string; a: Node }
+  | { k: 'arr'; rows: Node[][] }
+  | { k: 'none' };
+
+export class Unsupported extends Error {}
+
+const LEVELS = [['=', '<>', '<', '>', '<=', '>='], ['&'], ['+', '-'], ['*', '/'], ['^']];
+const MAX_DEPTH = 64;
+
+export function parse(formula: string): Node {
+  const toks = tokenize(formula).filter((t) => t.t !== 'ws');
+  let at = 0, depth = 0;
+  const peek = (): Token | undefined => toks[at];
+  const isOp = (s: string) => toks[at]?.t === 'op' && toks[at].s === s;
+  const take = (s: string) => { if (!isOp(s)) throw new Unsupported(); at++; };
+  const deeper = () => { if (++depth > MAX_DEPTH * 8) throw new Unsupported(); };
+
+  function level(i: number): Node {
+    if (i === LEVELS.length) return unary();
+    let a = level(i + 1);
+    let chain = 0;
+    while (peek()?.t === 'op' && LEVELS[i].includes(peek()!.s)) {
+      // A very long chain would make a tree too deep to walk.
+      if (++chain > 1000) throw new Unsupported();
+      a = { k: 'bin', op: toks[at++].s, a, b: level(i + 1) };
+    }
+    return a;
+  }
+  function unary(): Node {
+    if (isOp('-') || isOp('+')) {
+      deeper();
+      const op = toks[at++].s;
+      const n: Node = { k: 'un', op, a: unary() };
+      depth--;
+      return n;
+    }
+    let n = primary();
+    let marks = 0;
+    while (isOp('%')) { if (++marks > 10) throw new Unsupported(); at++; n = { k: 'un', op: '%', a: n }; }
+    return n;
+  }
+  function primary(): Node {
+    const t = toks[at++];
+    if (!t) throw new Unsupported();
+    switch (t.t) {
+      case 'num': return { k: 'lit', v: Number(t.s) };
+      case 'str': return { k: 'lit', v: t.s.slice(1, -1).replace(/""/g, '"') };
+      case 'err': return { k: 'err', code: t.s };
+      case 'ref':
+        if (t.ref.external) throw new Unsupported();
+        return { k: 'ref', ref: t.ref };
+      case 'name':
+        if (/^(true|false)$/i.test(t.s)) return { k: 'lit', v: t.s.toUpperCase() === 'TRUE' };
+        return { k: 'name', name: t.s };
+      case 'func': {
+        deeper();
+        take('(');
+        const args: Node[] = [];
+        if (!isOp(')')) for (;;) {
+          args.push(isOp(',') || isOp(')') ? { k: 'none' } : level(0));
+          if (args.length > 255) throw new Unsupported();
+          if (!isOp(',')) break;
+          at++;
+        }
+        take(')');
+        depth--;
+        return { k: 'call', name: t.s.toUpperCase().replace(/^_XLFN\.(_XLWS\.)?/, ''), args };
+      }
+      case 'op':
+        if (t.s === '(') {
+          if (++depth > MAX_DEPTH) throw new Unsupported();
+          const n = level(0);
+          take(')');
+          depth--;
+          return n;
+        }
+        if (t.s === '{') {
+          const rows: Node[][] = [[]];
+          for (;;) {
+            rows[rows.length - 1].push(unary());
+            if (isOp(',')) at++;
+            else if (isOp(';')) { at++; rows.push([]); } else break;
+          }
+          take('}');
+          return { k: 'arr', rows };
+        }
+    }
+    throw new Unsupported();
+  }
+
+  const tree = level(0);
+  if (at !== toks.length) throw new Unsupported();
+  return tree;
+}
