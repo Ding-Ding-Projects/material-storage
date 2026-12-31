@@ -1,13 +1,24 @@
 #!/bin/sh
 # Starts the app on a pretend iPhone and lets it try itself. The app says in the log how it went.
 set -eu
-app=$1; id=dev.dingding.materialstorage; out=${2:-try}; mkdir -p "$out"
+app=$1; out=${2:-try}; mkdir -p "$out"
+# A person without a paid Apple account signs the app with a tool such as AltStore. It gives the app a name of its own, signs it
+# with a personal certificate, and puts a freshly signed copy over it every few days. The same happens here, with a signature
+# that only a pretend iPhone accepts.
+id=dev.dingding.materialstorage.ABCDE12345
+personal() { # folder, version
+  rm -rf "$1"; mkdir -p "$1"; cp -R "$app" "$1/App.app"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" -c "Set :CFBundleVersion $2" "$1/App.app/Info.plist"
+  find "$1/App.app" \( -name '*.dylib' -o -name '*.framework' \) -exec codesign --force --sign - --timestamp=none {} \;
+  codesign --force --sign - --timestamp=none "$1/App.app"; codesign --verify --deep --strict "$1/App.app"
+}
+personal "$out/signed-1" 1
 phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.entries(d).filter(([k])=>/iOS/.test(k)).sort().reverse().flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name));console.log(l[0].udid)')
 echo "$(date +%T) starting $phone"; xcrun simctl boot "$phone"
 xcrun simctl list runtimes; xcrun simctl list devices booted
 # The first start of a new one takes about six minutes on these computers.
 ( xcrun simctl bootstatus "$phone" > /dev/null & w=$!; ( sleep 540; kill "$w" ) > /dev/null 2>&1 & wait "$w" ) || { echo 'The pretend iPhone did not start.'; exit 1; }
-echo "$(date +%T) it is up"; xcrun simctl install "$phone" "$app"; echo "$(date +%T) the app is on it"
+echo "$(date +%T) it is up"; xcrun simctl install "$phone" "$out/signed-1/App.app"; echo "$(date +%T) the app is on it"
 # A small picture goes into the log as text too, so it can be seen where files of a run cannot be fetched.
 look() { xcrun simctl io "$phone" screenshot "$out/$1.png" 2> /dev/null; sips -Z 420 -s format jpeg -s formatOptions 45 "$out/$1.png" --out "$out/$1.jpg" > /dev/null; echo "PICTURE $1 $(base64 -i "$out/$1.jpg" | tr -d '\n')"; }
 run() { # what, seconds, log
@@ -20,6 +31,8 @@ run() { # what, seconds, log
   echo "Nothing heard of: $1"; tail -40 "$out/$3" "$out/$3.err"; xcrun simctl spawn "$phone" log show --last 5m --style compact --predicate 'process == "App" OR process CONTAINS "WebContent"' 2> /dev/null | grep -iE 'error|fault|TRY|exception|terminat' | tail -40; look failed; exit 1
 }
 run 'FIRST DONE' 780 first.txt; look 1-files
+# The renewal: signed again and put over the app that is there. Its files and its sign-in have to be there afterwards.
+xcrun simctl terminate "$phone" "$id" || true; personal "$out/signed-2" 2; xcrun simctl install "$phone" "$out/signed-2/App.app"; rm -rf "$out/signed-1" "$out/signed-2"; echo "$(date +%T) signed again and put over the first one"
 # The sheet for sharing stays open until a person closes it, so it is only looked at.
 run 'SECOND DONE' 600 second.txt; sleep 8; look 2-sheet
 grep -ho "TRY .*" "$out"/*.txt "$out"/*.err | sort -u; echo "The app works on this iPhone."

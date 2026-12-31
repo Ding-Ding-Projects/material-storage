@@ -19,6 +19,7 @@ async function first(): Promise<void> {
   const b = await call('bring', { from: { files: [{ file: new File([BIG], 'big.bin'), path: 'Folder/big.bin' }, { file: new File(['good morning'], '早晨.txt'), path: 'Folder/早晨.txt' }] } }); await done(b.work); say(`${b.count} files went in`);
   const r = await native('request', { url: 'https://registry-1.docker.io/v2/', method: 'GET', headers: {} }); if (r.status !== 401 || !r.headers['www-authenticate']) throw new Error(`Docker Hub answered ${r.status}.`); say('the phone reached a place that refuses pages');
   const id = await put(BIG), back = new Uint8Array(await (await fetch((globalThis as any).Capacitor.convertFileSrc(r.path.replace(r.id, id)))).arrayBuffer()); if (!same(back, BIG)) throw new Error('Bytes changed on the way to the phone.'); await native('drop', { id }); say('bytes stay the same between page and phone');
+  const room = await navigator.storage?.estimate?.(); say(`kept for good: ${await navigator.storage?.persisted?.()}, asked: ${await navigator.storage?.persist?.()}, room ${Math.round((room?.quota ?? 0) / 1e9)} GB`);
   localStorage.setItem('try', '1'); await wait(1500); say('FIRST DONE');
 }
 async function second(): Promise<void> {

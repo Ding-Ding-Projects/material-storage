@@ -124,6 +124,12 @@ test('an account that began on one device moves to a host with everything', asyn
   const b = await app(); await b.call('recover', { ...local({ host }), sheet, password: 'a whole new one 77' }); await b.call('sync'); assert.ok(b.vault.find('x')); 
 });
 
+test('a key store that refuses, or lost its key, costs a password and nothing else', async () => {
+  const no = () => Promise.reject(new Error('The keychain did not open (-34018).')), a = await app(tmp('app'), { secret: { put: no, get: no } }); await a.call('create', local()); await a.call('write', { name: 'n.txt', text: 'kept' }); await a.close();
+  const b = await app(a.dir, { secret: { put: secret.put, get: no } }); assert.equal((await b.call('state')).locked, true); await assert.rejects(b.call('unlockHere'), /type the password again/); await b.call('unlock', { password: PW }); assert.equal(Buffer.from(await b.call('read', { id: b.vault.find('n.txt') })).toString(), 'kept'); await b.close();
+  const c = await app(a.dir); assert.equal((await c.call('state')).locked, false); assert.ok(c.vault.find('n.txt'));
+});
+
 test('a device without a key store asks for the password after a restart, and nothing is lost', async () => {
   const kept = new Map(), weak = () => { const mine = new Map(); return { put: async (t) => { const k = `k${mine.size}`; mine.set(k, t); return k; }, get: async (k) => { if (!mine.has(k)) throw new Error('No key ring.'); return mine.get(k); } }; };
   const a = await app(tmp('weak'), { secret: weak() }); await a.call('create', local()); await a.call('write', { name: 'x.txt', text: 'hi' }); await a.close(); assert.equal(kept.size, 0);

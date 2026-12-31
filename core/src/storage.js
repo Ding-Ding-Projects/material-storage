@@ -41,7 +41,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- What this device remembers ----
   async function remember() {
     if (!me) return; const { email, vault: v, session, vk, record } = me;
-    await kv.set('me', { email, vault: v, host: hostFacts(me.host), hostId: me.hostId, record, locked: !!me.hold, secret: await platform.secret.put(JSON.stringify({ session, vk: b64(vk) })) });
+    // A key store that refuses (an app signed anew, a locked key ring) must not cost the account: the password is asked for after the next start.
+    const secret = await Promise.resolve().then(() => platform.secret.put(JSON.stringify({ session, vk: b64(vk) }))).catch(() => null);
+    await kv.set('me', { email, vault: v, host: hostFacts(me.host), hostId: me.hostId, record, locked: !!me.hold, secret });
   }
   async function forgetMe() { await kv.delete('me'); }
 
@@ -227,7 +229,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       me.vk = o.vk; me.data = o.data; await openIt(); me.hold = false; tellState(); await remember(); soon(200); return {};
     },
     /** For a fingerprint or a face, after the device itself said yes. */
-    async unlockHere() { if (!me?.hold) return {}; const m = await kv.get('me'), s = JSON.parse(await platform.secret.get(m.secret)); me.vk = unb64(s.vk); me.data = readData(me.record, me.vk); await openIt(); me.hold = false; tellState(); await remember(); soon(200); return {}; },
+    async unlockHere() { if (!me?.hold) return {}; const m = await kv.get('me'), s = await Promise.resolve().then(() => platform.secret.get(m.secret)).then(JSON.parse).catch(() => { throw new Error('Please type the password again.'); }); me.vk = unb64(s.vk); me.data = readData(me.record, me.vk); await openIt(); me.hold = false; tellState(); await remember(); soon(200); return {}; },
     settings: async (s) => { need(); await change((d) => ({ ...d, settings: cleanSettings(s) })); return {}; },
     renameDevice: async ({ name }) => { device = { ...device, name: String(name).slice(0, 80) }; await kv.set('device', device); if (me) await change((d) => ({ ...d, devices: (d.devices ?? []).map((x) => (x.id === device.id ? { ...x, name: device.name } : x)) })); tellState(); return {}; },
     dropDevice: async ({ id }) => { need(); await change((d) => ({ ...d, devices: (d.devices ?? []).filter((x) => x.id !== id) })); return {}; },
