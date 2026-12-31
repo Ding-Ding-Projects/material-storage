@@ -27,7 +27,7 @@ It asks once whether the free Cloudflare tunnel is fine, because Cloudflare's te
 | Only one of them | add `--only small` |
 | A larger large file, in GB | add `--big 5` |
 
-All three together use at most 15 percent of that computer's processor and memory (`--part 0.15`), and only two orders are prepared at once. They end by themselves after 6 hours (`--hours 6`), and the containers with everything in them are gone then. The image `material-storage-share` stays for the next time.
+All three together use at most a fifth of that computer's processor (`--part 0.2`) and of its memory. A shop needs 144 MB to be safe under many visitors, so on a small computer they may take up to half of the memory; ordinarily each uses some 40 MB. Only two orders are prepared at once. If a shop feels slow, `--part 0.25` gives it more of the processor. They end by themselves after 6 hours (`--hours 6`), and the containers with everything in them are gone then. The image `material-storage-share` stays for the next time.
 
 ## Try it without Docker
 
