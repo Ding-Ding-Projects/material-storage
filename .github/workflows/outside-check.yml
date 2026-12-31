@@ -41,6 +41,7 @@ jobs:
       matrix:
         include:
           - { os: windows-2022, what: disks }
+          - { os: windows-2025, what: disks }
           - { os: windows-2022, what: installers }
           - { os: windows-2022, what: editors }
           - { os: windows-2022, what: runner }
