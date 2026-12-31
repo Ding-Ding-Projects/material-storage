@@ -5,7 +5,8 @@ desktop/app-*
 desktop/release
 desktop/build
 site
-design
+design/*
+!design/icons.json
 .git
 host/web
 data
