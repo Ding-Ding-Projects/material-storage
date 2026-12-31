@@ -1,0 +1,423 @@
+// Rich text. The file is a stream of groups and control words, so it is cut at its paragraph ends: a paragraph that was
+// not changed is copied byte for byte. Formatting carries on from one paragraph into the next, so a changed or removed
+// paragraph leaves behind the same control words it had, and what follows looks as it did.
+import { Align, Block, DocModel, Inline, List, Look, Paragraph, Picture, Table, safeLink, sealed, unchanged } from './model';
+import { damaged, DocError, LIMITS, tooBig } from './limits';
+import { sniff } from './picture';
+
+interface Tok { t: 'group' | 'word' | 'sym' | 'text'; start: number; end: number; name: string; arg?: number; kids: Tok[] }
+type Words = Record<string, string>;
+interface State { c: Words; p: Words; uc: number }
+interface Source { raw: string; head: string; tail: string; restores: string[]; colors: (string | null)[]; fonts: Map<number, { name: string; page: number }>; page: number; headings: Map<number, number>; bullets: Map<number, string[]> }
+
+const DEST = new Set('fonttbl colortbl stylesheet info listtable listoverridetable header headerl headerr headerf footer footerl footerr footerf footnote pict object field pntext pn bkmkstart bkmkend shp fldinst generator rsidtbl themedata datastore latentstyles xmlnstbl filetbl revtbl nonshppict listtext template shppict annotation atnid atnauthor xe tc'.split(' '));
+const PARA = new Set('q li ri fi lin rin sb sa sl slmult sbauto saauto keep keepn intbl itap tx tqr tqc tqdec tldot tlhyph tlul ls ilvl outlinelevel s pagebb widctlpar nowidctlpar rtlpar ltrpar hyphpar noline contextualspace brdrt brdrb brdrl brdrr'.split(' '));
+const CHARS: Record<string, string> = { emdash: '—', endash: '–', bullet: '•', lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', emspace: ' ', enspace: ' ', qmspace: ' ' };
+const PAGES: Record<number, string> = { 874: 'windows-874', 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 65001: 'utf-8' };
+const SETS: Record<number, number> = { 128: 932, 129: 949, 134: 936, 136: 950, 161: 1253, 162: 1254, 163: 1258, 177: 1255, 178: 1256, 186: 1257, 204: 1251, 222: 874, 238: 1250 };
+
+const latin1 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return s; };
+
+function parse(s: string): Tok {
+  const root: Tok = { t: 'group', start: 0, end: 0, name: '', kids: [] };
+  const stack = [root];
+  const word = /\\([a-z]+)(-?\d{1,10})? ?/iy, plain = /[^\\{}\r\n]+/y;
+  let count = 0, at = 0;
+  const add = (t: 'word' | 'sym' | 'text' | 'group', end: number, name = '', arg?: number) => {
+    if (++count > LIMITS.elements) throw tooBig('the number of parts in it');
+    const tok: Tok = { t, start: at, end, name, arg, kids: [] };
+    stack[stack.length - 1].kids.push(tok);
+    at = end;
+    return tok;
+  };
+  while (at < s.length) {
+    const c = s[at];
+    if (c === '{') { if (stack.length > LIMITS.depth) throw tooBig('how deeply it is nested'); stack.push(add('group', at + 1)); }
+    else if (c === '}') {
+      if (stack.length === 1) throw damaged('it closes a group that was never opened');
+      const g = stack.pop()!;
+      g.end = ++at;
+      const first = g.kids[0];
+      g.name = first?.name === '*' ? '*' : first?.t === 'word' ? first.name : '';
+      if (stack.length === 1) break;
+    } else if (c === '\r' || c === '\n') at++;
+    else if (c === '\\') {
+      word.lastIndex = at;
+      const w = word.exec(s);
+      if (w) {
+        const arg = w[2] === undefined ? undefined : Number(w[2]);
+        if (w[1] === 'bin') {
+          const end = word.lastIndex + (arg ?? 0);
+          if (!(arg! >= 0) || end > s.length) throw damaged('it says it holds more data than it does');
+          add('word', end, 'bin', arg);
+        } else add('word', word.lastIndex, w[1], arg);
+      } else if (s[at + 1] === "'") add('sym', at + 4, "'", parseInt(s.substr(at + 2, 2), 16) || 0);
+      else if (s[at + 1] === '\r' || s[at + 1] === '\n') add('word', at + 2, 'par');
+      else add('sym', Math.min(s.length, at + 2), s[at + 1] ?? '');
+    } else { plain.lastIndex = at; plain.exec(s); add('text', plain.lastIndex); }
+  }
+  if (stack.length !== 1 || root.kids[0]?.t !== 'group' || root.kids[0].start !== 0 || root.kids[0].name !== 'rtf') throw damaged('it is not one complete rich text document');
+  return root.kids[0];
+}
+
+const destination = (g: Tok) => g.name === '*' || DEST.has(g.name);
+const has = (g: Tok, names: string[]): boolean => g.kids.some((k) => (k.t === 'word' && names.includes(k.name)) || (k.t === 'group' && !destination(k) && has(k, names)));
+const inside = (g: Tok, name: string): Tok | undefined => (g.kids.some((k) => k.t === 'word' && k.name === name) ? g : g.kids.filter((k) => k.t === 'group').map((k) => inside(k, name)).find(Boolean));
+const every = (g: Tok, name: string, out: Tok[] = []): Tok[] => { for (const k of g.kids) { if (k.t === 'word' && k.name === name) out.push(k); if (k.t === 'group') every(k, name, out); } return out; };
+
+function apply(state: { c: Words; p: Words }, name: string, raw: string) {
+  if (name === 'pard') { state.p = {}; return; }
+  if (name === 'plain') { state.c = {}; return; }
+  const key = /^q[lcrjd]$/.test(name) ? 'q' : name === 'ulnone' ? 'ul' : name;
+  const word = raw.trimEnd();
+  (PARA.has(key) ? state.p : state.c)[key] = word;
+}
+const numberOf = (w: string | undefined) => (w === undefined ? undefined : Number(/-?\d+$/.exec(w)?.[0] ?? 1));
+const copy = (s: State): State => ({ c: { ...s.c }, p: { ...s.p }, uc: s.uc });
+
+function lookOf(src: Source, c: Words): Look {
+  const look: Look = {};
+  const flag = (k: 'bold' | 'italic' | 'strike', w: string) => { if (c[w]) look[k] = numberOf(c[w]) !== 0; };
+  flag('bold', 'b'); flag('italic', 'i'); flag('strike', 'strike');
+  if (c.ul) look.underline = c.ul !== '\\ulnone' && numberOf(c.ul) !== 0;
+  const color = src.colors[numberOf(c.cf) ?? 0], back = src.colors[numberOf(c.highlight ?? c.chcbpat ?? c.cb) ?? 0];
+  if (color) look.color = color;
+  if (back) look.highlight = back;
+  const font = src.fonts.get(numberOf(c.f) ?? -1), size = numberOf(c.fs);
+  if (font) look.font = font.name;
+  if (size) look.size = size / 2;
+  return look;
+}
+
+export function openRtf(bytes: Uint8Array, name: string): DocModel {
+  if (bytes.length > LIMITS.rtf) throw tooBig('its size');
+  const raw = latin1(bytes), root = parse(raw);
+  const source: Source = { raw, head: '', tail: '', restores: [], colors: [], fonts: new Map(), page: 1252, headings: new Map(), bullets: new Map() };
+  tables(source, root);
+  const model: DocModel = { kind: 'rtf', name, blocks: [], notes: notes(raw), nextId: 1, source };
+  const starts = root.kids.findIndex((k) => (k.t === 'text') || (k.t === 'sym' && k.name !== '*') || (k.t === 'word' && ['pard', 'par', 'trowd'].includes(k.name)) || (k.t === 'group' && !destination(k)));
+  const body = starts < 0 ? root.kids.length : starts;
+  const state: State = { c: {}, p: {}, uc: 1 };
+  for (const k of root.kids.slice(0, body)) if (k.t === 'word') { if (k.name === 'uc') state.uc = k.arg ?? 1; else apply(state, k.name, raw.slice(k.start, k.end)); }
+  const bodyStart = body < root.kids.length ? root.kids[body].start : root.end - 1;
+  source.head = raw.slice(0, bodyStart);
+  let from = bodyStart, segment: Tok[] = [], opaque = false;
+  const close = (end: number, ended: boolean) => {
+    const src = raw.slice(from, end);
+    const found: Inline[] = [], props: { list?: List } = {};
+    let group: State | undefined;
+    walk(source, segment, state, found, props, (s) => { group = s; });
+    const at = group ?? state;
+    const table = opaque || 'intbl' in at.p || segment.some((k) => has({ ...k, kids: [k] }, ['trowd', 'cell', 'row', 'intbl', 'sect']));
+    const restore = restoreOf(raw, segment);
+    const index = source.restores.push(restore) - 1;
+    const words = found.map((i) => (i.type === 'text' ? i.text : i.type === 'tab' ? '\t' : '')).join('');
+    if (table) model.blocks.push(sealed({ type: 'kept', id: model.nextId++, label: segment.some((k) => has({ ...k, kids: [k] }, ['cell', 'row'])) ? 'Table' : words.trim() ? 'Kept part' : '', text: words, keep: { src, index, restore } }));
+    else {
+      const shown = paraProps(source, at.p, props.list);
+      model.blocks.push(sealed({ type: 'paragraph', id: model.nextId++, ...shown, inlines: found, keep: { src, index, restore, p: at.p, was: { ...shown }, noPar: !ended } }));
+    }
+    from = end; segment = []; opaque = false;
+  };
+  const rest = root.kids.slice(body);
+  for (const k of rest) {
+    segment.push(k);
+    if (k.t === 'word' && ['par', 'row', 'sect'].includes(k.name)) close(k.end, true);
+    else if (k.t === 'group' && !destination(k) && has(k, ['par', 'row', 'sect'])) {
+      // One paragraph wrapped in a group of its own can still be edited; a group around several cannot.
+      const pars = every(k, 'par'), last = k.kids[k.kids.length - 1];
+      opaque = !(pars.length === 1 && last?.name === 'par' && !has(k, ['row', 'sect']));
+      close(k.end, true);
+    }
+  }
+  // Nothing but spaces or settings after the last paragraph end stays as the tail.
+  if (segment.some((k) => k.t === 'text' || k.t === 'sym' || (k.t === 'group' && !destination(k)) || k.name === 'u' || k.name === 'tab')) close(root.end - 1, false);
+  source.tail = raw.slice(from);
+  return model;
+}
+
+/** The control words a stretch leaves in force, without any of its words. */
+function restoreOf(raw: string, segment: Tok[]): string {
+  return segment.filter((k) => k.t === 'word' && !['par', 'row', 'sect', 'line', 'tab', 'page', 'u', 'bin', 'cell', 'chpgn', 'chdate', 'chtime', 'chftn', 'sectnum'].includes(k.name) && !CHARS[k.name]).map((k) => raw.slice(k.start, k.end).trimEnd()).join('');
+}
+
+function tables(src: Source, root: Tok) {
+  const s = src.raw;
+  const named = (name: string) => root.kids.find((k) => k.t === 'group' && (k.name === name || (k.name === '*' && k.kids[1]?.name === name)));
+  const page = root.kids.find((k) => k.name === 'ansicpg')?.arg;
+  if (page) src.page = page;
+  const label = (g: Tok) => g.kids.filter((k) => k.t === 'text').map((k) => s.slice(k.start, k.end)).join('').replace(/;.*$/, '').trim();
+  const arg = (g: Tok, name: string) => g.kids.find((k) => k.t === 'word' && k.name === name)?.arg;
+  for (const g of named('fonttbl')?.kids.filter((k) => k.t === 'group') ?? []) {
+    const n = arg(g, 'f');
+    if (n !== undefined) src.fonts.set(n, { name: label(g), page: SETS[arg(g, 'fcharset') ?? 0] ?? 0 });
+  }
+  let rgb: number[] | null = null;
+  for (const k of named('colortbl')?.kids.slice(1) ?? []) {
+    if (k.t === 'word') { const i = ['red', 'green', 'blue'].indexOf(k.name); if (i >= 0) { rgb ??= [0, 0, 0]; rgb[i] = Math.min(255, k.arg ?? 0); } }
+    else if (k.t === 'text') for (const c of s.slice(k.start, k.end)) if (c === ';') { src.colors.push(rgb && rgb.map((x) => x.toString(16).padStart(2, '0')).join('').toUpperCase()); rgb = null; }
+  }
+  for (const g of named('stylesheet')?.kids.filter((k) => k.t === 'group') ?? []) {
+    const h = /^heading ([1-6])$/i.exec(label(g)), n = arg(g, 's');
+    if (h && n !== undefined) src.headings.set(n, Number(h[1]));
+  }
+  const lists = new Map<number, string[]>();
+  for (const g of named('listtable')?.kids.filter((k) => k.name === 'list') ?? []) lists.set(arg(g, 'listid') ?? 0, g.kids.filter((k) => k.name === 'listlevel').map((l) => (arg(l, 'levelnfc') === 23 ? 'bullet' : 'number')));
+  for (const g of named('listoverridetable')?.kids.filter((k) => k.t === 'group') ?? []) src.bullets.set(arg(g, 'ls') ?? 0, lists.get(arg(g, 'listid') ?? 0) ?? []);
+}
+
+function notes(raw: string): string[] {
+  const out: string[] = [];
+  if (/\\object\b|\\objdata\b/.test(raw)) out.push(new DocError('Embedded objects are kept and never opened.', '嵌入物件會保留，唔會打開。').message);
+  if (/INCLUDEPICTURE|INCLUDETEXT|DDEAUTO|\bDDE\b|\\template\b/.test(raw)) out.push(new DocError('This document asks for things kept elsewhere or for other programs. They are never loaded or run.', '呢份文件想搵其他地方嘅嘢或者其他程式。一律唔會載入或者執行。').message);
+  return out;
+}
+
+function paraProps(src: Source, p: Words, pn?: List) {
+  const q = p.q?.slice(2) ?? '';
+  const align = ({ l: 'left', c: 'center', r: 'right', j: 'justify' } as const)[q as 'l'] ?? '';
+  const outline = numberOf(p.outlinelevel);
+  const heading = outline !== undefined && outline < 6 ? outline + 1 : src.headings.get(numberOf(p.s) ?? -1) ?? 0;
+  const level = numberOf(p.ilvl) ?? 0, ls = numberOf(p.ls);
+  const list: List | null = ls ? { kind: src.bullets.get(ls)?.[level] === 'bullet' ? 'bullet' : 'number', level } : pn ? { ...pn, level } : null;
+  return { heading, list, align: align as Align, pageBreakBefore: 'pagebb' in p };
+}
+
+function walk(src: Source, list: Tok[], state: State, out: Inline[], props: { list?: List }, ended: (s: State) => void, skip = { n: 0 }) {
+  const s = src.raw;
+  let bytes: number[] = [];
+  const add = (text: string) => {
+    if (!text) return;
+    const last = out[out.length - 1], keep = { r: { ...state.c } };
+    if (last?.type === 'text' && JSON.stringify(last.keep) === JSON.stringify(keep)) last.text += text;
+    else out.push({ type: 'text', text, ...lookOf(src, state.c), keep });
+  };
+  const flush = () => {
+    if (!bytes.length) return;
+    const page = src.fonts.get(numberOf(state.c.f) ?? -1)?.page || src.page;
+    let decoder: TextDecoder;
+    try { decoder = new TextDecoder(PAGES[page] ?? `windows-${page}`); } catch { decoder = new TextDecoder('windows-1252'); }
+    add(decoder.decode(new Uint8Array(bytes)));
+    bytes = [];
+  };
+  const push = (i: Inline) => { flush(); out.push(i); };
+  const byte = (b: number) => { if (skip.n > 0) skip.n--; else bytes.push(b); };
+  // A field shows the result it was last given; it is never worked out again.
+  const shown = (g: Tok): string => g.kids.map((k) => (k.t === 'text' ? s.slice(k.start, k.end) : k.t === 'group' && !destination(k) ? shown(k) : '')).join('');
+  const kept = (g: Tok, label: string) => {
+    const result = g.kids.find((k) => k.name === 'fldrslt');
+    push({ type: 'kept', label, text: result ? shown({ ...result, kids: result.kids.slice(1) }) : '', keep: { xml: s.slice(g.start, g.end) } });
+  };
+  for (const k of list) {
+    if (k.t === 'text') { for (let i = k.start; i < k.end; i++) byte(s.charCodeAt(i)); continue; }
+    if (k.t === 'sym') {
+      if (k.name === "'") byte(k.arg!);
+      else if ('\\{}'.includes(k.name)) byte(k.name.charCodeAt(0));
+      else { flush(); add(k.name === '~' ? ' ' : k.name === '_' ? '‑' : k.name === '-' ? '­' : ''); }
+      continue;
+    }
+    flush();
+    if (k.t === 'word') {
+      if (k.name === 'u') { skip.n = 0; add(String.fromCharCode((k.arg ?? 0) & 0xffff)); skip.n = state.uc; }
+      else if (k.name === 'uc') state.uc = Math.max(0, k.arg ?? 1);
+      else if (k.name === 'tab') push({ type: 'tab', ...lookOf(src, state.c), keep: { r: { ...state.c } } });
+      else if (k.name === 'line' || k.name === 'page') push({ type: 'break', page: k.name === 'page', ...lookOf(src, state.c), keep: { r: { ...state.c } } });
+      else if (CHARS[k.name]) add(CHARS[k.name]);
+      else if (k.name === 'par') ended(copy(state));
+      else if (['chpgn', 'chdate', 'chtime', 'chftn', 'sectnum', 'bin'].includes(k.name)) kept(k, 'Field');
+      else apply(state, k.name, s.slice(k.start, k.end));
+      continue;
+    }
+    if (!destination(k)) {
+      const inner = copy(state);
+      walk(src, k.kids, inner, out, props, ended, skip);
+      continue;
+    }
+    const name = k.name === '*' ? k.kids[1]?.name ?? '' : k.name;
+    if (name === 'pict' || name === 'shppict') { const found = picture(s, name === 'pict' ? k : k.kids.find((x) => x.name === 'pict')); if (found) push({ ...found, keep: { xml: s.slice(k.start, k.end), was: { width: found.width, height: found.height } } }); else kept(k, 'Drawing'); }
+    else if (name === 'field') { if (!link(src, k, state, out, props)) kept(k, 'Field'); }
+    else if (name === 'pn') { props.list = { kind: inside(k, 'pnlvlblt') ? 'bullet' : 'number', level: 0 }; }
+    else if (name === 'pntext' || name === 'listtext') continue;
+    else kept(k, name === 'footnote' ? 'Footnote' : name === 'object' ? 'Embedded object' : name.startsWith('atn') || name === 'annotation' ? 'Comment' : name === 'shp' ? 'Drawing' : '');
+  }
+  flush();
+}
+
+/** A web link with nothing but words inside becomes ordinary text with a link. */
+function link(src: Source, field: Tok, state: State, out: Inline[], props: { list?: List }): boolean {
+  const s = src.raw;
+  const textIn = (g: Tok): string => g.kids.map((k) => (k.t === 'text' ? s.slice(k.start, k.end) : k.t === 'group' ? textIn(k) : k.t === 'sym' && '\\{}'.includes(k.name) ? k.name : '')).join('');
+  const inst = field.kids.find((k) => k.name === '*' && k.kids[1]?.name === 'fldinst'), result = field.kids.find((k) => k.name === 'fldrslt');
+  const m = inst && /^\s*HYPERLINK\s+(\\l\s+)?"([^"]*)"\s*$/.exec(textIn(inst).replace(/\\\\/g, '\\'));
+  if (!m || !result) return false;
+  const found: Inline[] = [];
+  walk(src, result.kids, copy(state), found, props, () => {});
+  if (!found.length || found.some((i) => i.type !== 'text')) return false;
+  const href = m[1] ? `#${m[2]}` : m[2];
+  for (const i of found) out.push({ ...i, link: href, keep: { ...i.keep, href } });
+  return true;
+}
+
+function picture(s: string, g: Tok | undefined): Picture | null {
+  if (!g) return null;
+  const word = (n: string) => g.kids.find((k) => k.t === 'word' && k.name === n);
+  if (!word('pngblip') && !word('jpegblip')) return null;
+  const bin = word('bin');
+  let data: Uint8Array;
+  if (bin) data = Uint8Array.from(s.slice(bin.end - bin.arg!, bin.end), (c) => c.charCodeAt(0));
+  else {
+    const hex = g.kids.filter((k) => k.t === 'text').map((k) => s.slice(k.start, k.end)).join('').replace(/\s+/g, '');
+    if (!hex || hex.length % 2 || /[^0-9a-f]/i.test(hex)) return null;
+    data = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < data.length; i++) data[i] = parseInt(hex.substr(i * 2, 2), 16);
+  }
+  const info = sniff(data);
+  if (!info) return null;
+  return { type: 'image', data, mime: info.mime, width: Math.round((word('picwgoal')?.arg ?? info.width * 15) / 15), height: Math.round((word('pichgoal')?.arg ?? info.height * 15) / 15), alt: '' };
+}
+
+/* ---------- writing ---------- */
+
+const text = (t: string) => t.replace(/[\\{}\t\n]|[^\x20-\x7e]/g, (c) => {
+  if ('\\{}'.includes(c)) return `\\${c}`;
+  if (c === '\t') return '\\tab ';
+  if (c === '\n') return '\\line ';
+  const n = c.charCodeAt(0);
+  return n < 32 ? '' : `\\u${n > 32767 ? n - 65536 : n}?`;
+});
+
+class Writer {
+  colors: (string | null)[];
+  fonts = new Map<string, number>();
+  newColors: string[] = [];
+  newFonts: [number, string][] = [];
+  constructor(readonly s: Source) {
+    this.colors = [...s.colors];
+    for (const [n, f] of s.fonts) this.fonts.set(f.name, n);
+  }
+  color(hex: string) {
+    let i = this.colors.indexOf(hex);
+    if (i < 0) { if (!this.colors.length) this.colors.push(null); i = this.colors.push(hex) - 1; this.newColors.push(hex); }
+    return i;
+  }
+  font(name: string) {
+    let n = this.fonts.get(name);
+    if (n === undefined) { n = Math.max(-1, ...this.fonts.values()) + 1; this.fonts.set(name, n); this.newFonts.push([n, name]); }
+    return n;
+  }
+  /** The header, with entries added to its tables when the text needs new colours or fonts. */
+  head(): string {
+    let head = this.s.head;
+    const table = (word: string, add: string, empty: string) => {
+      const at = head.indexOf(`{\\${word}`);
+      if (at < 0) { const rtf = /^\{\\rtf\d* ?/.exec(head)![0].length; const plain = /^(\\(ansi|mac|pca?|ansicpg\d+|deff\d+|deflang\d+|uc\d+) ?|[\r\n])*/.exec(head.slice(rtf))![0].length; head = `${head.slice(0, rtf + plain)}{\\${word}${empty}${add}}${head.slice(rtf + plain)}`; return; }
+      let depth = 0, i = at;
+      for (; i < head.length; i++) { if (head[i] === '\\') i++; else if (head[i] === '{') depth++; else if (head[i] === '}' && !--depth) break; }
+      head = head.slice(0, i) + add + head.slice(i);
+    };
+    if (this.newColors.length) table('colortbl', this.newColors.map((c) => `\\red${parseInt(c.slice(0, 2), 16)}\\green${parseInt(c.slice(2, 4), 16)}\\blue${parseInt(c.slice(4), 16)};`).join(''), ';');
+    if (this.newFonts.length) table('fonttbl', this.newFonts.map(([n, f]) => `{\\f${n}\\fnil ${text(f.replace(/;/g, ''))};}`).join(''), '');
+    return head;
+  }
+  chars(i: Inline & { type: 'text' | 'tab' | 'break' }): string {
+    const c: Words = { ...i.keep?.r }, was = lookOf(this.s, c);
+    const set = (key: string, word: string | undefined) => { if (word) c[key] = word; else delete c[key]; };
+    const flag = (v: boolean | undefined, on: string, off: string) => (v === undefined ? undefined : v ? on : off);
+    const hex = (v?: string) => (/^[0-9a-f]{6}$/i.test(v ?? '') ? v!.toUpperCase() : undefined);
+    if (i.bold !== was.bold) set('b', flag(i.bold, '\\b', '\\b0'));
+    if (i.italic !== was.italic) set('i', flag(i.italic, '\\i', '\\i0'));
+    if (i.underline !== was.underline) set('ul', flag(i.underline, '\\ul', '\\ulnone'));
+    if (i.strike !== was.strike) set('strike', flag(i.strike, '\\strike', '\\strike0'));
+    if (i.color !== was.color) set('cf', hex(i.color) && `\\cf${this.color(hex(i.color)!)}`);
+    if (i.highlight !== was.highlight) { delete c.chcbpat; delete c.cb; set('highlight', hex(i.highlight) && `\\highlight${this.color(hex(i.highlight)!)}`); }
+    if (i.font !== was.font) set('f', i.font ? `\\f${this.font(i.font)}` : undefined);
+    if (i.size !== was.size) set('fs', i.size && i.size > 0 ? `\\fs${Math.round(Math.min(1638, i.size) * 2)}` : undefined);
+    return Object.values(c).join('');
+  }
+  inline(i: Inline): string {
+    if (i.type === 'kept') return i.keep!.xml;
+    if (i.type === 'image') {
+      const was = i.keep?.was;
+      if (was && was.width === i.width && was.height === i.height) return i.keep!.xml;
+      const info = i.data && sniff(i.data);
+      if (!info || !['image/png', 'image/jpeg'].includes(info.mime)) throw new DocError('Only PNG and JPEG pictures can be put into rich text.', '富文字檔淨係放到 PNG 同 JPEG 圖片。');
+      let hex = '';
+      for (const b of i.data!) hex += b.toString(16).padStart(2, '0');
+      return `{\\pict\\${info.mime === 'image/png' ? 'pngblip' : 'jpegblip'}\\picw${info.width}\\pich${info.height}\\picwgoal${Math.round(i.width * 15)}\\pichgoal${Math.round(i.height * 15)} ${hex}}`;
+    }
+    const body = i.type === 'text' ? text(i.text) : i.type === 'tab' ? '\\tab ' : i.page ? '\\page ' : '\\line ';
+    return `{\\uc1${this.chars(i)} ${body}}`;
+  }
+  inlines(list: Inline[]): string {
+    let out = '';
+    for (let i = 0; i < list.length;) {
+      const href = list[i].link || '';
+      let j = i + 1;
+      while (j < list.length && (list[j].link || '') === href) j++;
+      const inner = list.slice(i, j).map((x) => this.inline(x)).join('');
+      if (!href) out += inner;
+      else {
+        if (!safeLink(href) && !list.slice(i, j).every((x) => x.keep?.href === href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
+        out += `{\\field{\\*\\fldinst{HYPERLINK ${href.startsWith('#') ? `\\\\l "${text(href.slice(1))}"` : `"${text(href)}"`}}}{\\fldrslt ${inner}}}`;
+      }
+      i = j;
+    }
+    return out;
+  }
+  para(p: Paragraph): string {
+    const k = p.keep, was = k?.was ?? { heading: 0, list: null, align: '', pageBreakBefore: false };
+    const w: Words = { ...k?.p };
+    let inlines = p.inlines, marker = '';
+    if (p.align !== was.align) { if (p.align) w.q = `\\q${p.align[0]}`; else delete w.q; }
+    if (p.pageBreakBefore !== was.pageBreakBefore) { if (p.pageBreakBefore) w.pagebb = '\\pagebb'; else delete w.pagebb; }
+    if (p.heading !== was.heading) {
+      delete w.s; delete w.outlinelevel;
+      if (p.heading) {
+        const n = Math.min(6, p.heading), style = [...this.s.headings].find(([, h]) => h === n)?.[0];
+        if (style !== undefined) w.s = `\\s${style}`;
+        w.outlinelevel = `\\outlinelevel${n - 1}`;
+        inlines = inlines.map((i) => (i.type === 'text' ? { ...i, bold: i.bold ?? true, size: i.size ?? [18, 16, 14, 13, 12, 11][n - 1] } : i));
+      }
+    }
+    if (p.list) {
+      const level = Math.min(8, Math.max(0, p.list.level));
+      const fromTable = 'ls' in w && JSON.stringify(p.list) === JSON.stringify(was.list);
+      if (!fromTable) {
+        delete w.ls;
+        if (level) w.ilvl = `\\ilvl${level}`; else delete w.ilvl;
+        w.fi = '\\fi-360'; w.li = `\\li${720 * (level + 1)}`;
+        marker = p.list.kind === 'bullet' ? `{\\pntext\\'b7\\tab}{\\*\\pn\\pnlvlblt\\pnindent360{\\pntxtb\\'b7}}` : `{\\pntext 1.\\tab}{\\*\\pn\\pnlvlbody\\pndec\\pnindent360{\\pntxta .}}`;
+      }
+    } else if (was.list) { delete w.ls; delete w.ilvl; delete w.fi; delete w.li; }
+    return `{\\pard\\plain${Object.values(w).join('')} ${marker}${this.inlines(inlines)}\\par}`;
+  }
+  table(t: Table): string {
+    const cols = Math.max(1, ...t.rows.map((r) => r.cells.length)), width = Math.floor(9000 / cols);
+    const edges = Array.from({ length: cols }, (_, i) => `\\clbrdrt\\brdrs\\clbrdrl\\brdrs\\clbrdrb\\brdrs\\clbrdrr\\brdrs\\cellx${width * (i + 1)}`).join('');
+    return t.rows.map((r) => `{\\trowd\\trgaph108${edges}${r.cells.map((c) => `\\pard\\plain\\intbl ${c.blocks.map((b) => (b.type === 'paragraph' ? this.inlines(b.inlines) : '')).join('\\par ')}\\cell `).join('')}\\row}`).join('\n');
+  }
+}
+
+/** Joins two stretches so that a control word at the end of one cannot run into the words of the next. */
+const glue = (a: string, b: string) => a + (/\\[a-z]+(-?\d+)?$/i.test(a) && /^[a-z0-9 -]/i.test(b) ? '\n' : '') + b;
+
+export function saveRtf(model: DocModel): Uint8Array {
+  const s = model.source as Source, w = new Writer(s);
+  let body = '', next = 0, open = false;
+  const skipped = (to: number) => { for (; next < to; next++) body = glue(body, s.restores[next]); };
+  for (const b of model.blocks) {
+    const k = b.keep, index: number | undefined = k && !k.copy ? k.index : undefined;
+    // Paragraphs that were taken out still leave their formatting words behind.
+    if (index !== undefined && index >= next) { skipped(index); next = index + 1; }
+    if (open) body = glue(body, '\\par ');
+    open = false;
+    if (k?.src && unchanged(b)) { body = glue(body, k.src); open = !!k.noPar; continue; }
+    if (b.type === 'kept') body = glue(body, k!.src);
+    else body = glue(body, (b.type === 'table' ? w.table(b) : w.para(b)) + (k?.restore ?? ''));
+  }
+  skipped(s.restores.length);
+  const all = glue(w.head() + body, s.tail);
+  if (all === s.raw) return Uint8Array.from(all, (c) => c.charCodeAt(0));
+  parse(all); // What was written must read back before it is handed over.
+  return Uint8Array.from(all, (c) => c.charCodeAt(0) & 255);
+}
