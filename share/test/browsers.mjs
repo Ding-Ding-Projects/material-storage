@@ -40,7 +40,7 @@ async function goThrough(kind, browser, phone) {
     // 廣東話, the plain look, and dark
     await visit(small); await tab.getByRole('button', { name: '廣東話' }).click(); await tab.getByRole('button', { name: '簡單樣' }).click(); await tab.emulateMedia({ colorScheme: 'dark' }); await tab.waitForTimeout(300); await shot('plain'); await wide('the plain look'); assert.equal(await tab.locator('.plate').count(), 0);
     small.server.extend(Date.now() - 1); await visit(small).catch(() => {}); await tab.waitForTimeout(300); await tab.goto('about:blank'); assert.deepEqual(errors.filter((e) => !/Failed to load resource|ERR_|NetworkError|Load failed|access control/i.test(e)), []);
-  } catch (e) { failed++; await shot('FAILED').catch(() => {}); say(tag, 'FAILED', e.stack, errors.join(' | ')); } finally { for (const s of [small, family, banquet]) await s.server.stop(); await ctx.close(); }
+  } catch (e) { failed++; await shot('FAILED').catch(() => {}); say(tag, 'the page then:', await tab.evaluate(() => JSON.stringify({ phase: __page.phase, dialog: __page.dialog && { ...__page.dialog, text: undefined }, order: !!__page.order, save: __page.save?.phase, note: __page.note, active: document.activeElement?.outerHTML.slice(0, 120), y: scrollY })).catch(String)); say(tag, 'FAILED', e.stack, errors.join(' | ')); } finally { for (const s of [small, family, banquet]) await s.server.stop(); await ctx.close(); }
 }
 for (const n of names) { const b = await playwright[n].launch(); say(n, b.version()); for (const phone of [false, true]) await goThrough(n, b, phone); await b.close(); }
 process.exit(failed ? 1 : 0);
