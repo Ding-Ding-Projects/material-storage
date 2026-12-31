@@ -14,3 +14,4 @@
 .status-line { flex-wrap: wrap; gap: 2px 18px; white-space: normal; overflow: visible; padding-block: 3px; } .status-line > * { min-width: 0; overflow-wrap: anywhere; }
 /* The sheet is as long as what stands on it, so a long page does not run past its own ground. */
 :root[data-style="google"][data-style] .dock-page > div:not(.c-page):has(> .f-page) { height: auto; min-height: 100%; } :root .dock-page > div:has(> .f-page) > .f-page { flex: 1 0 auto; }
+.d-offer { background: var(--o0, var(--md-sys-color-surface)); border-radius: 20px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; } .d-offer p { margin: 0; } :root[data-look="plain"] .d-offer { border: 1px solid #aaa; border-radius: 0; }

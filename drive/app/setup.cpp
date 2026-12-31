@@ -1,9 +1,13 @@
 // Putting the drive on this computer for this person, its menu in Explorer, newer versions, and taking it off again.
-// Nothing here needs an administrator.
+// Nothing here needs an administrator, except the one step that menuAsk asks for when someone wants it.
 #include "host.h"
 #include <shlobj.h>
+#include <shellapi.h>
 #include <shobjidl.h>
+#include <appmodel.h>
+#include <atomic>
 #include <fstream>
+#include <thread>
 #ifndef __MINGW32__
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -19,25 +23,63 @@ DWORD build() { using F = LONG(WINAPI*)(OSVERSIONINFOW*); OSVERSIONINFOW v{sizeo
 
 // ---- The menu of Explorer ----
 // Windows 11 shows an entry in its first menu when it comes with a package. Ours is unsigned, and Windows takes an
-// unsigned package with a program in it only from an administrator. For everyone else, and on older Windows, the entry
-// goes into the ordinary menu, which Windows 11 keeps behind "Show more options". The pages say which one it became.
+// unsigned package with a program in it only from an administrator. So one administrator can let it in, once: see
+// menuHere. Until then, and on older Windows, the entry goes into the ordinary menu, which Windows 11 keeps behind
+// "Show more options". The package has a version of its own that changes only when the menu does, so a newer drive
+// does not have to ask again.
+static const wchar_t* PACK = L"MaterialStorage.DriveMenu"; static const wchar_t* BEFORE = L"MaterialStorage.Drive"; static const wchar_t* MAKER = L"CN=Material Storage, OID.2.25.311729368913984317654407730594956997722=1";
 static fs::path menuDir() { return host.data / L"menu" / wide(host.version); }
 static void classic(const fs::path& dll) { std::wstring c = std::wstring(L"Software\\Classes\\CLSID\\") + CLS; regText(HKEY_CURRENT_USER, c, nullptr, L"Material Storage Drive"); regText(HKEY_CURRENT_USER, c + L"\\InprocServer32", nullptr, dll.wstring()); regText(HKEY_CURRENT_USER, c + L"\\InprocServer32", L"ThreadingModel", L"Apartment"); for (auto k : {L"*", L"Directory"}) { std::wstring s = std::wstring(L"Software\\Classes\\") + k + L"\\shell\\MaterialStorageDrive"; regText(HKEY_CURRENT_USER, s, L"ExplorerCommandHandler", CLS); regText(HKEY_CURRENT_USER, s, L"MUIVerb", L"Material Storage"); } }
 static void noClassic() { RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\CLSID\\") + CLS).c_str()); for (auto k : {L"*", L"Directory"}) RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + k + L"\\shell\\MaterialStorageDrive").c_str()); }
+static bool administrator() { HANDLE t; if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t)) return false; TOKEN_ELEVATION e{}; DWORD n; bool ok = GetTokenInformation(t, TokenElevation, &e, sizeof e, &n) && e.TokenIsElevated; CloseHandle(t); return ok; }
+static uint64_t packed(const char* v) { unsigned a[4]{}; std::sscanf(v, "%u.%u.%u.%u", a, a + 1, a + 2, a + 3); return uint64_t(a[0]) << 48 | uint64_t(a[1]) << 32 | uint64_t(a[2]) << 16 | a[3]; }
+static const uint64_t OURS = packed(MENU_VERSION);
 #ifndef __MINGW32__
 using namespace winrt; namespace dep = Windows::Management::Deployment;
-static void offPackage() { dep::PackageManager m; for (auto const& p : m.FindPackagesForUser(L"")) if (p.Id().Name() == L"MaterialStorage.Drive") m.RemovePackageAsync(p.Id().FullName()).get(); }
-static std::string onPackage(const fs::path& dir) { try { offPackage(); dep::PackageManager m; dep::AddPackageOptions o; o.ExternalLocationUri(Windows::Foundation::Uri(dir.wstring())); o.AllowUnsigned(true); o.ForceUpdateFromAnyVersion(true); auto r = m.AddPackageByUriAsync(Windows::Foundation::Uri((dir / L"menu.msix").wstring()), o).get(); if (!r.IsRegistered()) return narrow(r.ErrorText()) + " (" + std::to_string(uint32_t(r.ExtendedErrorCode().value)) + ")"; return ""; } catch (const hresult_error& e) { return narrow(e.message()) + " (" + std::to_string(uint32_t(e.code().value)) + ")"; } }
+static std::wstring family() { PACKAGE_ID i{}; i.name = const_cast<PWSTR>(PACK); i.publisher = const_cast<PWSTR>(MAKER); wchar_t f[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1]; UINT32 n = ARRAYSIZE(f); return PackageFamilyNameFromId(&i, &n, f) ? L"" : f; }
+static uint64_t number(const Windows::ApplicationModel::Package& p) { auto v = p.Id().Version(); return uint64_t(v.Major) << 48 | uint64_t(v.Minor) << 32 | uint64_t(v.Build) << 16 | v.Revision; }
+static void offPackage(const wchar_t* name) { try { dep::PackageManager m; for (auto const& p : m.FindPackagesForUser(L"")) if (p.Id().Name() == name) m.RemovePackageAsync(p.Id().FullName()).get(); } catch (const hresult_error&) {} }
+/// Which version of the menu this person has in the first menu, or 0.
+static uint64_t inFirst() { try { dep::PackageManager m; uint64_t best = 0; for (auto const& p : m.FindPackagesForUser(L"", family())) best = std::max(best, number(p)); return best; } catch (const hresult_error&) { return 0; } }
+/// Takes what an administrator has let onto this computer before. Nothing is asked for this.
+static bool take() { try { dep::PackageManager m; auto r = m.RegisterPackageByFamilyNameAsync(family(), nullptr, dep::DeploymentOptions::ForceTargetApplicationShutdown, nullptr, nullptr).get(); return SUCCEEDED(int32_t(r.ExtendedErrorCode())) && inFirst(); } catch (const hresult_error&) { return false; } }
+/// The one step of an administrator: gives Windows the package that travels inside this program, for everyone who uses
+/// this computer. What it hands over comes out of the running program itself, never out of a file that someone else
+/// could have put there, and rests for a moment in a new folder that only administrators can write to.
+int menuHere() {
+  SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32); if (!administrator()) return ERROR_ELEVATION_REQUIRED; try {
+    dep::PackageManager m; for (auto const& p : m.FindPackages(family())) if (number(p) >= OURS) return 0;
+    auto r = FindResourceW(nullptr, L"MENU", RT_RCDATA); auto g = r ? LoadResource(nullptr, r) : nullptr; auto b = g ? LockResource(g) : nullptr; DWORD n = r ? SizeofResource(nullptr, r) : 0, put = 0; if (!b || !n) return ERROR_RESOURCE_DATA_NOT_FOUND;
+    PWSTR at = nullptr; if (FAILED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &at))) return ERROR_PATH_NOT_FOUND; GUID u; wchar_t t[40]; if (FAILED(CoCreateGuid(&u)) || !StringFromGUID2(u, t, 40)) return ERROR_GEN_FAILURE; std::wstring dir = std::wstring(at) + L"\\Material Storage Drive " + t, file = dir + L"\\menu.msix"; CoTaskMemFree(at);
+    if (!CreateDirectoryW(dir.c_str(), nullptr)) return int(GetLastError()); struct Clean { std::wstring d, f; ~Clean() { DeleteFileW(f.c_str()); RemoveDirectoryW(d.c_str()); } } clean{dir, file};
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr); if (h == INVALID_HANDLE_VALUE) return int(GetLastError()); bool ok = WriteFile(h, b, n, &put, nullptr) && put == n; auto w = GetLastError(); CloseHandle(h); if (!ok) return int(w ? w : ERROR_WRITE_FAULT);
+    dep::StagePackageOptions o; o.AllowUnsigned(true); auto x = m.StagePackageByUriAsync(Windows::Foundation::Uri(file), o).get(); return FAILED(int32_t(x.ExtendedErrorCode())) ? int(int32_t(x.ExtendedErrorCode())) : 0;
+  } catch (const hresult_error& e) { return int(int32_t(e.code())); } }
 #else
-static void offPackage() {} static std::string onPackage(const fs::path&) { return ""; }
+static void offPackage(const wchar_t*) {} static uint64_t inFirst() { return 0; } static bool take() { return false; } int menuHere() { return int(OURS != 0); }
 #endif
+static std::atomic<int64_t> seen{-1};  // looked up once, since the pages ask often
+static std::wstring menuWas() { return regRead(HKEY_CURRENT_USER, ROW, L"Menu"); }
 /// Where the entry is: "first", "more" (behind "Show more options" of Windows 11), "menu" (older Windows, which has one menu) or nothing.
-std::string menuWhere() { auto k = regRead(HKEY_CURRENT_USER, ROW, L"Menu"); return k.empty() ? "" : k == L"first" ? "first" : build() >= 22000 ? "more" : "menu"; }
-bool menuOn() { return !regRead(HKEY_CURRENT_USER, ROW, L"Menu").empty(); }
+std::string menuWhere() { auto k = menuWas(); return k.empty() ? "" : k == L"first" ? "first" : build() >= 22000 ? "more" : "menu"; }
+bool menuOn() { return !menuWas().empty(); }
+/// `newer`: this drive brings a newer menu than the one in the first menu, which goes on working until someone says yes.
+json menuNow() { auto w = menuWhere(); if (seen < 0) seen = int64_t(inFirst()); uint64_t v = w == "first" ? uint64_t(int64_t(seen)) : 0; return {{"on", menuOn()}, {"where", w}, {"newer", v && v < OURS}}; }
 std::string menuSwitch(bool on) {
-  std::error_code e; auto dir = menuDir(); if (!on) { noClassic(); if (build() >= 22000) try { offPackage(); } catch (...) {} RegDeleteKeyValueW(HKEY_CURRENT_USER, ROW, L"Menu"); SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr); fs::remove_all(host.data / L"menu", e); return ""; }
-  if (!fs::exists(dir / "menu.dll", e)) for (auto n : {"menu.dll", "menu.msix", "logo.png"}) if (host.pack.has(n)) host.pack.put(n, dir / n); regText(HKEY_CURRENT_USER, ROW, L"App", (host.portable ? host.exe : homeOfApp() / EXE).wstring()); std::string why = "old"; if (build() >= 22000) { why = onPackage(dir); std::ofstream(host.data / "menu.txt") << (why.empty() ? "package" : why); } if (!why.empty()) classic(dir / "menu.dll"); else noClassic();
-  regText(HKEY_CURRENT_USER, ROW, L"Menu", why.empty() ? L"first" : L"classic"); SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr); for (auto& d : fs::directory_iterator(host.data / L"menu", e)) if (d.path() != dir) fs::remove_all(d.path(), e); return "";
+  std::error_code e; auto dir = menuDir(); bool eleven = build() >= 22000; seen = -1; auto done = [] { seen = -1; SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr); }; if (!on) { noClassic(); if (eleven) { offPackage(PACK); offPackage(BEFORE); } RegDeleteKeyValueW(HKEY_CURRENT_USER, ROW, L"Menu"); done(); fs::remove_all(host.data / L"menu", e); return ""; }
+  if (!fs::exists(dir / "menu.dll", e)) host.pack.put("menu.dll", dir / "menu.dll"); regText(HKEY_CURRENT_USER, ROW, L"App", (host.portable ? host.exe : homeOfApp() / EXE).wstring());
+  bool first = false; if (eleven && regRead(HKEY_CURRENT_USER, ROW, L"MenuWish") != L"more") { auto v = inFirst(); first = v >= OURS || take() || v; if (!first && administrator()) first = !menuHere() && take(); } if (eleven) offPackage(BEFORE); if (first) noClassic(); else classic(dir / "menu.dll");
+  regText(HKEY_CURRENT_USER, ROW, L"Menu", first ? L"first" : L"classic"); done(); for (auto& d : fs::directory_iterator(host.data / L"menu", e)) if (d.path() != dir) fs::remove_all(d.path(), e); return "";
+}
+/// Out of the first menu again, which needs nobody's leave, and it stays that way with newer versions.
+void menuBack() { regText(HKEY_CURRENT_USER, ROW, L"MenuWish", L"more"); offPackage(PACK); menuSwitch(true); }
+/// Asks an administrator for the first menu, through the question of Windows itself. Only when someone pressed for it.
+json menuAsk(HWND w) {
+  regText(HKEY_CURRENT_USER, ROW, L"MenuAsked", L"1"); if (build() < 22000) throw Fault("refused", "This Windows has one menu only."); RegDeleteKeyValueW(HKEY_CURRENT_USER, ROW, L"MenuWish"); menuSwitch(true); auto now = [](const char* a, const std::string& why = "") { json r = menuNow(); r["answer"] = a; r["why"] = why; return r; }; if (menuWhere() == "first" && inFirst() >= OURS) return now("yes");
+  // Nobody can put another program in the place of this one between here and the question.
+  HANDLE hold = CreateFileW(host.exe.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); if (hold == INVALID_HANDLE_VALUE) return now("trouble", windowsSays(GetLastError())); DWORD code = 0, no = 0;
+  std::thread([&] { CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); SHELLEXECUTEINFOW s{sizeof s}; s.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI; s.hwnd = w; s.lpVerb = L"runas"; s.lpFile = host.exe.c_str(); s.lpParameters = L"--menu-for-this-computer"; s.nShow = SW_HIDE; if (!ShellExecuteExW(&s)) no = GetLastError() ? GetLastError() : ERROR_CANCELLED; else if (!s.hProcess) no = ERROR_GEN_FAILURE; else { if (WaitForSingleObject(s.hProcess, 180000) != WAIT_OBJECT_0) code = ERROR_TIMEOUT; else GetExitCodeProcess(s.hProcess, &code); CloseHandle(s.hProcess); } CoUninitialize(); }).join(); CloseHandle(hold);
+  if (no) return no == ERROR_CANCELLED ? now("no") : now("trouble", windowsSays(no)); if (code) return now("trouble", windowsSays(code)); menuSwitch(true); return menuWhere() == "first" ? now("yes") : now("trouble", host.say("Windows did not put it there.", "Windows 冇擺到上去。"));
 }
 
 // ---- On this computer ----
@@ -46,7 +88,7 @@ static void onPath(const fs::path& bin, bool on) {
   const wchar_t* k = L"Environment"; std::wstring was = regRead(HKEY_CURRENT_USER, k, L"Path"), now; bool have = false; size_t i = 0; while (i <= was.size()) { auto j = was.find(L';', i); if (j == std::wstring::npos) j = was.size(); auto x = was.substr(i, j - i); i = j + 1; if (x.empty()) continue; if (lower(narrow(x)) == lower(textOf(bin))) { have = true; if (!on) continue; } now += (now.empty() ? L"" : L";") + x; } if (on && !have) now += (now.empty() ? L"" : L";") + bin.wstring(); if (now == was) return;
   if (now.empty()) RegDeleteKeyValueW(HKEY_CURRENT_USER, k, L"Path"); else RegSetKeyValueW(HKEY_CURRENT_USER, k, L"Path", REG_EXPAND_SZ, now.c_str(), DWORD((now.size() + 1) * 2)); DWORD_PTR r; SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"Environment"), SMTO_ABORTIFHUNG, 1000, &r);
 }
-static BOOL stopping = FALSE; void stopInstall() { stopping = TRUE; }
+static std::mutex openM; static fs::path toOpen; static BOOL stopping = FALSE; void stopInstall() { stopping = TRUE; }
 static std::string megabytes(uint64_t n) { return std::to_string((n + 999999) / 1000000) + " MB"; }
 void install(const json& how, const std::function<void(double, const std::string&)>& step) {
   stopping = FALSE; auto dir = homeOfApp(); std::error_code e; std::wstring chosen = how.contains("dir") && how["dir"].is_string() ? wide(how["dir"].get<std::string>()) : L"";
@@ -57,8 +99,10 @@ void install(const json& how, const std::function<void(double, const std::string
   step(.2, host.say("Copying the program", "複製緊程式")); auto fresh = dir / "new.exe"; auto part = [](LARGE_INTEGER all, LARGE_INTEGER done, LARGE_INTEGER, LARGE_INTEGER, DWORD, DWORD, HANDLE, HANDLE, LPVOID f) -> DWORD { static int64_t last = 0; if (all.QuadPart && nowMs() - last > 80) { last = nowMs(); (*static_cast<const std::function<void(double, const std::string&)>*>(f))(.2 + .28 * double(done.QuadPart) / double(all.QuadPart), ""); } return PROGRESS_CONTINUE; }; if (!CopyFileExW(host.exe.c_str(), fresh.c_str(), part, const_cast<std::function<void(double, const std::string&)>*>(&step), &stopping, 0) || stopping) throw Fault("windows", windowsSays(GetLastError())); if (before && !MoveFileExW(exe.c_str(), (dir / "old.exe").c_str(), MOVEFILE_REPLACE_EXISTING)) { auto w = GetLastError(); fs::remove(fresh, e); throw Fault("windows", windowsSays(w)); } if (!MoveFileExW(fresh.c_str(), exe.c_str(), 0)) { auto w = GetLastError(); if (before) MoveFileExW((dir / "old.exe").c_str(), exe.c_str(), 0); throw Fault("windows", windowsSays(w)); } fs::remove(dir / "old.exe", e); undo.on = false; if (other) regText(HKEY_CURRENT_USER, ROW, L"Dir", dir.wstring());
   step(.5, host.say("Adding it to Start and to your commands", "加入開始功能表同指令")); { fs::create_directories(dir / "bin", e); std::ofstream(dir / "bin" / "material-storage-drive.cmd") << "@\"%~dp0..\\Material Storage Drive.exe\" %*\r\n"; } onPath(dir / "bin", true); link(known("menu") / L"Material Storage Drive.lnk", exe); if (how.value("desktop", false)) link(known("Desktop") / L"Material Storage Drive.lnk", exe); host.exe = exe; startWithWindows(how.value("start", true));
   regText(HKEY_CURRENT_USER, GONE, L"DisplayName", APP); regText(HKEY_CURRENT_USER, GONE, L"DisplayVersion", wide(host.version)); regText(HKEY_CURRENT_USER, GONE, L"Publisher", L"Material Storage"); regText(HKEY_CURRENT_USER, GONE, L"DisplayIcon", exe.wstring()); regText(HKEY_CURRENT_USER, GONE, L"InstallLocation", dir.wstring()); regText(HKEY_CURRENT_USER, GONE, L"UninstallString", L"\"" + exe.wstring() + L"\" --uninstall"); regText(HKEY_CURRENT_USER, GONE, L"QuietUninstallString", L"\"" + exe.wstring() + L"\" --uninstall /S"); regText(HKEY_CURRENT_USER, GONE, L"URLInfoAbout", L"https://github.com/Ding-Ding-Projects/material-storage"); DWORD one = 1, size = DWORD(fs::file_size(exe, e) / 1024); RegSetKeyValueW(HKEY_CURRENT_USER, GONE, L"NoModify", REG_DWORD, &one, 4); RegSetKeyValueW(HKEY_CURRENT_USER, GONE, L"NoRepair", REG_DWORD, &one, 4); RegSetKeyValueW(HKEY_CURRENT_USER, GONE, L"EstimatedSize", REG_DWORD, &size, 4);
-  step(.7, host.say("Adding the menu of Explorer", "加緊檔案總管嘅選單")); bool first = regRead(HKEY_CURRENT_USER, ROW, L"Setup").empty(); if (how.value("menu", first || menuOn())) menuSwitch(true); if (how.contains("language") && how["language"].is_string()) { json f{{"language", how["language"]}}; if (how.contains("look")) f["look"] = how["look"]; saveFile(host.data / "first.json", view(f.dump())); host.words["language"] = how["language"]; host.remember(); } regText(HKEY_CURRENT_USER, ROW, L"Setup", wide(host.version)); step(1, host.say("Ready", "搞掂")); if (how.value("open", false)) { STARTUPINFOW s{sizeof s}; PROCESS_INFORMATION i; std::wstring c = L"\"" + exe.wstring() + L"\""; if (CreateProcessW(exe.c_str(), c.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &s, &i)) { CloseHandle(i.hProcess); CloseHandle(i.hThread); } }
+  step(.7, host.say("Adding the menu of Explorer", "加緊檔案總管嘅選單")); bool first = regRead(HKEY_CURRENT_USER, ROW, L"Setup").empty(); if (how.value("menu", first || menuOn())) menuSwitch(true); if (how.contains("language") && how["language"].is_string()) { json f{{"language", how["language"]}}; if (how.contains("look")) f["look"] = how["look"]; saveFile(host.data / "first.json", view(f.dump())); host.words["language"] = how["language"]; host.remember(); } regText(HKEY_CURRENT_USER, ROW, L"Setup", wide(host.version)); step(1, host.say("Ready", "搞掂")); if (how.value("open", false)) { std::lock_guard l(openM); toOpen = exe; }
 }
+/// Opens the drive that was just set up, once: when Setup says so, or at the latest when its window closes.
+void openInstalled() { fs::path exe; { std::lock_guard l(openM); exe.swap(toOpen); } if (exe.empty()) return; STARTUPINFOW s{sizeof s}; PROCESS_INFORMATION i; std::wstring c = L"\"" + exe.wstring() + L"\""; if (CreateProcessW(exe.c_str(), c.data(), nullptr, nullptr, FALSE, 0, nullptr, exe.parent_path().c_str(), &s, &i)) { CloseHandle(i.hProcess); CloseHandle(i.hThread); } }
 /// The files stay. What is only online leaves the folder, since nothing could bring it down any more; everything that is here becomes an ordinary file.
 void uninstall() {
   if (!askToEnd()) throw Fault("busy", host.say("The drive that is running did not end.", "開緊嘅磁碟冇停到。")); std::error_code e; std::wstring root = regRead(HKEY_CURRENT_USER, ROW, L"Root"); if (!root.empty()) { auto m = machine(); if (m.leave && fs::exists(root, e)) m.leave(root); } menuSwitch(false); startWithWindows(false); auto dir = homeOfApp(); onPath(dir / "bin", false); fs::remove(known("menu") / L"Material Storage Drive.lnk", e); fs::remove(known("Desktop") / L"Material Storage Drive.lnk", e); RegDeleteTreeW(HKEY_CURRENT_USER, GONE); RegDeleteTreeW(HKEY_CURRENT_USER, ROW); if (!host.portable) { fs::remove_all(dir / "bin", e); for (auto& x : fs::directory_iterator(host.data, e)) if (x.path().filename() != "account" && x.path().filename() != "web") fs::remove_all(x.path(), e);

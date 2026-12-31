@@ -1,5 +1,7 @@
 #include <windows.h>
 1 ICON "icon.ico"
+// The menu for Windows 11, which an administrator hands to Windows. It is in here and not in a file, so nobody can change it on the way.
+MENU RCDATA MENU_FILE
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION VERSION_COMMAS

@@ -19,12 +19,20 @@
    "name": "Installing"
   },
   {
-   "id": "SetupMore",
-   "name": "Installed, choices in the second menu"
+   "id": "SetupOffer",
+   "name": "Installed, and one offer"
+  },
+  {
+   "id": "SetupAsking",
+   "name": "While Windows asks"
   },
   {
    "id": "SetupDone",
    "name": "Installed"
+  },
+  {
+   "id": "SetupMore",
+   "name": "Installed, choices in the second menu"
   },
   {
    "id": "MenuMore",
@@ -40,7 +48,15 @@
   },
   {
    "id": "SetMenu",
-   "name": "Settings: the right-click menu"
+   "name": "Settings: behind Show more options"
+  },
+  {
+   "id": "SetMenuFirst",
+   "name": "Settings: in the first menu"
+  },
+  {
+   "id": "SetMenuNew",
+   "name": "Settings: a newer menu"
   },
   {
    "id": "BothWords",
@@ -212,13 +228,23 @@
    "is_interactive": true,
    "expand": "fill"
   },
-  "SetupMore.dc.html": {
+  "SetupOffer.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1040,
+   "h": 760,
+   "title": "Installed, and one offer",
+   "page": "SetupOffer",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SetupAsking.dc.html": {
    "x": 0,
    "y": 0,
    "w": 1040,
    "h": 720,
-   "title": "Installed, choices in the second menu",
-   "page": "SetupMore",
+   "title": "While Windows asks",
+   "page": "SetupAsking",
    "is_interactive": true,
    "expand": "fill"
   },
@@ -229,6 +255,16 @@
    "h": 720,
    "title": "Installed",
    "page": "SetupDone",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SetupMore.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1040,
+   "h": 720,
+   "title": "Installed, choices in the second menu",
+   "page": "SetupMore",
    "is_interactive": true,
    "expand": "fill"
   },
@@ -267,8 +303,28 @@
    "y": 0,
    "w": 1280,
    "h": 860,
-   "title": "Settings: the right-click menu",
+   "title": "Settings: behind Show more options",
    "page": "SetMenu",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SetMenuFirst.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 860,
+   "title": "Settings: in the first menu",
+   "page": "SetMenuFirst",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SetMenuNew.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 860,
+   "title": "Settings: a newer menu",
+   "page": "SetMenuNew",
    "is_interactive": true,
    "expand": "fill"
   },
@@ -646,12 +702,16 @@
  "order": [
   "Main.dc.html",
   "Setup.dc.html",
-  "SetupMore.dc.html",
+  "SetupOffer.dc.html",
+  "SetupAsking.dc.html",
   "SetupDone.dc.html",
+  "SetupMore.dc.html",
   "MenuMore.dc.html",
   "Menu.dc.html",
   "Told.dc.html",
   "SetMenu.dc.html",
+  "SetMenuFirst.dc.html",
+  "SetMenuNew.dc.html",
   "BothWords.dc.html",
   "ClockMenu.dc.html",
   "ClockAsk.dc.html",
@@ -709,12 +769,21 @@
    "fill": "blue",
    "size": "m"
   },
-  "n-SetupMore": {
+  "n-SetupOffer": {
    "x": 1120,
    "y": 0,
    "w": 360,
-   "text": "Said plainly when Windows keeps the choices out of the first menu, with the quick way to reach them.",
-   "page": "SetupMore",
+   "text": "Everything works before this page. It says what Windows will ask and why, and leaving it out is as easy as saying yes.",
+   "page": "SetupOffer",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SetupAsking": {
+   "x": 1120,
+   "y": 0,
+   "w": 360,
+   "text": "What the window of Windows says, so that nobody says yes to something else.",
+   "page": "SetupAsking",
    "fill": "blue",
    "size": "m"
   },
@@ -724,6 +793,15 @@
    "w": 360,
    "text": "The good end, with confetti and a sound. Both stop with less movement or without sounds.",
    "page": "SetupDone",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SetupMore": {
+   "x": 1120,
+   "y": 0,
+   "w": 360,
+   "text": "After Leave them there, or a no to Windows. Said plainly, with the quick way to reach them.",
+   "page": "SetupMore",
    "fill": "blue",
    "size": "m"
   },
@@ -758,8 +836,26 @@
    "x": 1360,
    "y": 0,
    "w": 360,
-   "text": "Which menu has the choices on this computer, and a button to look again.",
+   "text": "Where the choices are, and the same offer as in Setup for another day.",
    "page": "SetMenu",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SetMenuFirst": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Where the choices are, and the way back, which needs no administrator.",
+   "page": "SetMenuFirst",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SetMenuNew": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Only when the menu itself changed. The one in place goes on working until someone says yes.",
+   "page": "SetMenuNew",
    "fill": "blue",
    "size": "m"
   },

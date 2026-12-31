@@ -41,7 +41,8 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx vite build -c drive/ui/vite.config.ts --logLevel error
-      - run: timeout 200 node drive/test/fits.mjs google-chrome
+      - run: node drive/test/menu-version.mjs
+      - run: timeout 240 node drive/test/fits.mjs google-chrome
       - run: timeout 100 node drive/test/parity.mjs google-chrome
 
   windows:
@@ -87,20 +88,14 @@ jobs:
         timeout-minutes: 12
         env: { AFTER: 'drive\test\menu.ps1', WHERE: first }
         run: node drive/test/app.mjs drive\out\setup.exe drive\out\portable.exe pictures
-      # The machine of GitHub runs everything as an administrator, and Windows lets those do more. Most people are none.
       - name: The program itself again, for someone who is no administrator
         if: always() && hashFiles('drive/out/setup.exe') != ''
+        timeout-minutes: 11
+        run: drive\test\as-someone.ps1 plain
+      - name: The first right-click menu, with one yes to Windows
+        if: always() && hashFiles('drive/out/setup.exe') != ''
         timeout-minutes: 8
-        run: |
-          $at = 'C:\plain'; New-Item -ItemType Directory $at, "$at\pictures" -Force | Out-Null; Copy-Item drive\out\setup.exe, drive\out\portable.exe, drive\test\app.mjs $at; Copy-Item (Get-Command node).Source $at\node.exe; icacls $at /grant 'Users:(OI)(CI)M' | Out-Null
-          $s = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force; New-LocalUser plain -Password $s | Out-Null; Add-LocalGroupMember Users plain -ErrorAction SilentlyContinue
-          @'
-          $h = [Environment]::GetFolderPath('UserProfile'); $env:USERPROFILE = $h; $env:HOMEPATH = $h.Substring(2); $env:LOCALAPPDATA = "$h\AppData\Local"; $env:APPDATA = "$h\AppData\Roaming"; $env:TEMP = $env:TMP = "$h\AppData\Local\Temp"; $env:USERNAME = 'plain'; $env:AFTER = ''; $env:WHERE = 'more'; New-Item -ItemType Directory $env:TEMP -Force | Out-Null
-          "Administrator: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
-          Set-Location C:\plain; .\node.exe app.mjs setup.exe portable.exe pictures; exit $LASTEXITCODE
-          '@ | Set-Content $at\go.ps1
-          $p = Start-Process 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' '-NoProfile -ExecutionPolicy Bypass -Command "& C:\plain\go.ps1 *> C:\plain\log.txt; exit $LASTEXITCODE"' -Credential (New-Object PSCredential plain, $s) -WorkingDirectory $at -LoadUserProfile -PassThru; $null = $p.Handle; $p.WaitForExit(420000) | Out-Null; Get-Content $at\log.txt -Encoding Unicode
-          Get-ChildItem $at\pictures\*.png | ForEach-Object { New-Item -ItemType Directory pictures -Force | Out-Null; Copy-Item $_ "pictures\plain-$($_.Name)" }; if (-not (Select-String -Quiet -SimpleMatch 'app: good' $at\log.txt)) { exit 1 }
+        run: drive\test\as-someone.ps1 half -Administrator -Story menu
       # Pictures of the real windows, for whoever works on them. A branch, since it is only there to be looked at.
       - name: Keep the pictures
         if: always() && hashFiles('pictures/*.png') != ''
@@ -135,6 +130,7 @@ jobs:
             echo "- **Portable** ($(size "Material-Storage-Drive-$version-Portable.exe")): run \`Material-Storage-Drive-$version-Portable.exe\` from anywhere. It installs nothing."
             echo "- **Online installer** ($(( $(stat -c %s "out/Material-Storage-Drive-$version-Online-Installer.exe") / 1000 )) KB): run \`Material-Storage-Drive-$version-Online-Installer.exe\`. It fetches the newest installer, checks it and opens it."
             echo "- All are **unsigned**, so Windows may show an unknown publisher or a SmartScreen warning."
+            echo "- Setup can put the upload choices into the first right-click menu of Windows 11. Windows then asks an administrator once. It is an offer after everything is installed, and newer versions do not ask again."
             echo "- What it does, and what it does not do yet: [the list](https://github.com/${{ github.repository }}/blob/main/drive/FEATURES.md). Windows 10 or 11, 64-bit."
             echo "- Before this release was made, the same build was set up on a fresh Windows, kept files, lost its disk and got everything back in a second place."
             echo; echo "**Build:** source $sha, started $started, completed $(date -u +%Y-%m-%dT%H:%M:%SZ), took $((took / 60)) min $((took % 60)) s."; echo

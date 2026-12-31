@@ -4,8 +4,8 @@ An ordinary folder in Explorer that shows every file of your storage. A file com
 
 - **Get it:** the newest release whose name begins with `Drive`. `…-Setup.exe` installs it for you alone, without an administrator. `…-Online-Installer.exe` is a small file that fetches the newest Setup, checks it and opens it. `…-Portable.exe` installs nothing and keeps its lists in a folder beside itself.
 - **Unsigned:** Windows may show a warning about an unknown publisher.
-- **Setup** lets you choose the place, says which right-click menu the upload choices ended up in, and has English, Cantonese or both, a plain look and the accessibility tools. Without a window: `Setup.exe /S`, or `Setup.exe /S --to=D:\Programs` for a place of your own.
-- **Windows 10 (version 1809 or newer) and Windows 11, 64-bit.** *Always keep on this device* and *Free up space* are in the first right-click menu of Windows 11, since Windows shows them itself. The upload choices are there only when an administrator put the program in: the program is unsigned, and Windows takes that from nobody else. For everyone else they are behind *Show more options*, which Shift and right-click opens at once. Setup says which one it became. Windows 10 has one menu, and they are in it.
+- **Setup** lets you choose the place, says which right-click menu the upload choices are in and offers the first one, and has English, Cantonese or both, a plain look and the accessibility tools. Without a window: `Setup.exe /S`, or `Setup.exe /S --to=D:\Programs` for a place of your own.
+- **Windows 10 (version 1809 or newer) and Windows 11, 64-bit.** *Always keep on this device* and *Free up space* are in the first right-click menu of Windows 11, since Windows shows them itself. The upload choices can be there too: see [the first right-click menu](#the-first-right-click-menu). Windows 10 has one menu, and they are in it.
 - **What it needs comes with it.** On an older Windows without the part that shows pages (WebView2), it fetches that from Microsoft by itself.
 
 | | |
@@ -22,6 +22,16 @@ Real pictures, taken by GitHub Actions on Windows Server 2025. What it shares wi
 - Files are **online only** (shown, no room used), **here for now** (opened or changed here) or **always here** (you chose *Always keep on this device*).
 - The drive's own lists hold names, sizes, dates and which locked part is where. They are encrypted on this computer too, and only your Windows account opens them. Windows itself still shows the names in the folder, and the files that are here, to whoever uses your Windows account. Its search index may keep the names, and the words inside files that are here.
 - When two devices change one file, both versions stay and you choose which one has the name. When many files vanish at once, the drive asks before anything goes to the bin.
+
+## The first right-click menu
+
+*Upload later*, *How much for now*, *Copy a locked link* and the rest are behind *Show more options* at first, which Shift and right-click opens at once. Windows 11 takes an unsigned program into its first menu only when an administrator says yes. Setup offers that after everything is in place, and *Drive settings* offers it later.
+
+- **It is asked once.** The question is the one of Windows itself, and it says *Unknown publisher*. Leaving it out, saying no or not answering changes nothing.
+- **What runs as an administrator:** this program, for about a second, with one task: `--menu-for-this-computer`. It gives Windows a small package that travels inside the program itself, never one from a file that something else could have changed, and Windows keeps it where only Windows can write. The drive itself never runs that way. No setting of Windows changes, and no certificate is added.
+- **Newer versions** keep the place and do not ask. Only when the menu itself gets new entries does the drive offer the newer one, in its settings. Until someone says yes, the one in place goes on working. A silent update never asks.
+- **Taking it back** or removing the drive needs no administrator. Putting it back in the first menu after that asks again.
+- **What to keep in mind:** the drive is installed in your own folder, where anything that runs as you can change it. Say yes only when you have just pressed the button.
 
 ## If the disk is lost
 

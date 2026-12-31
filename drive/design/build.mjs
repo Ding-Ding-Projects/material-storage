@@ -58,7 +58,7 @@ add('Duck', 1180, 820, () => page('', `<h1 style="font-size: 32px; line-height: 
 around({ add, page, head, line, set, cols, hills, clock, fly, recent, m, win });
 add('Plain', 1280, 960, overview, { plain: true });
 
-const FIRST = ['Main', 'Setup', 'SetupMore', 'SetupDone', 'MenuMore', 'Menu', 'Told', 'SetMenu', 'BothWords', 'ClockMenu', 'ClockAsk', 'Uploads', 'Bulk', 'Lost', 'NewDisk', 'GetBack', 'Home', 'Kept', 'More'], ids = [...FIRST, ...Object.keys(NOTES).filter((x) => !FIRST.includes(x))], canvas = { v: 3, createdOnFiles: { v: 1, at: '2026-12-31T06:50:00Z' }, title: process.env.TITLE ?? 'Material Storage Drive', launch: { view: 'canvas', page: 'Main' }, pages: ids.map((id) => ({ id, name: NOTES[id][0] })), boards: {}, order: ids.map((id) => `${id}.dc.html`), notes: {}, designSystems: [] };
+const FIRST = ['Main', 'Setup', 'SetupOffer', 'SetupAsking', 'SetupDone', 'SetupMore', 'MenuMore', 'Menu', 'Told', 'SetMenu', 'SetMenuFirst', 'SetMenuNew', 'BothWords', 'ClockMenu', 'ClockAsk', 'Uploads', 'Bulk', 'Lost', 'NewDisk', 'GetBack', 'Home', 'Kept', 'More'], ids = [...FIRST, ...Object.keys(NOTES).filter((x) => !FIRST.includes(x))], canvas = { v: 3, createdOnFiles: { v: 1, at: '2026-12-31T06:50:00Z' }, title: process.env.TITLE ?? 'Material Storage Drive', launch: { view: 'canvas', page: 'Main' }, pages: ids.map((id) => ({ id, name: NOTES[id][0] })), boards: {}, order: ids.map((id) => `${id}.dc.html`), notes: {}, designSystems: [] };
 for (const id of ids) {
   const { w, h, html } = B[id]; writeFileSync(new URL(`${id}.dc.html`, out), html);
   canvas.boards[`${id}.dc.html`] = { x: 0, y: 0, w, h, title: NOTES[id][0], page: id, is_interactive: true, expand: 'fill' };
