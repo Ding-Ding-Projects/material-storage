@@ -21,6 +21,8 @@ function Do_($what) {
 }
 # A made-up VPN server, and behind it a host that takes files. Only this script can take the server away.
 if ($Story -eq 'vpn') {
+  # Its name reads like one at home, and this computer knows it under an address of the outside.
+  Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n203.0.113.7 nas.local"
   $env:STORAGE_DIR = "$at\host"; $env:PORT = '8791'; $env:OPEN_ACCOUNTS = '1'; $env:ADDRESS = '127.0.0.1'; New-Item -ItemType Directory $env:STORAGE_DIR -Force | Out-Null; $behind = Start-Process node 'host/src/main.js' -NoNewWindow -PassThru -RedirectStandardOutput "$at\host.txt"
   $i = [Diagnostics.ProcessStartInfo]::new($env:VPN_SERVER, '-test.run Serve -test.timeout 0'); $i.UseShellExecute = $false; $i.RedirectStandardInput = $i.RedirectStandardOutput = $true; $i.Environment['FORWARD'] = '127.0.0.1:8791'; $i.Environment['FILE'] = "$at\made-up.conf"; $vpn = [Diagnostics.Process]::Start($i); do { $l = $vpn.StandardOutput.ReadLine() } until ($null -eq $l -or $l -eq 'ready'); if ($null -eq $l) { throw 'the made-up server did not start' }; icacls "$at\made-up.conf" /grant 'Users:R' | Out-Null
   $r = [Security.Cryptography.RSA]::Create(2048); $q = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Made up', $r, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1); $q.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true, $false, 0, $true)); $q.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddDays(9)).ExportCertificatePem() | Set-Content "$at\ca.crt"

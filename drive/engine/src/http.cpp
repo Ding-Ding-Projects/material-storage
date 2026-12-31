@@ -3,19 +3,33 @@
 #include <cstring>
 #include <curl/curl.h>
 #include <thread>
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <unistd.h>
+#endif
 
 namespace ms {
 static thread_local const Lane* lane = nullptr;
 InLane::InLane(const Lane& l) : was_(lane) { lane = &l; } InLane::~InLane() { lane = was_; }
+static bool privateV4(const uint8_t* a) { return a[0] == 10 || a[0] == 127 || (a[0] == 192 && a[1] == 168) || (a[0] == 169 && a[1] == 254) || (a[0] == 172 && a[1] >= 16 && a[1] < 32); }
+static bool privateV6(const uint8_t* a) { static const uint8_t ONE[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, FOUR[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF}; if (!std::memcmp(a, FOUR, 12)) return privateV4(a + 12); return !std::memcmp(a, ONE, 16) || (a[0] & 0xFE) == 0xFC || (a[0] == 0xFE && (a[1] & 0xC0) == 0x80); }
+static bool privateAt(const sockaddr* s) { if (s->sa_family == AF_INET) return privateV4(reinterpret_cast<const uint8_t*>(&reinterpret_cast<const sockaddr_in*>(s)->sin_addr)); return s->sa_family == AF_INET6 && privateV6(reinterpret_cast<const uint8_t*>(&reinterpret_cast<const sockaddr_in6*>(s)->sin6_addr)); }
+bool privateIp(const std::string& address) { std::string a = address; if (a.size() > 1 && a[0] == '[' && a.back() == ']') a = a.substr(1, a.size() - 2); a = a.substr(0, a.find('%')); uint8_t b[16]; if (inet_pton(AF_INET, a.c_str(), b) == 1) return privateV4(b); return inet_pton(AF_INET6, a.c_str(), b) == 1 && privateV6(b); }
+std::string hostOf(const std::string& url) { CURLU* u = curl_url(); char* h = nullptr; std::string r; if (u && url.find("://") != std::string::npos && !curl_url_set(u, CURLUPART_URL, url.c_str(), 0) && !curl_url_get(u, CURLUPART_HOST, &h, 0) && h) r = lower(h); curl_free(h); curl_url_cleanup(u); if (r.size() > 1 && r[0] == '[' && r.back() == ']') r = r.substr(1, r.size() - 2); if (!r.empty() && r.back() == '.') r.pop_back(); return r; }
+std::vector<std::string> addressesOf(const std::string& name) {
+  static std::once_flag once; std::call_once(once, [] { curl_global_init(CURL_GLOBAL_ALL); }); addrinfo want{}, *all = nullptr; want.ai_socktype = SOCK_STREAM; if (getaddrinfo(name.c_str(), nullptr, &want, &all)) throw Unreached("Nobody has that name."); std::vector<std::string> o; char b[INET6_ADDRSTRLEN];
+  for (auto* i = all; i; i = i->ai_next) { const void* p = i->ai_family == AF_INET ? static_cast<const void*>(&reinterpret_cast<sockaddr_in*>(i->ai_addr)->sin_addr) : i->ai_family == AF_INET6 ? static_cast<const void*>(&reinterpret_cast<sockaddr_in6*>(i->ai_addr)->sin6_addr) : nullptr; if (p && inet_ntop(i->ai_family, p, b, sizeof b)) o.push_back(b); else o.push_back("?"); } freeaddrinfo(all); return o;
+}
 static std::mutex shareLocks[CURL_LOCK_DATA_LAST];
 Http::Http() { static std::once_flag once; std::call_once(once, [] { curl_global_init(CURL_GLOBAL_ALL); }); auto s = curl_share_init(); curl_share_setopt(s, CURLSHOPT_LOCKFUNC, +[](CURL*, curl_lock_data d, curl_lock_access, void*) { shareLocks[d].lock(); }); curl_share_setopt(s, CURLSHOPT_UNLOCKFUNC, +[](CURL*, curl_lock_data d, void*) { shareLocks[d].unlock(); }); curl_share_setopt(s, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS); curl_share_setopt(s, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION); share_ = s; }
-Http::~Http() { for (auto h : free_) curl_easy_cleanup(h); curl_share_cleanup(static_cast<CURLSH*>(share_)); }
-void* Http::take() { std::lock_guard l(m_); if (!free_.empty()) { auto h = free_.back(); free_.pop_back(); return h; } return curl_easy_init(); }
-void Http::give(void* h) { curl_easy_reset(h); std::lock_guard l(m_); if (free_.size() < 8) free_.push_back(h); else curl_easy_cleanup(h); }
+Http::~Http() { for (auto* l : {&free_, &freeHome_}) for (auto h : *l) curl_easy_cleanup(h); curl_share_cleanup(static_cast<CURLSH*>(share_)); }
+void* Http::take(bool home) { std::lock_guard l(m_); auto& f = home ? freeHome_ : free_; if (!f.empty()) { auto h = f.back(); f.pop_back(); return h; } return curl_easy_init(); }
+void Http::give(void* h, bool home) { curl_easy_reset(h); std::lock_guard l(m_); auto& f = home ? freeHome_ : free_; if (f.size() < 8) f.push_back(h); else curl_easy_cleanup(h); }
 
-struct Transfer { const Request& r; Response& out; const Stop* stop; Http& http; size_t at = 0; curl_off_t up = 0, down = 0; };
+struct Transfer { const Request& r; Response& out; const Stop* stop; Http& http; size_t at = 0; curl_off_t up = 0, down = 0; bool outside = false; };
 Response Http::send(const Request& r, const Stop* stop) {
-  if (stop) stop->check(); Response out; Transfer t{r, out, stop, *this}; auto h = static_cast<CURL*>(take()); if (!h) throw std::bad_alloc(); curl_slist* list = nullptr;
+  if (stop) stop->check(); Response out; Transfer t{r, out, stop, *this}; const bool home = lane && lane->home; auto h = static_cast<CURL*>(take(home)); if (!h) throw std::bad_alloc(); curl_slist* list = nullptr;
   for (auto& [k, v] : r.headers) list = curl_slist_append(list, (k + ": " + v).c_str()); list = curl_slist_append(list, "Expect:");
   curl_easy_setopt(h, CURLOPT_URL, r.url.c_str()); curl_easy_setopt(h, CURLOPT_HTTPHEADER, list); curl_easy_setopt(h, CURLOPT_SHARE, share_); curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L); curl_easy_setopt(h, CURLOPT_USERAGENT, "Material-Storage-Drive");
   curl_easy_setopt(h, CURLOPT_PROTOCOLS_STR, "http,https"); curl_easy_setopt(h, CURLOPT_REDIR_PROTOCOLS_STR, r.url.rfind("https:", 0) == 0 ? "https" : "http,https"); curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, r.method == "GET" ? 1L : 0L); curl_easy_setopt(h, CURLOPT_MAXREDIRS, 5L);
@@ -23,7 +37,10 @@ Response Http::send(const Request& r, const Stop* stop) {
   // Windows asks the makers of certificates by itself whether one was taken back, and that would go out beside a VPN.
   curl_easy_setopt(h, CURLOPT_SSL_OPTIONS, long(lane ? CURLSSLOPT_NO_REVOKE : CURLSSLOPT_REVOKE_BEST_EFFORT));
 #endif
-  if (lane) { std::string who = "storage:" + lane->word; curl_easy_setopt(h, CURLOPT_PROXY, lane->proxy.c_str()); curl_easy_setopt(h, CURLOPT_NOPROXY, ""); curl_easy_setopt(h, CURLOPT_HTTPPROXYTUNNEL, 1L); curl_easy_setopt(h, CURLOPT_PROXYAUTH, long(CURLAUTH_BASIC)); curl_easy_setopt(h, CURLOPT_PROXYUSERPWD, who.c_str()); curl_easy_setopt(h, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L); }
+  if (home) {
+    // Asked at the moment of connecting, for every address and after every redirect. A proxy would hide where it leads, so there is none.
+    curl_easy_setopt(h, CURLOPT_PROXY, ""); curl_easy_setopt(h, CURLOPT_OPENSOCKETDATA, &t); curl_easy_setopt(h, CURLOPT_OPENSOCKETFUNCTION, +[](void* u, curlsocktype, curl_sockaddr* a) -> curl_socket_t { if (!privateAt(&a->addr)) { static_cast<Transfer*>(u)->outside = true; return CURL_SOCKET_BAD; } return ::socket(a->family, a->socktype, a->protocol); });
+  } else if (lane) { std::string who = "storage:" + lane->word; curl_easy_setopt(h, CURLOPT_PROXY, lane->proxy.c_str()); curl_easy_setopt(h, CURLOPT_NOPROXY, ""); curl_easy_setopt(h, CURLOPT_HTTPPROXYTUNNEL, 1L); curl_easy_setopt(h, CURLOPT_PROXYAUTH, long(CURLAUTH_BASIC)); curl_easy_setopt(h, CURLOPT_PROXYUSERPWD, who.c_str()); curl_easy_setopt(h, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L); }
   else { std::lock_guard l(m_); if (!proxy_.empty()) curl_easy_setopt(h, CURLOPT_PROXY, proxy_.c_str()); }
   curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, 20L); curl_easy_setopt(h, CURLOPT_TIMEOUT, long(r.seconds)); curl_easy_setopt(h, CURLOPT_LOW_SPEED_LIMIT, 1L); curl_easy_setopt(h, CURLOPT_LOW_SPEED_TIME, 60L); curl_easy_setopt(h, CURLOPT_UPLOAD_BUFFERSIZE, 524288L); curl_easy_setopt(h, CURLOPT_BUFFERSIZE, 262144L);
   if (up_) curl_easy_setopt(h, CURLOPT_MAX_SEND_SPEED_LARGE, curl_off_t(up_)); if (down_) curl_easy_setopt(h, CURLOPT_MAX_RECV_SPEED_LARGE, curl_off_t(down_));
@@ -33,8 +50,8 @@ Response Http::send(const Request& r, const Stop* stop) {
   curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, +[](char* p, size_t, size_t n, void* u) -> size_t { auto& o = static_cast<Transfer*>(u)->out; std::string s(p, n); if (s.rfind("HTTP/", 0) == 0) { o.headers.clear(); o.body.clear(); } auto c = s.find(':'); if (c != std::string::npos) o.headers[lower(s.substr(0, c))] = trim(s.substr(c + 1)); return n; }); curl_easy_setopt(h, CURLOPT_HEADERDATA, &t);
   curl_easy_setopt(h, CURLOPT_NOPROGRESS, 0L); curl_easy_setopt(h, CURLOPT_XFERINFODATA, &t);
   curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, +[](void* u, curl_off_t, curl_off_t down, curl_off_t, curl_off_t up) -> int { auto& t = *static_cast<Transfer*>(u); if (up > t.up) t.http.sent_ += uint64_t(up - t.up); if (down > t.down) t.http.received_ += uint64_t(down - t.down); t.up = up; t.down = down; return t.stop && t.stop->on ? 1 : 0; });
-  CURLcode c = curl_easy_perform(h); long status = 0; curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status); curl_slist_free_all(list); std::string why = curl_easy_strerror(c); give(h);
-  if (stop) stop->check(); if (c != CURLE_OK) throw Unreached(why); out.status = int(status); return out;
+  CURLcode c = curl_easy_perform(h); long status = 0; curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status); curl_slist_free_all(list); std::string why = curl_easy_strerror(c); give(h, home);
+  if (stop) stop->check(); if (c != CURLE_OK && t.outside) throw Fault("outside", "That address is not in your own network, so nothing was sent there beside the VPN."); if (c != CURLE_OK) throw Unreached(why); out.status = int(status); return out;
 }
 
 void rest(int64_t ms, const Stop* stop) { for (int64_t end = nowMs() + ms; nowMs() < end;) { if (stop) stop->check(); std::this_thread::sleep_for(std::chrono::milliseconds(std::min<int64_t>(100, std::max<int64_t>(1, end - nowMs())))); } }

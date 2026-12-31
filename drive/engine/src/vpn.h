@@ -9,8 +9,13 @@
 namespace ms {
 /// Tells by itself which kind of file it is, and what of it can be used. The same answers as core/src/vpn.js.
 json readVpnFile(const std::string& name, const std::string& content);
-/// An address of the own network, such as a host at home. A VPN does not lead there, and nobody outside sees it.
-bool nearHome(const std::string& url);
+/// addressesOf(), remembered for some seconds, since it is asked for every request. An old answer lets nothing out: the
+/// way home looks again at the moment of connecting.
+std::vector<std::string> knownAddresses(const std::string& name);
+/// Whether it really leads into the own network, where a VPN does not go. A private address does. A name that is only used
+/// at home does when every address behind it is private. Any other name goes through the VPN and is not even looked up
+/// here, since that alone would tell of it.
+bool atHome(const std::string& url, const std::function<std::vector<std::string>(const std::string&)>& lookup = knownAddresses);
 
 enum class Way { up, down, any };
 class Vpn {
@@ -33,8 +38,14 @@ class Vpn {
       try { InLane in(lane); return f(); } catch (const Fault& e) { if (e.code != "offline" || i > 20 || !dropped(turn, stop)) throw; }
     }
   }
-  /// The same place, whose requests go through the VPN. A folder and a host at home are left alone.
-  PlacePtr guard(PlacePtr p, const std::string& base = ""); static bool guards(const PlacePtr& p);
+  /// The same for an address that may be in the own network. It is asked straight then, and only there.
+  template <class F> auto runTo(const std::string& url, Way w, int64_t wait, const Stop* stop, F f) -> decltype(f()) {
+    if (url.empty() || !through(w) || !atHome(url)) return run(w, wait, stop, f); Lane home; home.home = true; InLane in(home); return f();
+  }
+  /// The same place, whose requests go through the VPN. A folder is left alone. A host has an address, `base`.
+  PlacePtr guard(PlacePtr p, const std::string& base = "");
+  /// Whether this place waits for the VPN when that is away. A folder and a host at home don't.
+  static bool leads(const PlacePtr& p);
 
  private:
   struct Program;

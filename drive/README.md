@@ -42,7 +42,7 @@ The rest of the computer stays as it was, and nobody needs to be an administrato
 
 - **Nothing goes out beside it.** When the VPN drops, uploads wait and go on by themselves. A file that has to come down says so after 20 seconds at most, instead of going around. Files that are here open as always.
 - **Uploads and downloads have a switch each.** Lists of what is stored go through it when either is on.
-- **What stays outside:** signing in to the account, a folder or a host at home, updates of the drive. A proxy from the settings isn't used for what goes through the VPN.
+- **What stays outside:** signing in to the account, a folder, a host at home, updates of the drive. A host counts as at home when its address is a private one. A name such as `nas.local` only does when it leads to such an address, and that is checked again whenever the drive connects. A proxy from the settings isn't used for what goes through the VPN.
 - **The files and their passwords** are in the locked record of the account and are never shown again. Which one is used is chosen on each computer.
 - While a VPN is used, Windows isn't asked whether a certificate was taken back, since it would ask beside the VPN.
 

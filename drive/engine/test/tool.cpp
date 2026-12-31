@@ -16,7 +16,11 @@ int main() {
     if (op == "refresh") return account.refresh();
     if (op == "keys") { auto k = passwordKeys(s("password"), o.at("kdf")); auto r = recoveryKeys(s("sheet")); return {{"key", b64(view(k.key))}, {"proof", k.proof}, {"recoveryKey", b64(view(r.key))}, {"recoveryProof", r.proof}, {"salt", kdfFor(s("email")).salt}}; }
     if (op == "record") return {{"byPassword", readRecord(o.at("record"), view(openSlot("password", o["record"]["vault"].get<std::string>(), view(passwordKeys(s("password"), o["record"]["kdf"]).key), o["record"]["slots"]["password"].get<std::string>())))}, {"byRecovery", readRecord(o.at("copy"), view(openSlot("recovery", o["copy"]["vault"].get<std::string>(), view(recoveryKeys(s("sheet")).key), o["copy"]["slots"]["recovery"].get<std::string>())))}, {"copy", publicCopy(o["record"], view(unb64(s("vk"))))}};
-    if (op == "vpnFile") return readVpnFile(s("name"), str(view(unb64(s("b64"))))); if (op == "near") return nearHome(s("url")); if (op == "weak") return weakness(s("password"), s("email"));
+    if (op == "vpnFile") return readVpnFile(s("name"), str(view(unb64(s("b64"))))); if (op == "privateIp") return privateIp(s("address"));
+    // `names` says where the names lead, the way atHome() sees them. null means that nobody has it.
+    if (op == "atHome") { json asked = json::array(); bool r = atHome(s("url"), [&](const std::string& n) { asked.push_back(n); json l = o.value("names", json::object()).value(n, json()); if (!l.is_array()) throw Unreached("no such name"); return l.get<std::vector<std::string>>(); }); return {{"home", r}, {"asked", asked}}; }
+    if (op == "fetch") { Request q; q.url = s("url"); q.seconds = 8; auto go = [&]() -> json { try { auto a = http.send(q); return {{"status", a.status}, {"text", str(view(a.body))}}; } catch (const Unreached& e) { return {{"unreached", e.what()}}; } }; if (!o.value("home", false)) return go(); Lane l; l.home = true; InLane in(l); return go(); }
+    if (op == "weak") return weakness(s("password"), s("email"));
     if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here")); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
     if (op == "place") {
       PlacePtr p; std::string k = s("kind");

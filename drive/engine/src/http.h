@@ -13,8 +13,16 @@ struct Request { std::string method = "GET", url; std::vector<std::pair<std::str
 struct Response { int status = 0; std::map<std::string, std::string> headers; Bytes body; bool ok() const { return status >= 200 && status < 300; } std::string header(const std::string& n) const { auto i = headers.find(n); return i == headers.end() ? "" : i->second; } json parsed() const { return parse(str(view(body))); } };
 struct Unreached : std::runtime_error { using std::runtime_error::runtime_error; };
 
-/// The proxy of a VPN, for the requests of one thread (vpn.h). Nothing goes out beside it.
-struct Lane { std::string proxy, word; };
+/// The host of an address, read by the same code that connects: 0x7f.1, 2130706433 and 127.0.0.1 are one. "" when it has none.
+std::string hostOf(const std::string& url);
+/// Whether an address, and only an address, belongs to this computer or its own network. A name never does.
+bool privateIp(const std::string& address);
+/// Every address behind a name, as this computer finds them. Throws when there is none.
+std::vector<std::string> addressesOf(const std::string& name);
+
+/// Which way the requests of one thread go while a VPN is in use (vpn.h): into its proxy, or with `home` straight to an
+/// address of the own network. Both are kept to by the request itself, whatever a name or a redirect leads to.
+struct Lane { std::string proxy, word; bool home = false; };
 struct InLane { explicit InLane(const Lane& l); ~InLane(); InLane(const InLane&) = delete; private: const Lane* was_; };
 
 class Http {
@@ -27,8 +35,8 @@ class Http {
   uint64_t sent() const { return sent_; } uint64_t received() const { return received_; }
  private:
   friend struct Transfer;
-  void* take(); void give(void* h);
-  std::mutex m_; std::vector<void*> free_; std::string proxy_; void* share_ = nullptr;
+  void* take(bool home); void give(void* h, bool home);
+  std::mutex m_; std::vector<void*> free_, freeHome_;  /* a line that is open already is only used again for the same way */ std::string proxy_; void* share_ = nullptr;
   std::atomic<uint64_t> up_{0}, down_{0}, sent_{0}, received_{0};
 };
 

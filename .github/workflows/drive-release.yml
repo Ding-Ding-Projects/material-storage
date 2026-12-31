@@ -32,7 +32,8 @@ jobs:
         timeout-minutes: 6
         run: |
           mkdir vpn-bin; (cd vpn/wireguard && CGO_ENABLED=0 go build -o "$OLDPWD/vpn-bin/material-storage-wireguard" . && go test -c -o "$OLDPWD/vpn-server" .)
-          ENGINE_TOOL=$PWD/build/engine-tool DRIVE_TEST=$PWD/build/drive-test VPN_PROGRAMS=$PWD/vpn-bin VPN_SERVER=$PWD/vpn-server node --test --test-reporter=spec drive/engine/test/vpn.test.mjs
+          printf '203.0.113.7 printer.local\n127.0.0.1 shelf.local\n' | sudo tee -a /etc/hosts
+          HOSTS=1 ENGINE_TOOL=$PWD/build/engine-tool DRIVE_TEST=$PWD/build/drive-test VPN_PROGRAMS=$PWD/vpn-bin VPN_SERVER=$PWD/vpn-server node --test --test-reporter=spec drive/engine/test/vpn.test.mjs
       - name: The same with an own host and its password, and with the shared sign-in
         run: |
           STORAGE_DIR=$(mktemp -d) PORT=8791 OPEN_ACCOUNTS=1 ADDRESS=127.0.0.1 node host/src/main.js > /dev/null & sleep 3; HOST=http://127.0.0.1:8791 timeout 120 build/drive-test

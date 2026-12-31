@@ -39,7 +39,7 @@ PlacePtr Drive::make(const json& p) {
   else if (k == "host") { bool mine = me_ && me_->session.is_object() && me_->host->facts().value("kind", "") == "own" && (me_->host->facts().value("base", "") == s("base") || (!hostId_.empty() && s("host") == hostId_)); std::string base = mine ? me_->host->facts().value("base", "") : s("base"), token = s("token"); at_ = base; r = hostPlace(http_, base, [this, mine, token] { if (!mine) return token; L l(m_); return me_ ? me_->session.value("token", std::string()) : std::string(); }, id); }
   else if (k == "folder" && s("device") == device_.at("id")) r = folderPlace(ms::pathOf(s("dir")), id); else if (k == "radicle") { r = radiclePlace(http_, s("rid")); r->extra = true; } if (r) r->id = id; return vpn_.guard(r, at_);
 }
-void Drive::usePlaces() { L l(m_); places_.clear(); json off = me_->data.value("off", json::array()); std::vector<PlacePtr> on; for (auto& p : me_->data.value("places", json::array())) { PlacePtr x; try { x = make(p); } catch (const std::exception&) {} places_.emplace_back(p, x); if (x && std::find(off.begin(), off.end(), p.at("id")) == off.end()) on.push_back(x); } bare_ = on.empty(); for (auto& x : on) bare_ = bare_ || !Vpn::guards(x); if (s_) s_->v->setPlaces(on, me_->data.value("copies", 2)); }
+void Drive::usePlaces() { L l(m_); places_.clear(); json off = me_->data.value("off", json::array()); std::vector<PlacePtr> on; for (auto& p : me_->data.value("places", json::array())) { PlacePtr x; try { x = make(p); } catch (const std::exception&) {} places_.emplace_back(p, x); if (x && std::find(off.begin(), off.end(), p.at("id")) == off.end()) on.push_back(x); } on_ = on; if (s_) s_->v->setPlaces(on, me_->data.value("copies", 2)); }
 void Drive::change(const std::function<json(json)>& f) { std::lock_guard w(writing_); Account a; { L l(m_); if (!me_) throw Fault("signed-out", "Sign in first."); a = *me_; } a.change(f); { L l(m_); if (!me_ || me_->vault != a.vault) return; me_->record = a.record; me_->data = a.data; me_->session = a.session; } remember(); say("state"); }
 
 // ---- Beginning and ending ----
@@ -97,7 +97,9 @@ void Drive::passLoop() {
 }
 
 // ---- Talking with the storage places ----
-std::string Drive::pausedWhy(Way w) { { L l(m_); if (pausedUntil_ > nowMs() || pausedUntil_ < 0) return "you"; pausedUntil_ = 0; } json f = pc_.facts ? pc_.facts() : json::object(); L l(m_); if (settings_["pauseBattery"] == true && f.value("battery", false)) return "battery"; if (settings_["pauseMetered"] == true && f.value("metered", false)) return "metered"; return !bare_ && vpn_.through(w) && !vpn_.open() ? "vpn" : ""; }
+std::string Drive::pausedWhy(Way w) { { L l(m_); if (pausedUntil_ > nowMs() || pausedUntil_ < 0) return "you"; pausedUntil_ = 0; } json f = pc_.facts ? pc_.facts() : json::object(); std::vector<PlacePtr> on; { L l(m_); if (settings_["pauseBattery"] == true && f.value("battery", false)) return "battery"; if (settings_["pauseMetered"] == true && f.value("metered", false)) return "metered"; on = on_; }
+  // With a place that needs no VPN the work goes on, and only the others wait.
+  return !on.empty() && vpn_.through(w) && !vpn_.open() && std::all_of(on.begin(), on.end(), Vpn::leads) ? "vpn" : ""; }
 void Drive::talkLoop() {
   for (;;) {
     { std::unique_lock l(q_); talking_ = false; if (talkAt_ <= nowMs()) talkAt_ = NEVER; while (!end_ && nowMs() < talkAt_) goTalk_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(talkAt_ - nowMs(), 5, 20000))); if (end_) return; talkAt_ = NEVER; talking_ = true; }

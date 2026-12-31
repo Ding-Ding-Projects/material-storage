@@ -74,11 +74,14 @@ json readVpnFile(const std::string& name, const std::string& content) {
   for (auto& raw : linesOf(text)) { std::string l = trim(raw); wg = wg || begins(low(l), "[interface]"); if (begins(l, "--")) l = l.substr(2); for (std::string w : {"remote", "client", "dev"}) ov = ov || (begins(l, w.c_str()) && (l.size() == w.size() || !wordy(l.substr(w.size(), 1), false))); }
   return done(wg ? wireguardFile(text) : ov ? openvpnFile(text) : no("This is not a connection file. A WireGuard file ends in .conf, an OpenVPN file in .ovpn."));
 }
-bool nearHome(const std::string& url) {
-  auto a = url.find("://"); if (a == std::string::npos) return false; std::string h = url.substr(a + 3, url.find_first_of("/?#", a + 3) - a - 3); auto u = h.rfind('@'); if (u != std::string::npos) h = h.substr(u + 1); h = low(h);
-  if (!h.empty() && h[0] == '[') { h = h.substr(1, h.find(']') - 1); return h == "::1" || begins(h, "fc") || begins(h, "fd") || begins(h, "fe8") || begins(h, "fe9") || begins(h, "fea") || begins(h, "feb"); }
-  h = h.substr(0, h.find(':')); if (h.empty()) return false; if (h.find('.') == std::string::npos) return true; for (auto x : {".local", ".lan", ".home", ".internal", ".localhost", ".home.arpa"}) if (ends(h, x)) return true;
-  if (!std::all_of(h.begin(), h.end(), [](unsigned char c) { return std::isdigit(c) || c == '.'; })) return false; if (begins(h, "10.") || begins(h, "127.") || begins(h, "192.168.") || begins(h, "169.254.")) return true; if (!begins(h, "172.")) return false; int n = std::atoi(h.c_str() + 4); return n >= 16 && n <= 31;
+std::vector<std::string> knownAddresses(const std::string& name) {
+  struct Known { std::vector<std::string> l; bool none; int64_t until; }; static std::mutex m; static std::map<std::string, Known> all; { std::lock_guard g(m); auto i = all.find(name); if (i != all.end() && i->second.until > nowMs()) { if (i->second.none) throw Unreached("Nobody has that name."); return i->second.l; } }
+  Known k{{}, false, 0}; try { k.l = addressesOf(name); } catch (const Unreached&) { k.none = true; } k.until = nowMs() + 10000; { std::lock_guard g(m); if (all.size() > 200) all.clear(); all[name] = k; } if (k.none) throw Unreached("Nobody has that name."); return k.l;
+}
+bool atHome(const std::string& url, const std::function<std::vector<std::string>(const std::string&)>& lookup) {
+  std::string h = hostOf(url); if (h.empty()) return false; bool digits = std::all_of(h.begin(), h.end(), [](unsigned char c) { return std::isdigit(c) || c == '.'; }); if (digits || h.find(':') != std::string::npos) return privateIp(h);
+  bool home = h.find('.') == std::string::npos; for (auto x : {".local", ".lan", ".home", ".internal", ".localhost", ".home.arpa"}) home = home || ends(h, x); if (!home) return false;
+  try { auto l = lookup(h); return !l.empty() && std::all_of(l.begin(), l.end(), privateIp); } catch (const std::exception&) { return true; }  // nobody has that name, so nothing can go out to it either
 }
 
 // ---- The small program ----
@@ -157,17 +160,17 @@ bool Vpn::dropped(int turn, const Stop* stop) { auto is = [&] { std::lock_guard 
 namespace {
 struct Guarded : Place {
   static constexpr int64_t OPENING = 20000;  // Windows and the program that opens a file wait for this one
-  PlacePtr in; Vpn& v; Guarded(PlacePtr p, Vpn& x) : in(std::move(p)), v(x) { id = in->id; kind = in->kind; extra = in->extra; reads = in->reads; last = in->last; }
-  std::map<std::string, uint64_t> list(const Stop* s) override { return v.run(Way::any, 0, s, [&] { return in->list(s); }); }
-  void put(const std::string& n, const Bytes& b, const Stop* s) override { v.run(Way::up, 0, s, [&] { in->put(n, b, s); }); }
-  Bytes get(const std::string& n, uint64_t a, uint64_t b, const Stop* s) override { return v.run(Way::down, OPENING, s, [&] { return in->get(n, a, b, s); }); }
-  bool remove(const std::string& n, const Stop* s) override { return v.run(Way::any, 0, s, [&] { return in->remove(n, s); }); }
-  json readRecord(const Stop* s) override { return v.run(Way::any, 0, s, [&] { return in->readRecord(s); }); }
-  void writeRecord(const json& r, const Stop* s) override { v.run(Way::any, 0, s, [&] { in->writeRecord(r, s); }); }
+  PlacePtr in; std::string base; Vpn& v; Guarded(PlacePtr p, std::string b, Vpn& x) : in(std::move(p)), base(std::move(b)), v(x) { id = in->id; kind = in->kind; extra = in->extra; reads = in->reads; last = in->last; }
+  std::map<std::string, uint64_t> list(const Stop* s) override { return v.runTo(base, Way::any, 0, s, [&] { return in->list(s); }); }
+  void put(const std::string& n, const Bytes& b, const Stop* s) override { v.runTo(base, Way::up, 0, s, [&] { in->put(n, b, s); }); }
+  Bytes get(const std::string& n, uint64_t a, uint64_t b, const Stop* s) override { return v.runTo(base, Way::down, OPENING, s, [&] { return in->get(n, a, b, s); }); }
+  bool remove(const std::string& n, const Stop* s) override { return v.runTo(base, Way::any, 0, s, [&] { return in->remove(n, s); }); }
+  json readRecord(const Stop* s) override { return v.runTo(base, Way::any, 0, s, [&] { return in->readRecord(s); }); }
+  void writeRecord(const json& r, const Stop* s) override { v.runTo(base, Way::any, 0, s, [&] { in->writeRecord(r, s); }); }
   int64_t pausedUntil() const override { return in->pausedUntil(); }
-  json putShared(const std::string& n, const Bytes& b, const Stop* s) override { return v.run(Way::up, OPENING, s, [&] { return in->putShared(n, b, s); }); }
+  json putShared(const std::string& n, const Bytes& b, const Stop* s) override { return v.runTo(base, Way::up, OPENING, s, [&] { return in->putShared(n, b, s); }); }
 };
 }  // namespace
-bool Vpn::guards(const PlacePtr& p) { return dynamic_cast<Guarded*>(p.get()) != nullptr; }
-PlacePtr Vpn::guard(PlacePtr p, const std::string& base) { if (!p || !can() || p->kind == "folder" || (p->kind == "host" && nearHome(base))) return p; return std::make_shared<Guarded>(std::move(p), *this); }
+bool Vpn::leads(const PlacePtr& p) { auto g = dynamic_cast<Guarded*>(p.get()); return g && (g->base.empty() || !atHome(g->base)); }
+PlacePtr Vpn::guard(PlacePtr p, const std::string& base) { if (!p || !can() || p->kind == "folder") return p; return std::make_shared<Guarded>(std::move(p), p->kind == "host" ? base : "", *this); }
 }  // namespace ms
