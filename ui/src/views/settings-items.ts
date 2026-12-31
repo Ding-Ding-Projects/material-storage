@@ -176,12 +176,11 @@ export const ITEMS: SettingItem[] = [
   },
   onOff('tidyQuiet', 'help', 'tidyQuiet'),
   onOff('autoUpdate', 'help', 'autoUpdate'),
-  resetSwitch('read'), resetSwitch('notify'),
   {
     id: 'tour', section: 'help', label: 'set.tour', help: 'set.tour.help',
     control: () => btn(t('tour.take'), () => startTour(0), { kind: 'tonal', icon: 'tour' }),
   },
-  ...FILE_ITEMS,
+  ...FILE_ITEMS, resetSwitch('read'), resetSwitch('notify'),
   choice('look', 'appearance', 'look', () => [['modern', t('set.look.modern')], ['plain', t('set.look.plain')]], 'set.look.help', 'select'),
   choice('theme', 'appearance', 'theme', () => [['system', t('set.system')], ['light', t('set.theme.light')], ['dark', t('set.theme.dark')]]),
   choice('glass', 'appearance', 'glass', () => [['auto', t('set.glass.auto')], ['little', t('set.glass.little')], ['full', t('set.glass.full')], ['light', t('set.glass.light')], ['solid', t('set.glass.solid')]], 'set.glass.help', 'select'),
