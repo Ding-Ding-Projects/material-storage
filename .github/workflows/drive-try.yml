@@ -1,0 +1,23 @@
+# Which kinds of unsigned packages Windows takes from someone who is no administrator. Only for finding out.
+name: Drive try
+on:
+  push:
+    branches: [main]
+    paths: ['drive/test/probe/**', '.github/workflows/drive-try.yml']
+permissions:
+  contents: read
+jobs:
+  try:
+    strategy: { fail-fast: false, matrix: { os: [windows-2025, windows-11-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption; [Environment]::OSVersion.Version.ToString()
+          .\drive\test\probe\make.ps1; Copy-Item drive\test\probe\try.ps1 $env:PUBLIC\try.ps1; New-Item -ItemType Directory C:\tried | Out-Null; icacls C:\tried /grant 'Users:(OI)(CI)M' | Out-Null
+          $ps = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; $a = "-NoProfile -ExecutionPolicy Bypass -File $env:PUBLIC\try.ps1 -At $env:PUBLIC\probe"
+          & $ps -NoProfile -ExecutionPolicy Bypass -File $env:PUBLIC\try.ps1 -At $env:PUBLIC\probe -Who administrator
+          $pw = [guid]::NewGuid().ToString('N') + 'aA1!'; $s = ConvertTo-SecureString $pw -AsPlainText -Force; New-LocalUser plain -Password $s | Out-Null; Add-LocalGroupMember Users plain -ErrorAction SilentlyContinue
+          Start-Process $ps "-NoProfile -ExecutionPolicy Bypass -Command `"& '$env:PUBLIC\try.ps1' -At '$env:PUBLIC\probe' -Who 'someone else' *> C:\tried\plain.txt`"" -Credential (New-Object PSCredential plain, $s) -WorkingDirectory C:\tried -LoadUserProfile -Wait; Get-Content C:\tried\plain.txt
+          runas /trustlevel:0x20000 "$ps -NoProfile -ExecutionPolicy Bypass -Command & '$env:PUBLIC\try.ps1' -At '$env:PUBLIC\probe' -Who limited *> C:\tried\limited.txt"; Start-Sleep 40; Get-Content C:\tried\limited.txt
