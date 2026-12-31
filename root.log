@@ -1,0 +1,6 @@
+supported 1
+registered
+connect 0
+placeholders 0 2
+fetch \Storage\kept.txt 0+5000
+execute 0
