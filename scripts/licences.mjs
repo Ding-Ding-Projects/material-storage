@@ -1,0 +1,12 @@
+// Collects the licences of everything the app carries, from the packages themselves, into one text.
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('..', import.meta.url)), seen = new Map();
+const dirOf = (name, from) => { for (let d = from; ; d = join(d, '..')) { const p = join(d, 'node_modules', name); if (existsSync(join(p, 'package.json'))) return p; if (d === root || d.length <= root.length) return existsSync(join(root, 'node_modules', name)) ? join(root, 'node_modules', name) : null; } };
+function walk(dir) { const j = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')); for (const n of Object.keys(j.dependencies ?? {})) { if (n.startsWith('@material-storage/')) continue; const p = dirOf(n, dir); if (!p || seen.has(p)) continue; const k = JSON.parse(readFileSync(join(p, 'package.json'), 'utf8')), text = readdirSync(p).filter((f) => /^(licen[cs]e|copying|notice)/i.test(f)).map((f) => { try { return readFileSync(join(p, f), 'utf8').trim(); } catch { return ''; } }).filter(Boolean).join('\n\n'); seen.set(p, { name: k.name, version: k.version, licence: k.name === '7z-wasm' ? 'LGPL-2.1-or-later with the unRAR restriction' : typeof k.license === 'string' ? k.license : k.license?.type ?? 'see its text', home: (typeof k.repository === 'string' ? k.repository : k.repository?.url ?? k.homepage ?? '').replace(/^git\+/, ''), text }); walk(p); } }
+for (const w of ['core', 'ui', 'desktop']) walk(join(root, w));
+const list = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name)), bad = list.filter((l) => !/MIT|BSD|Apache|ISC|MPL|LGPL|OFL|CC0|Unlicense|0BSD|BlueOak|Zlib|GPL-2.0-or-later/i.test(l.licence));
+if (bad.length) throw new Error(`Look at these licences first: ${bad.map((b) => `${b.name} (${b.licence})`).join(', ')}`);
+writeFileSync(process.argv[2], `Material Storage is made with these. Each keeps its own licence.\n\nThe 7-Zip program (7zz.wasm) is LGPL-2.1 with the unRAR restriction, and is a file of its own beside the app, so it can be replaced. Its source: https://github.com/use-strict/7z-wasm and https://www.7-zip.org.\nrclone, which the Linux app fetches for the drive, is MIT: https://github.com/rclone/rclone.\n\n${list.map((l) => `${'='.repeat(78)}\n${l.name} ${l.version}, ${l.licence}\n${l.home}\n\n${l.text || 'No text comes with this package. The licence is named above.'}\n`).join('\n')}`);
+console.log(`Licences of ${list.length} packages written.`);

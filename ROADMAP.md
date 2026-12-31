@@ -23,7 +23,9 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 ## Apps
 - [x] The part behind the screens: files in and out, work that can be paused, places, shared links
 - [x] Export as it is, Zip, 7z, Tar with gzip, xz, bzip2, Zstandard, Brotli or LZ4, and Gzip
-- [ ] Windows and Linux: explorer and drive
+- [x] Linux: explorer and drive, tried for real as a packaged app
+- [x] Windows: explorer, tried by GitHub's Windows machine before each release
+- [ ] Windows: the drive letter, on a real Windows
 - [ ] Web version as a container
 - [ ] Android and iPhone, with sharing
-- [ ] Releases built by GitHub Actions
+- [x] Releases for Windows and Linux built by GitHub Actions

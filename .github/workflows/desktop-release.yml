@@ -1,0 +1,119 @@
+name: Desktop release
+
+# Builds the Windows installers and portable app, and the Linux ones, with the same scripts a person
+# runs, tries each built app, and publishes them. Runs on every push to main that can change the app.
+on:
+  push:
+    branches: [main]
+    paths: ['**', '!site/**', '!design/**', '!docs/**', 'docs/faq*', '!host/**', '!firebase/**', '!phone/**', '!*.md', '!.github/**', '.github/workflows/desktop-release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+env:
+  GH_TOKEN: ${{ github.token }}
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  RELEASE_NAME: '1'
+  # Public names, not secrets: which Firebase project and which GitHub sign-in are meant.
+  FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+  FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+  GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the start time
+        shell: pwsh
+        run: '"STARTED=$([DateTimeOffset]::UtcNow.ToString(''o''))" >> $env:GITHUB_ENV'
+      # Every release needs its own number, or the installed app never sees a newer one.
+      - name: Number this release
+        shell: pwsh
+        run: |
+          npm version "0.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version --workspace desktop
+          node scripts/config.mjs
+      - name: Build the installers and the portable app
+        shell: cmd
+        run: build-installer.bat /s --no-publish
+      - name: Try the built app
+        shell: pwsh
+        run: node scripts/start-check.mjs "desktop/release/win-unpacked/Material Storage.exe"
+      - name: Publish the release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = '${{ github.sha }}'
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          $tag = "desktop-v$version-${{ github.run_number }}-$($sha.Substring(0, 12))"
+          $files = @(Get-ChildItem desktop/release/squirrel-windows -File) + @(Get-ChildItem desktop/release -Filter '*portable.exe' -File) + @(Get-ChildItem desktop/release -Filter '*Online-Installer.exe' -File) + @(Get-Item desktop/release/SHA256SUMS.txt)
+          $took = [DateTimeOffset]::UtcNow - [DateTimeOffset]::Parse($env:STARTED)
+          $sums = Get-Content desktop/release/SHA256SUMS.txt -Raw
+          $dish = (Get-Content desktop/app-ui/build.json -Raw -Encoding utf8 | ConvertFrom-Json).name
+          $name = if ($dish) { "- **Code name:** [$($dish.en) · $($dish.zh)]($($dish.photo))" } else { '- No code name: the dish catalogue could not be used for this build.' }
+          function Size($pattern) { $f = $files | Where-Object Name -like $pattern | Select-Object -First 1; if (-not $f) { throw "Missing $pattern" }; if ($f.Length -gt 1MB) { "$([Math]::Round($f.Length / 1e6)) MB" } else { "$([Math]::Round($f.Length / 1e3)) KB" } }
+          $notes = @"
+          ## Material Storage $version
+
+          $name
+          - **Online installer** ($(Size '*Online-Installer.exe')): run ``Material-Storage-$version-Online-Installer.exe``. One click: it fetches the newest version, checks it and installs it.
+          - **Offline installer** ($(Size '*Setup.exe')): run ``Material-Storage-$version-Setup.exe``. It works without the internet. Later versions install themselves from ``RELEASES`` and the ``.nupkg``.
+          - **Portable** ($(Size '*portable.exe')): run ``Material-Storage-$version-portable.exe`` from anywhere. It installs nothing.
+          - The installers and the portable app are **unsigned**, so Windows may show an unknown publisher or SmartScreen warning.
+          - The Linux downloads are in the release named ``desktop-linux-v...`` of the same build.
+
+          Source: $sha · build started $($env:STARTED), took $([int][Math]::Floor($took.TotalMinutes)) min $($took.Seconds) s
+
+          ``````
+          $sums
+          ``````
+          "@
+          gh release create $tag --target $sha --title "Desktop $version (build ${{ github.run_number }})" --notes $notes @($files.FullName)
+          if ($LASTEXITCODE -ne 0) { throw 'The release was not made.' }
+          $there = @(gh release view $tag --json assets --jq '.assets[].name'); $there
+          foreach ($pattern in '*-Setup.exe', '*-Online-Installer.exe', 'RELEASES', '*-full.nupkg', '*-portable.exe', 'SHA256SUMS.txt') { if (-not ($there -like $pattern)) { throw "The release has no $pattern." } }
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the start time
+        run: echo "STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      - name: Number this release
+        run: |
+          npm version "0.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version --workspace desktop
+          node scripts/config.mjs
+      - name: Build the package and the portable apps
+        run: sh ./build-installer.sh --silent
+      - name: Try the built app, with the drive
+        run: |
+          sudo apt-get install -y -qq fuse3 xvfb > /dev/null
+          xvfb-run -a node scripts/start-check.mjs desktop/release/linux-unpacked/material-storage --drive
+      - name: Publish the release
+        run: |
+          set -eu
+          version=$(node -p "require('./desktop/package.json').version")
+          sha='${{ github.sha }}'
+          tag="desktop-linux-v$version-${{ github.run_number }}-$(echo "$sha" | cut -c1-12)"
+          took=$(( $(date -u +%s) - $(date -u -d "$STARTED" +%s) ))
+          {
+            echo "## Material Storage $version for Linux"
+            echo
+            node -p "const n = require('./desktop/app-ui/build.json').name; n ? '- **Code name:** [' + n.en + ' · ' + n.zh + '](' + n.photo + ')' : '- No code name: the dish catalogue could not be used for this build.'"
+            echo "- **Installer:** the \`.deb\` (Debian, Ubuntu). What it needs, the drive included, installs with it."
+            echo "- **Portable:** the \`.AppImage\`, or unpack the \`.tar.gz\` anywhere and run \`material-storage\`."
+            echo "- The Windows downloads are in the release named \`desktop-v...\` of the same build."
+            echo "- Unsigned."
+            echo
+            echo "Source: $sha · build started $STARTED, took $((took / 60)) min $((took % 60)) s"
+            echo
+            echo '```'
+            cat desktop/release/SHA256SUMS-linux.txt
+            echo '```'
+          } > notes.md
+          gh release create "$tag" --target "$sha" --latest=false --title "Desktop $version for Linux (build ${{ github.run_number }})" --notes-file notes.md \
+            desktop/release/*-linux-*.deb desktop/release/*-linux-*.AppImage desktop/release/*-linux-*-portable.tar.gz desktop/release/SHA256SUMS-linux.txt
+          gh release view "$tag" --json assets --jq '.assets[].name'

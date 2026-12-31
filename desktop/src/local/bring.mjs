@@ -18,7 +18,8 @@ export const PROGRAMS = {
   gh: { name: 'GitHub CLI', licence: 'MIT', repo: 'cli/cli', files: { 'win32-x64': /_windows_amd64\.zip$/, 'win32-arm64': /_windows_arm64\.zip$/, 'linux-x64': /_linux_amd64\.tar\.gz$/, 'linux-arm64': /_linux_arm64\.tar\.gz$/ }, args: ['--version'] },
   git: { name: 'Git', licence: 'GPL-2.0', repo: 'git-for-windows/git', files: { 'win32-x64': /^MinGit-[\d.]+-64-bit\.zip$/, 'win32-arm64': /^MinGit-[\d.]+-arm64\.zip$/ }, inside: () => 'git.exe', args: ['--version'] },
   ffmpeg: { name: 'FFmpeg', licence: 'GPL-3.0', repo: 'BtbN/FFmpeg-Builds', files: { 'win32-x64': /^ffmpeg-master-latest-win64-gpl\.zip$/, 'win32-arm64': /^ffmpeg-master-latest-winarm64-gpl\.zip$/, 'linux-x64': /^ffmpeg-master-latest-linux64-gpl\.tar\.xz$/, 'linux-arm64': /^ffmpeg-master-latest-linuxarm64-gpl\.tar\.xz$/ }, args: ['-version'] },
-  rclone: { name: 'rclone', licence: 'MIT', repo: 'rclone/rclone', files: { 'linux-x64': /^rclone-v[\d.]+-linux-amd64\.zip$/, 'linux-arm64': /^rclone-v[\d.]+-linux-arm64\.zip$/ }, args: ['version'] },
+  // One version that was tried with this app, so nothing has to be asked first.
+  rclone: { name: 'rclone', licence: 'MIT', repo: 'rclone/rclone', files: { 'linux-x64': /amd64/, 'linux-arm64': /arm64/ }, args: ['version'], pinned: { version: '1.76.1', 'linux-x64': ['rclone-v1.76.1-linux-amd64.zip', 31742532, '76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31'], 'linux-arm64': ['rclone-v1.76.1-linux-arm64.zip', 28776577, '3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698'] } },
   '7zz': { name: '7-Zip', licence: 'LGPL-2.1', repo: 'ip7z/7zip', files: { 'linux-x64': /^7z\d+-linux-x64\.tar\.xz$/, 'linux-arm64': /^7z\d+-linux-arm64\.tar\.xz$/ }, args: ['i'] },
   codium: { name: 'VSCodium', licence: 'MIT', repo: 'VSCodium/vscodium', files: { 'win32-x64': /^VSCodium-win32-x64-[\d.]+\.zip$/, 'win32-arm64': /^VSCodium-win32-arm64-[\d.]+\.zip$/, 'linux-x64': /^VSCodium-linux-x64-[\d.]+\.tar\.gz$/, 'linux-arm64': /^VSCodium-linux-arm64-[\d.]+\.tar\.gz$/ }, inside: (p) => (p === 'win32' ? 'VSCodium.exe' : 'codium') },
 };
@@ -45,8 +46,9 @@ export function createBring({ root = () => join(dataDir(), 'programs'), fetcher 
 
   async function fromGitHub(id, tell) {
     const p = PROGRAMS[id], re = p.files[kind]; if (!re) throw new Error(`${p.name} is not published for this computer in a form this app can fetch.`);
-    const r = await (await get(p.name, fetcher, `https://api.github.com/repos/${p.repo}/releases/latest`, AbortSignal.timeout(30_000))).json();
-    return fetchProgram(join(root(), id), [asked(p.name, r, r.assets?.find((a) => re.test(a.name)))], { who: p.name, licence: p.licence, source: `https://github.com/${p.repo}`, fetcher, tell, platform, bare: p.bare ? inside(id) : undefined, find: async () => mine(id), checkArgs: check ? p.args : undefined });
+    const pin = p.pinned?.[kind], took = pin && { version: p.pinned.version, name: pin[0], size: pin[1], sum: pin[2], url: `https://github.com/${p.repo}/releases/download/v${p.pinned.version}/${pin[0]}` };
+    const r = took ? null : await (await get(p.name, fetcher, `https://api.github.com/repos/${p.repo}/releases/latest`, AbortSignal.timeout(30_000))).json();
+    return fetchProgram(join(root(), id), [took || asked(p.name, r, r.assets?.find((a) => re.test(a.name)))], { who: p.name, licence: p.licence, source: `https://github.com/${p.repo}`, fetcher, tell, platform, bare: p.bare ? inside(id) : undefined, find: async () => mine(id), checkArgs: check ? p.args : undefined });
   }
   const plain = async (who, url, hosts) => { let u = new URL(url); for (let i = 0; i < 6; i++) { if (u.protocol !== 'https:' || !hosts.test(u.hostname)) break; let r; try { r = await fetcher(u.href, { redirect: 'manual', headers: { 'user-agent': 'material-storage' } }); } catch { throw new Error(`The publisher of ${who} could not be reached. Check the connection and try again.`); } if (r.status >= 300 && r.status < 400) { u = new URL(r.headers.get('location'), u); continue; } if (!r.ok) throw new Error(`The publisher of ${who} answered ${r.status}.`); return r; } throw new Error(`The publisher of ${who} points somewhere else, so nothing was fetched.`); };
   async function fromNode(tell) {

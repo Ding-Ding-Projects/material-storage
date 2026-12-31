@@ -3,17 +3,18 @@
 Your own files, locked with your password on your own device, then kept at places that cost nothing within
 their own limits: GitHub, Docker Hub, Radicle, or a machine of yours.
 
-> **Being built.** The locking core works and is tested. There is no app to download yet. [ROADMAP.md](ROADMAP.md)
-> says what is done and what was tested for real.
+> **Early.** The app for Windows and Linux can be [downloaded](https://github.com/Ding-Ding-Projects/material-storage/releases).
+> The web version and the phone apps are being built. [ROADMAP.md](ROADMAP.md) says what is done and what was
+> tested for real. Keep another copy of what matters to you while this is young.
 
-## What it will do
+## What it does
 
-- **Feel like a drive in the cloud:** folders, search, previews, versions, a bin and stars.
-- **Lock first:** names, sizes and contents are locked before anything is sent. Nobody else has the key.
+- **Feels like a drive in the cloud:** folders, search, previews, versions, a bin and stars.
+- **Locks first:** names, sizes and contents are locked before anything is sent. Nobody else has the key.
 - **One name and one password:** they bring your files, places and settings back on any device.
-- **Be a real drive:** a drive letter on Windows, a folder on Linux.
-- **Export:** zip, 7z, tar and more, with or without a password.
-- **Run everywhere:** Windows, Linux, Android, iPhone, and a web version on your own machine.
+- **Is a real drive:** a drive letter on Windows, a folder on Linux.
+- **Exports:** zip, 7z, tar and more. Zip and 7z can have a password.
+- **Shares one file** with a link that carries its own key.
 
 ## Good to know
 
