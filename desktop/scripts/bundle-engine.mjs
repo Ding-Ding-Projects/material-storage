@@ -1,6 +1,7 @@
 // Puts the helper process and all it is made of into one file, so the packaged app needs no node_modules folder.
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { buildKeeper, buildPage } from '../../share/build.mjs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,4 +13,5 @@ await build({
 });
 const seven = dirname(here.resolve('7z-wasm'));
 copyFileSync(join(seven, '7zz.wasm'), join(to, '7zz.wasm'));
+writeFileSync(join(to, 'share.html'), await buildPage()); writeFileSync(join(to, 'keeper.mjs'), await buildKeeper());
 console.log('The helper process is ready.');

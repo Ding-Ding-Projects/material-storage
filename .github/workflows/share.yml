@@ -4,19 +4,19 @@ name: Shared page
 on:
   push:
     branches: [main]
-    paths: ['share/**', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'design/icons.json', 'desktop/src/local/far.mjs', '.github/workflows/share.yml']
+    paths: ['share/**', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', '.github/workflows/share.yml']
   workflow_dispatch:
     inputs:
       big: { description: 'Size of the large file, in GB', default: '0.3' }
 permissions: { contents: read }
 concurrency: { group: 'shared-page-${{ github.ref }}', cancel-in-progress: true }
 jobs:
-  windows:
-    name: Windows
-    runs-on: windows-latest
-    timeout-minutes: 60
-    env: { BIG: "${{ inputs.big || '0.3' }}" }
-    steps: &steps
+  parts:
+    name: "The parts, ${{ matrix.os }}"
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
@@ -24,23 +24,23 @@ jobs:
       - run: npm test -w share
       - name: Many visitors, a script and a flood
         run: node share/test/load.mjs 300
-      - name: The browsers
-        run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.66.1
-          npx playwright install --with-deps chromium firefox webkit
-      - name: Go through it like a visitor
-        run: node share/test/browsers.mjs chromium firefox webkit
+  visitor:
+    name: "Like a visitor, ${{ matrix.browser }}, ${{ matrix.os }}"
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest], browser: [chromium, webkit, firefox] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env: { BIG: "${{ inputs.big || '0.3' }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.66.1
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node share/test/browsers.mjs ${{ matrix.browser }}
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "pictures-${{ runner.os }}", path: share/dist/shots, retention-days: 5 }
-  linux:
-    name: Linux
-    needs: windows
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env: { BIG: "${{ inputs.big || '0.3' }}" }
-    steps: *steps
+        with: { name: "pictures-${{ matrix.browser }}-${{ runner.os }}", path: share/dist/shots, retention-days: 5 }
   container:
     name: In a container, here and over SSH
     runs-on: ubuntu-latest
@@ -57,5 +57,6 @@ jobs:
           mkdir -p ~/.ssh; ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519; cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys; chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys
           ssh-keyscan localhost >> ~/.ssh/known_hosts 2> /dev/null
           node share/test/box/try.mjs "$USER@localhost"
+          (cd desktop && TRY_BOX=here node --test --test-name-pattern=container test/live.test.mjs && TRY_BOX="$USER@localhost" node --test --test-name-pattern=container test/live.test.mjs)
           SHARE_TRY='{"network":"host","env":{"SHARE_TUNNEL":"none","SHARE_DOOR":"8081","SHARE_BACK":"8091"},"reach":true}' npm run -s shops -- --on "$USER@localhost" --only banquet --big 0.3
           export SHARE_TRY='{"env":{"SHARE_BACK":"8091"}}'; npm run -s shops -- --on "$USER@localhost" --status; docker stats --no-stream; npm run -s shops -- --on "$USER@localhost" --stop

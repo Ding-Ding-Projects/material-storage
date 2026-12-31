@@ -6,6 +6,8 @@ import config from '@material-storage/core/config';
 import { createDrive } from './drive/index.mjs';
 import { createRadicle } from './radicle.mjs';
 import { createOutside } from './outside.mjs';
+import { createLive } from './live.mjs';
+import { readFile } from 'node:fs/promises';
 
 const door = process.parentPort, waiting = new Map(); let n = 0;
 const ask = (what, value) => new Promise((ok, no) => { waiting.set(++n, { ok, no }); door.postMessage({ ask: what, id: n, value }); });
@@ -17,6 +19,9 @@ const kvLater = {}, radicle = createRadicle({ dir, bin: process.env.MS_RADICLE |
 const platform = nodePlatform({ dir, name, config, secret: { put: (t) => ask('seal', t), get: (t) => ask('open', t) }, drive: { unmount: async () => { await drive?.unmount(); await outside?.close(); } }, radicle });
 const wipe = platform.wipe; platform.wipe = async (v) => { await wipe(v); if (platform.can.radicle) await radicle.wipe(v); };
 Object.assign(kvLater, platform.kv);
+// The page of a shared link lies beside this file in the packaged app, and is made on the spot while developing.
+const beside = (f) => readFile(new URL(f, import.meta.url), 'utf8'), maker = '../../share/build.mjs';
+platform.live = createLive({ dir, kv: platform.kv, tell: () => news('shares', {}), assets: async () => { try { return { page: await beside('./share.html'), keeper: await beside('./keeper.mjs') }; } catch { const m = await import(new URL(maker, import.meta.url)); return { page: await m.buildPage(), keeper: await m.buildKeeper() }; } } });
 let outside;
 const ready = (async () => {
   storage = await createStorage(platform, { emit: news });
@@ -29,6 +34,6 @@ const ready = (async () => {
 
 door.on('message', async ({ data: m }) => {
   if (m.answer) { const w = waiting.get(m.answer); waiting.delete(m.answer); if (m.error) w?.no(new Error(m.error)); else w?.ok(m.value); return; }
-  if (m.op === 'close') { await ready.catch(() => {}); await drive?.unmount().catch(() => {}); await outside?.close(); await storage?.close(); await radicle.stop(); door.postMessage({ id: m.id, value: {} }); return; }
+  if (m.op === 'close') { await ready.catch(() => {}); await drive?.unmount().catch(() => {}); await outside?.close(); await platform.live.close(); await storage?.close(); await radicle.stop(); door.postMessage({ id: m.id, value: {} }); return; }
   try { const more = await ready, value = Object.hasOwn(more, m.op) ? await more[m.op](m.o ?? {}) : await storage.call(m.op, m.o); door.postMessage({ id: m.id, value }); } catch (e) { door.postMessage({ id: m.id, failed: packError(e) }); }
 });

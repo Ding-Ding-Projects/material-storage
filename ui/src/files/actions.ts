@@ -6,7 +6,8 @@ import { settings } from '../settings';
 import { act, folder, me, open } from './state';
 import { inApp, Item } from './client';
 import * as pick from './pick';
-import { askClash, askColor, askExport, askFolder, askName, askNote, askShare } from './dialogs';
+import { askClash, askColor, askExport, askFolder, askName, askNote } from './dialogs';
+import { askShare } from './share';
 import { view } from './viewer';
 import { shows } from './kinds';
 import { canHand } from './save';
@@ -51,7 +52,7 @@ export async function download(l: Item[], format?: string): Promise<void> { cons
 /** Hands them to another app of this phone, as plain files. A folder or more than one goes as a zip. */
 export async function hand(l: Item[]): Promise<void> { await act('send', { ids: l.map((x) => x.id), format: l.length === 1 && l[0].kind === 'file' ? 'plain' : 'zip', to: { share: true }, name: l.length === 1 ? l[0].name : 'Material Storage' }); }
 export const exportThem = (l: Item[]): void => askExport(l);
-export const share = (x: Item): void => askShare(x);
+export const share = (l: Item[]): void => askShare(l);
 
 /** What can be done with these, for a menu. */
 export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', parent = 'root'): MenuItem[] {
@@ -66,7 +67,7 @@ export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', pa
     ...(one ? [{ label: tp('Open', '打開'), icon: 'open_in_full', shortcut: 'Enter', run: () => openItem(one) }] : []),
     ...(one?.kind === 'folder' ? [{ label: tp('Open in a new tab', '喺新分頁打開'), icon: 'tab', shortcut: 'Ctrl+Enter', run: () => { location.hash = `#/folder/${one.id}`; } }] : []),
     ...(file && can.disk && (globalThis as any).materialStorage?.storage?.outside ? [{ label: tp('Open in another program', '用第二個程式開'), icon: 'open_in_new', run: () => void (globalThis as any).materialStorage.storage.outside(one!.id) }] : []),
-    ...(file ? [{ label: tp('Share a locked link', '分享上咗鎖嘅連結'), icon: 'link', run: () => share(one!) }] : []),
+    { label: tp('Share a locked link', '分享上咗鎖嘅連結'), icon: 'link', run: () => share(l) },
     ...(canHand() ? [{ label: tp('Send to another app', '送去第二個程式'), icon: 'ios_share', run: () => void hand(l) }] : []),
     { label: tp('Download', '下載'), icon: 'download', shortcut: 'Ctrl+S', run: () => void download(l) }, { label: tp('Export as Zip, 7z, Tar…', '匯出做 Zip、7z、Tar…'), icon: 'folder_zip', shortcut: 'Ctrl+E', run: () => exportThem(l) },
     ...(one ? [{ label: tp('Rename', '改名'), icon: 'edit', shortcut: 'F2', run: () => void rename(one) }] : []),

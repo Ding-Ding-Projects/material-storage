@@ -8,6 +8,7 @@ import { bytes } from '../kit/format';
 import { copy, formatTime, superConfirm } from '../ui';
 import { filterBy, newSearch, searchBox, SearchState } from '../regex/search-box';
 import type { Item, Crumb } from './client';
+import { liveRow, stopAll } from './share';
 import { act, copyPlaces, everything, keep, list, me, places, shares, again } from './state';
 import { groupOf } from './kinds';
 import { arrange, files, bars, sieve, viewSwitch, placeIcon, placeName } from './view';
@@ -52,8 +53,8 @@ export function photosPage(): TemplateResult {
 
 // ---- Shared links ----
 export function sharedPage(): TemplateResult {
-  const l = shares().value;
-  return page(tp('Shared', '分享'), btn(tp('Open a link someone sent', '打開人哋送嘅連結'), () => void import('./link').then((m) => m.askLink()), { kind: 'tonal', icon: 'link' }), !l ? wait : !l.length ? html`<div class="f-none">${none('link', tp('No shared links', '未有分享連結'), tp('Pick a file and press Share. The link holds the key, so only people you give it to can open the file.', '揀個檔案撳「分享」。鎖匙喺條連結入面，淨係你俾咗連結嘅人先開到。'))}</div>` : html`<ul class="f-links">${l.map((s: any) => html`<li><span class="f-ic" data-tone="blue">${icon('link')}</span><div><strong data-user-text>${s.name}</strong><small>${bytes(s.size)}, ${formatTime(s.made)}</small></div>${btn(tp('Copy the link', '複製連結'), () => void copy(s.link, tp('The link', '條連結')), { kind: 'text', icon: 'content_copy' })}${btn(tp('Stop sharing', '停止分享'), async () => { const r = await act('unshare', { id: s.id }, tp('The link no longer works', '條連結冇用喇')); if (r) again(); }, { kind: 'text', icon: 'link_off' })}</li>`)}</ul>`, undefined, 'list', tp('Each link opens one file and nothing else.', '每條連結淨係開到一個檔案。'));
+  const l = shares().value, on = (l ?? []).filter((s: any) => s.live && s.state === 'on').length;
+  return page(tp('Shared', '分享'), html`${on > 1 ? btn(tp('Stop all', '全部停止'), () => void stopAll(), { kind: 'text', icon: 'link_off' }) : nothing}${btn(tp('Open a link someone sent', '打開人哋送嘅連結'), () => void import('./link').then((m) => m.askLink()), { kind: 'tonal', icon: 'link' })}`, !l ? wait : !l.length ? html`<div class="f-none">${none('link', tp('No shared links', '未有分享連結'), tp('Pick a file and press Share. The link holds the key, so only people you give it to can open the file.', '揀個檔案撳「分享」。鎖匙喺條連結入面，淨係你俾咗連結嘅人先開到。'))}</div>` : html`<ul class="f-links">${l.map((s: any) => s.live ? liveRow(s) : html`<li><span class="f-ic" data-tone="blue">${icon('link')}</span><div><strong data-user-text>${s.name}</strong><small>${bytes(s.size)}, ${formatTime(s.made)}</small></div>${btn(tp('Copy the link', '複製連結'), () => void copy(s.link, tp('The link', '條連結')), { kind: 'text', icon: 'content_copy' })}${btn(tp('Stop sharing', '停止分享'), async () => { const r = await act('unshare', { id: s.id }, tp('The link no longer works', '條連結冇用喇')); if (r) again(); }, { kind: 'text', icon: 'link_off' })}</li>`)}</ul>`, undefined, 'list', tp('Each link opens what you picked and nothing else.', '每條連結淨係開到你揀咗嘅嘢。'));
 }
 
 // ---- Home ----

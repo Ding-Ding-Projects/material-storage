@@ -229,11 +229,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async signOut({ wipe = true } = {}) {
       if (!me) return {}; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
       const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
-      if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
+      await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
       await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); me.hold = true; await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
       // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
@@ -331,10 +331,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     shareLive: ({ ids, run, where, hours = 6 }) => {
       need(); const L = platform.live; if (!L) throw new Error('This works in the Windows and Linux app.'); const { list, folders, name, total } = picked(ids), until = now() + Math.min(Math.max(hours, 1), 168) * 3_600_000;
       return work.start('share', name, async (h) => {
-        const step = (detail) => { void h.step({ detail }).catch(() => {}); }, facts = { run, where, until, signal: h.signal, step }; let on, s;
+        const step = (detail) => { void h.step({ detail }).catch(() => {}); }, facts = { run, where, until, size: total, signal: h.signal, step }; let on, s;
         try {
           // The app itself makes each part when it is asked for, so even many gigabytes start at once and take no room.
-          if (run === 'app') { const still = vault, plan = planBundle({ title: name, files: list, folders, until, look: lookOf() }); s = plan; on = await L.start({ ...facts, id: s.id, part: (n) => { if (vault !== still) throw new Error('Locked.'); return plan.part(n); } }); }
+          if (run === 'app') { const still = vault, plan = planBundle({ title: name, files: list, folders, until, look: lookOf() }); s = plan; on = await L.start({ ...facts, id: s.id, part: (n) => { if (vault !== still) throw new Error('Locked.'); return plan.part(n); }, size: plan.size }); }
           else {
             const box = await L.open(facts); on = { stop: box.stop };
             s = await makeBundle({ title: name, files: list, folders, until, look: lookOf() }, (n, b) => box.put(n, b), { signal: h.signal, onPart: (done, all) => { void h.step({ done, total: all, detail: 'Sending the locked files' }).catch(() => {}); } });
@@ -349,6 +349,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     shares: () => { need(); return (me.data.shares ?? []).map(({ key: _, ...x }) => ({ ...x, ...(x.live ? { state: x.live.until <= now() ? 'ended' : x.live.run === 'app' ? (x.live.device !== device.id ? 'elsewhere' : platform.live?.runs(x.id) ? 'on' : 'ended') : 'on' } : {}) })).reverse(); },
     /** Asks the computer it runs on whether it is still there. */
     shareLook: async ({ id }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s?.live || !platform.live) return {}; return platform.live.look(s); },
+    /** More time, for the link itself or as the answer to a visitor who asked. `hours: 0` says no. */
+    shareMore: async ({ id, hours, ask }) => {
+      need(); const s = (me.data.shares ?? []).find((x) => x.id === id), L = platform.live; if (!s?.live || !L) throw new Error('That share is over.'); if (s.live.run !== 'ssh' && s.live.device !== device.id) throw new Error(`This runs on ${s.live.on}. Change it there.`);
+      const look = await L.look(s); if (look.on === false) throw new Error('That share is over.'); if (!look.on) throw new Error(`${s.live.where ?? s.live.on} could not be reached, so nothing was changed.`);
+      if (!hours) { await L.answer(s, ask, null); return { until: look.until }; } const until = Math.max(look.until, now()) + Math.min(Math.max(hours, 0.25), 168) * 3_600_000; if (ask) await L.answer(s, ask, until); else await L.extend(s, until);
+      await change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? { ...x, live: { ...x.live, until } } : x)) })); return { until };
+    },
+    shareAllow: async ({ id, mark }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (s?.live) await platform.live?.allow(s, mark); return {}; },
     unshare: async ({ id, forget }) => {
       need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s) return {}; let gone = false;
       if (s.live && !forget) {
