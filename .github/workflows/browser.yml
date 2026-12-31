@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['browser-extension/**', 'core/src/web-get.js', 'desktop/src/handoff.mjs', 'desktop/src/handoff/**', 'desktop/src/main.mjs', 'ui/src/files/downloads.ts', 'scripts/extension-check.mjs', '.github/workflows/browser.yml']
+    paths: ['browser-extension/**', 'core/src/web-get.js', 'desktop/src/handoff.mjs', 'desktop/src/handoff/**', 'desktop/src/main.mjs', 'ui/src/files/downloads.ts', 'scripts/extension-check.mjs', 'scripts/parity.mjs', '.github/workflows/browser.yml']
 
 permissions:
   contents: read

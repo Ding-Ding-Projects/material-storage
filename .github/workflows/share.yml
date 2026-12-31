@@ -4,7 +4,7 @@ name: Shared page
 on:
   push:
     branches: [main]
-    paths: ['share/**', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', '.github/workflows/share.yml']
+    paths: ['share/**', 'scripts/parity.mjs', 'docs/design-parity.json', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', '.github/workflows/share.yml']
   workflow_dispatch:
     inputs:
       big: { description: 'Only save one large share, with a file of this many GB', default: '5.5' }
