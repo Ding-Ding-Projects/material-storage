@@ -105,3 +105,5 @@ f-thumb { display: grid; place-items: center; height: 136px; border-radius: 10px
   .f-head > div:first-child { flex: 1 1 60%; } .f-place-size { margin-inline-start: 64px; text-align: start; display: flex; gap: 10px; align-items: baseline; flex: 1; } .f-place-text { flex-basis: calc(100% - 130px); } .f-place > :last-child { order: 3; }
   :root body { padding-top: env(safe-area-inset-top); } .bottom-bar { padding-bottom: calc(4px + env(safe-area-inset-bottom)) !important; height: calc(64px + env(safe-area-inset-bottom)) !important; }
 }
+
+.f-qr { display: block; width: min(260px, 70vw); margin: 4px auto 12px; background: #fff; border-radius: 16px; padding: 8px; box-sizing: border-box; }

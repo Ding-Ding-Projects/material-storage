@@ -13,10 +13,13 @@ import { logoSrc } from '../personal/logo';
 import { call, HostKind } from './client';
 import { act, me } from './state';
 import { askLink } from './link';
+import { readInvite } from './invite';
 
 const f = { way: 'new' as 'new' | 'in' | 'lost' | 'mail', email: '', password: '', host: '' as '' | 'firebase' | 'own' | 'device', base: '', invite: '', sheet: '', link: '', show: false, busy: false, wrong: '', sheetToKeep: '' };
 const LAST = 'material-storage.host.v1';
 try { const l = JSON.parse(localStorage.getItem(LAST) ?? '{}'); if (l.host) { f.host = l.host; f.base = l.base ?? ''; f.way = 'in'; } } catch { /* first time */ }
+/** Scanned from another device: the email is known, only the password is missing. */
+if (typeof location !== 'undefined' && readInvite(location.hash)) { f.email = readInvite(location.hash); f.way = 'in'; f.host = 'own'; f.base = location.origin; history.replaceState(null, '', '#/home'); }
 /** Served by a host of your own, the page belongs to that host. */
 const here = typeof location !== 'undefined' && /^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !(globalThis as any).Capacitor ? location.origin : '';
 let served: boolean | undefined;

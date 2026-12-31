@@ -9,6 +9,8 @@ import { homePage, listPage, binPage, searchPage, find } from '../src/files/page
 import { placesPage } from '../src/files/places-page';
 import { drivesPage } from '../src/files/drives';
 import { cover } from '../src/files/auth';
+import { addDevice } from '../src/files/account';
+import { inviteLink, readInvite } from '../src/files/invite';
 import { menuFor } from '../src/files/actions';
 import * as pick from '../src/files/pick';
 import { settings } from '../src/settings';
@@ -55,6 +57,11 @@ find.text = '';
   it('draws the other lists', async () => { for (const [v, n] of [[homePage, 'Rent.pdf'], [() => listPage('starred'), 'odd'], [binPage, 'gone.txt']] as [() => unknown, string][]) { show(v()); await settle(); expect(show(v()).textContent).toContain(n); } });
 });
 describe('getting in', () => {
+  it('brings another device to the host with the email and without the password', () => {
+    expect(inviteLink('http://192.168.1.5:8787', 'a+b@c.co')).toBe('http://192.168.1.5:8787/#in=a%2Bb%40c.co'); expect(readInvite('#in=a%2Bb%40c.co')).toBe('a+b@c.co');
+    for (const b of ['http://localhost:8787', 'http://127.0.0.1', 'nonsense']) expect(inviteLink(b, 'a@b.co')).toBe(''); for (const h of ['#in=<b>@x', '#in=%', '#/home', '#in=ab']) expect(readInvite(h)).toBe('');
+    ears.get('state')!({ ...state, host: { kind: 'own', base: 'http://192.168.1.5:8787' } }); addDevice(); expect(document.querySelector('.f-qr path')!.getAttribute('d')!.length).toBeGreaterThan(200); expect(document.body.textContent).toContain('192.168.1.5');
+  });
   it('covers everything until someone is signed in, and while it is locked', () => {
     expect(open()).toBe(true); expect(cover()).toBeNull(); ears.get('state')!({ ...state, signedIn: false }); expect(show(cover()).querySelector('input[type=password]')).toBeTruthy();
     ears.get('state')!({ ...state, locked: true }); expect(show(cover()).textContent).toContain('a@b.co'); expect(open()).toBe(false);

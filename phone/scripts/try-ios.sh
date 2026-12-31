@@ -3,8 +3,11 @@
 set -eu
 app=$1; id=dev.dingding.materialstorage; out=${2:-try}; mkdir -p "$out"
 phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.entries(d).filter(([k])=>/iOS/.test(k)).sort().reverse().flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name));console.log(l[0].udid)')
-xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b > /dev/null; xcrun simctl install "$phone" "$app"
+echo "$(date +%T) starting $phone"; xcrun simctl boot "$phone"
+i=0; until xcrun simctl spawn "$phone" launchctl print system 2> /dev/null | grep -q com.apple.springboard.services; do i=$((i + 1)); [ "$i" -lt 120 ] || { echo 'The pretend iPhone did not start.'; exit 1; }; sleep 2; done
+echo "$(date +%T) it is up"; xcrun simctl install "$phone" "$app"; echo "$(date +%T) the app is on it"
 run() { # what, seconds, log
+  echo "$(date +%T) opening the app"
   xcrun simctl launch --terminate-running-process --stdout="$PWD/$out/$3" --stderr="$PWD/$out/$3.err" "$phone" "$id"
   i=0; while [ "$i" -lt "$2" ]; do
     if grep -q "TRY FAILED" "$out/$3" "$out/$3.err" 2>/dev/null; then grep -h "TRY" "$out/$3" "$out/$3.err"; xcrun simctl io "$phone" screenshot "$out/failed.png"; exit 1; fi

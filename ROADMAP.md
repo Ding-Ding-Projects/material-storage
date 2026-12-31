@@ -12,7 +12,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [ ] Firebase, for real
 - [x] Recovery key, at both kinds of host
-- [ ] Adding a device by QR code
+- [x] Adding a phone by a code for its camera, at a host of your own
 
 ## Storage places
 - [x] GitHub, against a stand-in: sign-in with a code, parts in releases, broken uploads, pauses
