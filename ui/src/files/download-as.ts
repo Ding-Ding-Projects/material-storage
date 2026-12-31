@@ -4,6 +4,7 @@ import { nothing, TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { html } from '../words';
 import { btn, icon, select } from '../c';
+import { zh } from '../cantonese';
 import { tp } from '../i18n';
 import { openModal, Modal } from '../modal';
 import { askBridge, canAct } from '../bridge';
@@ -84,7 +85,7 @@ export async function convertOne(data: Uint8Array, name: string, from: string, t
   // A borrowed program comes first: the browser cannot decode what it was borrowed for.
   if (byId(from).borrowed && to !== 'base64') {
     const r = await askBridge({ op: 'conv-file', data, from, to });
-    if (!r.ok || !r.data) throw new Error(tp(r.error ?? '', r.errorZh ?? r.error ?? ''));
+    if (!r.ok || !r.data) throw new Said(tp(r.error ?? '', r.errorZh ?? r.error ?? ''));
     return { bytes: r.data, name: resultName(name, to) };
   }
   if (resizable(from, to) && (o.longest || (hasQuality(from, to) && o.quality !== AS_IT_IS.quality))) {
@@ -112,6 +113,9 @@ async function askComputer(): Promise<void> {
 
 interface Looked { item: Item; from: string; misnamed: boolean; why?: string }
 interface Result { name: string; size: number; kept?: Kept; error?: string }
+/** An answer that is already in the reader's language, so it is not translated a second time. */
+class Said extends Error {}
+const why = (e: unknown): string => (e instanceof Said ? e.message : say(zh(e instanceof Error ? e.message : String(e))));
 
 export function downloadAs(picked: Item[]): Modal {
   const files = picked.filter((x) => x.kind === 'file');
@@ -140,7 +144,7 @@ export function downloadAs(picked: Item[]): Modal {
       else try {
         const found = detect(new Uint8Array(await call<Uint8Array>('read', { id: item.id, length: 4096 })), item.name);
         Object.assign(one, { from: found.id, misnamed: found.misnamed });
-      } catch (e) { one.why = say((e as Error).message); }
+      } catch (e) { one.why = why(e); }
       looked.push(one);
     }
     if (closed) return;
@@ -171,10 +175,10 @@ export function downloadAs(picked: Item[]): Modal {
         if (stopped) break;
         const name = freeName(out.name, taken);
         const kept = await saveMade(name, out.bytes);
-        results.push({ name: kept.path?.split(/[\\/]/).pop() ?? name, size: out.bytes.length, kept });
+        results.push({ name: kept?.path?.split(/[\\/]/).pop() ?? name, size: out.bytes.length, kept: kept ?? undefined });
       } catch (e) {
         if (stopped) break;
-        results.push({ name: item.name, size: item.size, error: say(e instanceof Error ? e.message : String(e)) });
+        results.push({ name: item.name, size: item.size, error: why(e) });
       }
       running = undefined;
     }
@@ -229,7 +233,7 @@ export function downloadAs(picked: Item[]): Modal {
       : good[0]?.kept?.how === 'phone' ? tp('Handed to this phone.', '交咗俾部手機。')
         : inApp() ? tp('A window asks where each file goes.', '會彈個視窗問每個檔放喺邊。') : tp('Saved to your downloads.', '存咗去下載資料夾。');
     return html`<p role="status">${stopped ? tp(`Stopped. ${good.length} saved before that.`, `停咗。之前存好咗 ${good.length} 個。`) : good.length ? where : tp('Nothing was saved.', '乜都冇存到。')}</p>
-      <ul class="dl-as-done">${results.map((r) => html`<li>${icon(r.error ? 'error' : 'check_circle')}<span><strong data-user-text>${r.name}</strong><small class=${r.error ? 'f-wrong' : ''}>${r.error ?? sized(r.size)}</small></span>${r.kept?.path && show ? btn(tp('Show it', '睇下喺邊'), () => show(r.kept!.path!), { kind: 'text', icon: 'folder_open' }) : nothing}</li>`)}</ul>
+      <ul class="dl-as-done">${results.map((r) => html`<li>${icon(r.error ? 'error' : r.kept ? 'check_circle' : 'block')}<span><strong data-user-text>${r.name}</strong><small class=${r.error ? 'f-wrong' : ''}>${r.error ?? (r.kept ? sized(r.size) : tp('Not saved.', '冇存到。'))}</small></span>${r.kept?.path && show ? btn(tp('Show it', '睇下喺邊'), () => show(r.kept!.path!), { kind: 'text', icon: 'folder_open' }) : nothing}</li>`)}</ul>
       <div class="actions row">${btn(tp('Done', '搞掂'), () => mm.close(), { id: 'dl-as-done' })}</div>`;
   }
 

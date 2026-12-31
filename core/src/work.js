@@ -14,7 +14,7 @@ export function createWork({ emit = () => {}, now = Date.now, keep = 60, side = 
   async function go(w) {
     w.state = 'running'; w.started = now(); tell();
     try { w.result = await w.run(w.hand); w.state = 'done'; if (w.total) w.done = w.total; }
-    catch (e) { const s = w.stop.signal.aborted; w.state = s ? 'stopped' : 'failed'; if (!s) { w.error = e?.message ?? String(e); w.code = e?.code; } w.thrown = s ? new Stopped() : e; }
+    catch (e) { const s = w.stop.signal.aborted || e instanceof Stopped; w.state = s ? 'stopped' : 'failed'; if (!s) { w.error = e?.message ?? String(e); w.code = e?.code; } w.thrown = s ? new Stopped() : e; }
     w.ended = now(); w.finish(); tell();
     const old = [...all.values()].filter((x) => x.ended).sort((a, b) => a.ended - b.ended); for (const x of old.slice(0, Math.max(0, old.length - keep))) all.delete(x.id);
   }

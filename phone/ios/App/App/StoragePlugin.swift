@@ -296,9 +296,9 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
             let f = try self.named(call)
             DispatchQueue.main.async {
                 let sheet = UIActivityViewController(activityItems: [f], applicationActivities: nil)
-                sheet.completionWithItemsHandler = { _, _, _, _ in
+                sheet.completionWithItemsHandler = { _, completed, _, _ in
                     try? FileManager.default.removeItem(at: f.deletingLastPathComponent())
-                    call.resolve()
+                    call.resolve(["shared": completed])
                 }
                 // An iPad shows it beside the middle of the screen.
                 if let v = self.bridge?.viewController?.view { sheet.popoverPresentationController?.sourceView = v; sheet.popoverPresentationController?.sourceRect = CGRect(x: v.bounds.midX, y: v.bounds.midY, width: 0, height: 0); sheet.popoverPresentationController?.permittedArrowDirections = [] }

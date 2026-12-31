@@ -7,6 +7,7 @@ import { writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { registerVault } from './vault.mjs';
 import { sendTo } from './send-to.mjs';
+import { saveMade } from './save-made.mjs';
 import { scheduleFetch } from './schedule-fetch.mjs';
 
 export function registerHandlers({ engine, workspace, localRun, editors, pathInfo, vault, machines, need, saves = () => app.getPath('downloads') }) {
@@ -34,6 +35,7 @@ export function registerHandlers({ engine, workspace, localRun, editors, pathInf
   handle('storage:call', async (event, op, o) => { if (op === 'send') { o = await sendTo(o, { saves, pick: () => pickFolder(event) }); if (!o) return { value: { cancelled: true } }; } return engine.call(String(op), o); });
   handle('storage:pick-folder', pickFolder);
   handle('storage:show', (_e, path) => { if (typeof path === 'string' && isAbsolute(path)) shell.showItemInFolder(path); });
+  handle('storage:save-made', (_e, name, bytes) => saveMade(saves(), name, bytes));
   handle('file:save', async (event, name, text) => {
     const r = await dialog.showSaveDialog(windowOf(event), { defaultPath: join(app.getPath('downloads'), String(name).replace(/[\\/:*?"<>|]/g, '_')) }); if (r.canceled || !r.filePath) return { ok: false, cancelled: true };
     try { await writeFile(r.filePath, String(text)); return { ok: true }; } catch { return { ok: false, error: 'The file could not be saved.' }; }

@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld('materialStorage', {
   storage: {
     call: invoke('storage:call'), on: (name, fn) => { if (!ears.has(name)) ears.set(name, new Set()); ears.get(name).add(fn); return () => ears.get(name).delete(fn); },
     url: (id, version, type) => `app://files/${encodeURIComponent(id)}?${new URLSearchParams({ ...(version ? { v: version } : {}), type: type ?? '' })}`,
-    paths: (files) => files.map((f) => webUtils.getPathForFile(f)).filter(Boolean), pickFolder: invoke('storage:pick-folder'), show: invoke('storage:show'), outside: (id) => ipcRenderer.invoke('storage:call', 'outside', { id }),
+    paths: (files) => files.map((f) => webUtils.getPathForFile(f)).filter(Boolean), pickFolder: invoke('storage:pick-folder'), show: invoke('storage:show'), saveMade: invoke('storage:save-made'), outside: (id) => ipcRenderer.invoke('storage:call', 'outside', { id }),
   },
   save: invoke('file:save'),
   computer: { now: invoke('computer:now') },

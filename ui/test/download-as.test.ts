@@ -4,6 +4,11 @@ import { useDoor } from '../src/files/client';
 import { menuFor } from '../src/files/actions';
 import { convertOne, downloadAs, fit, FILE_LIMIT, LETTERS_LIMIT } from '../src/files/download-as';
 import { settings } from '../src/settings';
+import { readFileSync } from 'node:fs';
+import { say } from '../src/views/tools/messages';
+import { borrow } from '../src/tools/convert/catalog';
+
+vi.mock('../src/bridge', async (real) => ({ ...(await real<object>()), askBridge: async () => (globalThis as any).asked, canAct: () => false }));
 
 const text = (s: string) => new TextEncoder().encode(s);
 const stored: Record<string, { name: string; data: Uint8Array; size?: number }> = {
@@ -148,6 +153,21 @@ describe('the sheet', () => {
     expect(show).toHaveBeenCalledWith('/saved/note.txt');
   });
 
+  it('says nothing was saved when the phone\'s save window was called off', async () => {
+    Blob.prototype.arrayBuffer ??= async function () { return new ArrayBuffer(this.size); };
+    (globalThis as any).Capacitor = { isNativePlatform: () => true, nativePromise: async (_p: string, what: string) => (what === 'save' ? { saved: false } : {}) };
+    try {
+      downloadAs([item('a')]);
+      await says('Now: CSV');
+      pickTarget('tsv');
+      button('Convert').click();
+      await says('Nothing was saved.');
+      expect(sheet().textContent).not.toContain('Handed to this phone.');
+      expect(sheet().querySelector('.dl-as-done')!.textContent).toContain('Not saved.');
+      expect(sheet().querySelector('.dl-as-done')!.textContent).not.toContain('check_circle');
+    } finally { delete (globalThis as any).Capacitor; }
+  });
+
   it('closes on Escape and is in Cantonese when that is the language', async () => {
     settings.set({ language: 'yue' } as never);
     downloadAs([item('a')]);
@@ -156,6 +176,36 @@ describe('the sheet', () => {
     expect(sheet().textContent).toContain('會冇咗乜');
     sheet().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(document.querySelector('.dl-as')).toBeNull();
+  });
+});
+
+describe('what goes wrong is said in the chosen language', () => {
+  const run = async (language: string, door: () => Promise<any>) => {
+    settings.set({ language } as never);
+    useDoor({ on: () => () => {}, call: door });
+    downloadAs([item('a')]);
+    await vi.waitFor(() => expect(sheet().querySelector('.dl-as-left .f-wrong')).toBeTruthy());
+    return sheet().querySelector('.dl-as-left .f-wrong')!.textContent!;
+  };
+  it('has Cantonese for every message the sheet throws itself', async () => {
+    settings.set({ language: 'yue' } as never);
+    const thrown = [...readFileSync('src/files/download-as.ts', 'utf8').matchAll(/new Error\((['`])(.*?)\1\)/g)].map((x) => x[2].replace('${mime.slice(6).toUpperCase()}', 'WEBP'));
+    expect(thrown).toContain('Written as letters, the limit is 50 MB.');
+    for (const m of [...thrown, 'The file could not be saved.']) expect(say(m), m).toMatch(/[\u4e00-\u9fff]/);
+  });
+  it('says why a stored file could not be read in Cantonese', async () => {
+    expect(await run('yue', async () => ({ failed: { message: 'The ZIP file is damaged.' } }))).toBe('個 ZIP 檔壞咗。');
+  });
+  it('says what a borrowed program answered once, not twice, with both languages on', async () => {
+    settings.set({ language: 'both' } as never);
+    borrow({ heic: { to: ['png'] } });
+    (globalThis as any).asked = { ok: false, error: 'It broke.', errorZh: '壞咗。' };
+    downloadAs([item('h')]);
+    await vi.waitFor(() => expect(radio('png')).toBeTruthy(), { timeout: 15_000 });
+    pickTarget('png');
+    [...sheet().querySelectorAll<HTMLElement>('.actions md-filled-button, .actions button')].at(-1)!.click();
+    await vi.waitFor(() => expect(sheet().querySelector('.dl-as-done .f-wrong')).toBeTruthy());
+    expect(sheet().querySelector('.dl-as-done .f-wrong')!.textContent!.trim()).toBe('It broke. · 壞咗。');
   });
 });
 

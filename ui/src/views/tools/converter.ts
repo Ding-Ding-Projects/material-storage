@@ -82,12 +82,13 @@ export async function convertAll(): Promise<void> {
       const bytes = new Uint8Array(await item.file!.arrayBuffer());
       if (stopping) throw new Cancelled('Stopped.');
       let out: Converted & { sha?: string };
-      if (isMedia(item.from, item.to)) out = await convertMedia(bytes, item.name, item.from, item.to);
-      else if (byId(item.from).borrowed && item.to !== 'base64') {
+      // A borrowed program comes first: the browser cannot decode what it was borrowed for.
+      if (byId(item.from).borrowed && item.to !== 'base64') {
         const r = await askBridge({ op: 'conv-file', data: bytes, from: item.from, to: item.to });
         if (!r.ok || !r.data) throw new Error(tp(r.error ?? '', r.errorZh ?? r.error ?? ''));
         out = { bytes: r.data, name: resultName(item.name, item.to) };
-      } else {
+      } else if (isMedia(item.from, item.to)) out = await convertMedia(bytes, item.name, item.from, item.to);
+      else {
         current = start('convert', [bytes, item.name, item.from, item.to]);
         out = (await current.done) as Converted & { sha: string };
       }
