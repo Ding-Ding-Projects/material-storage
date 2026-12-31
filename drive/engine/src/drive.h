@@ -1,0 +1,50 @@
+// The whole drive behind its windows: the account, the vault, the folder, the folders that are backed up, and
+// the work going on. What only the computer can do comes in through Machine, so all of this runs in tests too.
+#pragma once
+#include "account.h"
+#include "backup.h"
+#include "work.h"
+
+namespace ms {
+struct Machine {
+  std::filesystem::path dir; std::string name = "This computer", kind = "windows"; json can = json::object(), config = json::object();
+  std::function<Bytes(View)> seal, open;                                   // only this person on this computer can open it
+  std::function<std::unique_ptr<Disk>(const std::filesystem::path& root)> disk;
+  std::function<void(const std::filesystem::path& root)> leave;           // the folder is an ordinary one again
+  std::function<json()> facts;                                            // battery, metered, encrypted, free
+  std::function<std::filesystem::path(const std::string& name)> known;    // home, Desktop, Documents, ...
+  std::function<json(const std::string& what, const json& o)> shell;      // open a folder, pick one
+  std::function<void(const std::string& kind, const json& o)> notice;
+};
+class Drive {
+ public:
+  Drive(Machine m, std::function<void(const std::string& name, const json& value)> emit); ~Drive();
+  /// One request of a window. Any thread, and it may take a while.
+  json call(const std::string& op, const json& o);
+  /// Part of a file that Windows wants now.
+  Bytes content(const std::string& id, const std::string& version, uint64_t from, uint64_t length, const Stop* stop);
+  void touched(const std::vector<std::string>& dirs);  // relative folders in which something happened
+  void lookAll(int64_t in = 0);                        // everything again
+  bool quiet() const;                                  // nothing to do right now, for the tests
+  json now();                                          // what the small window shows
+  std::filesystem::path root() const; std::string pathOf(const std::string& id); std::string idAt(const std::string& path);
+  Http& http() { return http_; }
+
+ private:
+  struct Unit { std::string name; std::filesystem::path path; std::unique_ptr<PlainDisk> d; std::unique_ptr<Notebook> n; std::unique_ptr<Sending> out; int64_t at = 0; size_t waiting = 0; std::string trouble; };
+  struct Session { std::unique_ptr<Vault> v; std::unique_ptr<Notebook> n; std::unique_ptr<Disk> d; std::unique_ptr<Mirror> m; std::unique_ptr<Sending> out; std::vector<std::shared_ptr<Unit>> units; std::filesystem::path root; Stop stop; };
+  using S = std::shared_ptr<Session>;
+  // drive.cpp
+  void begin(Account a); void openIt(); void close(); S need() const; S have() const; void change(const std::function<json(json)>& f); void usePlaces(); PlacePtr make(const json& p); HostPtr hostOf(const json& h); void remember(); void wake(); void say(const char* name); void saveSettings(); void units(const S& s);
+  void passLoop(); void talkLoop(); void bringLoop(); void backupLoop(); void talk(const S& s); void poke(int64_t in = 0); void post(std::function<void(const S&)> f); std::string pausedWhy(); void cleanFolder(const S& s, bool all);
+  json put(const std::string& name, const json& v); json get(const std::string& name);
+  // ops.cpp
+  json op(const std::string& op, const json& o); json files(const std::string& op, const json& o, const S& s); json placesOp(const std::string& op, const json& o); json drive(const std::string& op, const json& o); json state(); json dress(const S& s, const Item& it); json path(const S& s, const std::string& id); json addPlace(json p); json safety(const S& s); json share(const S& s, const json& o); json opened(const std::string& link, Bytes* out); void putBackAll();
+
+  Machine pc_; std::function<void(const std::string&, const json&)> emit_; Http http_; Work work_; Kdf* cost_ = nullptr;
+  mutable std::recursive_mutex m_; std::mutex writing_; std::optional<Account> me_; json meRow_, device_, settings_; bool hold_ = false; S s_; std::vector<std::pair<json, PlacePtr>> places_; std::map<std::string, json> trouble_; std::map<std::string, int64_t> copied_; std::string hostId_;
+  json sync_; int64_t looked_ = 0; json questions_ = json::array(); std::map<std::string, std::string> issues_; int64_t pausedUntil_ = 0; std::string why_; json safe_; int64_t safeAt_ = 0; uint64_t safeStamp_ = 0; json bringing_; std::map<std::string, std::string> recent_; std::deque<json> lately_;
+  std::mutex q_; std::condition_variable go_, goTalk_, goBring_, goBack_; std::vector<std::function<void(const S&)>> tasks_; std::set<std::string> dirs_; bool full_ = false, end_ = false, passing_ = false, talking_ = false, bringing2_ = false, backing_ = false; int64_t passAt_ = 0, talkAt_ = 0, bringAt_ = 0, backAt_ = 0; Stop stop_; std::vector<std::thread> t_;
+  friend struct DriveTest;
+};
+}  // namespace ms

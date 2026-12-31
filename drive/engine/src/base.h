@@ -14,6 +14,7 @@ namespace ms {
 using Bytes = std::vector<uint8_t>;
 using View = std::basic_string_view<uint8_t>;
 using json = nlohmann::json;
+inline bool operator==(const std::string& a, const json& b) { return b.is_string() && b.get_ref<const std::string&>() == a; }
 inline View view(const Bytes& b) { return {b.data(), b.size()}; }
 inline View view(std::string_view s) { return {reinterpret_cast<const uint8_t*>(s.data()), s.size()}; }
 inline Bytes bytes(std::string_view s) { return {s.begin(), s.end()}; }

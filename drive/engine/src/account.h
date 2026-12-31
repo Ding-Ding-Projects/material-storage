@@ -31,6 +31,8 @@ struct Account {
   static Account create(HostPtr h, const std::string& email, const std::string& password, const std::string& invite, const json& data, const Kdf* cost = nullptr);
   static Account recover(HostPtr h, const std::string& email, const std::string& sheet, const std::string& password);
   static Account fromPlace(HostPtr h, PlacePtr place, const json& placeInfo, const std::string& email, const std::string& sheet, const std::string& password, const std::string& invite);
+  /// The same files and keys with an account at another host. It has a new recovery key.
+  static Account moved(HostPtr h, const Account& from, const std::string& email, const std::string& password, const std::string& invite, const Kdf* cost = nullptr);
   /// Changes what the record keeps. Runs again when another device was first.
   void change(const std::function<json(json)>& f);
   bool refresh();  // true when another device changed it

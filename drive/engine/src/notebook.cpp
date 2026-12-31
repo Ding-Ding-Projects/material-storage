@@ -26,15 +26,16 @@ Notebook::Notebook(const std::filesystem::path& p, Bytes key) : key_(std::move(k
   Statement m(db_, "SELECT id,box FROM more"); while (m.step(db_)) values_[m.str(0)] = undo("m" + m.str(0), m.blob(1));
 }
 Notebook::~Notebook() { if (deep_) sqlite3_exec(db_, "ROLLBACK", nullptr, nullptr, nullptr); sqlite3_close(db_); }
-void Notebook::begin() { if (deep_++ == 0) run("BEGIN IMMEDIATE"); } void Notebook::commit() { if (deep_ && --deep_ == 0) run("COMMIT"); }
-std::optional<Row> Notebook::byId(const std::string& id) const { auto i = rows_.find(id); if (i == rows_.end()) return {}; return i->second; }
-std::optional<Row> Notebook::byFile(uint64_t f) const { auto i = files_.find(f); if (i == files_.end()) return {}; return byId(i->second); }
-std::vector<Row> Notebook::kids(const std::string& p) const { std::vector<Row> o; auto i = kids_.find(p); if (i != kids_.end()) for (auto& k : i->second) o.push_back(rows_.at(k)); return o; }
-void Notebook::put(const Row& r) {
+void Notebook::begin() { std::lock_guard l(m_); if (deep_++ == 0) run("BEGIN IMMEDIATE"); } void Notebook::commit() { std::lock_guard l(m_); if (deep_ && --deep_ == 0) run("COMMIT"); }
+std::optional<Row> Notebook::byId(const std::string& id) const { std::lock_guard l(m_); auto i = rows_.find(id); if (i == rows_.end()) return {}; return i->second; }
+std::optional<Row> Notebook::byFile(uint64_t f) const { std::lock_guard l(m_); auto i = files_.find(f); if (i == files_.end()) return {}; return byId(i->second); }
+std::vector<Row> Notebook::kids(const std::string& p) const { std::lock_guard l(m_); std::vector<Row> o; auto i = kids_.find(p); if (i != kids_.end()) for (auto& k : i->second) o.push_back(rows_.at(k)); return o; }
+void Notebook::put(const Row& r) { std::lock_guard l(m_);
   Statement s(db_, "INSERT OR REPLACE INTO rows VALUES(?,?)"); s.text(1, r.id); s.data(2, shut("r" + r.id, json::array({r.parent, r.local, r.name, r.version, r.folder, r.pending, r.held, r.size, r.file, r.stamp}))); s.step(db_);
   auto old = rows_.find(r.id); if (old != rows_.end()) { auto f = files_.find(old->second.file); if (f != files_.end() && f->second == r.id) files_.erase(f); kids_[old->second.parent].erase(r.id); } if (r.file) files_[r.file] = r.id; kids_[r.parent].insert(r.id); rows_[r.id] = r;
 }
-void Notebook::drop(const std::string& id) { auto old = rows_.find(id); if (old == rows_.end()) return; Statement s(db_, "DELETE FROM rows WHERE id=?"); s.text(1, id); s.step(db_); auto f = files_.find(old->second.file); if (f != files_.end() && f->second == id) files_.erase(f); kids_[old->second.parent].erase(id); rows_.erase(old); }
-json Notebook::value(const std::string& k) const { auto i = values_.find(k); return i == values_.end() ? json() : i->second; }
-void Notebook::value(const std::string& k, const json& v) { if (v.is_null()) { Statement s(db_, "DELETE FROM more WHERE id=?"); s.text(1, k); s.step(db_); values_.erase(k); return; } Statement s(db_, "INSERT OR REPLACE INTO more VALUES(?,?)"); s.text(1, k); s.data(2, shut("m" + k, v)); s.step(db_); values_[k] = v; }
+void Notebook::drop(const std::string& id) { std::lock_guard l(m_); auto old = rows_.find(id); if (old == rows_.end()) return; Statement s(db_, "DELETE FROM rows WHERE id=?"); s.text(1, id); s.step(db_); auto f = files_.find(old->second.file); if (f != files_.end() && f->second == id) files_.erase(f); kids_[old->second.parent].erase(id); rows_.erase(old); }
+json Notebook::value(const std::string& k) const { std::lock_guard l(m_); auto i = values_.find(k); return i == values_.end() ? json() : i->second; }
+void Notebook::value(const std::string& k, const json& v) { std::lock_guard l(m_); if (v.is_null()) { Statement s(db_, "DELETE FROM more WHERE id=?"); s.text(1, k); s.step(db_); values_.erase(k); return; } Statement s(db_, "INSERT OR REPLACE INTO more VALUES(?,?)"); s.text(1, k); s.data(2, shut("m" + k, v)); s.step(db_); values_[k] = v; }
+void Notebook::clear() { std::lock_guard l(m_); run("DELETE FROM rows; DELETE FROM more"); rows_.clear(); files_.clear(); kids_.clear(); values_.clear(); }
 }  // namespace ms

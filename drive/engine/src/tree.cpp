@@ -47,7 +47,7 @@ const Tree::Sight& Tree::see() const {
 std::optional<Item> Tree::item(const std::string& id) const {
   if (id == ROOT) { Item r; r.id = ROOT; r.folder = true; return r; }
   auto& v = see(); auto nm = v.names.find(id); if (nm == v.names.end()) return {};
-  auto& n = nodes_.at(id); Item r; r.id = id; r.name = nm->second; r.parent = v.parent.at(id); r.folder = *get(id, "kind") == "folder"; r.trash = truth(get(id, "trash")); r.star = truth(get(id, "star")); r.versions = n.vers.size(); r.mtime = n.f.at("name").t.ms;
+  auto& n = nodes_.at(id); Item r; r.id = id; r.name = nm->second; r.parent = v.parent.at(id); r.folder = *get(id, "kind") == "folder"; r.trash = truth(get(id, "trash")); r.star = truth(get(id, "star")); if (auto c = get(id, "color"); c && c->is_string()) r.color = *c; if (auto c = get(id, "note"); c && c->is_string()) r.note = *c; if (auto c = get(id, "tags"); c && c->is_array()) r.tags = *c; r.versions = n.vers.size(); r.mtime = n.f.at("name").t.ms;
   if (auto c = version(id)) { r.size = c->size; r.mtime = c->mtime ? c->mtime : r.mtime; r.version = c->id; } return r;
 }
 std::vector<Version> Tree::versions(const std::string& id) const { std::vector<Version> o; auto n = nodes_.find(id); if (n == nodes_.end()) return o; for (auto& [k, v] : n->second.vers) o.push_back(v); std::sort(o.begin(), o.end(), [](auto& a, auto& b) { return later(a.t, b.t) > 0; }); return o; }

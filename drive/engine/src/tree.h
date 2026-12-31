@@ -10,7 +10,7 @@ namespace ms {
 struct Time { int64_t ms = 0, n = 0; std::string dev; json toJson() const { return json::array({ms, n, dev}); } };
 int later(const Time& a, const Time& b);  // above 0 when a is later
 struct Version { std::string id; uint64_t size = 0; int64_t mtime = 0; uint64_t cs = 0; std::vector<std::string> c; Time t; };
-struct Item { std::string id, name, parent, version; bool folder = false, trash = false, star = false; uint64_t size = 0; int64_t mtime = 0; size_t versions = 0; };
+struct Item { std::string id, name, parent, version, color, note; json tags = json::array(); bool folder = false, trash = false, star = false; uint64_t size = 0; int64_t mtime = 0; size_t versions = 0; };
 struct Piece { std::string pack; uint64_t at = 0, length = 0, plain = 0; bool squeezed = false; };
 
 class Tree {

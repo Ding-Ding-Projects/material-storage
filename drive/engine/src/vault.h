@@ -45,6 +45,8 @@ class Vault {
   void trash(const std::vector<std::string>& ids, bool on, bool more = false);
   void mark(const std::string& id, const std::string& field, const json& value);
   void bringBack(const std::string& id, const std::string& version);
+  std::string copy(const std::string& id, const std::string& parent, const std::string& name = "", bool more = false);
+  void forget(const std::vector<std::string>& ids);  // for good
   void done();
 
   Bytes read(const std::string& id, uint64_t from, uint64_t length, const std::string& version = "", const Stop* stop = nullptr);

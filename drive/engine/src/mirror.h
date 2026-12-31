@@ -19,6 +19,8 @@ class Disk {
   virtual ~Disk() = default;
   /// Throws Fault("root") when the folder itself is not there, which never counts as everything being deleted.
   virtual void ready() = 0;
+  /// Says which folder this is, so a new empty one with the same path is not taken for the old one.
+  virtual std::string mark() { return ""; }
   virtual std::vector<Entry> list(const std::string& dir) = 0;
   virtual std::optional<Entry> look(const std::string& path) = 0;
   /// Where something is now: a path inside the folder, or nothing when it left or is gone.
@@ -38,21 +40,22 @@ class Disk {
   virtual Source open(const std::string& path, const Seen& seen) = 0;
   virtual void bring(const std::string& path) = 0;  // download now
   virtual void free(const std::string& path) = 0;   // keep it online only
+  virtual void pin(const std::string&, bool) {}     // always keep it here, with what is in it
 };
 
 /// What both sides agreed on, on the disk of this computer.
 struct Row { std::string id, parent, local, name, version; bool folder = false, pending = false, held = false; uint64_t size = 0, file = 0; int64_t stamp = 0; };
-class Notebook {
+class Notebook {  // any thread may ask it something
  public:
   /// `key`: 32 bytes. Everything in the file is locked with it.
   Notebook(const std::filesystem::path& p, Bytes key); ~Notebook();
   std::optional<Row> byId(const std::string& id) const; std::optional<Row> byFile(uint64_t file) const; std::vector<Row> kids(const std::string& parent) const;
-  void put(const Row& r); void drop(const std::string& id); size_t count() const { return rows_.size(); }
-  template <class F> void each(F f) const { for (auto& [k, v] : rows_) f(v); }
+  void put(const Row& r); void drop(const std::string& id); size_t count() const { std::lock_guard l(m_); return rows_.size(); } void clear();
+  template <class F> void each(F f) const { std::lock_guard l(m_); for (auto& [k, v] : rows_) f(v); }
   json value(const std::string& key) const; void value(const std::string& key, const json& v);
   void begin(); void commit();
  private:
-  void run(const char* sql); Bytes shut(const std::string& key, const json& v) const; json undo(const std::string& key, const Bytes& b) const; Bytes key_; sqlite3* db_ = nullptr; std::unordered_map<std::string, Row> rows_; std::unordered_map<uint64_t, std::string> files_; std::unordered_map<std::string, std::set<std::string>> kids_; std::map<std::string, json> values_; int deep_ = 0;
+  mutable std::recursive_mutex m_; void run(const char* sql); Bytes shut(const std::string& key, const json& v) const; json undo(const std::string& key, const Bytes& b) const; Bytes key_; sqlite3* db_ = nullptr; std::unordered_map<std::string, Row> rows_; std::unordered_map<uint64_t, std::string> files_; std::unordered_map<std::string, std::set<std::string>> kids_; std::map<std::string, json> values_; int deep_ = 0;
 };
 
 struct Question { std::string id, kind; json more; };  // kind: "vanished" or "two"

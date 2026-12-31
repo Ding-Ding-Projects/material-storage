@@ -83,6 +83,9 @@ Account Account::fromPlace(HostPtr h, PlacePtr place, const json& info, const st
   json places = json::array(), off = json::array(); for (auto& p : was.value("places", json::array())) if (p.value("id", json()) != info.at("id")) { places.push_back(p); if (p.value("kind", "") == "host") off.push_back(p.at("id")); } places.push_back(info); for (auto& o : was.value("off", json::array())) if (o != info["id"] && std::find(off.begin(), off.end(), o) == off.end()) off.push_back(o); was["places"] = places; was["off"] = off; a.data = was;
   auto k = kdfFor(a.email); auto pk = passwordKeys(password, k.toJson()); a.record = makeRecord(a.vault, view(a.vk), k, view(pk.key), view(rk.key), was); a.session = h->create(a.email, pk.proof, rk.proof, a.record, invite); a.sheet = sheet; return a;
 }
+Account Account::moved(HostPtr h, const Account& f, const std::string& email, const std::string& password, const std::string& invite, const Kdf* cost) {
+  Account a; a.host = h; a.email = mail(email); strong(password, a.email); auto k = costOf(a.email, cost); auto pk = passwordKeys(password, k.toJson()); a.sheet = newRecovery(); auto rk = recoveryKeys(a.sheet); a.vk = f.vk; a.vault = f.vault; a.data = f.data; a.record = makeRecord(a.vault, view(a.vk), k, view(pk.key), view(rk.key), a.data); a.session = h->create(a.email, pk.proof, rk.proof, a.record, invite); return a;
+}
 void Account::change(const std::function<json(json)>& f) { for (int i = 0;; i++) { json r = i ? host->load(session) : record; json d = f(readRecord(r, view(vk))), n = nextRecord(r, view(vk), &d); try { host->save(session, n); record = n; data = d; return; } catch (const Fault& e) { if (e.code != "behind" || i > 4) throw; } } }
 bool Account::refresh() { json r = host->load(session); if (!r.is_object() || r.at("rev").get<int64_t>() <= record.at("rev").get<int64_t>()) return false; data = readRecord(r, view(vk)); record = r; return true; }
 }  // namespace ms

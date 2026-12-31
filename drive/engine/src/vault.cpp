@@ -91,6 +91,12 @@ void Vault::trash(const std::vector<std::string>& ids, bool on, bool more) { Loc
 void Vault::mark(const std::string& id, const std::string& f, const json& v) { if (f != "star" && f != "color" && f != "note" && f != "tags") throw Fault("refused", "Unknown field."); Lock l(m_); if (!tree_.item(id)) throw gone(); set(id, f.c_str(), v); commit(); }
 void Vault::bringBack(const std::string& id, const std::string& v) { Lock l(m_); if (!tree_.version(id, v)) throw Fault("gone", "That version is not there."); set(id, "cur", v); commit(); }
 
+std::string Vault::copy(const std::string& id, const std::string& parent, const std::string& name, bool more) {
+  Lock l(m_); auto it = tree_.item(id); if (!it) throw gone(); std::string want = name.empty() ? it->name : name; if (name.empty()) { auto d = it->folder ? std::string::npos : want.rfind('.'); std::string a = d == std::string::npos || d == 0 ? want : want.substr(0, d), b = want.substr(a.size()); for (int i = 2; !tree_.find(parent, want).empty(); i++) want = a + " (" + std::to_string(i) + ")" + b; }
+  for (std::string at = parent; at != Tree::ROOT && !at.empty(); at = tree_.parentOf(at)) if (at == id) throw Fault("loop", "A folder cannot go into itself."); std::string n = node(parent, want, it->folder); if (it->folder) { for (auto& k : tree_.kids(id)) if (tree_.item(k) && !tree_.item(k)->trash) copy(k, n, "", true); } else if (auto v = tree_.version(id)) version(n, {v->size, v->cs, json(v->c)}, v->mtime); if (!more) commit(); return n;
+}
+void Vault::forget(const std::vector<std::string>& ids) { Lock l(m_); for (auto& id : ids) { auto all = tree_.under(id); all.push_back(id); for (auto& n : all) op({{"o", "forget"}, {"n", n}, {"t", tree_.tick().toJson()}}); } commit(); }
+
 // ---- Reading ----
 static Fault nowhere() { return {"missing", "No storage place has this part right now.", true}; }
 Bytes Vault::whole(const std::string& name, const std::vector<PlacePtr>& from, const Stop* stop) { uint64_t size; { Lock l(m_); size = sizes_.count(name) ? sizes_[name] : 0; } std::exception_ptr last; for (auto& p : from) { { Lock l(m_); if (!has(p->id, name)) continue; } try { return p->get(name, 0, size ? size : UINT64_MAX, stop); } catch (const Stopped&) { throw; } catch (const std::exception&) { last = std::current_exception(); } } if (last) std::rethrow_exception(last); throw nowhere(); }

@@ -1,0 +1,75 @@
+// The whole drive with two computers, a folder as the storage place and an account host that is a file or a
+// real own host (HOST=http://...). A folder in memory stands in for the one of Windows.
+//   drive-test
+#include "drive.h"
+#include <fstream>
+#include <iostream>
+
+using namespace ms;
+namespace fs = std::filesystem;
+static int fail(const std::string& s) { std::cout << "FAILED " << s << std::endl; std::_Exit(1); }
+#define OK(x) do { if (!(x)) fail(std::string("line ") + std::to_string(__LINE__) + ": " #x); } while (0)
+
+/// A real folder where every file is whole, with a list beside it of what is ours. Online-only files are empty files with a mark.
+struct RealDisk : Disk {
+  struct Note { Identity id; bool sync = false, online = false, pinned = false, unpinned = false; uint64_t size = 0; }; fs::path root; std::map<uint64_t, Note> notes; std::recursive_mutex m; std::function<Bytes(const Identity&, uint64_t)> fetch; std::string tag = newId();
+  using G = std::lock_guard<std::recursive_mutex>;
+  static uint64_t num(const fs::path& p) { return std::hash<std::string>{}(readFile(p / ".n").empty() ? "" : str(view(readFile(p / ".n")))); }
+  explicit RealDisk(fs::path r) : root(std::move(r)) { fs::create_directories(root); }
+  fs::path at(const std::string& p) const { return root / pathOf(p); }
+  uint64_t inode(const fs::path& p) const;
+  std::optional<Entry> entry(const fs::path& p) { std::error_code e; if (!fs::exists(p, e)) return {}; Entry r; r.name = p.filename().string(); r.folder = fs::is_directory(p); r.file = inode(p); auto t = fs::last_write_time(p); r.stamp = t.time_since_epoch().count(); r.mtime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::file_clock::to_sys(t).time_since_epoch()).count(); r.size = r.folder ? 0 : fs::file_size(p); auto n = notes.find(r.file); if (n != notes.end()) { r.ours = true; r.inSync = n->second.sync; r.online = n->second.online; r.pinned = n->second.pinned; r.unpinned = n->second.unpinned; if (r.online) { if (r.size) { r.online = n->second.online = false; r.inSync = n->second.sync = false; } else r.size = n->second.size; } } return r; }
+  void ready() override { if (!fs::is_directory(root)) throw Fault("root", "The folder is not there."); } std::string mark() override { return tag; }
+  std::vector<Entry> list(const std::string& d) override { G g(m); ready(); std::vector<Entry> o; if (!fs::is_directory(at(d))) throw Fault("busy", "no folder", true); for (auto& x : fs::directory_iterator(at(d))) if (auto e = entry(x.path())) o.push_back(*e); return o; }
+  std::optional<Entry> look(const std::string& p) override { G g(m); return entry(at(p)); }
+  std::optional<std::string> where(uint64_t f) override { G g(m); for (auto& x : fs::recursive_directory_iterator(root)) if (inode(x.path()) == f) return x.path().lexically_relative(root).string(); return {}; }
+  std::optional<Identity> identity(const std::string& p) override { G g(m); auto n = notes.find(inode(at(p))); if (n == notes.end()) return {}; return n->second.id; }
+  Entry makeFolder(const std::string& p, const Identity& i) override { G g(m); if (fs::exists(at(p)) || !fs::create_directory(at(p))) throw Fault("taken", "taken", true); notes[inode(at(p))] = {i, true}; return *entry(at(p)); }
+  static void date(const fs::path& p, int64_t t) { fs::last_write_time(p, std::chrono::file_clock::from_sys(std::chrono::sys_time<std::chrono::milliseconds>(std::chrono::milliseconds(t)))); }
+  Entry makeFile(const std::string& p, const Identity& i, uint64_t size, int64_t t) override { G g(m); if (fs::exists(at(p))) throw Fault("taken", "taken", true); std::ofstream(at(p)).close(); date(at(p), t); notes[inode(at(p))] = {i, true, size > 0, false, false, size}; return *entry(at(p)); }
+  void same(const std::string& p, const Seen& s) { auto e = entry(at(p)); if (!e || e->size != s.size || e->stamp != s.stamp) throw Fault("moving", "moving", true); }
+  Entry adopt(const std::string& p, const Identity& i, const Seen& s, bool sync) override { G g(m); if (!fs::is_directory(at(p))) same(p, s); auto& n = notes[inode(at(p))]; n.id = i; n.sync = sync; return *entry(at(p)); }
+  Entry update(const std::string& p, const Identity& i, uint64_t size, int64_t t, const Seen& s) override { G g(m); same(p, s); std::ofstream(at(p), std::ios::trunc).close(); date(at(p), t); auto& n = notes[inode(at(p))]; n = {i, true, size > 0, n.pinned, false, size}; return *entry(at(p)); }
+  void move(const std::string& a, const std::string& b) override { G g(m); if (fs::exists(at(b))) throw Fault("taken", "taken", true); fs::rename(at(a), at(b)); }
+  void removeFile(const std::string& p, const Seen& s) override { G g(m); same(p, s); notes.erase(inode(at(p))); fs::remove(at(p)); } bool removeFolder(const std::string& p) override { G g(m); if (!fs::is_empty(at(p))) return false; notes.erase(inode(at(p))); fs::remove(at(p)); return true; }
+  Source open(const std::string& p, const Seen& s) override { G g(m); same(p, s); return bytesSource(readFile(at(p))); }
+  void bring(const std::string& p) override { Note n; { G g(m); n = notes[inode(at(p))]; } if (!n.online) return; Bytes b = fetch(n.id, n.size); G g(m); auto t = fs::last_write_time(at(p)); { std::ofstream f(at(p), std::ios::binary); f.write(reinterpret_cast<char*>(b.data()), long(b.size())); } fs::last_write_time(at(p), t); notes[inode(at(p))].online = false; }
+  void free(const std::string& p) override { G g(m); auto& n = notes[inode(at(p))]; if (!n.sync) throw Fault("refused", "not in sync"); auto t = fs::last_write_time(at(p)); n.size = fs::file_size(at(p)); std::ofstream(at(p), std::ios::trunc).close(); fs::last_write_time(at(p), t); n.online = n.size > 0; }
+  void pin(const std::string& p, bool on) override { G g(m); std::function<void(const fs::path&)> go = [&](const fs::path& x) { auto& n = notes[inode(x)]; n.pinned = on; n.unpinned = !on; if (fs::is_directory(x)) for (auto& k : fs::directory_iterator(x)) go(k.path()); }; go(at(p)); }
+};
+#include <sys/stat.h>
+uint64_t RealDisk::inode(const fs::path& p) const { struct stat s; return ::stat(p.c_str(), &s) ? 0 : uint64_t(s.st_ino) * 1000003 ^ uint64_t(s.st_ctim.tv_sec * 0); }
+
+struct Box { std::string name; fs::path home; RealDisk* disk = nullptr; std::unique_ptr<Drive> d; json facts = json::object(); std::vector<std::string> notices; json config;
+  void start() { Machine m; m.dir = home / "app"; m.name = name; m.config = config; m.facts = [this] { return facts; }; m.seal = [](View v) { return Bytes(v.rbegin(), v.rend()); }; m.open = m.seal; m.known = [this](const std::string& n) { return n == "home" ? home : home / n; }; m.shell = [](auto&, auto&) { return json(); }; m.notice = [this](auto& k, auto&) { notices.push_back(k); }; std::string tag = disk ? disk->tag : ""; auto notes = disk ? disk->notes : decltype(disk->notes){}; m.disk = [this, tag, notes](const fs::path& r) { auto x = std::make_unique<RealDisk>(r); if (!tag.empty()) { x->tag = tag; x->notes = notes; } disk = x.get(); x->fetch = [this](const Identity& i, uint64_t n) { return d->content(i.id, i.version, 0, n, nullptr); }; return x; }; d.reset(); d = std::make_unique<Drive>(std::move(m), [](auto&, auto&) {}); }
+  fs::path root() const { return home / "Material Storage"; } void write(const std::string& p, const std::string& t) { auto x = root() / p; fs::create_directories(x.parent_path()); std::ofstream(x, std::ios::binary) << t; d->lookAll(0); } std::string read(const std::string& p) { std::string t; auto e = disk->look(p); if (!e) return "(none)"; if (e->online) disk->bring(p); return str(view(readFile(root() / p))); }
+  bool has(const std::string& p) { return disk->look(p).has_value(); } bool online(const std::string& p) { auto e = disk->look(p); return e && e->online; } };
+static void until(const char* what, const std::function<bool()>& f, int secs = 15) { for (int i = 0; i < secs * 50; i++) { try { if (f()) return; } catch (const std::exception&) {} std::this_thread::sleep_for(std::chrono::milliseconds(20)); } fail(std::string("never came: ") + what); }
+
+int main() {
+  startCrypto(); auto base = fs::temp_directory_path() / ("drive-" + hex(view(random(5)))); fs::create_directories(base); json config{{"cost", {{"ops", 2}, {"mem", 64 << 20}}}}; const char* h = std::getenv("HOST"); json host = h ? json{{"kind", "own"}, {"base", h}} : json{{"kind", "device"}}; std::string pw = "three small boats at noon";
+  Box a; a.name = "Desk"; a.home = base / "a"; a.config = config; Box b; b.name = "New PC"; b.home = base / "b"; b.config = config; a.start();
+  auto sheet = a.d->call("create", {{"email", "sam@example.com"}, {"password", pw}, {"host", host}, {"invite", std::getenv("INVITE") ? std::getenv("INVITE") : ""}})["sheet"].get<std::string>(); OK(a.d->now()["safety"]["online"] == (h != nullptr));
+  auto cloud = (base / "cloud").string(); a.d->call("place.folder", {{"dir", cloud}});
+  a.write("hello.txt", "hello"); a.write("Holidays/Japan/day 1.txt", "first day"); std::string big(20 << 20, 'x'); for (size_t i = 0; i < big.size(); i += 7) big[i] = char(i * 31 >> 3); a.write("big.bin", big); until("the first files go up", [&] { auto n = a.d->now(); return n["uploads"].empty() && a.disk->look("big.bin")->inSync && a.disk->look("hello.txt")->inSync; });
+  a.d->call("drive.later", {{"paths", {"later.txt"}}}); a.write("later.txt", "only here"); until("it waits", [&] { auto u = a.d->now()["uploads"]; return u.size() == 1 && u[0]["state"] == "later"; }); OK(a.d->now()["safety"]["onlyHere"] == (h ? 1 : 4)); auto fr = a.d->call("drive.free", {{"paths", {"later.txt", "hello.txt"}}}); OK(fr["freed"] == 1 && fr["left"].size() == 1); OK(a.online("hello.txt")); OK(a.read("hello.txt") == "hello");
+  // Desktop is backed up, one way.
+  fs::create_directories(a.home / "Desktop/plans"); std::ofstream(a.home / "Desktop/plans/one.txt") << "plan one"; std::ofstream(a.home / "Desktop/list.txt") << "list"; a.d->call("drive.set", {{"backup", json::array({{{"name", "Desktop"}, {"path", (a.home / "Desktop").string()}, {"on", true}}})}}); until("the Desktop goes up", [&] { return a.has("Backups/Desk/Desktop/plans/one.txt") && a.has("Backups/Desk/Desktop/list.txt"); }); std::ofstream(a.home / "Desktop/list.txt") << "a longer list"; a.d->lookAll(0); until("a change follows", [&] { return a.read("Backups/Desk/Desktop/list.txt") == "a longer list"; }); until("all is up", [&] { auto n = a.d->now(); return n["sync"]["state"] == "idle" && n["backups"][0]["waiting"] == 0 && n["looked"].get<int64_t>() > 0; });
+  std::this_thread::sleep_for(std::chrono::milliseconds(800)); a.d->call("drive.look", {}); std::this_thread::sleep_for(std::chrono::milliseconds(1500)); until("quiet", [&] { return a.d->now()["sync"]["state"] == "idle"; });
+  // A restart in between changes nothing.
+  a.start(); OK(a.d->now()["signedIn"] == true); until("still waiting after a restart", [&] { auto u = a.d->now()["uploads"]; return u.size() == 1 && u[0]["state"] == "later"; });
+  // The disk is lost. A new computer has only the email and the password, or the recovery key and the place.
+  a.d.reset(); b.start(); fs::create_directories(b.home / "Desktop"); std::ofstream(b.home / "Desktop/list.txt") << "already here"; if (h) b.d->call("signIn", {{"email", "sam@example.com"}, {"password", pw}, {"host", host}}); else b.d->call("fromPlace", {{"email", "sam@example.com"}, {"sheet", sheet}, {"password", "a new password for this one"}, {"host", host}, {"place", {{"kind", "folder"}, {"dir", cloud}}}});
+  until("every file shows at once", [&] { return b.online("hello.txt") && b.online("Holidays/Japan/day 1.txt") && b.online("big.bin") && b.online("Backups/Desk/Desktop/list.txt"); }); OK(!b.has("later.txt")); auto olds = b.d->call("drive.olds", {}); OK(olds.size() == 1 && olds[0]["files"] == 2 && olds[0]["name"] == "Desktop"); OK(b.read("Holidays/Japan/day 1.txt") == "first day");
+  b.d->call("drive.back", {{"id", olds[0]["id"]}, {"to", (b.home / "Desktop").string()}, {"name", "Desktop"}}); until("the Desktop is back", [&] { return fs::exists(b.home / "Desktop/plans/one.txt") && fs::exists(b.home / "Desktop/list (from the old computer).txt"); }); OK(str(view(readFile(b.home / "Desktop/list.txt"))) == "already here"); OK(str(view(readFile(b.home / "Desktop/list (from the old computer).txt"))) == "a longer list"); until("it is remembered as done", [&] { return b.d->now()["settings"]["back"].empty(); });
+  b.d->call("drive.everything", {{"on", true}}); until("everything comes down", [&] { return !b.online("hello.txt") && !b.online("big.bin") && !b.online("Backups/Desk/Desktop/plans/one.txt"); }); OK(b.read("big.bin") == big);
+  // Pause, and an amount.
+  b.d->call("drive.everything", {{"on", false}}); b.d->call("drive.hold", {{"hours", 2}}); b.write("while paused.txt", "p"); until("paused", [&] { auto n = b.d->now(); return n["paused"].is_object() && n["uploads"].size() == 1 && n["uploads"][0]["state"] == "paused"; }); b.d->call("drive.resume", {}); until("it goes on", [&] { return b.disk->look("while paused.txt")->inSync; }); b.facts = {{"metered", true}}; b.d->call("drive.look", {}); until("metered pauses", [&] { return b.d->now()["paused"].is_object() && b.d->now()["paused"]["why"] == "metered"; }); b.facts = json::object(); b.d->call("drive.look", {}); until("and goes on", [&] { return b.d->now()["paused"].is_null(); });
+  // Hidden folders leave this computer only.
+  auto hid = b.d->call("drive.id", {{"path", "Holidays"}})["id"]; b.d->call("drive.set", {{"hidden", {hid}}}); until("the folder leaves", [&] { return !b.has("Holidays"); }); OK(b.d->call("list", {})["items"].size() >= 4); b.d->call("drive.set", {{"hidden", json::array()}}); until("and comes back", [&] { return b.has("Holidays/Japan/day 1.txt"); });
+  // Names in the notebooks and the other files of the drive cannot be read.
+  for (auto& f : fs::recursive_directory_iterator(b.home / "app")) if (f.is_regular_file()) { auto t = str(view(readFile(f.path()))); for (auto w : {"hello.txt", "Holidays", "sam@example.com", "old computer"}) if (t.find(w) != std::string::npos && f.path().string().find("account") == std::string::npos && f.path().extension() != ".bin") fail("readable: " + f.path().string()); }
+  // Signing out with a clean folder takes what is safe, and leaves what is only here.
+  b.d->call("drive.later", {{"paths", {"mine only.txt"}}}); b.write("mine only.txt", "stay"); until("waits", [&] { return b.d->now()["uploads"].size() == 1; }); b.d->call("signOut", {{"clear", true}}); OK(!fs::exists(b.root() / "hello.txt") && !fs::exists(b.root() / "Holidays")); OK(str(view(readFile(b.root() / "mine only.txt"))) == "stay"); OK(b.d->now()["signedIn"] == false);
+  b.d.reset(); std::error_code e; fs::remove_all(base, e); std::cout << "drive: good" << std::endl; std::_Exit(0);
+}
