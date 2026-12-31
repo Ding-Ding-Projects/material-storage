@@ -49,7 +49,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Docker Hub, with a real account
 - Radicle's public servers, and reading from them over the web
 - Firebase, which needs a project (`FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` as repository variables, then the rules in `firebase/`)
-- Shared links: the page that opens them in a browser is not online yet
+- Shared links: the page that opens them in a browser is online, but no link from a real place has been opened there yet
 - Very large collections: the largest try had some 30 MB
 - The phone apps on a real phone
 
