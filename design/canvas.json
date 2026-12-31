@@ -83,6 +83,38 @@
    "name": "Back on a new device"
   },
   {
+   "id": "Vpn",
+   "name": "Transfers through a VPN"
+  },
+  {
+   "id": "VpnAdd",
+   "name": "Add a VPN file"
+  },
+  {
+   "id": "Downloads",
+   "name": "Downloads from the browser"
+  },
+  {
+   "id": "DownloadStart",
+   "name": "Window: start a download"
+  },
+  {
+   "id": "DownloadDone",
+   "name": "Window: a download is done"
+  },
+  {
+   "id": "Extension",
+   "name": "The browser extension"
+  },
+  {
+   "id": "Models",
+   "name": "Models on this computer"
+  },
+  {
+   "id": "ModelsChat",
+   "name": "Chat with a model here"
+  },
+  {
    "id": "Host",
    "name": "Web version, your own host"
   },
@@ -296,6 +328,86 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "Vpn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1120,
+   "title": "Transfers through a VPN",
+   "page": "Vpn",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "VpnAdd.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1060,
+   "title": "Add a VPN file",
+   "page": "VpnAdd",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Downloads.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1020,
+   "title": "Downloads from the browser",
+   "page": "Downloads",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "DownloadStart.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 560,
+   "h": 560,
+   "title": "Window: start a download",
+   "page": "DownloadStart",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "DownloadDone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 460,
+   "h": 236,
+   "title": "Window: a download is done",
+   "page": "DownloadDone",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Extension.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 400,
+   "h": 520,
+   "title": "The browser extension",
+   "page": "Extension",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Models.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1120,
+   "title": "Models on this computer",
+   "page": "Models",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ModelsChat.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Chat with a model here",
+   "page": "ModelsChat",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "Host.dc.html": {
    "x": 0,
    "y": 0,
@@ -396,6 +508,14 @@
   "ShareAsk.dc.html",
   "VisitPlain.dc.html",
   "Back.dc.html",
+  "Vpn.dc.html",
+  "VpnAdd.dc.html",
+  "Downloads.dc.html",
+  "DownloadStart.dc.html",
+  "DownloadDone.dc.html",
+  "Extension.dc.html",
+  "Models.dc.html",
+  "ModelsChat.dc.html",
   "Host.dc.html",
   "Duck.dc.html",
   "Plain.dc.html",
@@ -565,6 +685,78 @@
    "w": 360,
    "text": "One name and one password bring back files, places and settings. The recovery sheet and a scan from another device are the other ways in.",
    "page": "Back",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Vpn": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Only the app's own transfers go through the file the person added. Uploads and downloads have a switch each, and transfers wait when the VPN drops.",
+   "page": "Vpn",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-VpnAdd": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "WireGuard and OpenVPN files, several at once. Lines that would run a program are left out and named. What cannot work says why.",
+   "page": "VpnAdd",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Downloads": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "What the browser hands over arrives locked. Every download can be paused, gone on with and stopped.",
+   "page": "Downloads",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-DownloadStart": {
+   "x": 640,
+   "y": 0,
+   "w": 360,
+   "text": "A small window in front. Nothing is fetched before Start is pressed.",
+   "page": "DownloadStart",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-DownloadDone": {
+   "x": 540,
+   "y": 0,
+   "w": 360,
+   "text": "A small window that takes nothing over and goes away by itself.",
+   "page": "DownloadDone",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Extension": {
+   "x": 480,
+   "y": 0,
+   "w": 360,
+   "text": "What the button in the browser shows.",
+   "page": "Extension",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Models": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Every model of Ollama's library, how it would run here, and a bag that fetches several in one go.",
+   "page": "Models",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ModelsChat": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Chats stay on this computer, locked, with a history that can be searched, renamed, exported and deleted.",
+   "page": "ModelsChat",
    "fill": "blue",
    "size": "m"
   },
