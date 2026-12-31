@@ -30,10 +30,10 @@ cannot be pressed by a script. GitHub and Docker Hub were tried against stand-in
 (Also done: a setting changed within 2.5 seconds of closing the app was lost. ui/src/files/state.ts now keeps
  it, and the packaged app was closed and started again to see it.)
 1. Try the published installer, the portable app and updating.
-2. Copy files over 50 MB on the drive, and press "Raise it" (Windows asks the owner for permission).
-3. Translate the texts of the built-in extensions and the titles of the help articles into Cantonese.
+2. Press "Raise it" on the drive page (Windows asks the owner for permission), then open a file over 50 MB there.
+   Without it: 45 MB read and written the same, a 60 MB write went in whole, opening 60 MB was refused by Windows.
 
 Not tried on this computer: the published installer and portable app, updating, GitHub, Docker Hub and
-Firebase for real, "Raise it" for large files on the drive, and files over 50 MB there.
+Firebase for real, and "Raise it" for large files on the drive.
 Connecting real accounts needs the owner to sign in.
 ```

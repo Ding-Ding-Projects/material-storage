@@ -2438,5 +2438,18 @@
   "The shared account host is not ready yet. Use this device or your own host for now.": "共用戶口主機仲未得。暫時用呢部機或者你自己部機。",
   "Sign in first.": "登入咗先。",
   "That is not your password now.": "呢個唔係你而家嘅密碼。",
-  "That is not the password.": "密碼唔啱。"
+  "That is not the password.": "密碼唔啱。",
+  "Card check": "說明卡檢查",
+  "Lists what a model or dataset card still misses.": "列出模型或者資料集嘅說明卡仲爭啲乜。",
+  "Commit message check": "Commit 訊息檢查",
+  "Points out a long first line or a missing empty second line.": "第一行太長，或者第二行冇留空，就話你知。",
+  "Sorts recent commit subjects into a release note.": "將最近嘅 commit 標題整理成版本說明。",
+  "Tidy chat text": "執靚傾偈文字",
+  "Trims stray spaces and blank lines from a message before it is sent.": "送出訊息之前，清走多餘嘅空格同空行。",
+  "Features shared by all of our apps": "我哋所有程式都有嘅功能",
+  "Your own host": "你自己嘅主機",
+  "Plan": "計劃",
+  "Vault format, version 1": "保險庫格式，第 1 版",
+  "Writing an extension": "寫一個擴充功能",
+  "Questions and answers": "問同答"
 }

@@ -55,7 +55,7 @@ function card(x: Extension): TemplateResult {
     <p class="help">${t('ext.adds')}: ${(x.hooks ?? []).map((h) => t(`ext.hook.${h}`)).join(', ')}</p>
     <p class="help">${t('ext.may')}: ${(x.permissions ?? []).map((p) => t(`ext.permission.${p}`)).join(', ') || t('ext.nothing')}</p>
     ${x.state === 'changed' ? html`<p class="ext-changed" role="status">${t('ext.changed')}</p>` : nothing}
-    <div class="row">${toggle(tf('ext.on', { name: x.name ?? x.id }), x.state === 'on', (on) => void toggleExtension(x, on))}
+    <div class="row">${toggle(tf('ext.on', { name: (x.builtin ? zh(x.name) : x.name) ?? x.id }), x.state === 'on', (on) => void toggleExtension(x, on))}
       ${btn(t('ext.remove'), () => void remove(x), { kind: 'text', icon: 'delete' })}</div></li>`;
 }
 
