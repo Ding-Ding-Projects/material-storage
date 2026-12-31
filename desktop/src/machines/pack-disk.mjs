@@ -32,7 +32,10 @@ export async function packDisk(run, plan, target, env = process.env) {
     if (!said.ok) throw problem(said.error || 'Windows could not ready the disk.', said.error || 'Windows 準備唔到個磁碟。');
     if (!/^[A-Z]$/.test(said.letter)) throw problem('Windows gave the disk no letter.', 'Windows 冇俾字母個磁碟。');
     for (const f of plan.files) {
-      const to = join(`${said.letter}:\\`, ...f.name.split('/')); await mkdir(dirname(to), { recursive: true }); const before = await sum(f.from); await copyFile(f.from, to);
+      const to = join(`${said.letter}:\\`, ...f.name.split('/'));
+      // Windows refuses to be asked for the top of a drive as a folder, even when it is there.
+      if (f.name.includes('/')) await mkdir(dirname(to), { recursive: true });
+      const before = await sum(f.from); await copyFile(f.from, to);
       if ((await stat(to)).size !== f.size || await sum(to) !== before) throw problem(`${f.name} is not the same on the disk.`, `${f.name} 喺磁碟度唔同咗。`);
     }
     result = { checked: plan.files.length };
