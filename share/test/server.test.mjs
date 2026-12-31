@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,9 +10,10 @@ import { folderStore } from '../store.mjs';
 
 const CUT = 65528, bytes = (n, k) => Buffer.from(Array.from({ length: n }, (_, i) => (i * k) & 255)), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const file = (name, b) => ({ path: [name], size: b.length, mtime: 1, read: async (x, y) => b.subarray(x, y) }), A = bytes(150_000, 3), B = bytes(400_000, 7);
+const open = []; after(async () => { for (const x of open) try { await x.stop(); } catch {} }); // a test that fails must not keep the run open
 async function shop(o = {}) {
   const s = planBundle({ title: 'Shop', files: [file('a.bin', A), file('b.bin', B)] }, { cut: CUT }); let t = o.t ?? Date.now(), ended = 0;
-  const server = createShareServer({ page: '<p>page</p>', list: s.id, until: t + 6 * 3_600_000, now: () => t, whole: true, have: s.size, read: async (n, a, b) => (await s.part(n)).subarray(a, b), who: (q) => q.headers['x-me'] ?? 'me', onEnd: () => { ended++; }, ...(typeof o.more === 'function' ? o.more(s) : o.more) }), port = await server.listen(), at = `http://127.0.0.1:${port}/`;
+  const server = createShareServer({ page: '<p>page</p>', list: s.id, until: t + 6 * 3_600_000, now: () => t, whole: true, have: s.size, read: async (n, a, b) => (await s.part(n)).subarray(a, b), who: (q) => q.headers['x-me'] ?? 'me', onEnd: () => { ended++; }, ...(typeof o.more === 'function' ? o.more(s) : o.more) }); open.push(server); const port = await server.listen(), at = `http://127.0.0.1:${port}/`;
   const ask = async (path, body, method, me) => { const r = await fetch(at + path, { method: method ?? (body ? 'POST' : 'GET'), body: body && JSON.stringify(body), headers: { ...(me ? { 'x-me': me } : {}) } }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
   return { s, server, at, ask, link: linkOf({ where: { s: 1 }, id: s.id, key: s.key }, at), move: (ms) => { t += ms; }, ended: () => ended };
 }

@@ -54,7 +54,10 @@ cannot be pressed by a script. GitHub and Docker Hub were tried against stand-in
    Without it: 45 MB read and written the same, a 60 MB write went in whole, opening 60 MB was refused by Windows.
 
 Sharing through a container and a tunnel is on main, with a 6 hour end (share/, core/src/share.js). The three made-up
-shops (npm run shops, share/shops/README.md) have not been started on a real host yet.
+shops (npm run shops, share/shops/README.md) were opened on a real Docker host over SSH on 31 December, through the
+free tunnel. Menu, order, check and zip worked in a real browser at 1360, 390 and 320 wide; 24 of 24 names in the
+family zip were read by two programs. The first one took about a minute to open and the large one about four. All three
+together used about 104 MB of memory. A 1.5 GB order came down at about 2.7 MB a second.
 
 Not tried on this computer: the portable app, connecting GitHub from the app's own form, Docker Hub and
 Firebase for real, and "Raise it" for large files on the drive.
