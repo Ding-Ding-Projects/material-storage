@@ -74,7 +74,7 @@ let url; const closeUrl = () => { if (url) URL.revokeObjectURL(url); url = undef
 const LOOKS = [['img', PIC, 60e6], ['video', /^video\//, 200e6], ['audio', /^audio\//, 200e6], ['pdf', /^application\/pdf$/, 60e6], ['text', /^(text\/|application\/json$)/, 20e6]];
 const TEXT = /\.(txt|md|csv|tsv|json|html?|css|m?js|ts|xml|ya?ml|py|c|cpp|h|rs|go|java|sh|ps1|sql|log|ini|toml)$/i;
 async function look(i, own = false) {
-  const f = S.files[i], kind = LOOKS.find(([, re]) => re.test(f.type)) ?? (TEXT.test(f.name) ? LOOKS[4] : null), d = { kind: 'look', file: i, got: 0, own }; if (own) S.hero = d; else { S.dialog = d; history.pushState({ at: S.at }, ''); } draw();
+  const f = S.files[i], kind = LOOKS.find(([, re]) => re.test(f.type)) ?? (TEXT.test(f.name) ? LOOKS[4] : null), d = { kind: 'look', file: i, got: 0, own }; if (own) S.hero = d; else { S.dialog = d; if (!history.state?.look) history.pushState({ at: S.at, look: true }, ''); } draw();
   if (!kind || (kind[0] === 'pdf' && !navigator.pdfViewerEnabled)) { d.no = 'kind'; draw(); return; } if (f.size > kind[2]) { d.no = 'large'; draw(); return; }
   try {
     // What someone else sent never runs here: pages and code are shown as plain text, drawings only as pictures.
