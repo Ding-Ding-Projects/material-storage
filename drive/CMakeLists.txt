@@ -1,5 +1,6 @@
 # The Windows drive: the engine, the folder for Windows, the windows and the menu.
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.24)
+set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL TRUE)
 project(material_storage_drive CXX RC)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
