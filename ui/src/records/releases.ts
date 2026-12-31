@@ -3,6 +3,11 @@ export const API = 'https://api.github.com/repos/Ding-Ding-Projects/material-sto
 
 export interface Published { version: string; tag: string; url: string; notes: string; date: string; size: number; assets: string[] }
 
+// The drive's screens are built from this file too (drive/ui/vite.config.ts), and only that build has this.
+declare const __DRIVE__: string | undefined;
+/** The one file an update of this program fetches. One release holds every app, so it is asked for by name. */
+const updateFile = (name: string, version: string) => (typeof __DRIVE__ !== 'undefined' ? name === `Material-Storage-Drive-${version}-Setup.exe` : name.endsWith(`-${version}-full.nupkg`));
+
 export function compareVersions(a: string, b: string): number {
   const x = a.split('.').map(Number), y = b.split('.').map(Number);
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
@@ -17,7 +22,7 @@ export function publishedReleases(list: any[]): Published[] {
     const assets: any[] = r?.assets ?? [];
     const names = assets.map((a) => a.name as string);
     if (!m || r.draft || r.prerelease || !names.includes('RELEASES') || !names.some((n) => n.endsWith('-full.nupkg'))) return [];
-    return [{ version: m[1], tag: r.tag_name, url: r.html_url, notes: String(r.body ?? ''), date: String(r.published_at ?? '').slice(0, 10), size: assets.reduce((n, a) => n + (a.size || 0), 0), assets: names }];
+    return [{ version: m[1], tag: r.tag_name, url: r.html_url, notes: String(r.body ?? ''), date: String(r.published_at ?? '').slice(0, 10), size: assets.filter((a) => updateFile(a.name, m[1])).reduce((n, a) => n + (a.size || 0), 0), assets: names }];
   }).sort((a, b) => compareVersions(b.version, a.version) || b.date.localeCompare(a.date))
     // One line per version: a version built more than once is offered once.
     .filter((r, i, all) => !i || all[i - 1].version !== r.version);

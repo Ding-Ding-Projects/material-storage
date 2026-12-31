@@ -62,8 +62,9 @@ export function createUpdater({ version, execPath, stagingDir, fetchFn = fetch, 
         };
         const sums = parseSums(await (await get(asset('SHA256SUMS.txt'))).text());
         const releases = await (await get(asset('RELEASES'))).text();
-        const pkg = parseReleases(releases).at(-1);
-        if (!pkg) throw new Error('RELEASES names no full package.');
+        // The release holds the files of every app. Only the package of this version is taken.
+        const pkg = parseReleases(releases).filter((p) => p.name.endsWith(`-${next}-full.nupkg`)).at(-1);
+        if (!pkg) throw new Error('RELEASES names no full package of this version.');
         await rm(dir, { recursive: true, force: true });
         await mkdir(dir, { recursive: true });
         const file = join(dir, pkg.name);

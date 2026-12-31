@@ -3,7 +3,7 @@
 Your own files, locked with your password on your own device, then kept at places that cost nothing within
 their own limits: GitHub, Docker Hub, Radicle, or a machine of yours.
 
-> **Early.** The app for Windows and Linux can be [downloaded](https://github.com/Ding-Ding-Projects/material-storage/releases).
+> **Early.** Every app can be [downloaded](https://github.com/Ding-Ding-Projects/material-storage/releases/latest) from one release.
 > The web version [runs in Docker](docs/OWN-HOST.md). The phone apps are there too, tried on pretend phones only; the one for iPhone still has to be signed with an Apple account. [ROADMAP.md](ROADMAP.md) says what is done and what was
 > tested for real. Keep another copy of what matters to you while this is young.
 
@@ -29,8 +29,15 @@ curl -fsSL https://raw.githubusercontent.com/Ding-Ding-Projects/material-storage
 ```
 
 It asks for the language and the look, then installs the newest release after checking it. The installers and
-portable versions are on the [releases page](https://github.com/Ding-Ding-Projects/material-storage/releases).
+portable versions are in the [newest release](https://github.com/Ding-Ding-Projects/material-storage/releases/latest).
 Nothing is signed yet, so Windows may show a warning.
+
+One release holds every app, with one version number and made from one commit: the app for Windows and for
+Linux, the drive for Windows, the Android and iPhone apps, and the matching container of the web version
+(`ghcr.io/ding-ding-projects/material-storage`). The app's files begin with `Material-Storage-` and the
+version, the drive's with `Material-Storage-Drive-`. `SHA256SUMS.txt` names every file of the release. A
+release is made only when every app was built and passed its tries, and is out about 35 minutes after a
+change. Releases from before this held one system each.
 
 ## What it does
 

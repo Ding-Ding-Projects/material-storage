@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { releaseFiles } from './release-files.mjs';
 
 if (process.platform !== 'win32' || !process.env.GITHUB_ACTIONS) { console.error('This installs and removes the app, so it only runs on a GitHub Actions computer with Windows.'); process.exit(1); }
 const REPO = 'Ding-Ding-Projects/material-storage', headers = { 'user-agent': 'material-storage-check', ...(process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) };
@@ -36,7 +37,7 @@ const every = async () => { const all = []; for (let page = 1; page <= 6; page++
 const all = (await every()).filter((r) => version(r.tag_name) && !r.draft && !r.prerelease), latest = (await (await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers })).json()).tag_name, next = all.find((r) => r.tag_name === latest) ?? all[0], older = (a, b) => version(a).localeCompare(version(b), undefined, { numeric: true }), before = all.filter((r) => older(r.tag_name, next.tag_name) < 0).sort((a, b) => older(b.tag_name, a.tag_name))[0], V = version(next.tag_name);
 /** A release that came out in the middle is a different one from the one measured at the start, so then all of it is done once more. */
 async function again() { if (process.env.ONCE_MORE) return; const now = (await (await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers })).json()).tag_name; if (now !== next.tag_name) { console.log(`     ${now} came out meanwhile, so this starts again.`); await remove(); process.exit(spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, ONCE_MORE: '1' } }).status ?? 1); } }
-const find = (r, end) => r.assets.find((a) => a.name.endsWith(end)), online = find(next, 'Online-Installer.exe'), offline = find(next, '-Setup.exe');
+const find = (r, kind) => r.assets.find((a) => a.name === releaseFiles(version(r.tag_name)).windows[kind]), online = find(next, 'online'), offline = find(next, 'setup');
 if (!say(!!online && !!offline, 'the release has both installers', next.tag_name)) process.exit(1);
 const exe = await fetchTo(online), big = await fetchTo(offline); say(statSync(exe).size < 1e6 && statSync(big).size > 1e8, 'one is small and the other holds the app', `${statSync(exe).size} and ${statSync(big).size} bytes`);
 
@@ -60,7 +61,7 @@ say(power(`@(Get-ChildItem "$env:APPDATA\\Microsoft\\Windows\\Start Menu" -Recur
 c = open(exe); say(!!(await until(() => /It is already here/.test(words()), 40)), 'opened again it says that the app is here'); picture('already-here'); c.kill(); await c.ended; await remove();
 
 // Over an older version: that one's own updater does the work.
-await new Promise((r) => { fetchTo(find(before, '-Setup.exe')).then((f) => spawn(f, ['--silent'], { stdio: 'ignore' }).on('close', r)); }); await until(() => folders().length, 90); await wait(5000); await endApp();
+await new Promise((r) => { fetchTo(find(before, 'setup')).then((f) => spawn(f, ['--silent'], { stdio: 'ignore' }).on('close', r)); }); await until(() => folders().length, 90); await wait(5000); await endApp();
 c = open(exe); const up = await Promise.race([c.ended, wait(300_000).then(() => 'still open')]); if (up) { picture('update'); console.log(`     ${words()}`); } await shut();
 say(up === 0 && folders().includes(`app-${V}`), 'over an older version it brings the newest', `code ${up}, ${folders()}`); say(!!(await until(running, 30)), 'and starts it');
 await remove(); say(!folders().length, 'the ordinary way removes it');

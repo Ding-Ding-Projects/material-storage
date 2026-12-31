@@ -1,16 +1,17 @@
 name: Web version
-# Builds the container of the web version, tries it, and puts it at ghcr.io. Runs on every push that can change it.
+# Builds the container of the web version, tries it, and puts it at ghcr.io under its version number.
+# desktop-release.yml calls it on every push, and moves "latest" to it only when the release of every app is
+# out. Run it by hand to try the web version; it is put at ghcr.io only when that box is ticked.
 on:
-  push:
-    branches: [main]
-    paths: ['core/**', 'host/**', 'ui/**', 'Dockerfile', '.dockerignore', 'compose.yml', 'package-lock.json', '.github/workflows/web-image.yml']
+  workflow_call:
+    inputs:
+      push: { type: boolean, default: false, description: Put the image at ghcr.io under its version number }
   workflow_dispatch:
+    inputs:
+      push: { type: boolean, default: false, description: Put the image at ghcr.io under its version number }
 permissions:
-  contents: write
+  contents: read
   packages: write
-concurrency:
-  group: web-image
-  cancel-in-progress: false
 env:
   IMAGE: ghcr.io/ding-ding-projects/material-storage
 jobs:
@@ -38,11 +39,14 @@ jobs:
           node scripts/web-check.mjs http://127.0.0.1:8787
           docker restart try > /dev/null; sleep 2; node scripts/web-check.mjs http://127.0.0.1:8787 --again
       - uses: docker/login-action@v3
+        if: inputs.push
         with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Put it at ghcr.io, for PCs and small ARM computers
+        if: inputs.push
         run: |
-          docker buildx build --push --platform linux/amd64,linux/arm64 -t "$IMAGE:latest" -t "$IMAGE:$VERSION" --build-arg BUILD_COMMIT=${{ github.sha }} --build-arg BUILD_CHANGED="$(git log -1 --format=%cI)" --build-arg STORAGE_VERSION="$VERSION" .
+          docker buildx build --push --platform linux/amd64,linux/arm64 -t "$IMAGE:$VERSION" --build-arg BUILD_COMMIT=${{ github.sha }} --build-arg BUILD_CHANGED="$(git log -1 --format=%cI)" --build-arg STORAGE_VERSION="$VERSION" .
       - name: Say whether anyone may fetch it
+        if: inputs.push
         run: |
           token=$(curl -fsS "https://ghcr.io/token?scope=repository:ding-ding-projects/material-storage:pull" | jq -r .token)
-          curl -fsS -o /dev/null -H "authorization: Bearer $token" -H 'accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/ding-ding-projects/material-storage/manifests/latest" && echo "It is public." || echo "::warning::The image is not public yet. Make it public once under Packages, Package settings."
+          curl -fsS -o /dev/null -H "authorization: Bearer $token" -H 'accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/ding-ding-projects/material-storage/manifests/$VERSION" && echo "It is public." || echo "::warning::The image is not public yet. Make it public once under Packages, Package settings."

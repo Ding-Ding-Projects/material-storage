@@ -1,17 +1,16 @@
 name: Phone release
 
-# Builds the Android and the iPhone app, lets each try itself on a pretend phone, and publishes them.
+# Builds the Android and the iPhone app and lets each try itself on a pretend phone. It publishes nothing
+# itself: desktop-release.yml calls it on every push and puts both into the one release of every app. Run it
+# by hand to try the phone apps without publishing.
 on:
-  push:
-    branches: [main]
-    paths: ['phone/**', 'ui/**', 'core/**', 'package-lock.json', '.github/workflows/phone-release.yml']
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: phone-release
-  cancel-in-progress: false
 env:
+  # When called, this is the run number of the release, so the versionCode of Android and the build number of
+  # Apple keep rising past every one published before.
   BUILD_NUMBER: ${{ github.run_number }}
   # Public names, not secrets: which Firebase project and which GitHub sign-in are meant.
   FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
@@ -75,7 +74,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"; cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/Material-Storage-0.1.$BUILD_NUMBER-android.apk"
           ! grep -rlq 'throwaway pass 5' app/src/main/assets/public
       - uses: actions/upload-artifact@v4
-        with: { name: android, path: '${{ runner.temp }}/out', if-no-files-found: error }
+        with: { name: android, path: '${{ runner.temp }}/out', if-no-files-found: error, retention-days: 3 }
 
   ios:
     runs-on: macos-latest
@@ -113,40 +112,4 @@ jobs:
           codesign --force --sign - --timestamp=none "$RUNNER_TEMP/signed.app"; codesign --verify --deep --strict "$RUNNER_TEMP/signed.app"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/Material-Storage-0.1.$BUILD_NUMBER-ios-unsigned.ipa" Payload)
       - uses: actions/upload-artifact@v4
-        with: { name: ios, path: out, if-no-files-found: error }
-
-  publish:
-    needs: [android, ios]
-    if: ${{ !cancelled() && needs.android.result == 'success' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 50 }
-      - uses: actions/download-artifact@v4
-        with: { name: android, path: out }
-      - uses: actions/download-artifact@v4
-        if: ${{ needs.ios.result == 'success' }}
-        with: { name: ios, path: out }
-      - name: Publish the release
-        env:
-          OWN_KEY: ${{ vars.ANDROID_SIGNED == '1' }}
-        run: |
-          set -eu
-          sha='${{ github.sha }}'; version="0.1.$BUILD_NUMBER"; tag="phone-v$version-$(echo "$sha" | cut -c1-12)"
-          (cd out && sha256sum * > SHA256SUMS-phone.txt)
-          {
-            echo "## Material Storage $version for phones"; echo
-            echo "- **Android:** \`Material-Storage-$version-android.apk\`. Android asks once whether apps from the browser may be installed. It is signed with a trial key."
-            if ls out/*.ipa > /dev/null 2>&1; then echo "- **iPhone:** \`Material-Storage-$version-ios-unsigned.ipa\` is **not signed**. An iPhone only installs it after someone signs it with their own Apple account. The web version works in Safari without that."; fi
-            echo; echo "Source: $sha"; echo; echo '```'; cat out/SHA256SUMS-phone.txt; echo '```'
-          } > notes.md
-          where="--target $sha"; git fetch -q --depth 50 origin main; [ -z "$(git diff --name-only "$sha" FETCH_HEAD -- .github/workflows)" ] || where=""
-          for turn in 1 2 3; do # an upload sometimes breaks off
-            if gh release create "$tag" $where --latest=false --title "Phones $version" --notes-file notes.md out/*; then break; fi
-            gh release delete "$tag" --yes --cleanup-tag || true; [ $turn -lt 3 ] || exit 1; sleep 20
-          done
-          gh release view "$tag" --json assets --jq '.assets[].name'
+        with: { name: ios, path: out, if-no-files-found: error, retention-days: 3 }

@@ -5,6 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { releaseFiles } from './release-files.mjs';
 
 if (process.platform !== 'win32' || !process.env.GITHUB_ACTIONS) { console.error('This installs and removes the app, so it only runs on a GitHub Actions computer with Windows.'); process.exit(1); }
 const REPO = 'Ding-Ding-Projects/material-storage', headers = { 'user-agent': 'material-storage-check', ...(process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) };
@@ -14,6 +15,8 @@ let bad = 0;
 const say = (ok, what, more = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${more ? ` (${more})` : ''}`); if (!ok) bad++; return ok; };
 async function until(fn, seconds) { for (let i = 0; i < seconds * 2; i++) { const v = await fn().catch(() => undefined); if (v) return v; await wait(500); } return undefined; }
 const version = (tag) => /^desktop-v(\d+\.\d+\.\d+)-/.exec(tag)?.[1];
+// The release holds every app, so each file is asked for by its whole name.
+const own = (r, kind) => r.assets.find((a) => a.name === releaseFiles(version(r.tag_name)).windows[kind]);
 const folders = () => (existsSync(home) ? readdirSync(home).filter((n) => n.startsWith('app-')) : []);
 const endApp = async () => { spawnSync('taskkill', ['/F', '/T', '/IM', NAME], { stdio: 'ignore' }); await wait(1500); };
 const userPath = () => spawnSync('powershell.exe', ['-NoProfile', '-Command', "[Environment]::GetEnvironmentVariable('Path','User')"], { encoding: 'utf8' }).stdout.trim();
@@ -35,7 +38,7 @@ const every = async () => { const all = []; for (let page = 1; page <= 6; page++
 const all = (await every()).filter((r) => version(r.tag_name) && !r.draft && !r.prerelease).sort((a, b) => version(b.tag_name).localeCompare(version(a.tag_name), undefined, { numeric: true }));
 const [next, before] = all;
 console.log(`Newest: ${next.tag_name}. Installing first: ${before.tag_name}.`);
-const setup = await fetchTo(before.assets.find((a) => a.name.endsWith('Setup.exe')));
+const setup = await fetchTo(own(before, 'setup'));
 const code = await new Promise((r) => { const c = spawn(setup, ['--silent'], { stdio: 'ignore' }); c.on('close', r); c.on('error', () => r(-1)); });
 say(code === 0, 'Setup ends without a mistake', `code ${code}`);
 say(!!(await until(async () => folders().includes(`app-${version(before.tag_name)}`), 60)), 'the older version is installed', folders().join(', '));
@@ -62,7 +65,7 @@ if (seen) {
   }
 }
 await endApp();
-const portable = await fetchTo(next.assets.find((a) => a.name.endsWith('portable.exe')));
+const portable = await fetchTo(own(next, 'portable'));
 start(portable); const p = await drawn(); say(!!p, 'the portable version opens', JSON.stringify(p));
 if (p) { const s = await ask('materialStorage.updates.status()'); say(s?.canInstall === false, 'the portable version says it does not replace itself'); }
 await endApp();

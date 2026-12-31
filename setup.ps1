@@ -97,7 +97,10 @@ param(
   $all = @(); foreach ($page in 1..6) { $l = @(Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_page=100&page=$page" -Headers $headers | ForEach-Object { $_ }); $all += $l; if ($l.Count -lt 100) { break } }
   $release = $all | Where-Object { $_.tag_name -match '^desktop-v(\d+\.\d+\.\d+)-' -and -not $_.draft -and -not $_.prerelease } | Sort-Object { [version]([regex]::Match($_.tag_name, 'v(\d+\.\d+\.\d+)').Groups[1].Value) } | Select-Object -Last 1
   if (-not $release) { throw 'No release was found.' }
-  $file = $release.assets | Where-Object { $_.name -like $(if ($v.Kind -eq 'portable') { '*portable.exe' } else { '*Setup.exe' }) } | Select-Object -First 1
+  # The release holds every app, so the file is asked for by its whole name: the drive's has another.
+  $version = [regex]::Match($release.tag_name, 'v(\d+\.\d+\.\d+)').Groups[1].Value
+  $name = "Material-Storage-$version-$(if ($v.Kind -eq 'portable') { 'portable' } else { 'Setup' }).exe"
+  $file = $release.assets | Where-Object { $_.name -ceq $name } | Select-Object -First 1
   $sums = $release.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' }
   if (-not $file -or -not $sums) { throw "The release $($release.tag_name) is not complete." }
   Write-Host "Fetching $($file.name)"

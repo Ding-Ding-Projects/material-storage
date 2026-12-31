@@ -216,6 +216,11 @@ describe('updates', () => {
     expect(list.map((r) => r.version)).toEqual(['0.1.11', '0.1.9']);
     expect(compareVersions('0.1.10', '0.1.9')).toBeGreaterThan(0);
   });
+  it('counts only the file it fetches, in a release that holds every app', () => {
+    const names = ['Material-Storage-Drive-0.1.200-Setup.exe', 'Material-Storage-0.1.200-Setup.exe', 'RELEASES', 'MaterialStorage-0.1.200-full.nupkg', 'Material-Storage-0.1.200-android.apk'];
+    const [only] = publishedReleases([{ tag_name: 'desktop-v0.1.200-200-abc', assets: names.map((name, i) => ({ name, size: 10 ** i })) }]);
+    expect(only.size).toBe(1000);
+  });
   it('describes the build on its way', () => {
     const run = { run_number: 7, status: 'in_progress', run_started_at: new Date(0).toISOString(), updated_at: new Date(60_000).toISOString() };
     const jobs = [{ steps: [{ name: 'Checkout', status: 'completed', conclusion: 'success' }, { name: 'Build', status: 'in_progress' }] }];

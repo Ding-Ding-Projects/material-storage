@@ -1,12 +1,12 @@
-# The Windows drive in C++: its rules are tried on Linux, then it is built and tried on Windows, and published.
+# The Windows drive in C++: its rules are tried on Linux, then it is built and tried on Windows.
+# It publishes nothing itself. desktop-release.yml calls it on every push and puts its programs into the one
+# release of every app, with the same version number. Run it by hand to try the drive without publishing.
 name: Drive release
 on:
-  push:
-    branches: [main]
-    paths: ['drive/**', '!drive/design/**', 'core/src/**', 'core/test/vectors.json', 'vpn/release.json', '.github/workflows/drive-release.yml']
+  workflow_call:
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   engine:
     runs-on: ubuntu-24.04
@@ -56,6 +56,8 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 60
+    permissions:
+      contents: write # for the branch with the pictures
     env:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
     steps:
@@ -139,74 +141,3 @@ jobs:
         env: { AFTER: 'drive\test\menu.ps1', WHERE: first }
         run: |
           (Get-CimInstance Win32_OperatingSystem).Caption; node drive/test/app.mjs (Get-ChildItem got -Recurse -Filter setup.exe).FullName (Get-ChildItem got -Recurse -Filter portable.exe).FullName pictures
-
-  publish:
-    needs: [engine, pages, windows, eleven]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env: { GH_TOKEN: "${{ github.token }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: drive, path: got }
-      - name: Publish the release
-        run: |
-          set -eu
-          version="0.1.${{ github.run_number }}"; sha='${{ github.sha }}'; tag="drive-v$version-${{ github.run_number }}-$(echo "$sha" | cut -c1-12)"
-          mkdir out; mv "$(find got -name setup.exe)" "out/Material-Storage-Drive-$version-Setup.exe"; mv "$(find got -name portable.exe)" "out/Material-Storage-Drive-$version-Portable.exe"; mv "$(find got -name online.exe)" "out/Material-Storage-Drive-$version-Online-Installer.exe"; (cd out && sha256sum *.exe > SHA256SUMS.txt)
-          started=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" --jq .run_started_at); took=$(( $(date -u +%s) - $(date -u -d "$started" +%s) )); size() { echo "$(( $(stat -c %s "out/$1") / 1000000 )) MB"; }
-          {
-            echo "## Material Storage Drive $version for Windows"; echo
-            node -p "const n = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).name; n ? '- **Code name:** [' + n.en + ' · ' + n.zh + '](' + n.photo + ')' : '- No code name: the dish catalogue could not be used for this build.'" "$(find got -name build.json)"
-            echo "- **Installer** ($(size "Material-Storage-Drive-$version-Setup.exe")): run \`Material-Storage-Drive-$version-Setup.exe\`. It installs for you alone, without an administrator, and brings newer versions by itself."
-            echo "- **Portable** ($(size "Material-Storage-Drive-$version-Portable.exe")): run \`Material-Storage-Drive-$version-Portable.exe\` from anywhere. It installs nothing."
-            echo "- **Online installer** ($(( $(stat -c %s "out/Material-Storage-Drive-$version-Online-Installer.exe") / 1000 )) KB): run \`Material-Storage-Drive-$version-Online-Installer.exe\`. It fetches the newest installer, checks it and opens it."
-            echo "- All are **unsigned**, so Windows may show an unknown publisher or a SmartScreen warning."
-            echo "- Setup can put the upload choices into the first right-click menu of Windows 11. Windows then asks an administrator once. It is an offer after everything is installed, and newer versions do not ask again."
-            echo "- What it does, and what it does not do yet: [the list](https://github.com/${{ github.repository }}/blob/main/drive/FEATURES.md). Windows 10 or 11, 64-bit."
-            echo "- Before this release was made, the same build was set up on a fresh Windows, kept files, lost its disk and got everything back in a second place."
-            echo; echo "**Build:** source $sha, started $started, completed $(date -u +%Y-%m-%dT%H:%M:%SZ), took $((took / 60)) min $((took % 60)) s."; echo
-            echo "**Lines of the drive:** $(cat $(git ls-files 'drive/engine/src' 'drive/app' | grep -E '\.(cpp|h)$') | wc -l) in C++, $(cat $(git ls-files drive/ui/src) | wc -l) for its own screens, $(cat $(git ls-files 'drive/test' 'drive/engine/test') | wc -l) in tests. Its other screens are shared with the main app: $(cat $(git ls-files 'ui/src' | grep -E '\.(ts|css)$') | wc -l)."; echo; echo '```'; cat out/SHA256SUMS.txt; echo '```'
-          } > notes.md
-          where="--target $sha"; if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$sha" ]; then git fetch -q --depth 50 origin main; git diff --quiet "$sha" FETCH_HEAD -- .github/workflows || where=""; fi
-          # An upload can break off. What it leaves behind is no release yet, and the next turn starts anew.
-          for turn in 1 2 3; do gh release create "$tag" $where --latest=false --title "Drive $version (build ${{ github.run_number }})" --notes-file notes.md out/* && break; sleep 20; done
-          test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 4
-
-  # The version before this one is installed on a clean Windows. It has to find this one and replace itself.
-  update:
-    needs: publish
-    runs-on: windows-2025
-    timeout-minutes: 12
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
-    steps:
-      - name: The version before finds this one by itself
-        run: |
-          $new = [version]'0.1.${{ github.run_number }}'
-          $all = 1..5 | ForEach-Object { gh api "repos/$env:GH_REPO/releases?per_page=100&page=$_" --jq '.[].tag_name' } | Where-Object { $_ -match '^drive-v(\d+\.\d+\.\d+)-' } | ForEach-Object { [pscustomobject]@{ Tag = $_; Version = [version]($_ -replace '^drive-v(\d+\.\d+\.\d+)-.*', '$1') } } | Where-Object { $_.Version -lt $new } | Sort-Object Version -Descending
-          if (-not $all) { 'There is no version before this one.'; exit 0 }
-          $old = $all[0]; "From $($old.Version) to $new"; gh release download $old.Tag --pattern '*-Setup.exe' --dir old; $setup = (Get-ChildItem old\*.exe).FullName
-          Start-Process $setup '/S' -Wait; $exe = "$env:LOCALAPPDATA\Programs\Material Storage Drive\Material Storage Drive.exe"; $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Material Storage Drive'; "Installed: $((Get-ItemProperty $key).DisplayVersion)"
-          Start-Process $exe '--tray'; Start-Sleep 15; Get-Process 'Material Storage Drive' | ForEach-Object { $_.CloseMainWindow() } | Out-Null  # without an account it opens its window, and it never replaces itself under someone's eyes
-          foreach ($n in 1..60) { Start-Sleep 5; $v = (Get-ItemProperty $key).DisplayVersion; if ([version]$v -ge $new) { "Now: $v after $($n * 5) seconds"; break } }
-          if ([version]$v -lt $new) { "FAILED it is still $v"; Get-ChildItem -Recurse "$env:LOCALAPPDATA\Material Storage Drive" | Select-Object -First 40 FullName, Length; exit 1 }
-          Start-Sleep 8; if (-not (Get-Process 'Material Storage Drive' -ErrorAction SilentlyContinue)) { 'FAILED it did not start again'; exit 1 }; 'It runs again.'
-
-  # The small installer on a clean Windows: it finds this release, fetches it, checks it and sets it up.
-  online:
-    needs: publish
-    runs-on: windows-2025
-    timeout-minutes: 8
-    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: drive-check, path: check }
-      - uses: actions/download-artifact@v4
-        with: { name: drive, path: got }
-      - name: It brings the newest drive
-        run: |
-          $new = '0.1.${{ github.run_number }}'; .\check\online-check.exe 'https://github.com/${{ github.repository }}' "$env:RUNNER_TEMP\online" "$env:LOCALAPPDATA\none" | Select-Object -First 3 -Last 3 | Tee-Object -Variable said; if ($LASTEXITCODE -or $said[-1] -ne "end installed $new") { Write-Output 'FAILED'; exit 1 }
-          & "$env:LOCALAPPDATA\Programs\Material Storage Drive\Material Storage Drive.exe" --uninstall /S | Out-Null; Start-Sleep 5
-          $exe = (Get-ChildItem got -Recurse -Filter online.exe).FullName; $p = Start-Process $exe -PassThru; $seen = $false; foreach ($n in 1..60) { Start-Sleep 1; if (Get-Process | Where-Object { $_.Name -like 'Material-Storage-Drive-*-Setup' }) { $seen = $true; "Setup opened after $n seconds"; break } }
-          if (-not $seen) { 'FAILED its window did not open Setup'; exit 1 }
