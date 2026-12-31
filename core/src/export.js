@@ -28,20 +28,21 @@ const le = (...xs) => { const b = new Uint8Array(xs.reduce((n, [s]) => n + s, 0)
 const dos = (ms) => { const d = new Date(Math.min(Math.max(ms, Date.UTC(1980, 0, 2)), Date.UTC(2107, 0, 1))); return [(d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()]; };
 const PACKED = /\.(zip|7z|gz|xz|bz2|zst|br|rar|jpe?g|png|webp|gif|heic|avif|mp[34]|m4[av]|mov|mkv|webm|ogg|flac|docx|xlsx|pptx|epub|apk|jar)$/i;
 /** `list` gives { kind, path, mtime, size, stream() }. Every size is written as 64 bits, so 4 GB is no wall. */
-export async function* zip(list) {
+/** `onEntry(e, start)` says where each one begins, and at the end with null. `onBad(e, error)` may let one go that cannot be read: it is then not in the list of the zip. */
+export async function* zip(list, { onEntry, onBad } = {}) {
   let at = 0; const dirs = [];
   for await (const e of list) {
-    const folder = e.kind === 'folder', name = utf8(e.path.join('/') + (folder ? '/' : '')), [time, day] = dos(e.mtime ?? 0), how = folder || !e.size || PACKED.test(e.path.at(-1)) ? 0 : 8, flags = 0x0800 | (folder ? 0 : 8), start = at;
+    const folder = e.kind === 'folder', name = utf8(e.path.join('/') + (folder ? '/' : '')), [time, day] = dos(e.mtime ?? 0), how = folder || !e.size || e.store || PACKED.test(e.path.at(-1)) ? 0 : 8, flags = 0x0800 | (folder ? 0 : 8), start = at;
     const head = concat(le([4, 0x04034b50], [2, 45], [2, flags], [2, how], [2, time], [2, day], [4, 0], [4, folder ? 0 : 0xffffffff], [4, folder ? 0 : 0xffffffff], [2, name.length], [2, folder ? 0 : 20]), name, folder ? new Uint8Array(0) : le([2, 1], [2, 16], [8, 0], [8, 0]));
-    yield head; at += head.length; let crc = 0, size = 0, small = 0;
-    if (!folder) {
+    onEntry?.(e, start); yield head; at += head.length; let crc = 0, size = 0, small = 0;
+    if (!folder) try {
       const plain = (async function* () { for await (const c of e.stream()) { const b = await c; crc = crcOf(b, crc); size += b.length; yield b; } })();
       for await (const b of how ? through(plain, new CompressionStream('deflate-raw')) : plain) { small += b.length; yield b; }
       const tail = le([4, 0x08074b50], [4, crc], [8, small], [8, size]); yield tail; at += small + tail.length;
-    }
+    } catch (x) { at += small; if (!onBad?.(e, x)) throw x; continue; }
     dirs.push([name, flags, how, time, day, crc, small, size, start, folder]);
   }
-  const from = at;
+  const from = at; onEntry?.(null, at);
   for (const [name, flags, how, time, day, crc, small, size, start, folder] of dirs) { const b = concat(le([4, 0x02014b50], [2, 0x031e], [2, 45], [2, flags], [2, how], [2, time], [2, day], [4, crc], [4, 0xffffffff], [4, 0xffffffff], [2, name.length], [2, 28], [2, 0], [2, 0], [2, 0], [4, folder ? 0x41ed0010 : 0x81a40000], [4, 0xffffffff]), name, le([2, 1], [2, 24], [8, size], [8, small], [8, start])); yield b; at += b.length; }
   yield concat(le([4, 0x06064b50], [8, 44], [2, 0x031e], [2, 45], [4, 0], [4, 0], [8, dirs.length], [8, dirs.length], [8, at - from], [8, from]), le([4, 0x07064b50], [4, 0], [8, at], [4, 1]), le([4, 0x06054b50], [2, 0], [2, 0], [2, 0xffff], [2, 0xffff], [4, 0xffffffff], [4, 0xffffffff], [2, 0]));
 }

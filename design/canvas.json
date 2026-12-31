@@ -67,6 +67,14 @@
    "name": "Visitor: ready"
   },
   {
+   "id": "OrderTrouble",
+   "name": "Visitor: a problem"
+  },
+  {
+   "id": "ShareAsk",
+   "name": "Share: more time"
+  },
+  {
    "id": "VisitPlain",
    "name": "Visitor: plain look"
   },
@@ -248,6 +256,26 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "OrderTrouble.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1360,
+   "h": 980,
+   "title": "Visitor: a problem",
+   "page": "OrderTrouble",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ShareAsk.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Share: more time",
+   "page": "ShareAsk",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "VisitPlain.dc.html": {
    "x": 0,
    "y": 0,
@@ -364,6 +392,8 @@
   "Visit.dc.html",
   "Order.dc.html",
   "OrderReady.dc.html",
+  "OrderTrouble.dc.html",
+  "ShareAsk.dc.html",
   "VisitPlain.dc.html",
   "Back.dc.html",
   "Host.dc.html",
@@ -499,6 +529,24 @@
    "w": 360,
    "text": "The bag is one zip, made in the browser. Pause, stop and going on after a break.",
    "page": "OrderReady",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-OrderTrouble": {
+   "x": 1440,
+   "y": 0,
+   "w": 360,
+   "text": "A damaged zip is found and mended by itself. More time is asked for, never taken.",
+   "page": "OrderTrouble",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ShareAsk": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "The person who shares decides. A word comes 30 minutes before the end.",
+   "page": "ShareAsk",
    "fill": "blue",
    "size": "m"
   },

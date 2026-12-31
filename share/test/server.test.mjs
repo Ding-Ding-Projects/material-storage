@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { linkOf, openBundle, partsOf, planBundle } from '../../core/src/share.js';
+import { createShareServer } from '../server.mjs';
+import { RULES } from '../grandma.mjs';
+import { folderStore } from '../store.mjs';
+
+const CUT = 65528, bytes = (n, k) => Buffer.from(Array.from({ length: n }, (_, i) => (i * k) & 255)), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const file = (name, b) => ({ path: [name], size: b.length, mtime: 1, read: async (x, y) => b.subarray(x, y) }), A = bytes(150_000, 3), B = bytes(400_000, 7);
+async function shop(o = {}) {
+  const s = planBundle({ title: 'Shop', files: [file('a.bin', A), file('b.bin', B)] }, { cut: CUT }); let t = o.t ?? Date.now(), ended = 0;
+  const server = createShareServer({ page: '<p>page</p>', list: s.id, until: t + 6 * 3_600_000, now: () => t, whole: true, have: s.size, read: async (n, a, b) => (await s.part(n)).subarray(a, b), who: (q) => q.headers['x-me'] ?? 'me', onEnd: () => { ended++; }, ...(typeof o.more === 'function' ? o.more(s) : o.more) }), port = await server.listen(), at = `http://127.0.0.1:${port}/`;
+  const ask = async (path, body, method, me) => { const r = await fetch(at + path, { method: method ?? (body ? 'POST' : 'GET'), body: body && JSON.stringify(body), headers: { ...(me ? { 'x-me': me } : {}) } }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
+  return { s, server, at, ask, link: linkOf({ where: { s: 1 }, id: s.id, key: s.key }, at), move: (ms) => { t += ms; }, ended: () => ended };
+}
+const all = async (it) => { const l = []; for await (const c of it) l.push(c); return Buffer.concat(l); };
+
+test('the page, the list and the files come through the door, and nothing else does', async () => {
+  const x = await shop(); const b = await openBundle(x.link); assert.deepEqual(await all(b.files[1].stream()), B); assert.equal(await (await fetch(x.at)).text(), '<p>page</p>');
+  for (const p of ['p/../../etc/passwd', 'p/%2e%2e%2fx.bin', `p/s${'a'.repeat(26)}.bin`, 'p/', 'api', 'package.json', '.git/config', 'api/orders/x']) assert.ok([400, 404].includes((await fetch(x.at + p)).status), p);
+  // What the server sees never holds the key or a name.
+  const seen = JSON.stringify(x.server.status()) + JSON.stringify(await x.ask('api/share')); for (const w of [x.s.key, 'a.bin', 'Shop']) assert.ok(!seen.includes(w)); await x.server.stop();
+});
+test('two shares side by side: neither gives away the other, and stopping one leaves the other', async () => {
+  const x = await shop(), y = await shop(), n = partsOf({ ...x.s, key: x.s.key })[1]; assert.equal((await fetch(`${x.at}p/${n}.bin`)).status, 200); assert.equal((await fetch(`${y.at}p/${n}.bin`)).status, 404);
+  const o = await x.ask('api/orders', { parts: [n] }); assert.equal(o.status, 201); assert.equal((await y.ask(`api/orders/${o.id}`)).status, 404); await x.server.stop(); await assert.rejects(fetch(x.at)); assert.equal((await fetch(y.at)).status, 200); await y.server.stop();
+});
+test('it ends by itself: no new orders or downloads, what is running may finish, then everything is gone', async () => {
+  const x = await shop({ more: { speed: 400_000 } }), n = partsOf(x.s)[2], o = await x.ask('api/orders', { parts: [n] });
+  const slow = await shop({ more: (s) => ({ whole: false, read: async (name, a, b) => { const p = (await s.part(name)).subarray(a, b); return (async function* () { yield p.subarray(0, 1000); await sleep(1600); yield p.subarray(1000); })(); } }) });
+  const run = await fetch(`${slow.at}p/${partsOf(slow.s)[1]}.bin`); slow.move(6 * 3_600_000 + 1); assert.equal((await slow.ask('api/share')).status, 410); assert.equal((await slow.ask('api/orders', { parts: [n] })).status, 410); assert.equal((await run.arrayBuffer()).byteLength, slow.s.size(partsOf(slow.s)[1])); await sleep(1300); assert.equal(slow.ended(), 1); await assert.rejects(fetch(slow.at));
+  x.move(5 * 3_600_000); assert.ok(x.server.extend(x.server.until + 3_600_000)); x.move(1.5 * 3_600_000); assert.equal((await x.ask(`api/orders/${o.id}`)).status, 200, 'an order lives on when the share does'); x.move(3_600_000); await sleep(1200); assert.equal(x.ended(), 1); assert.equal(x.server.extend(1e15), false, 'what has ended stays ended');
+});
+test('asking for more time: one question at a time, and the visitor sees the answer', async () => {
+  const x = await shop(), o = await x.ask('api/orders', { parts: [x.s.id] }), p = `api/orders/${o.id}`; assert.equal((await x.ask(`${p}/time`, { hours: 6 })).ask.hours, 6); assert.equal((await x.ask(`${p}/time`, { hours: 1 })).status, 409);
+  assert.deepEqual(x.server.status().asks.map((a) => [a.number, a.hours]), [[o.number, 6]]); const was = x.server.until; assert.ok(x.server.answer(o.number, was + 6 * 3_600_000)); assert.equal((await x.ask(p)).ask.said, 'yes'); assert.equal(x.server.until, was + 6 * 3_600_000);
+  await x.ask(`${p}/time`, { hours: 1 }); x.server.answer(o.number, null); assert.equal((await x.ask(p)).ask.said, 'no'); assert.equal((await x.ask(`${p}/time`, { hours: 1 })).status, 429); await x.server.stop();
+});
+test('parts that lie at GitHub or Docker Hub are collected for an order, the first place first, and after a restart too', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'share-')), log = []; let limit = 1, saved; const make = (s) => { const names = partsOf(s), far = new Map(names.slice(1).map((n, i) => [n, { size: s.size(n), from: [{ url: `https://github.example/${n}` }, ...(i ? [] : [{ registry: 'https://hub.example', repo: 'a/b', digest: 'd' }])] }]));
+    const box = new Map(); return { have: (n) => (n === s.id ? s.size(n) : undefined), far, store: folderStore(dir, 10e6), whole: false, saved, save: (x) => { saved = structuredClone(x); }, fetch: async (u, o = {}) => { u = String(u); log.push(u); if (u.includes('github') && u.endsWith(names[1])) return new Response('', { status: 404 }); if (u.includes('github') && limit-- > 0) return new Response('', { status: 429, headers: { 'retry-after': '1' } }); if (u.startsWith('https://hub') && !o.headers?.authorization) return new Response('', { status: 401, headers: { 'www-authenticate': 'Bearer realm="https://auth.example/token",service="hub"' } }); if (u.includes('auth')) return Response.json({ token: 't' }); const n = u.startsWith('https://hub') ? names[1] : u.split('/').at(-1); if (!box.has(n)) box.set(n, await s.part(n)); return new Response(box.get(n)); } }; };
+  const x = await shop({ more: make }), parts = partsOf(x.s), o = await x.ask('api/orders', { parts: [...parts, 'nonsense'] }); assert.equal(o.status, 201); let v; for (let i = 0; i < 80 && !(v?.done >= v?.total && v); i++) { await sleep(100); v = await x.ask(`api/orders/${o.id}`); } assert.equal(v.ready.length, parts.length); assert.ok(log.some((u) => u.startsWith('https://hub')), 'goes on to the second place'); assert.equal(log.filter((u) => u.includes('auth')).length, 1);
+  const b = await openBundle(x.link); assert.deepEqual(await all(b.files[0].stream()), A); assert.ok(saved.orders.length === 1); assert.ok(readdirSync(dir).length >= parts.length - 1);
+  const again = createShareServer({ page: '', list: x.s.id, until: x.server.until, ...make(x.s) }), p = await again.listen(), w = await (await fetch(`http://127.0.0.1:${p}/api/orders/${o.id}`)).json(); assert.equal(w.number, o.number); assert.equal(w.done, w.total, 'nothing is collected twice'); await again.stop();
+  await x.ask(`api/orders/${o.id}`, undefined, 'DELETE'); assert.equal(readdirSync(dir).length, 0, 'an order that is taken back leaves nothing'); await x.server.stop(); rmSync(dir, { recursive: true });
+});
+test('what does not fit is made in portions, and one visitor cannot fill the disk', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'share-')), x = await shop({ more: (s) => ({ have: (n) => (n === s.id ? 1 : undefined), far: new Map(partsOf(s).slice(1).map((n) => [n, { size: s.size(n), from: [{ url: `https://g/${n}` }] }])), store: folderStore(dir, 250_000), fetch: async (u) => new Response(await s.part(String(u).split('/').at(-1))) }) });
+  const o = await x.ask('api/orders', { parts: partsOf(x.s) }); assert.ok(o.more > 0, 'more to come'); for (let i = 0; i < 40; i++) { await sleep(50); if ((await x.ask(`api/orders/${o.id}`)).ready.length > 3) break; } assert.ok(x.server.status().used <= 250_000); assert.equal((await x.ask('api/orders', { parts: [partsOf(x.s).at(-1)] }, 'POST', 'other')).status, 507); await x.server.stop(); rmSync(dir, { recursive: true });
+});
+test('each visitor is shown only what is kept about them', async () => {
+  const x = await shop(), a = await x.ask('api/orders', { parts: [x.s.id], code: 'A'.repeat(16) }, 'POST', 'one'); await x.ask('api/orders', { parts: [x.s.id] }, 'POST', 'two'); const me = await x.ask('api/me', undefined, 'GET', 'one'); assert.deepEqual(me.numbers, [a.number]); assert.deepEqual(me.codes, ['A'.repeat(16)]); assert.equal(me.orders, 1); assert.ok(!JSON.stringify(me).includes('one')); await x.server.stop();
+});

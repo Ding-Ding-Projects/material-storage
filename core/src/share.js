@@ -1,7 +1,7 @@
 // Section 6: files locked with a key of their own that is only in the link, after the "#". A link that
 // begins with 1 is one file in one object. One that begins with 2 is a list of files, cut into pieces.
 import { b64, concat, nameOf, text, unb64, utf8 } from './bytes.js';
-import { isName, MOST, newName, open, openWith, seal, sealWith } from './object.js';
+import { isName, MOST, newName, open, openWith, seal, sealedSize, sealWith } from './object.js';
 import { hash, random } from './sodium.js';
 import { PlaceError } from './places/memory.js';
 
@@ -23,10 +23,11 @@ export async function makeShare({ name, bytes, type = typeOf(name) }, places, { 
 /** What one piece holds, so that it fills its object exactly and a browser may fetch it from GitHub. */
 export const CUT = 2 ** 23 - 8;
 const partName = (key, i) => `s${nameOf(hash(16, key, utf8(`part ${i}`)))}`;
+const listOf = ({ title, made, until, look, cut, parts, files, folders }) => utf8(JSON.stringify({ v: 2, title, made, ...(until ? { until } : {}), ...(look ? { look } : {}), cut, parts, files, ...(folders?.length ? { folders: folders.map((p) => p.join('/')) } : {}) }));
 /** Every object of a share: the list first, then its pieces. */
 export const partsOf = ({ id, key, parts }) => [id, ...Array.from({ length: parts }, (_, i) => partName(typeof key === 'string' ? unb64(key) : key, i))];
 /** `files`: { path: [names], size, mtime, stream() }. `put(name, bytes)` keeps one object. The list goes last, so a link never works by half. */
-export async function makeBundle({ title, files, until }, put, { signal, onPart = () => {}, cut = CUT, made = Date.now() } = {}) {
+export async function makeBundle({ title, files, folders, until, look }, put, { signal, onPart = () => {}, cut = CUT, made = Date.now() } = {}) {
   const key = random(32), id = newName('s'), total = files.reduce((n, f) => n + f.size, 0), rows = []; let at = 0, held = new Uint8Array(cut), n = 0, parts = 0;
   const flush = async () => { signal?.throwIfAborted(); const name = partName(key, parts); await put(name, seal(key, name, held.subarray(0, n))); parts++; n = 0; onPart(Math.min(at, total), total); };
   for (const f of files) {
@@ -35,16 +36,18 @@ export async function makeBundle({ title, files, until }, put, { signal, onPart 
     if (at - from !== f.size) throw new Error('The file changed while it was read.');
   }
   if (n) await flush(); held = null;
-  const list = utf8(JSON.stringify({ v: 2, title, made, ...(until ? { until } : {}), cut, parts, files: rows })); if (list.length > MOST) throw new PlaceError('That is too many files for one link.', { code: 'large' });
+  const list = listOf({ title, made, until, look, cut, parts, files: rows, folders }); if (list.length > MOST) throw new PlaceError('That is too many files for one link.', { code: 'large' });
   await put(id, seal(key, id, list)); return { id, key: b64(key), parts, total };
 }
 /** The same share without a copy of it: each object is made when it is asked for. `files` have read(from, to) here. */
-export function planBundle({ title, files, until }, { cut = CUT, made = Date.now() } = {}) {
+export function planBundle({ title, files, folders, until, look }, { cut = CUT, made = Date.now() } = {}) {
   const key = random(32), id = newName('s'), rows = []; let at = 0; for (const f of files) { rows.push([f.path.join('/'), f.size, Math.round(f.mtime ?? 0), at]); at += f.size; }
-  const total = at, parts = Math.ceil(total / cut), list = utf8(JSON.stringify({ v: 2, title, made, ...(until ? { until } : {}), cut, parts, files: rows })); if (list.length > MOST) throw new PlaceError('That is too many files for one link.', { code: 'large' });
+  const total = at, parts = Math.ceil(total / cut), list = listOf({ title, made, until, look, cut, parts, files: rows, folders }); if (list.length > MOST) throw new PlaceError('That is too many files for one link.', { code: 'large' });
   const numbers = new Map(Array.from({ length: parts }, (_, i) => [partName(key, i), i])), first = seal(key, id, list);
   const upTo = (x) => { let a = 0, b = rows.length; while (a < b) { const m = (a + b) >> 1; if (rows[m][3] + rows[m][1] <= x) a = m + 1; else b = m; } return a; };
   return { id, key: b64(key), parts, total,
+    /** How large an object will be, or undefined for a name that is not part of this share. */
+    size: (name) => { if (name === id) return first.length; const i = numbers.get(name); return i === undefined ? undefined : sealedSize(Math.min(cut, total - i * cut)); },
     /** The bytes of one object, or null for a name that is not part of this share. */
     async part(name) {
       if (name === id) return first; const i = numbers.get(name); if (i === undefined) return null;
@@ -58,7 +61,7 @@ export const linkOf = ({ where, id, key }, page = PAGE) => `${page}#2.${b64(utf8
 const ok = (s) => typeof s === 'string' && /^[\w.-]{1,100}$/.test(s) && !/^\.+$/.test(s);
 const bad = () => new PlaceError('That is not a whole link of Material Storage.');
 export function readLink(link) {
-  const m = /#([12])\.([\w-]+)\.([a-z0-9]+)\.([\w-]{43})$/.exec(String(link).trim()); let where; try { where = JSON.parse(text(unb64(m[2]))); } catch { where = null; }
+  const m = /#([12])\.([\w-]+)\.([a-z0-9]+)\.([\w-]{43})(?:~[\w-]*)?$/.exec(String(link).trim()); let where; try { where = JSON.parse(text(unb64(m[2]))); } catch { where = null; }
   if (!where || !isName(m[3]) || m[3][0] !== 's') throw bad();
   let at;
   if (where.h) { const u = new URL(where.h); if (!/^https?:$/.test(u.protocol) || u.search || u.hash || u.username) throw bad(); const base = `${u.origin}${u.pathname.replace(/\/+$/, '')}/api/v1/shared/`; at = (n) => base + n; }
@@ -84,21 +87,23 @@ export async function openShare(link, { fetch = (...a) => globalThis.fetch(...a)
 }
 /** A connection that breaks is tried again, for as long as `patience` lasts, so a large file goes on where it was. */
 async function patient(go, { signal, onWait, patience = PATIENCE }) {
-  for (let i = 0; ; i++) try { const r = await go(); if (i) onWait?.(0); return r; } catch (e) { signal?.throwIfAborted(); const again = e.again || e.status === 429 || e.status >= 500; if (!again || !onWait || i >= patience) throw e; onWait(i + 1); await new Promise((ok) => { const t = setTimeout(ok, Math.min(30_000, 500 * 2 ** i)); signal?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); }); signal?.throwIfAborted(); }
+  for (let i = 0; ; i++) try { const r = await go(); if (i) onWait?.(0); return r; } catch (e) { signal?.throwIfAborted(); const again = e.again || e.status === 429 || e.status >= 500; if (!again || !onWait || i >= (e.code === 'damaged' ? 3 : patience)) throw e; onWait(i + 1, e.code === 'damaged' ? 'damaged' : e.status === 429 ? 'limit' : 'away'); await new Promise((ok) => { const t = setTimeout(ok, Math.min(30_000, 500 * 2 ** i)); signal?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); }); signal?.throwIfAborted(); }
 }
 const PATIENCE = 40;
 /** Opens either kind of link the same way: { title, until, total, live, files: [{ name, path, type, size, mtime, stream(signal) }] }. */
 export async function openBundle(link, { fetch = (...a) => globalThis.fetch(...a), config = {}, onWait, ahead = 2 } = {}) {
   const l = readLink(link);
-  if (l.v === 1) { const f = await openShare(link, { fetch, config }), one = { name: f.name, path: [f.name], type: typeOf(f.name), size: f.size, mtime: 0, async* stream() { yield f.bytes; } }; return { title: f.name, total: f.size, files: [one], live: false }; }
+  if (l.v === 1) { const f = await openShare(link, { fetch, config }), one = { name: f.name, path: [f.name], type: typeOf(f.name), size: f.size, mtime: 0, async* stream() { yield f.bytes; }, parts: () => [] }; return { id: l.id, folders: [], title: f.name, total: f.size, files: [one], live: false }; }
   let o; const box = await fetchPart(l.url, fetch, config); o = JSON.parse(text(open(l.key, l.id, box)));
-  if (o.v !== 2 || !Array.isArray(o.files) || !(o.cut > 0 && o.cut <= MOST)) throw bad();
+  const l0 = l.key; if (o.v !== 2 || !Array.isArray(o.files) || !(o.cut > 0 && o.cut <= MOST)) throw bad();
   // A few pieces are kept: two files often meet in one, and the next ones are fetched while this one is used.
-  const near = new Map(), get = (i, signal) => { if (!near.has(i)) { const name = partName(l.key, i), p = patient(() => fetchPart(l.at(name), fetch, config, signal), { signal, onWait }).then((b) => open(l.key, name, b)); near.set(i, p); p.catch(() => near.delete(i)); while (near.size > ahead + 2) near.delete(near.keys().next().value); } return near.get(i); };
+  const near = new Map(), get = (i, signal) => { if (!near.has(i)) { const name = partName(l.key, i), p = patient(async () => { const b = await fetchPart(l.at(name), fetch, config, signal); try { return open(l.key, name, b); } catch { throw new PlaceError('A part of this file is damaged where it is kept.', { code: 'damaged', again: true }); } }, { signal, onWait }); near.set(i, p); p.catch(() => near.delete(i)); while (near.size > ahead + 2) near.delete(near.keys().next().value); } return near.get(i); };
   const piece = (i, signal, end) => { const p = get(i, signal); for (let k = i + 1; k <= Math.min(end, i + ahead); k++) get(k, signal); return p; };
   const used = new Set(), files = o.files.map(([p, size, mtime, at]) => {
     let path = cleanPath(p); if (!path.length) path = ['File']; for (let i = 2, b = path.at(-1); used.has(path.join('/').toLowerCase()); i++) { const d = b.lastIndexOf('.'); path[path.length - 1] = d > 0 ? `${b.slice(0, d)} (${i})${b.slice(d)}` : `${b} (${i})`; } used.add(path.join('/').toLowerCase());
-    return { name: path.at(-1), path, type: typeOf(path.at(-1)), size: Number(size), mtime: Number(mtime), async* stream(signal) { for (let x = at; x < at + size;) { const i = Math.floor(x / o.cut), from = x - i * o.cut, k = Math.min(o.cut - from, at + size - x), b = await piece(i, signal, Math.floor((at + size - 1) / o.cut)); if (b.length < from + k) throw new PlaceError('This link has been switched off, or it is not whole.'); yield b.subarray(from, from + k); x += k; } } };
+    return { name: path.at(-1), path, type: typeOf(path.at(-1)), size: Number(size), mtime: Number(mtime), async* stream(signal) { for (let x = at; x < at + size;) { const i = Math.floor(x / o.cut), from = x - i * o.cut, k = Math.min(o.cut - from, at + size - x), b = await piece(i, signal, Math.floor((at + size - 1) / o.cut)); if (b.length < from + k) throw new PlaceError('This link has been switched off, or it is not whole.'); yield b.subarray(from, from + k); x += k; } },
+      /** The names of the objects this file lies in. */
+      parts: () => { const l = []; for (let i = Math.floor(at / o.cut); size && i <= Math.floor((at + size - 1) / o.cut); i++) l.push(partName(l0, i)); return l; } };
   });
-  return { title: clean(o.title ?? 'Files'), made: o.made, until: o.until, total: files.reduce((n, f) => n + f.size, 0), files, live: l.live };
+  return { id: l.id, title: clean(o.title ?? 'Files'), made: o.made, until: o.until, look: o.look, folders: (o.folders ?? []).map(cleanPath).filter((p) => p.length), total: files.reduce((n, f) => n + f.size, 0), files, live: l.live };
 }

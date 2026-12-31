@@ -1,0 +1,66 @@
+// The work behind the page: it fetches the locked parts, opens them and saves, piece by piece, so the page stays
+// quick and nothing large is ever in memory. The key stays in this browser.
+import { openBundle } from '../core/src/share.js';
+import { zip } from '../core/src/export.js';
+import { crc32, zipNames } from './zip-tools.mjs';
+import { sodium } from '../core/src/sodium.js';
+
+let bundle, held = null, stop = new AbortController(); const say = (o, move) => postMessage(o, move ?? []);
+const pass = async () => { if (held) await held.promise; stop.signal.throwIfAborted(); };
+const onWait = (n, why) => say({ type: 'wait', n, why });
+async function load(link) { bundle = await openBundle(link, { onWait }); return bundle; }
+const facts = (b) => ({ id: b.id, title: b.title, made: b.made, until: b.until, look: b.look, live: b.live, total: b.total, folders: b.folders, files: b.files.map((f) => ({ name: f.name, path: f.path, type: f.type, size: f.size, mtime: f.mtime })) });
+class Bad extends Error { constructor(i) { super('damaged'); this.file = i; } }
+const failed = (e) => ({ code: e?.name === 'AbortError' || stop.signal.aborted ? 'stopped' : e?.code ?? (e?.name === 'QuotaExceededError' ? 'room' : e?.status === 404 || e?.status === 410 ? 'gone' : ''), status: e?.status, message: String(e?.message ?? e), file: e?.file });
+
+// ---- Where it is written ----
+/** Three ways: a file the person picked, the browser's own private folder, or memory for small things. All three can be read back and mended. */
+async function target({ handle, name, memory }) {
+  if (handle) { const w = await handle.createWritable(); let at = 0, open = true; return { write: async (b) => { await w.write(b); at += b.length; }, async close() { if (open) { open = false; await w.close(); } }, read: async (a, b) => new Uint8Array(await (await handle.getFile()).slice(a, b).arrayBuffer()), async mend(a, b) { const x = await handle.createWritable({ keepExistingData: true }); await x.write({ type: 'write', position: a, data: b }); await x.close(); }, done: async () => ({ saved: true }), async drop() { if (open) await w.abort().catch(() => {}); await handle.remove?.().catch(() => {}); } }; }
+  if (memory) { const l = []; let at = 0; const flat = () => { if (l.length > 1) l.splice(0, l.length, new Uint8Array(l.reduce((n, b) => n + b.length, 0)).map(() => 0)); }; void flat; return { write: async (b) => { l.push(b.slice()); at += b.length; }, close: async () => {}, read: async (a, b) => new Uint8Array(await new Blob(l).slice(a, b).arrayBuffer()), async mend(a, b) { const x = new Uint8Array(await new Blob(l).arrayBuffer()); x.set(b, a); l.splice(0, l.length, x); }, done: async () => ({ blob: new Blob(l, { type: 'application/octet-stream' }) }), drop: async () => { l.length = 0; } }; }
+  const root = await navigator.storage.getDirectory(), dir = await root.getDirectoryHandle('bags', { create: true }), h = await dir.getFileHandle(name, { create: true }), s = await h.createSyncAccessHandle(); s.truncate(0); let at = 0;
+  return { write: async (b) => { let n = 0; while (n < b.length) { const k = s.write(b.subarray(n), { at: at + n }); if (!k) throw Object.assign(new Error('full'), { code: 'room' }); n += k; } at += b.length; }, async close() { s.flush(); }, read: async (a, b) => { const x = new Uint8Array(Math.max(0, Math.min(b, s.getSize()) - a)); s.read(x, { at: a }); return x; }, async mend(a, b) { s.write(b, { at: a }); s.flush(); }, async done() { s.close(); return { kept: name }; }, async drop() { try { s.close(); } catch { /* closed */ } await dir.removeEntry(name).catch(() => {}); } };
+}
+async function* watched(i, count) { const f = bundle.files[i]; let n = 0; say({ type: 'file', file: i, done: 0 }); try { for await (const c of f.stream(stop.signal)) { await pass(); n += c.length; count(c.length); say({ type: 'file', file: i, done: n }); yield c; } } catch (e) { throw e?.code === 'damaged' ? new Bad(i) : e; } if (n !== f.size) throw new Bad(i); say({ type: 'file', file: i, done: n, whole: true }); }
+const entryOf = (i, path, count) => ({ kind: 'file', path, size: bundle.files[i].size, mtime: bundle.files[i].mtime || Date.now(), stream: () => watched(i, count), store: true });
+async function save({ files, folders = [], mode, name, handle, memory, harm }) {
+  const total = files.reduce((n, i) => n + bundle.files[i].size, 0); let done = 0, told = 0; const count = (n) => { done += n; const t = Date.now(); if (t - told > 120 || done >= total) { told = t; say({ type: 'save', done, total }); } }, damaged = [], out = await target({ handle, name, memory });
+  try {
+    if (mode === 'one') { let crc = 0; for await (const c of watched(files[0], count)) { crc = crc32(c, crc); await out.write(c); } await out.close(); if (harm) await out.mend(0, new Uint8Array([(await out.read(0, 1))[0] ^ 255])); await check([{ start: 0, size: total, crc, file: files[0] }], out, async function* () { yield* watched(files[0], () => {}); }); return { ...(await out.done()), name, damaged }; }
+    const names = zipNames(files.map((i) => bundle.files[i].path), folders), spans = []; let at = 0, now = null;
+    // A file that is damaged where it is kept is left out and named, so the others still come.
+    const list = (async function* () { for (const f of names.folders) yield { kind: 'folder', path: f, mtime: Date.now() }; for (let k = 0; k < files.length; k++) yield { ...entryOf(files[k], names.files[k], count), k }; })();
+    const begin = (e, start) => { if (now) now.size = start - now.start; now = e ? { start, size: 0, crc: 0, k: e.k } : null; if (now) spans.push(now); };
+    for await (const b of zip(list, { onEntry: begin, onBad: (e, bad) => { if (!(bad instanceof Bad)) return false; damaged.push(files[e.k]); return true; } })) { if (now) now.crc = crc32(b, now.crc); await out.write(b); at += b.length; }
+    await out.close();
+    if (harm) { const s = spans[Math.floor(spans.length / 2)], x = s.start + Math.floor(s.size / 2); await out.mend(x, new Uint8Array([(await out.read(x, x + 1))[0] ^ 255])); }
+    await check(spans.filter((s) => s.k !== undefined && !damaged.includes(files[s.k])), out, async function* (s) { let left = s.size; for await (const b of zip([entryOf(files[s.k], names.files[s.k], () => {})])) { const x = b.subarray(0, Math.min(left, b.length)); left -= x.length; yield x; if (!left) return; } });
+    return { ...(await out.done()), name, damaged, size: at };
+  } catch (e) { await out.drop().catch(() => {}); throw e; }
+}
+/** Reads what was written once more. A piece that came out wrong is made again, only that one. */
+async function check(spans, out, again) {
+  const total = spans.reduce((n, s) => n + s.size, 0); let done = 0, mended = 0;
+  for (const s of spans) for (let turn = 0; ; turn++) {
+    let crc = 0; for (let a = s.start; a < s.start + s.size; a += 4 << 20) { await pass(); const b = await out.read(a, Math.min(s.start + s.size, a + (4 << 20))); if (!b.length) break; crc = crc32(b, crc); if (!turn) { done += b.length; say({ type: 'check', done, total, mended }); } }
+    if (crc === s.crc) break; if (turn > 2) throw Object.assign(new Error('torn'), { code: 'torn' });
+    say({ type: 'mend', mended: ++mended }); let at = s.start; for await (const b of again(s)) { await out.mend(at, b); at += b.length; }
+  }
+  if (mended) say({ type: 'mended', mended });
+}
+const DO = {
+  open: async ({ link }) => facts(await load(link)),
+  parts: ({ files }) => [...new Set(files.flatMap((i) => bundle.files[i].parts()))],
+  /** Which files are whole when these parts are there. */
+  whole: ({ files, ready }) => { const r = new Set(ready); return files.map((i) => { const p = bundle.files[i].parts(); return [i, p.length ? p.filter((n) => r.has(n)).length / p.length : 1]; }); },
+  from: ({ parts }) => { const r = new Set(parts); return bundle.files.flatMap((f, i) => (f.parts().every((n) => r.has(n)) ? [i] : [])); },
+  async bytes({ file, most }) { const f = bundle.files[file]; if (f.size > most) throw Object.assign(new Error('large'), { code: 'large' }); const l = []; let n = 0; for await (const c of f.stream(stop.signal)) { l.push(c.slice()); n += c.length; say({ type: 'look', file, done: n, total: f.size }); } return new Blob(l, { type: f.type }); },
+  save,
+  /** Grandma's puzzle: find a number that gives a hash with enough zeros in front. */
+  puzzle({ seed, bits }) { for (let n = 0; ; n++) { const h = sodium.crypto_hash_sha256(`${seed}:${n}`); let z = 0; for (const x of h) { if (x) { z += Math.clz32(x) - 24; break; } z += 8; } if (z >= bits) return { seed, n }; } },
+  pause() { if (!held) { let go; held = { promise: new Promise((ok) => { go = ok; }) }; held.go = () => { held = null; go(); }; } }, resume() { held?.go(); },
+  stop() { stop.abort(); held?.go(); stop = new AbortController(); },
+  async sweep({ keep = [] }) { try { const root = await navigator.storage.getDirectory(), dir = await root.getDirectoryHandle('bags', { create: true }); for await (const n of dir.keys()) if (!keep.includes(n)) await dir.removeEntry(n).catch(() => {}); } catch { /* this browser has no such folder */ } },
+};
+onmessage = async ({ data: { id, op, o } }) => { try { say({ id, value: await DO[op](o ?? {}) }); } catch (e) { say({ id, error: failed(e) }); } };
+say({ type: 'up' }); // what is sent before this would be lost in some browsers

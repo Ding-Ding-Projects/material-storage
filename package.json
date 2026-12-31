@@ -9,7 +9,8 @@
     "core",
     "host",
     "ui",
-    "desktop"
+    "desktop",
+    "share"
   ],
   "scripts": {
     "test": "npm test --workspaces --if-present",

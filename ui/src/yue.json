@@ -2460,5 +2460,6 @@
   "This works in the Windows and Linux app.": "Windows 同 Linux 版先做到。",
   "A link at a storage place holds up to {} MB. Share it straight from this computer instead.": "放喺儲存地方嘅連結最多放到 {} MB。改為直接由呢部電腦分享啦。",
   "Locked.": "鎖咗。",
-  "This runs on {}. Stop it there.": "呢個喺 {} 度行緊，去嗰度停佢。"
+  "This runs on {}. Stop it there.": "呢個喺 {} 度行緊，去嗰度停佢。",
+  "A part of this file is damaged where it is kept.": "呢個檔案有一份喺存放嘅地方壞咗。"
 }

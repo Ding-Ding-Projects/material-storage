@@ -15,6 +15,8 @@ export const NOTES = {
   Order: ['Visitor: cooking', 'Real progress, never a made-up wait. The address is a made-up dim sum shop, new for each order.'],
   OrderReady: ['Visitor: ready', 'The bag is one zip, made in the browser. Pause, stop and going on after a break.'],
   VisitPlain: ['Visitor: plain look', 'The same, without the kitchen.'],
+  OrderTrouble: ['Visitor: a problem', 'A damaged zip is found and mended by itself. More time is asked for, never taken.'],
+  ShareAsk: ['Share: more time', 'The person who shares decides. A word comes 30 minutes before the end.'],
   Host: ['Web version, your own host', 'The same app in a browser. It can keep accounts and files for a family.'],
   Duck: ['🐤', 'What the app is doing right now.'],
   Plain: ['Plain look', 'For people who want it generic. Nothing is missing.'],

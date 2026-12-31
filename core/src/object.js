@@ -25,6 +25,8 @@ export function sealWith(key, content, salt = random(16)) {
   for (let i = 0; i < frames; i++) out.set(lock(key, nonce(salt, i), i === frames - 1 ? LAST : MORE, plain.subarray(i * FRAME, (i + 1) * FRAME)), HEAD + i * (FRAME + TAG));
   return out;
 }
+/** How many bytes a content of this length has once it is locked. */
+export const sealedSize = (n) => { const size = fits(n); return HEAD + size + Math.ceil(size / FRAME) * TAG; };
 export const seal = (objKey, name, content, salt) => sealWith(keyOf(objKey, name), content, salt);
 
 function head(b) { if (b.length < HEAD || MAGIC.some((x, i) => b[i] !== x)) throw new Damaged('This is not something this app stored.'); return b.subarray(8, HEAD); }
