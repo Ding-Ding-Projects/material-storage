@@ -71,19 +71,40 @@ export function readVpnFile(name, content) {
   return done(no('This is not a connection file. A WireGuard file ends in .conf, an OpenVPN file in .ovpn.'));
 }
 
-/** An address of the own network, such as a host at home. A VPN does not lead there, and nobody outside sees it. */
-export function near(url) {
-  let h; try { h = new URL(url).hostname.replace(/^\[|\]$/g, ''); } catch { return false; }
-  return h === 'localhost' || /\.(local|lan|home|internal|localhost|home\.arpa)$/.test(h) || (!h.includes('.') && !h.includes(':')) || /^(10|127)\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || h === '::1' || /^f[cd]|^fe[89ab]/.test(h);
+const v4 = (a) => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a); return m && m.slice(1).every((n) => n < 256) ? m.slice(1).map(Number) : null; };
+/** Whether an address, and only an address, belongs to this computer or its own network. A name never does. */
+export function privateIp(address) {
+  let a = String(address).replace(/^\[|\]$/g, '').replace(/%.*$/, ''); const own = ([w, x]) => w === 10 || w === 127 || (w === 192 && x === 168) || (w === 169 && x === 254) || (w === 172 && x >= 16 && x < 32);
+  const four = v4(a); if (four) return own(four); if (!a.includes(':')) return false;
+  // Every way of writing the same IPv6 address becomes one: small hex groups, the longest row of zeros left out.
+  try { a = new URL(`http://[${a}]/`).hostname.slice(1, -1); } catch { return false; }
+  const m = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(a); if (m) { const [h, l] = [parseInt(m[1], 16), parseInt(m[2], 16)]; return own([h >> 8, h & 255, l >> 8, l & 255]); }
+  if (a === '::1') return true; if (a.startsWith(':')) return false; const g = parseInt(a.split(':')[0], 16); return (g & 0xfe00) === 0xfc00 || (g & 0xffc0) === 0xfe80;
+}
+/** The host of an address as a browser reads it: 0x7f.1, 2130706433 and 127.0.0.1 are the same there. */
+const hostOf = (url) => { try { return new URL(url).hostname.replace(/^\[|\]$/g, '').replace(/\.$/, ''); } catch { return ''; } };
+export const isAddress = (host) => !!v4(host) || host.includes(':');
+/** A name that is only used inside an own network. Where it leads is still to be looked up. */
+const homeName = (h) => !!h && !isAddress(h) && (!h.includes('.') || /\.(local|lan|home|internal|localhost|home\.arpa)$/.test(h));
+/** Reads like the own network: for what is shown, and for not following a site into it. It never decides which way something goes out. */
+export const near = (url) => { const h = hostOf(url); return isAddress(h) ? privateIp(h) : homeName(h); };
+/**
+ * Whether it really leads into the own network, where a VPN does not go. A private address does. A home name does when every
+ * address behind it is private. Any other name goes through the VPN and is not even looked up here, as that alone would tell of it.
+ */
+export async function atHome(url, lookup) {
+  const h = hostOf(url); if (isAddress(h)) return privateIp(h); if (!lookup || !homeName(h)) return false;
+  try { const l = await lookup(h); return l.length > 0 && l.every(privateIp); } catch { return true; } // Nobody has that name, so nothing can go out to it either.
 }
 /** What a file brings back, against everything that is about sending or looking. */
 const content = (url, o) => (o?.method ?? 'GET') === 'GET' && /\/releases\/(assets|download)\/|\/blobs\/|\/parts\/|\/raw\/|raw\.githubusercontent/.test(String(url));
 
 /**
  * `run` is the device's own part: run({ kind, text, user, password }, tell) -> { fetch, close }.
+ * `home` is { fetch, lookup(name) -> addresses } for the own network. Its fetch must refuse to connect anywhere else.
  * `list()` gives the files of the account, `changed()` tells the screens, `back()` is called when the way is open again.
  */
-export function createVpn({ run, kv, list, changed = () => {}, counts = () => {}, back = () => {}, direct, now = Date.now, later = setTimeout }) {
+export function createVpn({ run, kv, list, changed = () => {}, counts = () => {}, back = () => {}, direct, home, now = Date.now, later = setTimeout }) {
   let set = { use: null, up: true, down: true }, on, at = 0, turns = 0, timer, tries = 0; const waits = new Set();
   const calm = () => ({ state: 'off', why: '', code: '', server: '', ip: '', since: 0, sent: 0, got: 0 }); let is = calm();
   const file = () => list().find((f) => f.id === set.use), wanted = () => !!run && (set.up || set.down) && !!file();
@@ -113,25 +134,31 @@ export function createVpn({ run, kv, list, changed = () => {}, counts = () => {}
     }
     return true;
   }
+  const inside = (url) => atHome(url, home?.lookup);
+  /** Without the device's own part only a private address is let through, and it may not send the request on to another one. */
+  const homeward = (url, o) => (home ? home.fetch(url, o) : direct(url, { ...o, redirect: o?.redirect === 'manual' ? 'manual' : 'error' }));
   return {
+    /** Waits until this address can be asked. */
+    async ready(url, way, signal) { if (through(way) && !(await inside(url))) await open(signal); },
     get now() { return { ...is }; }, get set() { return { ...set }; }, can: !!run, through, open, start, stop: off,
     async load() { set = { ...set, ...(await kv.get('vpn')) }; },
     async change(s) { const was = set; set = { ...set, ...s }; await keep(); if (set.use !== was.use || !wanted() || is.state === 'off' || is.state === 'failed') start(); else { changed(); wake(); } },
     /** The way out for everything that has to do with files. */
     async fetch(url, o) {
-      const { way = content(url, o) ? 'down' : 'any', ...rest } = o ?? {}; o = rest; if (near(url) || !through(way)) return direct(url, o);
-      if (is.state !== 'connected' || !on) throw new PlaceError('The VPN is not connected yet, so this waits.', { code: 'vpn', again: true });
+      const { way = content(url, o) ? 'down' : 'any', ...rest } = o ?? {}; o = rest; if (!through(way)) return direct(url, o); if (await inside(url)) return homeward(url, o);
+      if (!through(way)) return direct(url, o); if (is.state !== 'connected' || !on) throw new PlaceError('The VPN is not connected yet, so this waits.', { code: 'vpn', again: true });
       return on.fetch(url, o);
     },
     /** A storage place whose requests wait for the VPN and go on after it dropped. Folders and hosts at home are left alone. */
     guard(p) {
-      if (!run || p.kind === 'folder' || (p.kind === 'host' && near(p.base ?? p.id.slice(5)))) return p;
+      if (!run || p.kind === 'folder') return p; const base = p.kind === 'host' ? p.base ?? p.id.slice(5) : '';
       const WAYS = { list: 'any', put: 'up', get: 'down', remove: 'any', readRecord: 'any', writeRecord: 'any', putShared: 'up', settle: 'any' };
       for (const [n, way] of Object.entries(WAYS)) {
         const f = p[n]; if (!f) continue;
         p[n] = async function (...a) {
           const signal = a.find((x) => x?.signal)?.signal;
           if (p.kind === 'radicle' && !p.reads && through('up') && ['put', 'settle', 'remove', 'writeRecord'].includes(n)) { if (n === 'put' || n === 'remove') throw new PlaceError('Radicle cannot go through a VPN file, so nothing is sent there while uploads go through it.', { code: 'vpn' }); return undefined; }
+          if (base && through(way) && (await inside(base))) return f.apply(this, a);
           for (let i = 0; ; i++) {
             if (through(way)) await open(signal); const run1 = at, state = is.state, turn = turns;
             try { return await f.apply(this, a); } catch (e) {

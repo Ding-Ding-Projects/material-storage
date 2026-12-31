@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createVpn, near, readVpnFile } from '../src/vpn.js';
+import { atHome, createVpn, near, privateIp, readVpnFile } from '../src/vpn.js';
 import { memoryPlace } from '../src/places/memory.js';
 import { createStorage } from '../src/storage.js';
 
@@ -18,7 +18,30 @@ test('the kind of file is told by itself, and nothing that runs a program goes o
 test('a file that cannot be used says why', () => {
   for (const [n, t, why] of [['nordvpn.der', 'x', /IKEv2/], ['x.mobileconfig', '', /IKEv2/], ['files.zip', '', /zip/], ['x.txt', 'hello', /not a connection file/], ['x.conf', WG.replace(KEY, 'short'), /not whole/], ['x.conf', WG.replace(/DNS.*\r\n/, ''), /DNS/], ['x.ovpn', OVPN.replace('dev tun', 'dev tap'), /dev tun/], ['x.ovpn', OVPN.replace(/<ca>[^]*<\/ca>/, 'ca ca.crt'), /another file/], ['x.ovpn', OVPN.replace(/<ca>[^]*<\/ca>/, ''), /certificate/], ['x.ovpn', OVPN.replace('</ca>', ''), /never ends/], ['x.conf', `${WG}[Peer]\n`, /more than one/], ['x.conf', 'a'.repeat(300_000), /too large/]]) { const r = readVpnFile(n, t); assert.equal(r.ok, false, n); assert.match(r.why, why); assert.ok(!r.why.includes(KEY)); }
 });
-test('hosts at home are known', () => { for (const u of ['http://192.168.1.5:8787/x', 'http://nas/x', 'http://localhost:1', 'http://box.local', 'http://[fd00::1]/', 'http://172.20.1.1']) assert.ok(near(u), u); for (const u of ['https://api.github.com/x', 'http://172.40.1.1', 'http://11.0.0.1', 'nonsense']) assert.ok(!near(u), u); });
+// Names that begin like a private address, or like the start of an IPv6 one, once went out beside the VPN.
+const NAMES = ['http://10.example.com/x', 'https://127.example.net', 'http://192.168.example.org', 'http://192.168.1.1.nip.example', 'http://169.254.example.com', 'http://172.16.example.com', 'http://fc.example.com', 'https://fdisk.example.com', 'https://fcbank.example', 'https://feather.example.com', 'https://february.example.com', 'http://fe80.example.com', 'http://10.0.0.1@files.example.com/', 'http://files.example.com/10.0.0.1', 'http://10.0.0.1.example.com:8080', 'http://local.example.com', 'http://homelan.example'];
+const HOME = ['http://10.0.0.1', 'http://127.0.0.1:1', 'http://192.168.1.5:8787/x', 'http://169.254.1.1/', 'http://172.16.0.1', 'http://172.20.1.1', 'http://172.31.255.255', 'http://[::1]/', 'http://[fd00::1]/', 'http://[fc12:3::4]', 'http://[fe80::1]/', 'http://[febf::1]/', 'http://[::ffff:192.168.1.1]/', 'http://[0:0:0:0:0:ffff:0a00:0001]/', 'http://0x7f.1/', 'http://2130706433/', 'http://0300.0250.1.1/', 'http://10.1/', 'http://192.168.257/', 'http://10.0.0.1./'];
+const AWAY = ['https://api.github.com/x', 'http://172.15.0.1', 'http://172.32.0.1', 'http://172.40.1.1', 'http://11.0.0.1', 'http://192.169.1.1', 'http://100.64.0.1', 'http://0.0.0.0', 'http://8.8.8.8', 'http://[2001:db8::1]:80/', 'http://[fec0::1]/', 'http://[fe7f::1]/', 'http://[::ffff:8.8.8.8]/', 'http://[::a00:1]/', 'http://[64:ff9b::a00:1]/', 'http://0x08080808/', 'nonsense', ''];
+test('only a real private address counts as the own network', async () => {
+  let asked = []; const none = async (n) => { asked.push(n); return ['192.168.1.9']; };
+  for (const u of [...NAMES, ...AWAY]) { assert.equal(near(u), false, u); assert.equal(await atHome(u, none), false, u); } assert.deepEqual(asked, [], 'a name of the outside was looked up beside the VPN');
+  for (const u of HOME) { assert.equal(near(u), true, u); assert.equal(await atHome(u, none), true, u); } assert.deepEqual(asked, []);
+  for (const a of ['10.0.0.1', 'fe80::1%eth0', '::ffff:10.0.0.1', '::1', 'FD00::1']) assert.ok(privateIp(a), a); for (const a of ['10.example.com', '10.0.0', '10.0.0.256', '010.0.0.1x', 'fd', 'fdisk', '', '::', '1::']) assert.ok(!privateIp(a), a);
+});
+test('a home name counts only when every address behind it is private', async () => {
+  const names = { nas: ['192.168.1.9', 'fe80::1%eth0'], 'box.local': ['10.0.0.4'], 'files.home.arpa': ['fd00::4'], printer: ['203.0.113.7'], 'mixed.lan': ['192.168.1.9', '203.0.113.7'], 'empty.internal': [] }, look = async (n) => { if (!names[n]) throw new Error('ENOTFOUND'); return names[n]; };
+  for (const [u, want] of [['http://nas/x', true], ['http://NAS./x', true], ['http://box.local', true], ['http://files.home.arpa/', true], ['http://printer/', false], ['http://mixed.lan', false], ['http://empty.internal', false], ['http://gone.local', true]]) assert.equal(await atHome(u, look), want, u);
+  assert.equal(await atHome('http://nas/', undefined), false, 'nothing can look it up, so it is not taken for home');
+});
+test('nothing that only looks like home goes out beside the VPN, whatever asks for it', async () => {
+  const beside = [], through = [], inside = []; let tell; const v = createVpn({ kv: kv(), list: () => [{ id: 'a', name: 'A', kind: 'wireguard', text: WG }], direct: async (u, o) => { beside.push([u, o?.redirect]); return new Response('direct'); }, home: { lookup: async (n) => (n === 'nas' ? ['192.168.1.9'] : ['203.0.113.7']), fetch: async (u) => { inside.push(u); return new Response('home'); } }, run: (_f, t) => { tell = t; return { close() {}, fetch: async (u) => { through.push(u); return new Response('ok'); } }; } });
+  await v.load(); await v.change({ use: 'a' }); await tick();
+  for (const u of [...NAMES, 'http://printer/x']) await assert.rejects(v.fetch(u), { code: 'vpn' }, u);
+  // A host of one's own with such a name waits like every other place.
+  let sent = false; const host = v.guard({ id: 'host https://fdisk.example.com', kind: 'host', base: 'https://fdisk.example.com', put: async () => { await v.fetch('https://fdisk.example.com/api/v1/parts/x', { method: 'PUT' }); sent = true; } }), p = host.put('n', new Uint8Array(1), {}); await tick(20); assert.equal(sent, false);
+  const nas = v.guard({ id: 'host http://nas', kind: 'host', base: 'http://nas', get: async () => (await v.fetch('http://nas/api/v1/parts/x')).text() }); assert.equal(await nas.get('n'), 'home', 'a host at home does not wait');
+  tell({ state: 'connected' }); await p; assert.equal(sent, true); for (const u of [...NAMES, 'http://printer/x']) await v.fetch(u); assert.equal(through.length, NAMES.length + 2); assert.deepEqual(beside, []); assert.deepEqual(inside, ['http://nas/api/v1/parts/x']); v.stop();
+});
 
 const kv = () => { const m = new Map(); return { get: async (k) => structuredClone(m.get(k)), set: async (k, v) => { m.set(k, structuredClone(v)); }, delete: async (k) => { m.delete(k); } }; };
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
@@ -39,7 +62,7 @@ test('transfers wait while it is away, never go beside it, and go on by themselv
   // A wrong password is final, and it says so.
   tell({ state: 'failed', code: 'auth', why: 'The user name or the password is wrong.' }); await assert.rejects(place.get('n'), /password is wrong/); assert.equal(beside, 0); assert.equal(v.now.state, 'failed');
   // A home host is left alone.
-  await v.fetch('http://192.168.1.2/api/v1/parts/x'); assert.equal(beside, 1); v.stop();
+  await v.fetch('http://192.168.1.2/api/v1/parts/x'); assert.equal(beside, 1); await v.fetch('http://nas/x').then(() => assert.fail('a name went out'), (e) => assert.equal(e.code, 'vpn')); assert.equal(beside, 1); v.stop();
 });
 test('files are kept in the locked record and never shown again', async () => {
   let runs = []; const m = new Map(), platform = { kv: kv(), secret: { put: (x) => x, get: (x) => x }, parts: () => memoryPlace('here'), name: 'Test', wipe: async () => {}, can: {}, vpn: (f, t) => { runs.push(f); setTimeout(() => t({ state: 'connected', ip: '10.5.0.2' }), 1); return { close() { m.set('closed', (m.get('closed') ?? 0) + 1); }, fetch: async () => new Response('ok') }; } };

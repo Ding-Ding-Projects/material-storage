@@ -2563,6 +2563,7 @@
   "The file allows no address behind the VPN.": "檔案冇准許 VPN 後面任何地址。",
   "That chat is too long to keep.": "呢個對話太長，留唔到。",
   "Ollama did not start. {}": "Ollama 開唔到。{}",
+  "That address is not in your own network, so nothing was sent there beside the VPN.": "嗰個網址唔喺你自己網絡入面，所以冇喺 VPN 隔籬送任何嘢過去。",
   "That is not an address of a download.": "呢個唔係下載嘅網址。",
   "This address holds a password, so it stays with the browser.": "呢個網址入面有密碼，所以留返俾瀏覽器。",
   "The site did not answer in time.": "個網站好耐都冇回應。",

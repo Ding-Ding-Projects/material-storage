@@ -33,10 +33,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const sync = { state: 'idle', at: 0, done: 0, total: 0, errors: [], left: 0, holes: 0 }, trouble = new Map(); // place id -> error
 
   // ---- Through a VPN: everything about files goes this way when the person added a connection file. The sign-in at the account host does not. ----
-  const vpn = createVpn({ run: platform.vpn, kv, now, direct: fetcher, list: () => me?.data?.vpns ?? [], changed: () => tellState(), counts: (n) => emit('vpn', n), back: () => soon(50) });
+  const vpn = createVpn({ run: platform.vpn, home: platform.home, kv, now, direct: fetcher, list: () => me?.data?.vpns ?? [], changed: () => tellState(), counts: (n) => emit('vpn', n), back: () => soon(50) });
   await vpn.load();
   /** For links that were opened here: it waits until the way is open. */
-  const patient = async (url, o) => { if (vpn.through('any')) await vpn.open(o?.signal); return carried(url, o); };
+  const patient = async (url, o) => { await vpn.ready(url, 'any', o?.signal); return carried(url, o); };
   const carried = (url, o) => vpn.fetch(url, o);
   const setVpns = (f) => change((d) => ({ ...d, vpns: f(d.vpns ?? []) })), vpnState = () => ({ can: vpn.can, ...vpn.set, list: (me.data.vpns ?? []).map(vpnFacts), now: vpn.now });
 
@@ -233,7 +233,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     const w = work.start('web', r.name, async (h) => {
       await webPut({ id: r.id, state: 'going' }); let d;
       try {
-        d = await openDownload({ url: r.url, fetch: carried, signal: h.signal, before: async (signal) => { if (!near(r.url) && vpn.through('down')) await vpn.open(signal); } });
+        d = await openDownload({ url: r.url, fetch: carried, signal: h.signal, before: (signal, to) => vpn.ready(to, 'down', signal) });
         const name = r.own ? r.name : d.name; await h.step({ title: name, total: d.size ?? 0 }); if (name !== r.name || d.size !== null) await webPut({ id: r.id, name, size: d.size });
         const parent = r.parent !== ROOT && vault.item(r.parent)?.kind === 'folder' && !vault.item(r.parent).trash ? r.parent : r.parent === ROOT ? ROOT : await vault.folders(ROOT, ['Downloads']);
         const tick = { v: Promise.resolve() }, source = { get size() { return d.size; }, read: async (a, b) => { await tick.v; return d.read(a, b); } };

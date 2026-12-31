@@ -28,7 +28,7 @@ export function cleanName(name) {
 export async function openDownload({ url, fetch, signal, before = async () => {}, wait = (ms) => new Promise((r) => { setTimeout(r, ms); }), quiet = 60_000, tries = 10 }) {
   const first = webAddress(url); let pos = 0, size = null, tag = '', again = false, at = first.href, reader, stop, rest = new Uint8Array(0), shut = false, info;
   async function connect() {
-    await before(signal); signal?.throwIfAborted(); stop = new AbortController(); const mine = stop, both = signal ? AbortSignal.any([signal, mine.signal]) : mine.signal; let to = first.href, r;
+    await before(signal, first.href); signal?.throwIfAborted(); stop = new AbortController(); const mine = stop, both = signal ? AbortSignal.any([signal, mine.signal]) : mine.signal; let to = first.href, r;
     const slow = setTimeout(() => mine.abort(no('The site did not answer in time.')), quiet);
     try {
       for (let i = 0; ; i++) {
