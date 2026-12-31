@@ -13,8 +13,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: setup-check
-  cancel-in-progress: true
+  # A release that was cancelled starts a run that does nothing. That one must not push a real one aside.
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && github.run_id || 'setup-check' }}
+  cancel-in-progress: false
 env:
   GH_TOKEN: ${{ github.token }}
 jobs:
