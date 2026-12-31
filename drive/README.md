@@ -10,9 +10,10 @@ An ordinary folder in Explorer that shows every file of your storage. A file com
 
 | | |
 | --- | --- |
-| ![Setup, with the place, three choices and the build at the foot](pictures/setup.webp) | ![The end of Setup, which says that the upload choices are behind Show more options](pictures/setup-second-menu.webp) |
+| ![Setup, with the place, three choices and the build at the foot](pictures/setup.webp) | ![The offer at the end of Setup, with what Windows asks and why](pictures/setup-offer.webp) |
 | ![The overview of the drive](pictures/overview.webp) | ![Files on their way up](pictures/uploads.webp) |
-| ![What would come back if the disk were lost](pictures/lost.webp) | ![The right-click menu of Windows with the entry of the drive](pictures/menu.webp) |
+| ![What would come back if the disk were lost](pictures/lost.webp) | ![The first right-click menu of Windows with the entry of the drive](pictures/menu.webp) |
+| ![After a no: everything is in place, and Setup shows how to reach the choices](pictures/setup-second-menu.webp) | |
 
 Real pictures, taken by GitHub Actions on Windows Server 2025. What it shares with our other apps: [SHARED.md](SHARED.md).
 
