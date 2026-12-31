@@ -7,4 +7,7 @@ for a while. Type is Google Sans Flex, icons are Material Symbols.
 - `build.mjs`: writes them. `kit.mjs` has the controls, `storage.css` what is special to this app, and
   `material.css` the shared look.
 
+- `material-docs/`: the editors for documents, sheets and slides, 25 boards on 7 pages. `node design/material-docs/build.mjs`
+  writes them. They are not built in the app yet; `HANDOFF.md` there says what each screen needs.
+
 Run `node design/build.mjs`. Names, sizes and numbers on the screens are examples.
