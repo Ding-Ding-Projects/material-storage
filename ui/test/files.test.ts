@@ -36,6 +36,21 @@ beforeEach(async () => {
   startState(); await settle(); ears.get('state')?.(state); ears.get('files')?.({ stamp: Math.random() }); await settle();
 });
 
+describe('settings that travel with the account', () => {
+  const back = (o: any) => { ears.get('state')?.({ ...state, locked: true }); ears.get('state')?.({ ...state, ...o }); };
+  it('keeps a choice made just before the app was closed, and takes the rest from the account', async () => {
+    back({ settings: { theme: 'light', language: 'en' } }); expect(settings.get().theme).toBe('light');
+    settings.set({ theme: 'dark' } as any); back({ settings: { theme: 'light', language: 'yue' } });
+    expect(settings.get()).toMatchObject({ theme: 'dark', language: 'yue' });
+    await new Promise((r) => { setTimeout(r, 2700); }); expect(asked.filter(([op]) => op === 'settings').at(-1)![1]).toMatchObject({ theme: 'dark', language: 'yue' });
+    back({ settings: { theme: 'light', language: 'en' } }); expect(settings.get().theme).toBe('light'); // It arrived, so a later change elsewhere counts.
+  });
+  it('does not carry a waiting choice into another account', () => {
+    back({ settings: { theme: 'light' } }); settings.set({ theme: 'dark' } as any);
+    back({ email: 'other@b.co', settings: { theme: 'light' } }); expect(settings.get().theme).toBe('light');
+  });
+});
+
 describe('the explorer', () => {
   it('shows folders and files, and never reads a name as page code', async () => {
     show(folderPage('root')); await settle(); const el = show(folderPage('root')), text = el.textContent!;

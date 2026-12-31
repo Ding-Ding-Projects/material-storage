@@ -12,6 +12,8 @@ main.dock-main { flex: 1; min-height: 0; padding: 0; position: relative; animati
 .dock-page > div { padding: 24px clamp(16px, 3vw, 40px) 64px; animation: page-in calc(var(--m-page-dur) * 1.5 * var(--motion-scale, 1)) var(--m-page-ease) both; }
 .dock-page .settings-nav { top: 0; }
 
+/* The dock library is told it is light; what is inside follows the theme of the app. */
+.mr-dock.dockview-theme-light { color-scheme: inherit; }
 .mr-dock {
   --dv-group-view-background-color: var(--md-sys-color-surface);
   --dv-tabs-and-actions-container-background-color: var(--md-sys-color-surface-container);

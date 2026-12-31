@@ -25,7 +25,13 @@ the buttons of the setup; "1 items".)
 (Also done: opening from a folder with the recovery key, tried in the packaged app with two fresh
 profiles. The folder went in through the same call as the form, because the folder window of Windows
 cannot be pressed by a script. GitHub and Docker Hub were tried against stand-ins only.)
-1. Look at the pictures of every page, also in Cantonese, the plain look and narrow windows.
+(Also done: the pictures of all 31 pages were looked at in Cantonese, the plain look and a 420 px window.
+ What was wrong is fixed. The changed pages were looked at again, the others were not.)
+(Also done: a setting changed within 2.5 seconds of closing the app was lost. ui/src/files/state.ts now keeps
+ it, and the packaged app was closed and started again to see it.)
+1. Try the published installer, the portable app and updating.
+2. Copy files over 50 MB on the drive, and press "Raise it" (Windows asks the owner for permission).
+3. Translate the texts of the built-in extensions and the titles of the help articles into Cantonese.
 
 Not tried on this computer: the published installer and portable app, updating, GitHub, Docker Hub and
 Firebase for real, "Raise it" for large files on the drive, and files over 50 MB there.

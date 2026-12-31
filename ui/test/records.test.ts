@@ -320,6 +320,7 @@ describe('every page can be reached', () => {
       expect(commands).toContain(id);
     }
     for (const id of ['tidy', 'tidyHours', 'tidyQuiet', 'autoUpdate', 'tour']) expect(ITEMS.some((i) => i.id === id), id).toBe(true);
+    for (const kind of ['profile', 'saves']) expect(hasKey(`data.${kind}.help`), kind).toBe(true); // Asked for by a name that is put together.
     for (const [key, [en, yue]] of Object.entries(RECORDS_COPY)) { expect(hasKey(key)).toBe(true); expect(en && yue, key).toBeTruthy(); }
     expect(draw(notificationsView(() => {})).textContent).toBeTruthy();
   });

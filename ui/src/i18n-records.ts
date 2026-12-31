@@ -210,7 +210,7 @@ export const RECORDS_COPY: Record<string, [string, string]> = {
   'problems.none': ['No problems in this visit.', '今次未有問題。'],
   'data.about': ['Where the app keeps its settings, and where exports are saved.', '程式將設定放喺邊，匯出儲存喺邊。'],
   'data.web': ['A browser decides where its own storage lives, and saves exports in your downloads. Only the desktop app can change these folders.', '瀏覽器自己決定儲存位置，匯出就入下載資料夾。只有桌面版改到呢啲資料夾。'],
-  'data.profile': ['Profile folder', '設定檔資料夾'], 
+  'data.profile': ['Profile folder', '設定檔資料夾'], 'data.profile.help': ['Your settings and everything else the app keeps on this computer.', '你嘅設定，同埋程式喺呢部電腦留低嘅所有嘢。'],
   'data.saves': ['Save folder', '儲存資料夾'], 'data.saves.help': ['Where exported files are suggested to go.', '匯出檔案預設擺喺呢度。'],
   'data.default': ['Default', '預設'], 'data.choose': ['Choose folder', '揀資料夾'], 'data.reset': ['Use the default', '用返預設'], 'data.reset.body': ['Use {path} again?', '用返 {path}？'],
   'data.picked': ['Chosen:', '揀咗：'], 'data.keepsOld': ['The old folder is left as it is. Nothing is deleted.', '舊資料夾原封不動，乜都唔會刪。'],

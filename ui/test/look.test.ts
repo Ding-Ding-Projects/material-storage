@@ -83,6 +83,13 @@ describe('shapes', () => {
   it('all have the same number of corners, so any can turn into any other', () => {
     expect(new Set(SHAPES.map((s) => shapeClip(s).split(',').length)).size).toBe(1);
   });
+  it('lets a row of buttons go on in the next line, and the calendar button follow the theme of the app', () => {
+    const hub = readFileSync(resolve(__dirname, '../src/styles/hub.css'), 'utf8'), rule = /\.row:has\(> :where\(([^)]*)\) ~ :where\(\1\)\)[^{]*\{ flex-wrap: wrap; \}/.exec(hub);
+    expect(rule, 'the rule for rows with several buttons').toBeTruthy(); expect(rule!.index).toBeGreaterThan(hub.indexOf('flex-wrap: nowrap; } .row.wrap'));
+    for (const b of ['md-text-button', 'md-filled-tonal-button', '.plain-btn', '.why']) expect(rule![1]).toContain(b);
+    expect(readFileSync(resolve(__dirname, '../src/styles/records.css'), 'utf8')).not.toMatch(/date-field[^}]*color-scheme/);
+    expect(readFileSync(resolve(__dirname, '../src/styles/workspace.css'), 'utf8')).toContain('.mr-dock.dockview-theme-light { color-scheme: inherit; }');
+  });
   it('are only named where they exist', () => {
     const css = readFileSync(resolve(__dirname, '../src/styles/glass.css'), 'utf8');
     for (const [, name] of css.matchAll(/--shape-([a-z]+)/g)) expect(SHAPES).toContain(name);

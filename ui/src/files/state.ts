@@ -54,8 +54,23 @@ const OWN = new Set(['openTabs', 'pinnedTabs', 'recentCommands', 'everOffered', 
 let taking = false;
 const travelling = () => Object.fromEntries(Object.entries(settings.get()).filter(([k]) => !OWN.has(k)));
 let timer: ReturnType<typeof setTimeout> | undefined;
-function sendSettings(): void { if (!open() || taking) return; const s = JSON.stringify(travelling()); if (s === synced) return; clearTimeout(timer); timer = setTimeout(() => { synced = s; void call('settings', JSON.parse(s)).catch(() => { synced = ''; }); }, 2500); }
-function takeSettings(s: any): void { if (!s) { synced = ''; return; } const t = JSON.stringify(s); if (t === synced) return; const known2 = Object.fromEntries(Object.entries(s).filter(([k]) => !OWN.has(k) && k in settings.get())); taking = true; try { settings.set(known2 as any); } finally { taking = false; } synced = JSON.stringify(travelling()); }
+/** Choices that have not reached the account yet, kept here so closing the app at once does not lose them. */
+const WAITING = 'material-storage.settings.waiting';
+function waiting(): string[] { try { const w = JSON.parse(localStorage.getItem(WAITING) ?? 'null'); return w && w.who === now.email && Array.isArray(w.keys) ? w.keys : []; } catch { return []; } }
+function sendSettings(): void {
+  if (!open() || taking) return;
+  const mine: Record<string, unknown> = travelling(), s = JSON.stringify(mine); clearTimeout(timer);
+  if (s === synced) { localStorage.removeItem(WAITING); return; }
+  const theirs = JSON.parse(synced || '{}'), before = synced;
+  localStorage.setItem(WAITING, JSON.stringify({ who: now.email, keys: Object.keys(mine).filter((k) => JSON.stringify(mine[k]) !== JSON.stringify(theirs[k])) }));
+  timer = setTimeout(() => { synced = s; void call('settings', JSON.parse(s)).then(() => { if (synced === s && JSON.stringify(travelling()) === s) localStorage.removeItem(WAITING); }, () => { if (synced === s) synced = before; }); }, 2500);
+}
+function takeSettings(s: any): void {
+  if (!s) { synced = ''; return; } if (JSON.stringify(s) === synced) return;
+  const mine = new Set(waiting()), fresh = Object.fromEntries(Object.entries(s).filter(([k]) => !OWN.has(k) && !mine.has(k) && k in settings.get()));
+  taking = true; try { settings.set(fresh as any); } finally { taking = false; }
+  synced = JSON.stringify({ ...travelling(), ...Object.fromEntries([...mine].map((k) => [k, s[k]])) }); if (mine.size) sendSettings();
+}
 
 export function start(): void {
   on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) slots.clear(); workChanged(); both(); });

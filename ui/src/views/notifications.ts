@@ -2,7 +2,7 @@ import { nothing } from 'lit';
 import { notifications, filterNotices, Notice, NoticeFilter, NoticeSource } from '../notifications';
 import { readRules, setRules, SOURCES } from '../notice-rules';
 import { t, tf, tp } from '../i18n';
-import { btn, chip, icon, textField, toggle } from '../c';
+import { btn, chip, icon, plain, textField, toggle } from '../c';
 import { confirm, formatTime } from '../ui';
 import { newSearch, searchBox, filterBy } from '../regex/search-box';
 import { pageHeader, card, empty } from './parts';
@@ -18,7 +18,7 @@ const ABOUT: Record<NoticeSource, [string, string]> = { action: ['Work that ende
 /** What reaches the person and where, one row for each kind. */
 function rulesCard(update: () => void) {
   const r = readRules(), set = (k: 'here' | 'outside', s: NoticeSource) => { setRules({ [k]: { ...r[k], [s]: !r[k][s] } }); update(); };
-  const mark = (k: 'here' | 'outside', s: NoticeSource, place: string) => html`<td><button class="h-tick ${r[k][s] ? 'on' : ''}" role="switch" aria-checked=${String(r[k][s])} aria-label=${`${tp(...ABOUT[s])}: ${place}`} @click=${() => set(k, s)}>${icon(r[k][s] ? 'check' : 'remove')}</button></td>`;
+  const mark = (k: 'here' | 'outside', s: NoticeSource, place: string) => html`<td><button class="h-tick ${r[k][s] ? 'on' : ''}" role="switch" aria-checked=${String(r[k][s])} aria-label=${`${tp(...ABOUT[s])}: ${place}`} @click=${() => set(k, s)}>${plain() ? (r[k][s] ? '[x]' : '[ ]') : icon(r[k][s] ? 'check' : 'remove')}</button></td>`;
   const here = tp('Here', '喺度'), out = tp('On the desktop', '桌面');
   return card(html`<h2>${icon('tune')}${tp('What reaches you', '咩會話你知')}</h2><table class="h-ticks"><thead><tr><th></th><th scope="col">${here}</th><th scope="col">${out}</th></tr></thead><tbody>${SOURCES.map((s) => html`<tr><th scope="row">${tp(...ABOUT[s])}</th>${mark('here', s, here)}${mark('outside', s, out)}</tr>`)}</tbody></table>
     <p class="muted">${tp('Desktop messages come only while the app is not in front. Work that failed is always listed here.', '個 app 唔喺前面先會彈出嚟。做唔到嘅嘢一定會列喺度。')}</p>
