@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
       - run: npm ci
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libsodium-dev libcurl4-openssl-dev nlohmann-json3-dev libutf8proc-dev libsqlite3-dev zlib1g-dev
       - run: cmake -S drive/engine -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && ninja -C build
@@ -42,11 +44,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: mkdir vcpkg-cache -Force | Out-Null
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: libs
         with: { path: vcpkg-cache, key: "drive-vcpkg-${{ hashFiles('drive/vcpkg.json') }}-1" }
       - run: npm ci
       - name: Build
         run: drive\test\build.ps1
+      - uses: actions/cache/save@v4
+        if: always() && steps.libs.outputs.cache-hit != 'true'
+        with: { path: vcpkg-cache, key: "drive-vcpkg-${{ hashFiles('drive/vcpkg.json') }}-1" }
       - name: Two computers and a new disk, with real folders of Windows
         timeout-minutes: 6
         run: .\build\Release\drive-test.exe

@@ -95,7 +95,7 @@ Source WinDisk::open(const std::string& path, const Seen& seen) {
 }
 void WinDisk::bring(const std::string& path) { Guard g(at(path), CF_OPEN_FILE_FLAG_NONE); good(g.r); LARGE_INTEGER a{}, n; n.QuadPart = CF_EOF; good(CfHydratePlaceholder(g.p, a, n, CF_HYDRATE_FLAG_NONE, nullptr)); }
 void WinDisk::free(const std::string& path) { Guard g(at(path), CF_OPEN_FILE_FLAG_EXCLUSIVE); good(g.r); LARGE_INTEGER a{}, n; n.QuadPart = CF_EOF; good(CfDehydratePlaceholder(g.p, a, n, CF_DEHYDRATE_FLAG_NONE, nullptr)); }
-void WinDisk::pin(const std::string& path, bool on) { Guard g(at(path), CF_OPEN_FILE_FLAG_NONE); good(g.r); good(CfSetPinState(g.p, on ? CF_PIN_STATE_PINNED : CF_PIN_STATE_UNPINNED, CF_SET_PIN_FLAG_RECURSE_ON_ERROR | CF_SET_PIN_FLAG_RECURSE, nullptr)); }
+void WinDisk::pin(const std::string& path, bool on) { Guard g(at(path), CF_OPEN_FILE_FLAG_NONE); good(g.r); good(CfSetPinState(g.p, on ? CF_PIN_STATE_PINNED : CF_PIN_STATE_UNPINNED, GetFileAttributesW(at(path).c_str()) & FILE_ATTRIBUTE_DIRECTORY ? CF_SET_PIN_FLAG_RECURSE : CF_SET_PIN_FLAG_NONE, nullptr)); }
 
 // ---- Bringing down what someone opens ----
 struct WinDisk::Fetch { CF_CONNECTION_KEY key; CF_TRANSFER_KEY transfer; CF_REQUEST_KEY request; Identity id; uint64_t size = 0, from = 0, to = 0, last = 0; Stop stop; };
