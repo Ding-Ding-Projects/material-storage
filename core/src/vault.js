@@ -86,7 +86,15 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     pack.list.push([id, pack.size, body.length, plain.length, z ? 1 : 0]); pack.parts.push(body); pack.size += body.length; waiting.set(id, plain.length);
     return id;
   }
+  /** Right after a start nobody has asked the places yet what they hold. A file that is opened then asks at once instead of failing. */
+  const asked = new Map(), fill = (p, l) => { at.set(p.id, new Map([...l].filter(([n]) => isName(n)))); for (const [n, s] of at.get(p.id)) if (!sizes.has(n)) sizes.set(n, s); };
+  async function lookFor(name) {
+    if (sizes.has(name) && (here.has(name) || places.some((p) => at.get(p.id)?.has(name)))) return;
+    let cause; await Promise.all(places.map((p) => { if (asked.get(p.id) === true) return; if (!asked.has(p.id)) asked.set(p.id, p.list().then((l) => { if (asked.get(p.id) !== true) { fill(p, l); asked.set(p.id, true); } }, (e) => { asked.delete(p.id); throw e; })); return asked.get(p.id).catch((e) => { cause = e; }); }));
+    if (cause && !places.some((p) => at.get(p.id)?.has(name))) throw cause;
+  }
   async function readObject(name, from, length) {
+    await lookFor(name);
     const get = async (a, b) => {
       if (here.has(name)) try { return await local.get(name, a, b); } catch (e) { if (!e.missing) throw e; here.delete(name); }
       let last;
@@ -174,8 +182,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     sync: ({ signal, onPart = () => {} } = {}) => talking(async () => {
       await inLine(commit);
       const errors = [], up = [];
-      await Promise.all(places.map(async (p) => { try { const l = await p.list({ signal }); at.set(p.id, new Map([...l].filter(([n]) => isName(n)))); up.push(p); } catch (e) { errors.push({ place: p.id, error: e }); } }));
-      for (const p of up) for (const [n, s] of at.get(p.id)) if (!sizes.has(n)) sizes.set(n, s);
+      await Promise.all(places.map(async (p) => { try { fill(p, await p.list({ signal })); asked.set(p.id, true); up.push(p); } catch (e) { errors.push({ place: p.id, error: e }); } }));
       const news = new Map(); for (const p of up) for (const n of at.get(p.id).keys()) if (n[0] === 'l' && !seen.has(n)) news.set(n, [...(news.get(n) ?? []), p]);
       let changed = false;
       for (const [n, from] of news) { signal?.throwIfAborted(); let ok = false; for (const p of from) try { const b = await p.get(n, 0, sizes.get(n)); await inLine(async () => { await learn(n, b); await store(n, b); }); ok = changed = true; missing.delete(n); break; } catch (e) { errors.push({ place: p.id, error: e }); } if (!ok) missing.add(n); }
@@ -216,7 +223,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       return { done: true, dropped: drop.length, removed };
     })),
     /** Keeps a part on this device, so it opens without a connection. */
-    async hold(name) { if (here.has(name)) return; for (const p of places) if (at.get(p.id).has(name)) { const b = await p.get(name, 0, sizes.get(name)); open(keys.obj, name, b); await store(name, b); return; } throw new Error('No storage place has this part right now.'); },
+    async hold(name) { if (here.has(name)) return; await lookFor(name); for (const p of places) if (at.get(p.id).has(name)) { const b = await p.get(name, 0, sizes.get(name)); open(keys.obj, name, b); await store(name, b); return; } throw new Error('No storage place has this part right now.'); },
     holds: (place, name) => (place === 'here' ? here.has(name) : !!at.get(place)?.has(name)),
     /** Lets go of contents on this device that are safe elsewhere. Gives the bytes freed. */
     makeRoom: (keep = 0) => talking(() => inLine(async () => { let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; const firm = places.filter((x) => !x.extra); if (firm.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, firm.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),

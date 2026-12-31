@@ -1,5 +1,5 @@
 // The Firebase account and its rules, on Firebase's own emulator:
-//   npx firebase-tools@15 emulators:exec --project demo-material-storage --config firebase/firebase.json "node --test firebase/test.mjs"
+//   npx firebase-tools@15 emulators:exec --project demo-material-storage --config firebase/firebase.json "node --test firebase/test.mjs firebase/app.test.mjs"
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { changePassword, createAccount, firebaseHost, recover, saveData, signIn } from '../core/src/accounts/index.js';

@@ -10,7 +10,9 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 ## Accounts
 - [x] A host people run themselves: accounts, invitations, room for each person, locked files; tested over real connections on one computer
 - [x] Firebase, with its rules, tested on Firebase's own emulator
-- [ ] Firebase, for real
+- [x] The whole app on that emulator: a new account, a second clean device with only the email and the password, the files back, and two accounts with the same password that cannot open each other's record or files (`firebase/app.test.mjs`)
+- [ ] Firebase, for real ([the steps](docs/SHARED-HOST.md))
+- [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md))
 - [x] Recovery key, at both kinds of host
 - [x] Recovery key, from a storage place when the account host is gone: from a folder and from the stand-in for GitHub; Docker Hub goes the same way and Radicle, which holds starred files only, is not offered
 - [x] Adding a phone by a code for its camera, at a host of your own
