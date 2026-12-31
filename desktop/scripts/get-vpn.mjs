@@ -13,5 +13,5 @@ for (const [f, name] of [[r.files?.[kind], 'material-storage-vpn'], [r.wireguard
   const b = await fetched(f.url); if (sum(b) !== f.sha256) throw new Error(`${f.name} is not the file that vpn/release.json names.`);
   writeFileSync(`${file}.part`, b); renameSync(`${file}.part`, file); chmodSync(file, 0o755);
 }
-if (r.licences) writeFileSync(join(to, 'LICENCES.txt'), await fetched(r.licences));
+if (r.licences) { const file = join(to, 'LICENCES.txt'); if (!existsSync(file) || sum(readFileSync(file)) !== r.licences.sha256) { const b = await fetched(r.licences.url); if (sum(b) !== r.licences.sha256) throw new Error('The licences are not the file that vpn/release.json names.'); writeFileSync(file, b); } }
 console.log(`The programs for VPN files are ready (${r.version}).`);

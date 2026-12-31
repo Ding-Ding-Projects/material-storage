@@ -26,7 +26,7 @@ async function tell(op: 'ollama-pull' | 'ollama-cancel' | 'ollama-clear', name: 
 export const pull = (name: string) => tell('ollama-pull', name), pausePull = (name: string) => tell('ollama-cancel', name), clearPull = (name: string) => tell('ollama-clear', name);
 provide('ollama', () => list.filter((d) => d.state !== 'done').map((d): Work => {
   const held = d.state === 'stopped' || d.state === 'failed';
-  return { id: `o:${d.name}`, icon: 'neurology', title: d.name, waiting: d.state === 'waiting', held, share: d.total ? d.done / d.total : undefined, href: '#/tools/models',
+  return { id: `o:${d.name}`, icon: 'neurology', title: d.name, waiting: d.state === 'waiting', held, share: d.total ? Math.min(1, d.done / d.total) : undefined, href: '#/tools/models',
     detail: [held ? (d.state === 'failed' ? tp('Stopped by a problem', '出咗問題停咗') : tp('Paused', '暫停咗')) : '', d.total ? `${bytes(d.done)} / ${bytes(d.total)}` : ''].filter(Boolean).join(', ') || undefined,
     ...(held ? { resume: () => void pull(d.name) } : { pause: () => void pausePull(d.name) }) };
 }));
