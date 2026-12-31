@@ -1,6 +1,6 @@
 // What a formula works with: single values, areas of a sheet, and arrays. Errors are thrown, so
 // every function passes them on without saying so.
-import { CellError, SheetError, Sheet, Value } from '../model';
+import { CellError, Sheet, Value } from '../model';
 import { general, parseDate } from '../format';
 
 export class Area {
@@ -26,7 +26,7 @@ export interface Ctx {
 }
 
 export const MAX_ARRAY = 2_000_000;
-export class TooMuchWork extends SheetError {}
+export class TooMuchWork extends Error {}
 
 export const fail = (code = '#VALUE!'): never => { throw new CellError(code); };
 export const checkSize = (h: number, w: number) => { if (h * w > MAX_ARRAY) fail('#NUM!'); };

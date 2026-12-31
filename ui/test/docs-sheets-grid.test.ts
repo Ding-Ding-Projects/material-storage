@@ -97,3 +97,29 @@ describe('the grid', () => {
     grid.destroy();
   });
 });
+
+describe('the grid as a real browser drives it', () => {
+  it('opens a cell on a double press, though the first press drew the cells again', () => {
+    const { host, grid, cell } = setup(5);
+    const press = (detail: number) => cell('A2')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail }));
+    press(1);
+    press(2);
+    expect(host.querySelector('input')?.value).toBe('2');
+    grid.destroy();
+  });
+
+  it('keeps drawing while a cell is being edited, and keeps the edit', () => {
+    const { host, grid, scroller, cell, key, sheet } = setup(1000);
+    key('F2');
+    const field = host.querySelector('input')!;
+    field.value = 'typed';
+    scroller.scrollTop = 22 * 500;
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(cell('A501')).not.toBeNull();
+    expect(host.querySelector('input')).toBe(field);
+    expect(document.activeElement).toBe(field);
+    key('Enter', {}, field);
+    expect(sheet.cells.get(0)!.v).toBe('typed');
+    grid.destroy();
+  });
+});

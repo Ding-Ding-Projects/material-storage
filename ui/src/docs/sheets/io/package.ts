@@ -6,16 +6,20 @@ import { LIMITS, SheetError } from '../model';
 import { decodeXml, parseXml, XNode } from '../xml';
 
 export function readPackage(bytes: Uint8Array): Entries {
-  if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new SheetError('This file is locked with a password, or is in the old .xls format. Neither can be opened.');
+  if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new SheetError('This file is locked with a password, or is in the old .xls format. Neither can be opened.', '呢個檔案用密碼鎖住咗，或者係舊版 .xls 格式，兩樣都開唔到。');
   let count = 0, total = 0;
   try {
     // The list of the archive is read first; nothing is unpacked by this.
     unzipSync(bytes, { filter: (f) => { count++; total += f.originalSize; return false; } });
   } catch {
-    throw new SheetError('This file is damaged: it cannot be unpacked.');
+    throw new SheetError('This file is damaged: it cannot be unpacked.', '呢個檔案壞咗，解壓唔到。');
   }
-  if (count > LIMITS.entries || total > LIMITS.unpackedBytes) throw new SheetError('This file unpacks to more than can be opened safely.');
-  return readZip(bytes);
+  if (count > LIMITS.entries || total > LIMITS.unpackedBytes) throw new SheetError('This file unpacks to more than can be opened safely.', '呢個檔案解壓出嚟太大，唔可以安全打開。');
+  try {
+    return readZip(bytes);
+  } catch (e) {
+    throw new SheetError(`This file cannot be unpacked safely. ${(e as Error).message}`, '呢個檔案唔可以安全解壓：入面可能有唔安全嘅路徑、重複嘅名，或者已經壞咗。');
+  }
 }
 
 export function writePackage(files: Entries): Uint8Array {

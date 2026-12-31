@@ -1,8 +1,9 @@
 // Saving xlsx. The package that was opened is the starting point: a part is rewritten only when
 // something in it changed, and inside a sheet only the pieces the editor owns are replaced.
-import { Cell, CellError, Sheet, Workbook, colOf, extent, rangeName, refName, rowOf, parseRange } from '../model';
+import { Cell, CellError, Sheet, Workbook, colOf, extent, rangeName, refName, rowOf } from '../model';
 import { XNode, Splice, append, attrs, escapeXml, kid, kids, parseXml, retag, setChild, splice } from '../xml';
-import { shiftSpan, tokenize } from '../formula/tokens';
+import { tokenize } from '../formula/tokens';
+import { moveReferences } from './xlsx-refs';
 import { Entries, part, relations, relsOf, utf8, writePackage } from './package';
 import { SKELETON_STYLES, extendStyles } from './styles';
 import { XlsxMeta, px } from './xlsx-read';
@@ -73,6 +74,7 @@ export function writeXlsxPackage(wb: Workbook, opened: XlsxMeta | undefined): Ui
     rewritten = true;
   }
 
+  if (own) moveReferences(files, wb, meta);
   writeStrings(files, meta, fresh);
   if (meta.styles) {
     const styles = part(files, meta.styles);
@@ -152,46 +154,15 @@ function sheetXml(text: string, root: XNode, wb: Workbook, sheet: Sheet, meta: X
   }
   put('mergeCells', sheet.merges.length ? `<${p}mergeCells count="${sheet.merges.length}">${sheet.merges.map((m) => `<${p}mergeCell ref="${rangeName(m)}"/>`).join('')}</${p}mergeCells>` : '');
 
-  if (sheet.shifts.length) moveRanges(text, root, sheet, edits);
   return splice(text, edits);
 }
 
-/** Conditional formats, validations and links follow inserted and deleted rows and columns. */
-function moveRanges(text: string, root: XNode, sheet: Sheet, edits: Splice[]) {
-  const move = (refs: string) => refs.split(/\s+/).flatMap((one) => {
-    let g = parseRange(one);
-    for (const { axis, at, n } of sheet.shifts) {
-      if (!g) return [];
-      const span = shiftSpan(axis === 'r' ? g.r1 : g.c1, axis === 'r' ? g.r2 : g.c2, at, n);
-      g = span && (axis === 'r' ? { ...g, r1: span[0], r2: span[1] } : { ...g, c1: span[0], c2: span[1] });
-    }
-    return g ? [rangeName(g)] : [];
-  }).join(' ');
-  const items = (list: XNode[], name: 'ref' | 'sqref') => {
-    let kept = 0;
-    for (const node of list) {
-      const next = move(node.attrs[name] ?? '');
-      if (!next) edits.push([node.start, node.end, '']);
-      else {
-        kept++;
-        if (next !== node.attrs[name]) edits.push([node.start, node.inner, retag(node, { [name]: next }, node.close === node.end)]);
-      }
-    }
-    return kept;
-  };
-  items(kids(root, 'conditionalFormatting'), 'sqref');
-  for (const [group, item, name] of [['dataValidations', 'dataValidation', 'sqref'], ['hyperlinks', 'hyperlink', 'ref']] as const) {
-    const node = kid(root, group);
-    if (!node) continue;
-    const list = kids(node, item);
-    // A group with nothing left in it is not allowed, so it goes whole.
-    if (list.every((n) => !move(n.attrs[name] ?? ''))) edits.push([node.start, node.end, '']);
-    else items(list, name);
-  }
-}
-
 function cellXml(p: string, cell: Cell, ref: string, shared: (cell: Cell) => number): string {
-  if (cell.raw !== undefined && new RegExp(`\\sr=["']${ref}["']`).test(cell.raw.slice(0, cell.raw.indexOf('>') + 1))) return cell.raw;
+  if (cell.raw !== undefined) {
+    // The file's own cell, with only its address changed if it moved. (OpenDocument XML has none.)
+    const own = /\sr=(["'])[^"']*\1/.exec(cell.raw.slice(0, cell.raw.indexOf('>') + 1));
+    if (own) return `${cell.raw.slice(0, own.index)} r="${ref}"${cell.raw.slice(own.index + own[0].length)}`;
+  }
   const { v } = cell;
   let type: string | undefined, inner = '';
   if (cell.f !== undefined) {
@@ -289,7 +260,8 @@ function writeBook(files: Entries, wb: Workbook, meta: XlsxMeta, parts: Map<numb
     let next = Math.max(0, ...old.map((n) => Number(n.attrs.sheetId) || 0));
     const list = wb.sheets.map((sheet) => {
       const rid = newIds.get(sheet.id) ?? rels.find((r) => r.target === parts.get(sheet.id))!.id;
-      const was = old.find((n) => n.attrs['r:id'] === rid || Object.entries(n.attrs).some(([k, v]) => k.endsWith(':id') && v === rid));
+      // A new sheet may be given the id of a deleted one; it takes nothing else from it.
+      const was = newIds.has(sheet.id) ? undefined : old.find((n) => n.attrs['r:id'] === rid || Object.entries(n.attrs).some(([k, v]) => k.endsWith(':id') && v === rid));
       return was ? `<${p}sheet${attrs({ ...was.attrs, name: sheet.name })}/>` : `<${p}sheet${attrs({ name: sheet.name, sheetId: ++next, 'xmlns:r': R, 'r:id': rid })}/>`;
     });
     put('sheets', `<${p}sheets>${list.join('')}</${p}sheets>`);

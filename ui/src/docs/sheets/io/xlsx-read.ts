@@ -1,6 +1,6 @@
 // Reading xlsx. Only what the editor works with is taken out; the package is kept beside it.
 import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Value, Workbook, keyOf, newSheet, parseRange, parseRef, styleIndex } from '../model';
-import { XNode, attr, kid, kids, textOf } from '../xml';
+import { XNode, attr, find, kid, kids, textOf } from '../xml';
 import { translate, tokenize } from '../formula/tokens';
 import { parseDate } from '../format';
 import { Entries, part, relations } from './package';
@@ -16,8 +16,11 @@ export interface XlsxMeta {
   styleCount: number;
   names: Workbook['names'];
   /** By sheet id: what was read, to tell what the person changed. */
-  sheets: Map<number, { frozen: Sheet['frozen']; filter: Sheet['filter'] }>;
+  sheets: Map<number, { name: string; part?: string; frozen: Sheet['frozen']; filter: Sheet['filter'] }>;
 }
+
+/** The most formula text that shared formulas may expand to. */
+const SHARED_TEXT = 20_000_000;
 
 export const px = (width: number) => Math.round(width * 7 + 5);
 
@@ -44,7 +47,7 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
   const main = relations(files, '').find((r) => r.type === 'officeDocument')?.target ?? 'xl/workbook.xml';
   const book = part(files, main);
   const root = book && kids(book.root)[0];
-  if (!root || root.local !== 'workbook') throw new SheetError('This is not an Excel workbook.');
+  if (!root || root.local !== 'workbook') throw new SheetError('This is not an Excel workbook.', '呢個唔係 Excel 活頁簿。');
   const rels = relations(files, main);
   const target = (type: string) => rels.find((r) => r.type === type && !r.external)?.target ?? null;
   const themeName = target('theme');
@@ -53,15 +56,16 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
 
   wb.date1904 = ['1', 'true'].includes(kid(root, 'workbookPr')?.attrs.date1904 ?? '');
   wb.styles = readStyles(meta.styles ? (part(files, meta.styles)?.root ?? null) : null, theme);
-  if (wb.styles.length > LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.');
+  if (wb.styles.length > LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.', '呢本活頁簿嘅儲存格樣式太多喇。');
   meta.styleCount = wb.styles.length;
   const strings = meta.strings ? part(files, meta.strings) : null;
   if (strings) meta.sst = kids(kids(strings.root)[0], 'si').map(richText);
 
   const listed = kids(kid(root, 'sheets'), 'sheet');
-  if (!listed.length) throw new SheetError('This workbook has no sheets.');
-  if (listed.length > LIMITS.sheets) throw new SheetError('This workbook has too many sheets.');
+  if (!listed.length) throw new SheetError('This workbook has no sheets.', '呢本活頁簿冇工作表。');
+  if (listed.length > LIMITS.sheets) throw new SheetError('This workbook has too many sheets.', '呢本活頁簿嘅工作表太多喇。');
   let total = 0;
+  const spent = { columns: 0, shared: 0 };
   for (const entry of listed) {
     const sheet = newSheet(wb, entry.attrs.name ?? `Sheet${wb.sheets.length + 1}`);
     sheet.dirty = false;
@@ -69,8 +73,8 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
     if (rel && !rel.external) sheet.part = rel.target;
     wb.sheets.push(sheet);
     // Chart sheets and macro sheets are listed but have no cells to read.
-    if (rel?.type === 'worksheet' && sheet.part) total += readSheet(files, sheet, wb, meta.sst, total);
-    meta.sheets.set(sheet.id, { frozen: sheet.frozen, filter: sheet.filter });
+    if (rel?.type === 'worksheet' && sheet.part) total += readSheet(files, sheet, wb, meta.sst, total, spent);
+    meta.sheets.set(sheet.id, { name: sheet.name, part: sheet.part, frozen: sheet.frozen, filter: sheet.filter });
   }
 
   for (const d of kids(kid(root, 'definedNames'), 'definedName')) {
@@ -82,7 +86,7 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
   return meta;
 }
 
-function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], before: number): number {
+function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], before: number, spent: { columns: number; shared: number }): number {
   const doc = part(files, sheet.part!);
   if (!doc) return 0;
   const { text } = doc;
@@ -95,6 +99,9 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
   for (const col of kids(kid(root, 'cols'), 'col')) {
     const { min, max, ...rest } = col.attrs;
     const to = Math.min(MAX_COLS, Number(max));
+    // Spans written over and over would keep the app busy from a very small file.
+    spent.columns += Math.max(0, to - Math.max(1, Number(min)) + 1) || 0;
+    if (spent.columns > 4 * MAX_COLS) throw new SheetError('This workbook describes its column widths too many times over.', '呢本活頁簿重複設定欄闊太多次，開唔到。');
     for (let c = Math.max(1, Number(min)) - 1; c < to; c++) {
       sheet.cols.set(c, { size: rest.width === undefined ? undefined : px(Number(rest.width)), hidden: rest.hidden === '1' || rest.hidden === 'true', attrs: rest });
     }
@@ -105,7 +112,7 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
   let count = 0, r = -1;
   for (const row of kids(kid(root, 'sheetData'), 'row')) {
     r = row.attrs.r ? Number(row.attrs.r) - 1 : r + 1;
-    if (!(r >= 0 && r < MAX_ROWS)) throw new SheetError('This workbook has a row outside the sheet.');
+    if (!(r >= 0 && r < MAX_ROWS)) throw new SheetError('This workbook has a row outside the sheet.', '呢本活頁簿有一行喺工作表範圍外面。');
     const { r: _r, spans: _s, ht, hidden, ...rest } = row.attrs;
     const tall = ht !== undefined && rest.customHeight !== undefined && rest.customHeight !== '0';
     const gone = hidden === '1' || hidden === 'true';
@@ -114,7 +121,7 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
     for (const node of row.kids) {
       if (typeof node === 'string' || node.local !== 'c') continue;
       const at = node.attrs.r ? parseRef(node.attrs.r) : { r, c: c + 1 };
-      if (!at || at.c >= MAX_COLS) throw new SheetError('This workbook has a cell outside the sheet.');
+      if (!at || at.c >= MAX_COLS) throw new SheetError('This workbook has a cell outside the sheet.', '呢本活頁簿有一格喺工作表範圍外面。');
       c = at.c;
       const t = node.attrs.t;
       let s = Number(node.attrs.s ?? 0);
@@ -144,7 +151,7 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
       let f: string | undefined, fx: Record<string, string> | undefined;
       if (fNode) {
         const own = textOf(fNode);
-        if (own.length > LIMITS.formula) throw new SheetError('This workbook has a formula that is too long.');
+        if (own.length > LIMITS.formula) throw new SheetError('This workbook has a formula that is too long.', '呢本活頁簿有條公式太長。');
         const kind = fNode.attrs.t;
         if (kind === 'shared') {
           if (own) {
@@ -152,6 +159,10 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
             shared.set(fNode.attrs.si, { f, r: at.r, c: at.c });
           } else {
             const master = shared.get(fNode.attrs.si);
+            if (master) {
+              // One long formula copied to very many cells is far more work than the file is large.
+              if ((spent.shared += master.f.length) > SHARED_TEXT) throw new SheetError('This workbook copies a formula to more cells than can be opened.', '呢本活頁簿將公式抄去太多格，開唔到。');
+            }
             if (master) f = translate(master.f, at.r - master.r, at.c - master.c);
           }
         } else {
@@ -165,12 +176,12 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
       const raw = node.attrs.r && fNode?.attrs.t !== 'shared' ? text.slice(node.start, node.end) : undefined;
       const cell: Cell = { v, f, s, raw, ss, fx };
       sheet.cells.set(keyOf(at.r, at.c), cell);
-      if (++count + before > LIMITS.cells) throw new SheetError('This workbook has more cells than can be opened.');
+      if (++count + before > LIMITS.cells) throw new SheetError('This workbook has more cells than can be opened.', '呢本活頁簿嘅儲存格太多，開唔到。');
     }
   }
 
   const merges = kids(kid(root, 'mergeCells'), 'mergeCell');
-  if (merges.length > LIMITS.merges) throw new SheetError('This workbook has too many merged cells.');
+  if (merges.length > LIMITS.merges) throw new SheetError('This workbook has too many merged cells.', '呢本活頁簿嘅合併儲存格太多喇。');
   for (const m of merges) { const g = parseRange(m.attrs.ref ?? ''); if (g) sheet.merges.push(g); }
 
   const filter = kid(root, 'autoFilter');
@@ -193,6 +204,18 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
     const g = parseRange(ref ?? '');
     if (g) sheet.locked.push(g);
   }
+
+  // Comments and links are kept by position, so sorting may not move cells out from under them.
+  const spots = kids(kid(root, 'hyperlinks'), 'hyperlink').map((n) => n.attrs.ref ?? '');
+  for (const rel of relations(files, sheet.part!)) {
+    if (rel.external || (rel.type !== 'comments' && rel.type !== 'threadedComment')) continue;
+    const top = kids(part(files, rel.target)?.root)[0];
+    const list = top?.local === 'comments' ? kids(kid(top, 'commentList'), 'comment') : kids(top, 'threadedComment');
+    for (const n of list) spots.push(n.attrs.ref ?? '');
+  }
+  for (const ref of spots) { const g = parseRange(ref); if (g) sheet.stuck.push(g); }
+  // Form controls and embedded objects also point at cells in ways that are not rewritten here.
+  if (kid(root, 'controls') || kid(root, 'oleObjects') || find(root, 'controls').length || find(root, 'oleObjects').length) sheet.pinned.push({ r1: 0, c1: 0, r2: MAX_ROWS - 1, c2: MAX_COLS - 1 });
   return count;
 }
 

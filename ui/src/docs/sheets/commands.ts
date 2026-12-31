@@ -17,11 +17,11 @@ const HISTORY = 200;
 
 /** What typed text means: a formula, a number, TRUE or FALSE, a date, or text. "007" stays text. */
 export function parseInput(text: string, date1904: boolean): { v: Value; f?: string; fmt?: string } {
-  if (text.length > LIMITS.text) throw new SheetError('A cell can hold at most 32,767 characters.');
+  if (text.length > LIMITS.text) throw new SheetError('A cell can hold at most 32,767 characters.', '一格最多放得 32,767 個字元。');
   if (text === '') return { v: null };
   if (text.startsWith("'")) return { v: text.slice(1) };
   if (text.startsWith('=') && text.length > 1) {
-    if (text.length > LIMITS.formula) throw new SheetError('This formula is too long.');
+    if (text.length > LIMITS.formula) throw new SheetError('This formula is too long.', '呢條公式太長喇。');
     // Shown until the engine works it out, and kept if it cannot.
     return { v: new CellError('#NAME?'), f: text.slice(1) };
   }
@@ -40,8 +40,8 @@ export function parseInput(text: string, date1904: boolean): { v: Value; f?: str
 }
 
 export function checkSheetName(wb: Workbook, name: string, self?: Sheet) {
-  if (!name || name.length > 31 || /[\[\]:*?\/\\]/.test(name) || /^'|'$/.test(name)) throw new SheetError('A sheet name is 1 to 31 characters, without [ ] : * ? / \\ and not starting or ending with an apostrophe.');
-  if (wb.sheets.some((s) => s !== self && s.name.toLowerCase() === name.toLowerCase())) throw new SheetError(`There is already a sheet called ${name}.`);
+  if (!name || name.length > 31 || /[\[\]:*?\/\\]/.test(name) || /^'|'$/.test(name)) throw new SheetError('A sheet name is 1 to 31 characters, without [ ] : * ? / \\ and not starting or ending with an apostrophe.', '工作表名要 1 至 31 個字元，唔可以有 [ ] : * ? / \\，開頭同結尾亦唔可以係撇號。');
+  if (wb.sheets.some((s) => s !== self && s.name.toLowerCase() === name.toLowerCase())) throw new SheetError(`There is already a sheet called ${name}.`, `已經有張工作表叫 ${name}。`);
 }
 
 export class Editor {
@@ -143,7 +143,7 @@ export class Editor {
   setCells(sheet: Sheet, list: Input[]) {
     this.command(() => {
       for (const item of list) {
-        if (!(item.r >= 0 && item.r < MAX_ROWS && item.c >= 0 && item.c < MAX_COLS)) throw new SheetError('That cell is outside the sheet.');
+        if (!(item.r >= 0 && item.r < MAX_ROWS && item.c >= 0 && item.c < MAX_COLS)) throw new SheetError('That cell is outside the sheet.', '嗰格喺工作表外面。');
         const key = keyOf(item.r, item.c), old = sheet.cells.get(key);
         let s = old?.s ?? 0;
         let v: Value = item.value ?? null, f = item.formula?.replace(/^=/, '');
@@ -155,10 +155,10 @@ export class Editor {
             if (read.fmt && this.workbook.styles[s].numFmt === 'General') s = this.restyle(s, { numFmt: read.fmt });
           }
         } else if (f !== undefined) v = new CellError('#NAME?');
-        const note = old?.note;
-        this.putCell(sheet, key, v === null && f === undefined && !s && !note ? undefined : { v, f, s, note });
+        const note = old?.note, orig = old?.orig;
+        this.putCell(sheet, key, v === null && f === undefined && !s && !note && !orig ? undefined : { v, f, s, note, orig });
       }
-      if (sheet.cells.size > LIMITS.cells) throw new SheetError('This sheet cannot hold more cells.');
+      if (sheet.cells.size > LIMITS.cells) throw new SheetError('This sheet cannot hold more cells.', '呢張工作表放唔落更多儲存格。');
     });
   }
   setInput(sheet: Sheet, r: number, c: number, input: string) {
@@ -168,7 +168,7 @@ export class Editor {
   clear(sheet: Sheet, range: Range) {
     this.command(() => {
       for (const [key, cell] of this.inside(sheet, range)) {
-        if (cell.v !== null || cell.f !== undefined) this.putCell(sheet, key, cell.s || cell.note ? { v: null, s: cell.s, note: cell.note } : undefined);
+        if (cell.v !== null || cell.f !== undefined) this.putCell(sheet, key, cell.s || cell.note || cell.orig ? { v: null, s: cell.s, note: cell.note, orig: cell.orig } : undefined);
       }
     });
   }
@@ -193,7 +193,7 @@ export class Editor {
     if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 200_000) return g;
     const used = extent(sheet);
     const out = { ...g, r2: Math.max(g.r1, Math.min(g.r2, used.r)), c2: Math.max(g.c1, Math.min(g.c2, used.c)) };
-    if ((out.r2 - out.r1 + 1) * (out.c2 - out.c1 + 1) > 1_000_000) throw new SheetError('That selection is too large for one change.');
+    if ((out.r2 - out.r1 + 1) * (out.c2 - out.c1 + 1) > 1_000_000) throw new SheetError('That selection is too large for one change.', '揀得太大，一次改唔晒。');
     return out;
   }
 
@@ -233,11 +233,11 @@ export class Editor {
     this.command(() => {
       const g = normal(range);
       if (g.r1 === g.r2 && g.c1 === g.c2) return;
-      if (sheet.merges.some((m) => overlaps(m, g))) throw new SheetError('Those cells are already partly merged.');
-      if (sheet.locked.some((m) => overlaps(m, g))) throw new SheetError('Cells of a table cannot be merged.');
+      if (sheet.merges.some((m) => overlaps(m, g))) throw new SheetError('Those cells are already partly merged.', '嗰啲格有部分已經合併咗。');
+      if (sheet.locked.some((m) => overlaps(m, g))) throw new SheetError('Cells of a table cannot be merged.', '表格入面嘅儲存格唔可以合併。');
       // As in other spreadsheets, only the first cell keeps its content.
       for (const [key, cell] of this.inside(sheet, g)) {
-        if (key !== keyOf(g.r1, g.c1) && (cell.v !== null || cell.f !== undefined)) this.putCell(sheet, key, cell.s ? { v: null, s: cell.s } : undefined);
+        if (key !== keyOf(g.r1, g.c1) && (cell.v !== null || cell.f !== undefined)) this.putCell(sheet, key, cell.s || cell.orig ? { v: null, s: cell.s, orig: cell.orig } : undefined);
       }
       this.put(sheet, 'merges', [...sheet.merges, g]);
     });
@@ -257,9 +257,10 @@ export class Editor {
 
   private shift(sheet: Sheet, axis: 'r' | 'c', at: number, n: number) {
     const max = axis === 'r' ? MAX_ROWS : MAX_COLS;
-    if (!n || !Number.isInteger(n) || !Number.isInteger(at) || at < 0 || at >= max || Math.abs(n) > max) throw new SheetError('Rows and columns cannot be moved like that.');
+    if (!n || !Number.isInteger(n) || !Number.isInteger(at) || at < 0 || at >= max || Math.abs(n) > max) throw new SheetError('Rows and columns cannot be moved like that.', '行同欄唔可以咁樣移。');
     const end = axis === 'r' ? 'r2' : 'c2';
-    if (sheet.locked.some((g) => g[end] >= at)) throw new SheetError('A table or pivot table is in the way. Rows and columns cannot be moved through it here.');
+    if (sheet.pinned.some((g) => g[end] >= at)) throw new SheetError('A chart, rule, filter, shape or control in this file points at cells there and cannot be moved here, so nothing was changed.', '檔案入面有圖表、規則、篩選、圖形或者控制項指住嗰邊嘅儲存格，喺呢度移唔到，所以乜都冇改。');
+    if (sheet.locked.some((g) => g[end] >= at)) throw new SheetError('A table or pivot table is in the way. Rows and columns cannot be moved through it here.', '有表格或者樞紐分析表擋住，喺呢度唔可以移行或者欄穿過佢。');
     const moveRange = (g: Range): Range | null => {
       const [a, b] = axis === 'r' ? [g.r1, g.r2] : [g.c1, g.c2];
       const span = shiftSpan(a, b, at, n);
@@ -287,12 +288,12 @@ export class Editor {
             const r = rowOf(key), c = colOf(key);
             const i = moveIndex(axis === 'r' ? r : c);
             if (i === null) {
-              if (n > 0 && (cell.v !== null || cell.f !== undefined)) throw new SheetError('There is content at the very end of the sheet, so nothing can be inserted.');
+              if (n > 0 && (cell.v !== null || cell.f !== undefined)) throw new SheetError('There is content at the very end of the sheet, so nothing can be inserted.', '工作表最尾仲有嘢，所以插唔到。');
               continue;
             }
             const next = rewrite(cell);
-            const moved = i !== (axis === 'r' ? r : c);
-            cells.set(axis === 'r' ? keyOf(i, c) : keyOf(r, i), moved && next.raw !== undefined ? { ...next, raw: undefined } : next);
+            // The file's own XML moves with its cell; a changed address is written when it is saved.
+            cells.set(axis === 'r' ? keyOf(i, c) : keyOf(r, i), next);
           }
           this.put(other, 'cells', cells);
         } else {
@@ -324,6 +325,7 @@ export class Editor {
         const next = Math.max(0, n > 0 ? frozen + n : frozen - Math.min(-n, frozen - at));
         this.put(sheet, 'frozen', axis === 'r' ? { ...sheet.frozen, rows: next } : { ...sheet.frozen, cols: next });
       }
+      this.put(sheet, 'stuck', sheet.stuck.flatMap((g) => moveRange(g) ?? []));
       this.put(sheet, 'shifts', [...sheet.shifts, { axis, at, n }]);
       this.names((d) => shiftRefs(d.formula, '', sheet.name, axis, at, n));
     });
@@ -343,8 +345,8 @@ export class Editor {
   // Sheets.
   addSheet(name?: string, at = this.workbook.sheets.length): Sheet {
     const wb = this.workbook;
-    if (wb.sheets.length >= LIMITS.sheets) throw new SheetError('A workbook cannot hold more sheets.');
-    if (wb.format === 'csv' || wb.format === 'tsv') throw new SheetError('A CSV or TSV file holds one sheet. Save as a workbook to add more.');
+    if (wb.sheets.length >= LIMITS.sheets) throw new SheetError('A workbook cannot hold more sheets.', '活頁簿放唔落更多工作表。');
+    if (wb.format === 'csv' || wb.format === 'tsv') throw new SheetError('A CSV or TSV file holds one sheet. Save as a workbook to add more.', 'CSV 或者 TSV 只可以放一張工作表。另存做活頁簿先加得。');
     let n = wb.sheets.length + 1;
     while (name === undefined && wb.sheets.some((s) => s.name.toLowerCase() === `sheet${n}`)) n++;
     const given = name ?? `Sheet${n}`;
@@ -357,6 +359,7 @@ export class Editor {
     checkSheetName(this.workbook, name, sheet);
     const old = sheet.name;
     if (old === name) return;
+    if (this.workbook.format === 'ods' && sheet.pinned.length) throw new SheetError('Charts, rules or filters in this file name this sheet, so it cannot be renamed here.', '檔案入面嘅圖表、規則或者篩選用緊呢張工作表嘅名，所以喺呢度改唔到名。');
     this.command(() => {
       for (const other of this.workbook.sheets) for (const [key, cell] of other.cells) {
         if (cell.f === undefined) continue;
@@ -376,7 +379,7 @@ export class Editor {
   }
   deleteSheet(sheet: Sheet) {
     const wb = this.workbook;
-    if (wb.sheets.length < 2 || !wb.sheets.includes(sheet)) throw new SheetError('A workbook needs at least one sheet.');
+    if (wb.sheets.length < 2 || !wb.sheets.includes(sheet)) throw new SheetError('A workbook needs at least one sheet.', '活頁簿最少要有一張工作表。');
     this.command(() => {
       this.arrange(wb.sheets.filter((s) => s !== sheet));
       for (const other of wb.sheets) for (const [key, cell] of other.cells) {
@@ -409,8 +412,9 @@ export class Editor {
       const bottom = Math.min(g.r2, used.r), right = Math.min(g.c2, used.c);
       if (bottom <= top || right < g.c1) return;
       const area = { r1: top, c1: g.c1, r2: bottom, c2: right };
-      if (sheet.merges.some((m) => overlaps(m, area))) throw new SheetError('Merged cells cannot be sorted. Unmerge them first.');
-      if ((bottom - top + 1) * (right - g.c1 + 1) > 2_000_000) throw new SheetError('That selection is too large to sort.');
+      if (sheet.merges.some((m) => overlaps(m, area))) throw new SheetError('Merged cells cannot be sorted. Unmerge them first.', '合併咗嘅儲存格唔可以排序，請先取消合併。');
+      if (sheet.stuck.some((m) => overlaps(m, area))) throw new SheetError('A comment, link or anchored shape there stays where it is, so these rows cannot be sorted here.', '嗰度有註解、連結或者固定咗嘅圖形，佢哋唔會跟住行，所以喺呢度排唔到序。');
+      if ((bottom - top + 1) * (right - g.c1 + 1) > 2_000_000) throw new SheetError('That selection is too large to sort.', '揀得太大，排唔到序。');
       const value = (r: number, c: number) => sheet.cells.get(keyOf(r, c))?.v ?? null;
       const order = Array.from({ length: bottom - top + 1 }, (_, i) => top + i).sort((a, b) => {
         for (const key of keys) {
@@ -425,12 +429,13 @@ export class Editor {
         return a - b;
       });
       const before = order.map((from) => Array.from({ length: right - g.c1 + 1 }, (_, j) => sheet.cells.get(keyOf(from, g.c1 + j))));
+      if (before.some((row) => row.some((cell) => cell?.fx?.ref))) throw new SheetError('An array formula there covers a fixed block, so these rows cannot be sorted.', '嗰度有陣列公式佔住一個固定範圍，所以呢啲行排唔到序。');
       order.forEach((from, i) => {
         const to = top + i;
         if (from === to) return;
         before[i].forEach((cell, j) => {
           const f = cell?.f === undefined ? undefined : translate(cell.f, to - from, 0);
-          this.putCell(sheet, keyOf(to, g.c1 + j), cell && { ...cell, f, raw: undefined });
+          this.putCell(sheet, keyOf(to, g.c1 + j), cell && { ...cell, f, raw: f === cell.f ? cell.raw : undefined });
         });
       });
     });

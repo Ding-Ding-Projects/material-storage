@@ -17,14 +17,14 @@ export function formatOf(bytes: Uint8Array, name: string): Format {
   if (/^(ods|ots)$/.test(end)) return 'ods';
   if (end === 'tsv' || end === 'tab') return 'tsv';
   if (end === 'csv') return 'csv';
-  if (end === 'xls' || end === 'xlsb') throw new SheetError(`The old .${end} format cannot be opened. Save the file as .xlsx first.`);
+  if (end === 'xls' || end === 'xlsb') throw new SheetError(`The old .${end} format cannot be opened. Save the file as .xlsx first.`, `舊版 .${end} 格式開唔到。請先另存做 .xlsx。`);
   if (!zipped) return 'csv';
   // An OpenDocument file names its type in its first entry.
   return new TextDecoder('latin1').decode(bytes.subarray(0, 100)).includes('opendocument.spreadsheet') ? 'ods' : 'xlsx';
 }
 
 export function open(bytes: Uint8Array, name: string): Workbook {
-  if (bytes.length > LIMITS.fileBytes) throw new SheetError('This file is too large to open here.');
+  if (bytes.length > LIMITS.fileBytes) throw new SheetError('This file is too large to open here.', '呢個檔案太大，喺呢度開唔到。');
   const format = formatOf(bytes, name);
   if (format === 'csv' || format === 'tsv') {
     const wb = readDelimited(bytes, format, name);

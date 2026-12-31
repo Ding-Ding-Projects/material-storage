@@ -111,19 +111,21 @@ export function shiftSpan(from: number, to: number, at: number, n: number): [num
 /** A formula after rows or columns moved on the sheet `target`; `here` is the formula's own sheet. */
 export function shiftRefs(formula: string, here: string, target: string, axis: 'r' | 'c', at: number, n: number): string {
   const low = target.toLowerCase();
-  return mapRefs(formula, (ref) => {
-    if ((ref.sheet ?? here).toLowerCase() !== low) return ref;
-    const from = ref.a[axis];
-    if (from === undefined) return ref;
-    const to = ref.b?.[axis] ?? from;
-    const span = shiftSpan(Math.min(from, to), Math.max(from, to), at, n);
-    const max = axis === 'r' ? MAX_ROWS : MAX_COLS;
-    if (!span || span[0] >= max) return null;
-    const [x, y] = [span[0], Math.min(span[1], max - 1)];
-    if (x === Math.min(from, to) && y === Math.max(from, to)) return ref;
-    const swap = from > to;
-    return { ...ref, a: { ...ref.a, [axis]: swap ? y : x }, b: ref.b && { ...ref.b, [axis]: swap ? x : y } };
-  });
+  return mapRefs(formula, (ref) => ((ref.sheet ?? here).toLowerCase() !== low ? ref : shiftRef(ref, axis, at, n)));
+}
+
+/** One reference after rows or columns moved on its sheet. Null: what it pointed at is gone. */
+export function shiftRef(ref: Ref, axis: 'r' | 'c', at: number, n: number): Ref | null {
+  const from = ref.a[axis];
+  if (from === undefined) return ref;
+  const to = ref.b?.[axis] ?? from;
+  const span = shiftSpan(Math.min(from, to), Math.max(from, to), at, n);
+  const max = axis === 'r' ? MAX_ROWS : MAX_COLS;
+  if (!span || span[0] >= max) return null;
+  const [x, y] = [span[0], Math.min(span[1], max - 1)];
+  if (x === Math.min(from, to) && y === Math.max(from, to)) return ref;
+  const swap = from > to;
+  return { ...ref, a: { ...ref.a, [axis]: swap ? y : x }, b: ref.b && { ...ref.b, [axis]: swap ? x : y } };
 }
 
 /** References to a renamed sheet follow it; to a deleted one (null) they become #REF!. */

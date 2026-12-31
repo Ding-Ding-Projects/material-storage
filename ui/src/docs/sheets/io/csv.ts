@@ -1,7 +1,7 @@
 // CSV and TSV. Every cell is kept exactly as written: only text that would be written back the same
 // way becomes a number, so "007", "1.10" and long ids stay text.
 import { parseCsv, writeCsv } from '../../../tools/convert/data';
-import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, SheetError, Workbook, colOf, createWorkbook, keyOf, rowOf } from '../model';
+import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Workbook, colOf, createWorkbook, keyOf, rowOf } from '../model';
 import { formatValue } from '../format';
 import { utf8 } from './package';
 
@@ -21,8 +21,13 @@ export function readDelimited(bytes: Uint8Array, format: 'csv' | 'tsv', name: st
   const head = text.slice(0, text.search(/[\r\n]|$/));
   const sep = format === 'tsv' ? '\t' : head.includes(';') && !head.includes(',') ? ';' : ',';
   const eol = /\r\n|\n|\r/.exec(text)?.[0] ?? '\n';
-  const rows = parseCsv(text, sep);
-  if (rows.length > MAX_ROWS) throw new SheetError('This table has more rows than a sheet can hold.');
+  let rows: string[][];
+  try {
+    rows = parseCsv(text, sep);
+  } catch {
+    throw new SheetError('This table is broken: a quoted cell never ends.', '呢個表格壞咗：有個加咗引號嘅格冇收尾。');
+  }
+  if (rows.length > MAX_ROWS) throw new SheetError('This table has more rows than a sheet can hold.', '呢個表格嘅行數多過一張工作表裝得落。');
   const title = name.replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '').replace(/[\[\]:*?\/\\']/g, ' ').slice(0, 31).trim();
   const wb = createWorkbook(format, [title || 'Sheet1']);
   wb.dirty = false;
@@ -31,10 +36,10 @@ export function readDelimited(bytes: Uint8Array, format: 'csv' | 'tsv', name: st
   sheet.dirty = false;
   let count = 0;
   rows.forEach((row, r) => {
-    if (row.length > MAX_COLS) throw new SheetError('This table has more columns than a sheet can hold.');
+    if (row.length > MAX_COLS) throw new SheetError('This table has more columns than a sheet can hold.', '呢個表格嘅欄數多過一張工作表裝得落。');
     row.forEach((value, c) => {
       if (value === '') return;
-      if (++count > LIMITS.cells) throw new SheetError('This table has more cells than can be opened.');
+      if (++count > LIMITS.cells) throw new SheetError('This table has more cells than can be opened.', '呢個表格嘅儲存格太多，開唔到。');
       const n = Number(value);
       sheet.cells.set(keyOf(r, c), { v: value.trim() === value && String(n) === value && Number.isFinite(n) ? n : value, s: 0 });
     });
@@ -43,12 +48,31 @@ export function readDelimited(bytes: Uint8Array, format: 'csv' | 'tsv', name: st
   return wb;
 }
 
+/** The widths after rows and columns were put in or taken out since the file was opened. */
+function movedWidths(widths: number[], shifts: Sheet['shifts']): number[] {
+  const out = [...widths];
+  for (const { axis, at, n } of shifts) {
+    if (axis === 'c') { for (let i = 0; i < out.length; i++) if (at < out[i]) out[i] = n > 0 ? out[i] + n : out[i] - Math.min(-n, out[i] - at); }
+    else if (at < out.length) {
+      if (n < 0) out.splice(at, -n);
+      else {
+        // A new row is as wide as the one it pushes down.
+        const width = out[at];
+        const rest = out.splice(at);
+        for (let i = 0; i < n && out.length < MAX_ROWS; i++) out.push(width);
+        for (const w of rest) out.push(w);
+      }
+    }
+  }
+  return out;
+}
+
 /** One sheet as text; formulas are written as their values. */
 export function writeDelimited(wb: Workbook, format: 'csv' | 'tsv', index = 0): Uint8Array {
   const sheet = wb.sheets[index];
   const shape = wb.csv ?? { sep: ',', eol: '\r\n', bom: false, trailing: true };
   const sep = format === 'tsv' ? '\t' : shape.sep === '\t' ? ',' : shape.sep;
-  const widths = WIDTHS.get(wb) ?? [];
+  const widths = movedWidths(WIDTHS.get(wb) ?? [], sheet.shifts);
   const rows: string[][] = widths.map((w) => new Array(w).fill(''));
   const cells = [...sheet.cells].filter(([, cell]: [number, Cell]) => cell.v !== null).sort((a, b) => a[0] - b[0]);
   for (const [key, cell] of cells) {
@@ -62,6 +86,8 @@ export function writeDelimited(wb: Workbook, format: 'csv' | 'tsv', index = 0): 
   }
   // Rows that were emptied or deleted leave no tail behind.
   while (rows.length && rows[rows.length - 1].every((x) => x === '') && rows.length > widths.length) rows.pop();
+  // Nothing left in any record is an empty file, not a run of blank lines.
+  if (sheet.shifts.length && rows.every((r) => !r.length)) rows.length = 0;
   const text = rows.map((r) => writeCsv([r], sep).slice(0, -1)).join(shape.eol) + (shape.trailing && rows.length ? shape.eol : '');
   return utf8((shape.bom ? '\ufeff' : '') + text);
 }

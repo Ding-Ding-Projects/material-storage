@@ -1,6 +1,8 @@
 // The workbook as the editor holds it. Rows and columns count from 0. Cells are never changed in
 // place: a change puts a new object in the map, so undo can keep the old ones.
 
+import { tp } from '../../i18n';
+
 export const MAX_ROWS = 1_048_576;
 export const MAX_COLS = 16_384;
 /** What a file may ask of this device. A file over any of these is refused, not cut short. */
@@ -16,7 +18,10 @@ export const LIMITS = {
   merges: 100_000,
 };
 
-export class SheetError extends Error {}
+/** A refusal a person reads, so it is always given in both languages. */
+export class SheetError extends Error {
+  constructor(en: string, yue: string) { super(tp(en, yue)); }
+}
 
 export class CellError {
   constructor(readonly code: string) {}
@@ -36,6 +41,8 @@ export interface Cell {
   readonly ss?: number;
   /** A comment the file kept inside the cell (OpenDocument), as its XML. It stays with the cell. */
   readonly note?: string;
+  /** An OpenDocument cell that says more than its value (currency, validation, link, shape), as its XML. */
+  readonly orig?: string;
   /** An array or data table formula: its attributes are kept and its value is not recalculated. */
   readonly fx?: Record<string, string>;
 }
@@ -75,6 +82,10 @@ export interface Sheet {
   part?: string;
   /** Ranges held by tables or pivot tables: rows and columns may not be moved through them. */
   locked: Range[];
+  /** Ranges the file points at from outside the cells that cannot be rewritten here: nothing moves them. */
+  pinned: Range[];
+  /** Cells with a comment, link or anchored shape kept by position: they cannot be sorted. */
+  stuck: Range[];
   /** Insertions and deletions since the file was opened, for ranges kept outside the cells. */
   shifts: { axis: 'r' | 'c'; at: number; n: number }[];
   dirty: boolean;
@@ -132,7 +143,7 @@ export const normal = (g: Range): Range => ({ r1: Math.min(g.r1, g.r2), c1: Math
 export const overlaps = (a: Range, b: Range) => a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2;
 
 export function newSheet(wb: Pick<Workbook, 'nextSheetId'>, name: string): Sheet {
-  return { id: wb.nextSheetId++, name, cells: new Map(), rows: new Map(), cols: new Map(), merges: [], frozen: { rows: 0, cols: 0 }, locked: [], shifts: [], dirty: true };
+  return { id: wb.nextSheetId++, name, cells: new Map(), rows: new Map(), cols: new Map(), merges: [], frozen: { rows: 0, cols: 0 }, locked: [], pinned: [], stuck: [], shifts: [], dirty: true };
 }
 
 export function createWorkbook(format: Format = 'xlsx', names: string[] = ['Sheet1']): Workbook {
@@ -164,7 +175,7 @@ export function styleIndex(wb: Workbook, style: Style): number {
   const key = styleKey(style);
   const at = wb.styles.findIndex((s) => styleKey(s) === key);
   if (at >= 0) return at;
-  if (wb.styles.length >= LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.');
+  if (wb.styles.length >= LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.', '呢本活頁簿嘅儲存格樣式太多喇。');
   wb.styles.push(style);
   return wb.styles.length - 1;
 }

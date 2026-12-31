@@ -20,7 +20,7 @@ export interface XNode {
 
 const MAX_DEPTH = 256;
 const MAX_NODES = 12_000_000;
-const broken = () => new SheetError('The file holds XML that is broken.');
+const broken = () => new SheetError('The file holds XML that is broken.', '呢個檔案入面嘅 XML 壞咗。');
 
 export function decodeXml(bytes: Uint8Array): string {
   const wide = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
@@ -38,7 +38,7 @@ export function unescapeXml(text: string): string {
       const code = m ? parseInt(m[1] ?? m[2], m[1] ? 16 : 10) : -1;
       if (code >= 0 && code <= 0x10ffff) return String.fromCodePoint(code);
     }
-    throw new SheetError('The file uses an XML entity of its own, which is not allowed.');
+    throw new SheetError('The file uses an XML entity of its own, which is not allowed.', '呢個檔案自己定義咗 XML 實體，唔准用。');
   });
 }
 
@@ -74,7 +74,7 @@ export function parseXml(text: string): XNode {
       else if (text.startsWith('<![CDATA[', open)) {
         at = skip(']]>', open + 9);
         stack[stack.length - 1].kids.push(text.slice(open + 9, at - 3));
-      } else throw new SheetError('The file holds an XML document type, which is not allowed.');
+      } else throw new SheetError('The file holds an XML document type, which is not allowed.', '呢個檔案入面有 XML 文件類型宣告，唔准用。');
     } else if (next === '/') {
       const node = stack.pop()!;
       at = skip('>', open + 2);
@@ -100,9 +100,9 @@ export function parseXml(text: string): XNode {
       at = TAIL.lastIndex;
       const node: XNode = { name, local: name.slice(name.indexOf(':') + 1), attrs: own, kids: [], start: open, inner: at, close: at, end: at };
       stack[stack.length - 1].kids.push(node);
-      if (++nodes > MAX_NODES) throw new SheetError('This file has more parts than can be opened.');
+      if (++nodes > MAX_NODES) throw new SheetError('This file has more parts than can be opened.', '呢個檔案嘅部件太多，開唔到。');
       if (!tail[1]) {
-        if (stack.length >= MAX_DEPTH) throw new SheetError('The XML in this file is nested too deeply.');
+        if (stack.length >= MAX_DEPTH) throw new SheetError('The XML in this file is nested too deeply.', '呢個檔案嘅 XML 疊得太深。');
         stack.push(node);
       }
     }

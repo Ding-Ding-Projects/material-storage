@@ -1,6 +1,6 @@
 // OpenDocument spreadsheets. A table that did not change is left exactly as it was; a changed one is
 // written again with its untouched cells copied over and everything else in it kept in place.
-import { Borders, Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Style, Value, Workbook, colOf, keyOf, newSheet, rowOf } from '../model';
+import { Borders, Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Style, Value, Workbook, colIndex, colOf, keyOf, newSheet, rowOf, sameValue } from '../model';
 import { XNode, Splice, append, attrs, escapeXml, find, kid, kids, parseXml, retag, splice, textOf } from '../xml';
 import { formatValue, fromSerial, isDateFormat, parseDate } from '../format';
 import { quoteSheet } from '../formula/tokens';
@@ -83,12 +83,15 @@ function readStyle(style: XNode, formats: Map<string, string>): Style {
   return out;
 }
 
-/** The words of a cell, without its comment. */
-function cellText(cell: XNode): string {
+/** The most spaces that `text:s` counts may stand for in one file. */
+const SPACES = 10_000_000;
+
+/** The words of a cell, without its comment. `spent` counts the spaces written out for the whole file. */
+function cellText(cell: XNode, spent = { spaces: 0 }): string {
   let size = 0;
   const walk = (n: XNode): string => n.kids.map((k) => {
     if (typeof k === 'string') return k;
-    if (k.local === 's') { const many = Math.min(LIMITS.text, Number(k.attrs['text:c'] ?? 1) || 1); size += many; if (size > 1_000_000) throw new SheetError('A cell in this file holds too much text.'); return ' '.repeat(many); }
+    if (k.local === 's') { const many = Math.min(LIMITS.text, Number(k.attrs['text:c'] ?? 1) || 1); size += many; spent.spaces += many; if (size > 1_000_000 || spent.spaces > SPACES) throw new SheetError('A cell in this file holds too much text.', '呢個檔案入面嘅文字太多，開唔到。'); return ' '.repeat(many); }
     if (k.local === 'tab') return '\t';
     if (k.local === 'line-break') return '\n';
     return k.local === 'annotation' ? '' : walk(k);
@@ -109,11 +112,11 @@ const spanOf = (n: XNode, name: string) => Math.max(1, Number(n.attrs[name] ?? 1
 
 export function readOds(files: Entries, bytes: Uint8Array): Workbook {
   const manifest = part(files, 'META-INF/manifest.xml');
-  if (manifest && find(manifest.root, 'encryption-data').length) throw new SheetError('This file is locked with a password, so it cannot be opened.');
+  if (manifest && find(manifest.root, 'encryption-data').length) throw new SheetError('This file is locked with a password, so it cannot be opened.', '呢個檔案用密碼鎖住咗，開唔到。');
   const doc = part(files, 'content.xml');
   const root = doc && kids(doc.root)[0];
   const body = kid(kid(root ?? undefined, 'body'), 'spreadsheet');
-  if (!doc || !body) throw new SheetError('This is not an OpenDocument spreadsheet.');
+  if (!doc || !body) throw new SheetError('This is not an OpenDocument spreadsheet.', '呢個唔係 OpenDocument 試算表。');
   const wb: Workbook = { format: 'ods', sheets: [], styles: [{ numFmt: 'General' }], date1904: false, names: [], dirty: false, restructured: false, nextSheetId: 1, source: { bytes, files } };
   wb.date1904 = kid(kid(body, 'calculation-settings'), 'null-date')?.attrs['table:date-value']?.startsWith('1904') ?? false;
 
@@ -129,7 +132,7 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
       const node = byName.get(name);
       // Each name keeps its own entry, so a saved cell can point back at it.
       i = node ? wb.styles.push({ ...readStyle(node, formats), base: wb.styles.length }) - 1 : 0;
-      if (i >= LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.');
+      if (i >= LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.', '呢本活頁簿嘅儲存格樣式太多喇。');
       styleOf.set(name, i);
       meta.styleNames.set(i, name);
     }
@@ -138,9 +141,10 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
   const widthOf = (name: string, child: string, attribute: string) => pixels(kid(byName.get(name), child)?.attrs[attribute]);
 
   const tables = kids(body, 'table');
-  if (!tables.length) throw new SheetError('This workbook has no sheets.');
-  if (tables.length > LIMITS.sheets) throw new SheetError('This workbook has too many sheets.');
+  if (!tables.length) throw new SheetError('This workbook has no sheets.', '呢本活頁簿冇工作表。');
+  if (tables.length > LIMITS.sheets) throw new SheetError('This workbook has too many sheets.', '呢本活頁簿嘅工作表太多喇。');
   let total = 0;
+  const spent = { spaces: 0 };
   tables.forEach((table, index) => {
     const sheet = newSheet(wb, table.attrs['table:name'] ?? `Sheet${index + 1}`);
     sheet.dirty = false;
@@ -171,17 +175,21 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
       }
       const repeat = content ? down : Math.min(down, down <= 1000 ? down : 0);
       if ((hidden || (size !== undefined && down <= 1000)) && down <= 10_000) for (let i = 0; i < down && r + i < MAX_ROWS; i++) sheet.rows.set(r + i, { size, hidden, attrs: { ...row.attrs } });
-      for (let i = 0; i < repeat; i++) {
-        if (r + i >= MAX_ROWS) throw new SheetError('This workbook has a row outside the sheet.');
-        for (const item of items) for (let j = 0; j < item.many; j++) {
-          if (item.c + j >= MAX_COLS) throw new SheetError('This workbook has a cell outside the sheet.');
-          const cell = readCell(doc.text, item.node, style(item.node.attrs['table:style-name']), wb);
-          if (!cell) continue;
-          sheet.cells.set(keyOf(r + i, item.c + j), cell);
-          if (++total > LIMITS.cells) throw new SheetError('This workbook has more cells than can be opened.');
+      // Each cell element is read once, and only those that hold something are repeated. So every
+      // turn of the loops below makes a cell, and the cell limit bounds the work.
+      const made = (repeat ? items : []).flatMap((item) => {
+        const cell = readCell(doc.text, item.node, style(item.node.attrs['table:style-name']), wb, spent);
+        return cell ? [{ ...item, cell }] : [];
+      });
+      for (let i = 0; made.length && i < repeat; i++) {
+        if (r + i >= MAX_ROWS) throw new SheetError('This workbook has a row outside the sheet.', '呢本活頁簿有一行喺工作表範圍外面。');
+        for (const item of made) for (let j = 0; j < item.many; j++) {
+          if (item.c + j >= MAX_COLS) throw new SheetError('This workbook has a cell outside the sheet.', '呢本活頁簿有一格喺工作表範圍外面。');
+          sheet.cells.set(keyOf(r + i, item.c + j), item.cell);
+          if (++total > LIMITS.cells) throw new SheetError('This workbook has more cells than can be opened.', '呢本活頁簿嘅儲存格太多，開唔到。');
           const wide = spanOf(item.node, 'table:number-columns-spanned'), tall = spanOf(item.node, 'table:number-rows-spanned');
           if (wide > 1 || tall > 1) {
-            if (sheet.merges.length >= LIMITS.merges) throw new SheetError('This workbook has too many merged cells.');
+            if (sheet.merges.length >= LIMITS.merges) throw new SheetError('This workbook has too many merged cells.', '呢本活頁簿嘅合併儲存格太多喇。');
             sheet.merges.push({ r1: r + i, c1: item.c + j, r2: Math.min(MAX_ROWS, r + i + tall) - 1, c2: Math.min(MAX_COLS, item.c + j + wide) - 1 });
           }
         }
@@ -196,37 +204,88 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
     const formula = fromOdf(`of:=[${address}]`);
     if (formula) wb.names.push({ name: named.attrs['table:name'] ?? '', formula });
   }
+  pinRanges(files, body, wb);
   meta.styleCount = wb.styles.length;
   META.set(wb, meta);
   return wb;
 }
 
-function readCell(text: string, node: XNode, s: number, wb: Workbook): Cell | null {
+/** The value an OpenDocument cell states. */
+function cellValue(node: XNode, date1904: boolean, spent?: { spaces: number }): Value {
   const type = node.attrs['office:value-type'];
   let v: Value = null;
   if (type === 'float' || type === 'percentage' || type === 'currency') v = Number(node.attrs['office:value']) || 0;
   else if (type === 'boolean') v = node.attrs['office:boolean-value'] === 'true';
   else if (type === 'date') {
-    const date = parseDate(node.attrs['office:date-value'] ?? '', wb.date1904);
+    const date = parseDate(node.attrs['office:date-value'] ?? '', date1904);
     v = date ? date.serial : (node.attrs['office:date-value'] ?? '');
   } else if (type === 'time') {
     const m = /^PT(\d+)H(\d+)M([\d.]+)S$/.exec(node.attrs['office:time-value'] ?? '');
-    v = m ? (Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) / 86_400 : cellText(node);
-  } else if (type === 'string') v = node.attrs['office:string-value'] ?? cellText(node);
+    v = m ? (Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) / 86_400 : cellText(node, spent);
+  } else if (type === 'string') v = node.attrs['office:string-value'] ?? cellText(node, spent);
+  // LibreOffice writes an error as a string starting with "#" or "Err:".
+  if (node.attrs['table:formula'] !== undefined && typeof v === 'string' && /^(#[A-Z/0!?]+|Err:\d+)$/.test(v)) v = new CellError(v);
+  return v;
+}
+
+/** What a cell can be written from again, out of its value and style alone. */
+const PLAIN = new Set(['table:style-name', 'table:formula', 'table:number-columns-repeated', 'table:number-columns-spanned', 'table:number-rows-spanned', 'office:value-type', 'office:value', 'office:boolean-value', 'office:date-value', 'office:time-value', 'office:string-value', 'calcext:value-type']);
+const saysMore = (node: XNode) => Object.keys(node.attrs).some((k) => !PLAIN.has(k)) || node.attrs['office:value-type'] === 'currency'
+  || kids(node).some((k) => k.local !== 'annotation' && (k.local !== 'p' || kids(k).some((x) => !['s', 'tab', 'line-break'].includes(x.local))));
+
+function readCell(text: string, node: XNode, s: number, wb: Workbook, spent: { spaces: number }): Cell | null {
+  const v = cellValue(node, wb.date1904, spent);
   let f: string | undefined, fx: Record<string, string> | undefined;
   const formula = node.attrs['table:formula'];
   if (formula !== undefined) {
-    if (formula.length > LIMITS.formula) throw new SheetError('This workbook has a formula that is too long.');
+    if (formula.length > LIMITS.formula) throw new SheetError('This workbook has a formula that is too long.', '呢本活頁簿有條公式太長。');
     const plain = node.attrs['table:number-matrix-columns-spanned'] === undefined ? fromOdf(formula) : null;
     if (plain === null) { f = formula.replace(/^(of:)?=/, ''); fx = { odf: formula }; }
     else f = plain;
-    // LibreOffice writes an error as a string starting with "#" or "Err:".
-    if (typeof v === 'string' && /^(#[A-Z/0!?]+|Err:\d+)$/.test(v)) v = new CellError(v);
   }
   const annotated = node.kids.some((k) => typeof k !== 'string');
   if (v === null && f === undefined && !s && !annotated) return null;
   const comment = kid(node, 'annotation');
-  return { v, f, s, fx, raw: text.slice(node.start, node.end), note: comment && text.slice(comment.start, comment.end) };
+  const raw = text.slice(node.start, node.end);
+  return { v, f, s, fx, raw, note: comment && text.slice(comment.start, comment.end), orig: saysMore(node) ? raw : undefined };
+}
+
+// What points at cells from somewhere else in the file (charts, rules, filters, print areas, shape
+// anchors) is not rewritten here, so rows and columns are not moved under it.
+const ADDRESSED = /(-address|-addresses|-ranges)$|^(table:condition|table:expression|calcext:value|calcext:formula)$/;
+const ADDRESS = /(?:\$?('(?:[^']|'')*'|[^\s.'\[\]:$;,()=<>+*/&"-][^\s.'\[\]:;,()=<>]*))?\.\$?([A-Z]{1,3})\$?(\d{1,7})/g;
+
+function pinRanges(files: Entries, body: XNode, wb: Workbook) {
+  const pin = (name: string | undefined, r: number, c: number) => {
+    const hit = name === undefined ? wb.sheets : wb.sheets.filter((s) => s.name.toLowerCase() === name.toLowerCase());
+    for (const sheet of hit) {
+      // One box around all of them is enough to answer "is anything at or past here?".
+      const box = sheet.pinned[0];
+      if (!box) sheet.pinned.push({ r1: r, c1: c, r2: r, c2: c });
+      else { box.r1 = Math.min(box.r1, r); box.c1 = Math.min(box.c1, c); box.r2 = Math.max(box.r2, r); box.c2 = Math.max(box.c2, c); }
+    }
+  };
+  const walk = (node: XNode, table: string | undefined) => {
+    if (node.local === 'named-range' || node.local === 'named-expression') return;
+    if (node.name === 'table:table') table = node.attrs['table:name'];
+    for (const [name, value] of Object.entries(node.attrs)) {
+      if (!ADDRESSED.test(name)) continue;
+      // Where a condition is read from matters only when the condition itself points somewhere.
+      if (name.endsWith('base-cell-address') && !Object.entries(node.attrs).some(([k, v]) => k !== name && ADDRESSED.test(k) && v.match(ADDRESS))) continue;
+      let sheet = table;
+      for (const m of value.matchAll(ADDRESS)) {
+        if (m[1]) sheet = m[1].startsWith("'") ? m[1].slice(1, -1).replace(/''/g, "'") : m[1];
+        pin(sheet, Number(m[3]) - 1, colIndex(m[2]));
+      }
+    }
+    for (const k of kids(node)) walk(k, table);
+  };
+  walk(body, undefined);
+  for (const name of Object.keys(files)) if (/\/content\.xml$/.test(name)) { const doc = part(files, name); if (doc) walk(doc.root, undefined); }
+  // A shape that ends on a cell is kept with the cell it starts in.
+  for (const sheet of wb.sheets) for (const [key, cell] of sheet.cells) {
+    if (cell.orig?.includes('table:end-cell-address')) sheet.stuck.push({ r1: rowOf(key), c1: colOf(key), r2: rowOf(key), c2: colOf(key) });
+  }
 }
 
 // Saving.
@@ -297,7 +356,7 @@ function valueAttrs(cell: Cell, fmt: string, date1904: boolean): Record<string, 
   return { 'office:value-type': fmt.includes('%') ? 'percentage' : 'float', 'office:value': String(v) };
 }
 
-function cellXml(cell: Cell | undefined, styleName: string | undefined, fmt: string, date1904: boolean, covered: boolean, span: { wide: number; tall: number } | undefined, repeat: number): string {
+function cellXml(cell: Cell | undefined, styleName: string | undefined, fmt: string, date1904: boolean, covered: boolean, span: { wide: number; tall: number } | undefined, repeat: number, fmtOf?: (styleName: string | undefined) => string): string {
   const tag = covered ? 'table:covered-table-cell' : 'table:table-cell';
   const extra = {
     'table:number-columns-repeated': repeat > 1 ? repeat : undefined,
@@ -311,10 +370,38 @@ function cellXml(cell: Cell | undefined, styleName: string | undefined, fmt: str
     return `<${tag}${attrs({ ...own, ...extra })}${inner ? `>${inner}</${tag}>` : '/>'}`;
   }
   if (!cell) return `<${tag}${attrs(extra)}/>`;
+  if (cell.orig !== undefined) return keptXml(cell, tag, { ...extra, 'table:style-name': styleName }, fmt, date1904, fmtOf?.(kids(parseXml(cell.orig))[0].attrs['table:style-name']) ?? 'General');
   const inside = (cell.note ?? '') + (cell.v === null ? '' : textXml(typeof cell.v === 'string' ? cell.v : formatValue(cell.v, fmt, date1904).text));
   const formula = cell.f === undefined ? undefined : (cell.fx?.odf ?? toOdf(cell.f));
   const own = { 'table:style-name': styleName, 'table:formula': formula, ...extra, ...valueAttrs(cell, fmt, date1904) };
   return `<${tag}${attrs(own)}${inside ? `>${inside}</${tag}>` : '/>'}`;
+}
+
+/**
+ * A changed cell that said more than its value: validation, currency, links and shapes stay. The
+ * shown text and value attributes are written again only when the value or number format changed.
+ */
+function keptXml(cell: Cell, tag: string, own: Record<string, string | number | undefined>, fmt: string, date1904: boolean, was: string): string {
+  const source = cell.orig!;
+  const node = kids(parseXml(source))[0];
+  const same = sameValue(cellValue(node, date1904), cell.v) && fmt === was;
+  const all: Record<string, string | number | undefined> = { ...node.attrs, 'table:number-columns-repeated': undefined, 'table:number-columns-spanned': undefined, 'table:number-rows-spanned': undefined, ...own };
+  all['table:formula'] = cell.f === undefined ? undefined : (cell.fx?.odf ?? toOdf(cell.f));
+  if (!same) {
+    for (const k of ['office:value-type', 'office:value', 'office:boolean-value', 'office:date-value', 'office:time-value', 'office:string-value', 'office:currency', 'calcext:value-type']) all[k] = undefined;
+    Object.assign(all, valueAttrs(cell, fmt, date1904));
+    if (node.attrs['office:value-type'] === 'currency' && fmt === was && all['office:value-type'] === 'float') Object.assign(all, { 'office:value-type': 'currency', 'office:currency': node.attrs['office:currency'] });
+  }
+  const written = cell.v === null ? '' : textXml(typeof cell.v === 'string' ? cell.v : formatValue(cell.v, fmt, date1904).text);
+  let inside = '', noted = false, texted = false;
+  for (const k of kids(node)) {
+    if (k.local === 'annotation') { inside += cell.note ?? ''; noted = true; }
+    else if (k.local === 'p' && !same) { if (!texted) inside += written; texted = true; }
+    else { inside += source.slice(k.start, k.end); texted ||= k.local === 'p'; }
+  }
+  if (!noted) inside = (cell.note ?? '') + inside;
+  if (!texted && !same) inside += written;
+  return `<${tag}${attrs(all)}${inside ? `>${inside}</${tag}>` : '/>'}`;
 }
 
 const SKELETON = `${HEAD}<office:document-content${NS} office:version="1.2"><office:automatic-styles/><office:body><office:spreadsheet/></office:body></office:document-content>`;
@@ -362,6 +449,9 @@ export function writeOds(wb: Workbook): Uint8Array {
     return name;
   };
 
+  const formats = new Map([...meta.styleNames].map(([i, name]) => [name, wb.styles[i]?.numFmt ?? 'General']));
+  const fmtOf = (name: string | undefined) => (name && formats.get(name)) || 'General';
+
   const tableXml = (sheet: Sheet): string => {
     const was = meta.tables.get(sheet.id);
     const node = was ? tables[was.index] : undefined;
@@ -370,7 +460,7 @@ export function writeOds(wb: Workbook): Uint8Array {
     let width = 1;
     const covered = new Set<number>(), spans = new Map<number, { wide: number; tall: number }>();
     for (const m of sheet.merges) {
-      if ((m.r2 - m.r1 + 1) * (m.c2 - m.c1 + 1) > 100_000) throw new SheetError('A merged area in this workbook is too large to save as OpenDocument.');
+      if ((m.r2 - m.r1 + 1) * (m.c2 - m.c1 + 1) > 100_000) throw new SheetError('A merged area in this workbook is too large to save as OpenDocument.', '呢本活頁簿有個合併範圍太大，儲存唔到做 OpenDocument。');
       spans.set(keyOf(m.r1, m.c1), { wide: m.c2 - m.c1 + 1, tall: m.r2 - m.r1 + 1 });
       for (let r = m.r1; r <= m.r2; r++) for (let c = m.c1; c <= m.c2; c++) if (r !== m.r1 || c !== m.c1) covered.add(keyOf(r, c));
     }
@@ -407,7 +497,7 @@ export function writeOds(wb: Workbook): Uint8Array {
         if (c > at) cells += cellXml(undefined, undefined, 'General', wb.date1904, false, undefined, c - at);
         const key = keyOf(r, c), cell = sheet.cells.get(key);
         const s = cell?.s ?? 0;
-        cells += cellXml(cell && !own ? { ...cell, raw: undefined, note: undefined } : cell, styleName(s), wb.styles[s]?.numFmt ?? 'General', wb.date1904, covered.has(key), spans.get(key), 1);
+        cells += cellXml(cell && !own ? { ...cell, raw: undefined, note: undefined, orig: undefined } : cell, styleName(s), wb.styles[s]?.numFmt ?? 'General', wb.date1904, covered.has(key), spans.get(key), 1, fmtOf);
         at = c + 1;
       }
       out += `<table:table-row${attrs({ ...line?.attrs, 'table:number-rows-repeated': undefined, 'table:visibility': line?.hidden ? (sheet.filter ? 'filter' : 'collapse') : undefined })}>${cells || '<table:table-cell/>'}</table:table-row>`;

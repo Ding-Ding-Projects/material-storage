@@ -60,6 +60,7 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
   let anchor = { r: 0, c: 0 }, focus = { r: 0, c: 0 };
   let rows: Axis, cols: Axis;
   let input: HTMLInputElement | null = null;
+  let editing = { r: 0, c: 0 };
   let reach = { r: 0, c: 0 };
 
   const el = (name: string, css: string) => {
@@ -133,8 +134,15 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     return node;
   };
 
+  /** Puts the field over its cell; a frozen cell stays put while the rest scrolls. */
+  const place = () => {
+    if (!input) return;
+    const { r, c } = editing;
+    input.style.left = `${HEAD_W + cols.start(c) + (c < sheet.frozen.cols ? scroller.scrollLeft : 0)}px`;
+    input.style.top = `${HEAD_H + rows.start(r) + (r < sheet.frozen.rows ? scroller.scrollTop : 0)}px`;
+  };
+
   const draw = () => {
-    if (input) return;
     const sx = scroller.scrollLeft, sy = scroller.scrollTop;
     const w = scroller.clientWidth || 800, h = scroller.clientHeight || 600;
     const down = visible(rows, sheet.frozen.rows, sy, h), across = visible(cols, sheet.frozen.cols, sx, w);
@@ -166,7 +174,10 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
       nodes.push(head);
     }
     nodes.push(box('sheet-corner', sx, sy, HEAD_W, HEAD_H, 7, ''));
-    space.replaceChildren(...nodes);
+    // The field being typed in stays where it is: taking it out, even for a moment, ends the edit.
+    for (const child of [...space.children]) if (child !== input) child.remove();
+    space.prepend(...nodes);
+    place();
   };
 
   const refresh = () => {
@@ -239,11 +250,13 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     if (options.readOnly || input) return;
     const merge = sheet.merges.find((m) => focus.r >= m.r1 && focus.r <= m.r2 && focus.c >= m.c1 && focus.c <= m.c2);
     const r = merge?.r1 ?? focus.r, c = merge?.c1 ?? focus.c;
-    const field = el('input', `position:absolute;left:${HEAD_W + cols.start(c) + (c < sheet.frozen.cols ? scroller.scrollLeft : 0)}px;top:${HEAD_H + rows.start(r) + (r < sheet.frozen.rows ? scroller.scrollTop : 0)}px;width:${Math.max(COL, cols.size(c))}px;height:${Math.max(ROW, rows.size(r))}px;z-index:10;box-sizing:border-box;font:inherit;`) as HTMLInputElement;
+    const field = el('input', `position:absolute;width:${Math.max(COL, cols.size(c))}px;height:${Math.max(ROW, rows.size(r))}px;z-index:10;box-sizing:border-box;font:inherit;`) as HTMLInputElement;
     const before = editable(r, c);
     field.value = start ?? before;
     field.setAttribute('aria-label', `${tp('Edit cell', '編輯儲存格')} ${refName(r, c)}`);
     input = field;
+    editing = { r, c };
+    place();
     const finish = (keep: boolean) => {
       if (input !== field) return;
       input = null;
@@ -306,6 +319,8 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
       focus = hit;
       if (!e.shiftKey) anchor = hit;
       draw();
+      // The first press draws the cells anew, so the browser never reports the double click on one.
+      if (e.detail >= 2 && !e.shiftKey) edit();
     }],
     [scroller, 'mouseover', (e: MouseEvent) => {
       const hit = e.buttons & 1 ? cellAt(e.target) : null;
