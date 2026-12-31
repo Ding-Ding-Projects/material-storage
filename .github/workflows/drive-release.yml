@@ -1,9 +1,9 @@
-# The Windows drive in C++: its rules are tried on Linux, then it is built and tried on Windows.
-name: Drive
+# The Windows drive in C++: its rules are tried on Linux, then it is built and tried on Windows, and published.
+name: Drive release
 on:
   push:
     branches: [main]
-    paths: ['drive/**', '!drive/design/**', 'core/src/**', 'core/test/vectors.json', '.github/workflows/drive.yml']
+    paths: ['drive/**', '!drive/design/**', 'core/src/**', 'core/test/vectors.json', '.github/workflows/drive-release.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -46,7 +46,8 @@ jobs:
         with: { path: vcpkg-cache, key: "drive-vcpkg-${{ hashFiles('drive/vcpkg.json') }}-1" }
       - run: npm ci
       - name: Build
-        run: drive\test\build.ps1
+        env: { RELEASE_NAME: '1', GH_TOKEN: '${{ github.token }}', FIREBASE_API_KEY: '${{ vars.FIREBASE_API_KEY }}', FIREBASE_PROJECT_ID: '${{ vars.FIREBASE_PROJECT_ID }}' }
+        run: drive\test\build.ps1 -Version "0.1.${{ github.run_number }}"
       - uses: actions/cache/save@v4
         if: always() && steps.libs.outputs.cache-hit != 'true'
         with: { path: vcpkg-cache, key: "drive-vcpkg-${{ hashFiles('drive/vcpkg.json') }}-1" }
@@ -62,13 +63,12 @@ jobs:
         run: |
           "create vdisk file=$env:RUNNER_TEMP\small.vhd maximum=75 type=fixed`nattach vdisk`ncreate partition primary`nformat fs=ntfs quick`nassign letter=S" | Set-Content -Encoding ascii disk.txt; diskpart /s disk.txt | Select-Object -Last 3; Get-PSDrive S | Format-List Free
           $env:SMALL = 'S:\'; .\build\Release\drive-test.exe
-      - name: Which way of holding a file is sound
-        if: always()
-        timeout-minutes: 8
+      - name: The same twice, with every use of memory checked
+        if: always() && hashFiles('drive/out/setup.exe') != ''
+        timeout-minutes: 5
         run: |
-          $dbg = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'; & "$(Split-Path $dbg)\gflags.exe" /p /disable drive-test.exe | Out-Null
-          reg delete 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\drive-test.exe' /f
-          foreach ($g in 0, 5, 3) { $env:DRIVE_GUARD = $g; $all = foreach ($n in 1..3) { Start-Process $dbg "-g -G -y build\Release -c `".lastevent; kn 14; q`" .\build\Release\drive-test.exe" -NoNewWindow -PassThru -RedirectStandardOutput "g$g-$n.txt" }; $all | Wait-Process -Timeout 100 -ErrorAction SilentlyContinue; $all | Where-Object { -not $_.HasExited } | Stop-Process -Force; foreach ($n in 1..3) { "== $g $n"; Select-String -Path "g$g-$n.txt" -Pattern '^good|^FAILED|^lock|drive: good|Access|heap|Last event|^[0-9a-f]{2} |Inline' | Select-Object -Last 14 | ForEach-Object Line } }
+          $dbg = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'; $all = foreach ($n in 1..2) { Start-Process $dbg "-g -G -y build\Release -c `".lastevent; kn 20; q`" .\build\Release\drive-test.exe" -NoNewWindow -PassThru -RedirectStandardOutput "memory$n.txt" }; $all | Wait-Process -Timeout 150 -ErrorAction SilentlyContinue; $all | Where-Object { -not $_.HasExited } | Stop-Process -Force
+          $bad = $false; foreach ($n in 1..2) { if (-not (Select-String -Quiet -SimpleMatch 'drive: good' "memory$n.txt")) { $bad = $true; Get-Content "memory$n.txt" | Select-String -NotMatch 'ModLoad|NatVis' | Select-Object -Last 40 } }; if ($bad) { exit 1 }
       - name: The program itself, from setup to a lost disk
         if: always() && hashFiles('drive/out/setup.exe') != ''
         timeout-minutes: 12
@@ -80,3 +80,35 @@ jobs:
         run: |
           cd pictures; git init -q; git checkout -q -b drive-probe; git add .; git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm 'Pictures of the drive'
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" drive-probe
+      - uses: actions/upload-artifact@v4
+        with: { name: drive, path: "drive/out/*.exe\ndrive/ui/dist/build.json", if-no-files-found: error, retention-days: 7 }
+
+  publish:
+    needs: [engine, windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: drive, path: got }
+      - name: Publish the release
+        run: |
+          set -eu
+          version="0.1.${{ github.run_number }}"; sha='${{ github.sha }}'; tag="drive-v$version-${{ github.run_number }}-$(echo "$sha" | cut -c1-12)"
+          mkdir out; mv "$(find got -name setup.exe)" "out/Material-Storage-Drive-$version-Setup.exe"; mv "$(find got -name portable.exe)" "out/Material-Storage-Drive-$version-Portable.exe"; (cd out && sha256sum *.exe > SHA256SUMS.txt)
+          started=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" --jq .run_started_at); took=$(( $(date -u +%s) - $(date -u -d "$started" +%s) )); size() { echo "$(( $(stat -c %s "out/$1") / 1000000 )) MB"; }
+          {
+            echo "## Material Storage Drive $version for Windows"; echo
+            node -p "const n = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).name; n ? '- **Code name:** [' + n.en + ' · ' + n.zh + '](' + n.photo + ')' : '- No code name: the dish catalogue could not be used for this build.'" "$(find got -name build.json)"
+            echo "- **Installer** ($(size "Material-Storage-Drive-$version-Setup.exe")): run \`Material-Storage-Drive-$version-Setup.exe\`. It installs for you alone, without an administrator, and brings newer versions by itself."
+            echo "- **Portable** ($(size "Material-Storage-Drive-$version-Portable.exe")): run \`Material-Storage-Drive-$version-Portable.exe\` from anywhere. It installs nothing."
+            echo "- Both are **unsigned**, so Windows may show an unknown publisher or a SmartScreen warning."
+            echo "- What it does, and what it does not do yet: [the list](https://github.com/${{ github.repository }}/blob/main/drive/FEATURES.md). Windows 10 or 11, 64-bit."
+            echo "- Before this release was made, the same build was set up on a fresh Windows, kept files, lost its disk and got everything back in a second place."
+            echo; echo "Source: $sha · build started $started, took $((took / 60)) min $((took % 60)) s"; echo; echo '```'; cat out/SHA256SUMS.txt; echo '```'
+          } > notes.md
+          where="--target $sha"; if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$sha" ]; then git fetch -q --depth 50 origin main; git diff --quiet "$sha" FETCH_HEAD -- .github/workflows || where=""; fi
+          gh release create "$tag" $where --latest=false --title "Drive $version (build ${{ github.run_number }})" --notes-file notes.md out/*
+          test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 3
