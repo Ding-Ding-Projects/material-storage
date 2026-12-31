@@ -31,7 +31,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Linux: the published `.deb` through the one-command setup, used with the drive, on a fresh Ubuntu
 - [x] Windows: the drive letter, tried on a real Windows 11 by GitHub Actions (from the source, on ARM: it reads and writes)
 - [x] Web version as a container, with accounts, files and a way through to GitHub and Docker Hub (that way only against stand-ins)
-- [ ] Android and iPhone, with sharing: built, being tried on pretend phones by GitHub Actions
+- [x] Android, with sharing: tried on a pretend phone before each release (account, files in, a restart, a shared text, the sheet for sending on). The trial key lives in a cache of GitHub Actions; if it is ever lost, the next version does not install over the old one, so a key of the owner is better
+- [ ] iPhone, with sharing: built, and it opens and makes an account on a pretend iPhone; the rest of that try is not finished
 - [x] Pages looked at in four widths, in English, Cantonese and the plain look, for anything cut off or lying over something else (`scripts/layout-check.mjs`)
 - [x] Releases for Windows and Linux built by GitHub Actions
 
