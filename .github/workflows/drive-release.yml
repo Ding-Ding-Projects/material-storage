@@ -144,7 +144,7 @@ jobs:
     needs: [engine, pages, windows, eleven]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
@@ -170,7 +170,8 @@ jobs:
             echo "**Lines of the drive:** $(cat $(git ls-files 'drive/engine/src' 'drive/app' | grep -E '\.(cpp|h)$') | wc -l) in C++, $(cat $(git ls-files drive/ui/src) | wc -l) for its own screens, $(cat $(git ls-files 'drive/test' 'drive/engine/test') | wc -l) in tests. Its other screens are shared with the main app: $(cat $(git ls-files 'ui/src' | grep -E '\.(ts|css)$') | wc -l)."; echo; echo '```'; cat out/SHA256SUMS.txt; echo '```'
           } > notes.md
           where="--target $sha"; if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$sha" ]; then git fetch -q --depth 50 origin main; git diff --quiet "$sha" FETCH_HEAD -- .github/workflows || where=""; fi
-          gh release create "$tag" $where --latest=false --title "Drive $version (build ${{ github.run_number }})" --notes-file notes.md out/*
+          # An upload can break off. What it leaves behind is no release yet, and the next turn starts anew.
+          for turn in 1 2 3; do gh release create "$tag" $where --latest=false --title "Drive $version (build ${{ github.run_number }})" --notes-file notes.md out/* && break; sleep 20; done
           test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 4
 
   # The version before this one is installed on a clean Windows. It has to find this one and replace itself.
