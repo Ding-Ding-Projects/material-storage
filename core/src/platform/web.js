@@ -68,7 +68,13 @@ const collect = (save) => async (to) => {
 };
 export async function webPlatform({ save, name, kind = 'web', config, load, can, base = 'material-storage' }) {
   const book = await openBook(base), made = new Map(); let files = false;
-  try { files = typeof FileSystemFileHandle !== 'undefined' && 'createSyncAccessHandle' in FileSystemFileHandle.prototype && !!(await navigator.storage.getDirectory()); } catch { files = false; }
+  // Some phones offer the private file store and then refuse to write there, so it is tried once and the answer kept.
+  const kept = await book.get('app', 'parts-kept-as');
+  if (kept) files = kept === 'files';
+  else {
+    try { if (typeof FileSystemFileHandle !== 'undefined' && 'createSyncAccessHandle' in FileSystemFileHandle.prototype) { const t = await fileParts('try'), b = new Uint8Array([1, 2, 3]); await t.put('p-try', b); files = (await t.get('p-try')).length === 3; await t.wipe(); } } catch { files = false; }
+    await book.set('app', 'parts-kept-as', files ? 'files' : 'table');
+  }
   const parts = async (v) => { if (!made.has(v)) made.set(v, files ? await fileParts(v) : tableParts(book, v)); return made.get(v); };
   return {
     kv: { get: (k) => book.get('app', k), set: (k, v) => book.set('app', k, v), delete: (k) => book.delete('app', k) }, secret: await boxFor(book), name, kind, config, look, load, parts,

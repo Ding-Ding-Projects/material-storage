@@ -6,10 +6,10 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const exe = resolve(process.argv[2]), dir = mkdtempSync(join(tmpdir(), 'ms-start-')), port = 9335, wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const exe = resolve(process.argv[2]), dir = mkdtempSync(join(tmpdir(), 'ms-start-')), wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const src = join(dir, 'src'), out = join(dir, 'out'); mkdirSync(join(src, 'Folder'), { recursive: true }); mkdirSync(out); const big = Buffer.alloc(5_000_000).map((_, i) => (i * 2654435761) >>> 24); writeFileSync(join(src, 'Folder', 'big.bin'), big); writeFileSync(join(src, 'Folder', '早晨.txt'), 'good morning');
-let app, log = '', ended;
-function start() { ended = undefined; app = spawn(exe, [`--remote-debugging-port=${port}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { env: { ...process.env, MS_PROFILE: join(dir, 'profile') }, stdio: ['ignore', 'pipe', 'pipe'] }); for (const s of [app.stdout, app.stderr]) s.on('data', (d) => { log += d; }); const mine = app; app.on('exit', (c) => { if (mine === app) ended = c ?? 'signal'; }); }
+let app, log = '', ended, port = 9335; // a new one for each start, because the last one can stay taken for a moment
+function start() { ended = undefined; port++; app = spawn(exe, [`--remote-debugging-port=${port}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { env: { ...process.env, MS_PROFILE: join(dir, 'profile') }, stdio: ['ignore', 'pipe', 'pipe'] }); for (const s of [app.stdout, app.stderr]) s.on('data', (d) => { log += d; }); const mine = app; app.on('exit', (c) => { if (mine === app) ended = c ?? 'signal'; }); }
 async function ev(code) {
   const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === 'page' && x.url.startsWith('app://ui')); if (!page) throw new Error('No window yet.');
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error('No answer.')); });

@@ -5,8 +5,8 @@ app=$1; id=dev.dingding.materialstorage; out=${2:-try}; mkdir -p "$out"
 phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.entries(d).filter(([k])=>/iOS/.test(k)).sort().reverse().flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name));console.log(l[0].udid)')
 echo "$(date +%T) starting $phone"; xcrun simctl boot "$phone"
 xcrun simctl list runtimes; xcrun simctl list devices booted
-# It says by itself what it is busy with. The first start of a new one takes some minutes.
-( xcrun simctl bootstatus "$phone" -d & w=$!; ( sleep 540; kill "$w" 2> /dev/null ) & wait "$w" ) || { echo 'The pretend iPhone did not start.'; exit 1; }
+# The first start of a new one takes about six minutes on these computers.
+( xcrun simctl bootstatus "$phone" > /dev/null & w=$!; ( sleep 540; kill "$w" ) > /dev/null 2>&1 & wait "$w" ) || { echo 'The pretend iPhone did not start.'; exit 1; }
 echo "$(date +%T) it is up"; xcrun simctl install "$phone" "$app"; echo "$(date +%T) the app is on it"
 run() { # what, seconds, log
   echo "$(date +%T) opening the app"
