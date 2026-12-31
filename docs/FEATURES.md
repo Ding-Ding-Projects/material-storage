@@ -1,6 +1,6 @@
 # Features shared by all of our apps
 
-87 done, 13 partly, 3 missing, 4 not needed here, of 107. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
+94 done, 9 partly, 0 missing, 4 not needed here, of 107. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
 
 | Feature | State | Note |
 | --- | --- | --- |
@@ -43,7 +43,7 @@
 | Guided forms | Done | Connecting a place opens the right page and says what to press there |
 | Per-control info icon buttons | Done |  |
 | Settings that explain themselves | Done |  |
-| Quick add beside every Settings pointer | Partly | Every place, the account and a password are added on the spot; no test yet that finds a message without its button |
+| Quick add beside every Settings pointer | Done | Storage places, the account and the code editor are added where their lack is noticed; a test finds any message without its button |
 | Choose the profile folder and save folder; the profile folder is a repository | Done |  |
 | A drop helper beside every folder and file path box | Done |  |
 | Presets for blank-slate editors | Done |  |
@@ -56,7 +56,7 @@
 | QR pairing for OTP registration | Done |  |
 | Free by default, honest when paid, never nagging | Done | Nothing here costs money; the limits of each free place are written at the place |
 | The first account created becomes the owner | Done | On a host of your own |
-| Private bug or failure log repository | Partly | Built; not run against a real repository |
+| Private bug or failure log repository | Partly | On Windows it ran up to the sign-in, on GitHub Actions. Writing to a real private repository needs your own GitHub sign-in |
 | Local version history | Done |  |
 | Export everything, in every format | Done |  |
 | Bulk actions everywhere | Done |  |
@@ -69,27 +69,27 @@
 | Universal local file converter | Done | Some formats use programs that are already on the computer, and the list says when one is missing |
 | Full local Base64 toolkit | Done |  |
 | Universal quicktype type generator and GUI JSON editor | Done |  |
-| Full Microsoft Windows virtual disk manager | Partly | Taken over from a sister app of ours, where it ran for real; here only its own tests ran |
-| Quick pack on a public GitHub Actions runner | Partly | Taken over from a sister app of ours, where it ran for real; here only its own tests ran |
-| Universal throwaway Windows 11 test virtual machine creator and manager | Partly | Only run against stand-ins |
-| Universal visual installer builder | Partly | Taken over from a sister app of ours, where it ran for real; here only its own tests ran |
-| Universal Docker-hosted web app builder studio | Partly | Taken over from a sister app of ours, where it ran for real; here only its own tests ran |
-| Full Minecraft server creator and manager | Partly | Taken over from a sister app of ours, where it ran for real; here only its own tests ran |
-| Minecraft whitelist-player Docker-hosted web app | Partly | Taken over from a sister app of ours, where it ran for real; here only its own tests ran |
-| Minecraft world generator in every server tab | Partly | Taken over from a sister app of ours, where it ran for real; here only its own tests ran |
-| Universal local Ollama suite manager | Missing | Not moved here yet |
+| Full Microsoft Windows virtual disk manager | Done | Made, attached, grown, shrunk, converted, merged, prepared (NTFS, exFAT, FAT32, ReFS, Dev Drive) and packed from a folder, for real on Windows in GitHub Actions. Not built: live mirror, native boot, custom metadata, access filters |
+| Quick pack on a public GitHub Actions runner | Partly | The part that runs on the runner ran for real there. Starting it from the app needs your own GitHub sign-in and your yes to one temporary public repository |
+| Universal throwaway Windows 11 test virtual machine creator and manager | Partly | Only against stand-ins. It needs VMware Workstation, a Windows disc, your yes to both licences, and a strong computer |
+| Universal visual installer builder | Partly | Built, installed and removed for real on Windows: exe, Inno Setup, NSIS, MSI, Squirrel and MSIX. Building at GitHub needs your own sign-in; the 7-Zip kind and the project export were not tried |
+| Universal Docker-hosted web app builder studio | Partly | Ran for real in Docker here and on another machine over SSH. Amazon only against a stand-in, because a real one charges your account; a Hugging Face Space needs your account |
+| Full Minecraft server creator and manager | Partly | The files, Java, backups and settings ran for real on Windows and Linux. Starting the game needs your own yes to its licence |
+| Minecraft whitelist-player Docker-hosted web app | Partly | Built, and it ran. Joining needs a running server and a real player |
+| Minecraft world generator in every server tab | Partly | Built, and its plans are checked. Making a world starts the game, so it needs your own yes to its licence |
+| Universal local Ollama suite manager | Done | Library, a bag, how well each fits, chats kept locked, programs and settings. Ollama itself was fetched, started and answered on Windows and Linux in GitHub Actions |
 | API running machine with Postman parity | Done |  |
 | External editor and VS Code hand-off | Done | A file from the drive opens in any program |
-| Browser-extension download hand-off surfaces | Missing | This app downloads nothing from websites; a way to send a download straight into the locked files is not built |
+| Browser-extension download hand-off surfaces | Done | An extension for Chrome, Edge and Brave, and small windows that ask first and say when it is there. Tried with a real Chromium on Linux in GitHub Actions; on Windows by its tests only |
 | Publishing to a forge | Done | The app makes and fills the storage repository at GitHub; only against a stand-in so far |
 | Progress where it started, recovery where it broke | Done | In the bar at the foot and on the Right now page; what broke says why |
 | Queue it instead of making the user wait | Done | Files coming in, exports, checks and copies run beside each other |
 | Drawing and annotation with Drawesome | Done | Any picture in the app can be drawn on from its menu |
-| Per-surface completeness inventory and parity | Partly | This list for the features; the screens are not tied to their designs in a file yet |
+| Per-surface completeness inventory and parity | Done | This list for the features and [design-parity.json](design-parity.json) for the screens, each checked by a test |
 | Front-screen version and updated-at provenance | Done | From facts written when the build is made |
-| Real screenshots wherever a surface is described | Partly | The README shows the running app; the articles have no pictures yet |
+| Real screenshots wherever a surface is described | Done | The README and every help article have pictures of the running app; tools that need Windows have none, since the pictures are taken on Linux |
 | Committed screen recording | Done | In the README, made by scripts/record.mjs from the running app |
-| Checked-in design-reference parity | Missing | The designs of the 17 pages are in design/, and nothing compares them with the app by itself yet |
+| Checked-in design-reference parity | Done | Each of the 34 boards in design/ is tied to its screen in [design-parity.json](design-parity.json), with what differs. GitHub Actions opens them all and keeps every design beside its screen |
 | Layout clipping defect matrix for every built surface | Done | GitHub Actions opens every page at 1500, 960, 560 and 390 pixels in English, Cantonese and the plain look |
 | Complete, scripted font vendoring | Done |  |
 | Private vocabulary only after authentication | Done | The app uses ordinary words; your own words come only from a file you open |

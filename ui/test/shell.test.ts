@@ -149,9 +149,10 @@ describe('palette', () => {
 
 describe('School mode PIN', () => {
   it('stores a salted hash, not the PIN', async () => {
+    // The salt is random and may hold any four digits by chance, so whole values are compared.
     await storePin('2468');
     const first = localStorage.getItem(PIN_KEY)!;
-    expect(first).not.toContain('2468');
+    for (const v of Object.values(JSON.parse(first))) expect(String(v)).not.toBe('2468');
     expect(await checkPin('2468')).toBe(true);
     expect(await checkPin('1357')).toBe(false);
     await storePin('2468');

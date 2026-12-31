@@ -41,6 +41,10 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Android, with sharing: tried on a pretend phone before each release (account, files in, a restart, a shared text, the sheet for sending on). The trial key lives in a cache of GitHub Actions; if it is ever lost, the next version does not install over the old one, so a key of the owner is better
 - [x] iPhone, with sharing: tried on a pretend iPhone before each release (account, files in, a restart, the sheet for sending on). The file is not signed, so an iPhone installs it only after someone signs it with their own Apple account. The try does what a signing tool such as AltStore does: it gives the app a name of its own, signs it, and later puts a newly signed copy over it; the account and the files are still there
 - [x] Pages looked at in four widths, in English, Cantonese and the plain look, for anything cut off or lying over something else (`scripts/layout-check.mjs`)
+- [x] Uploads and downloads through a VPN's own connection file (WireGuard and OpenVPN) on Windows and Linux, without an administrator: tried through made-up servers, also after a drop, when transfers wait and nothing goes out beside it
+- [x] Downloads from the browser straight into the locked files, with an extension: tried with a real Chromium on Linux
+- [x] Models on this computer through Ollama: fetched, started and asked on Windows and Linux
+- [x] Every design compared with the screen that follows it
 - [x] Releases for Windows and Linux built by GitHub Actions
 
 ## Not tried for real yet
@@ -50,9 +54,12 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 **On Windows**
 - Files over 50 MB on the drive letter, sleep and waking up, and what programs such as Office do with it
 - Biometric or PIN unlock: there is none on Windows, only the password
-- The tools that came from a sister app: virtual disks, virtual machines, servers, the installer builder, the converter
+- Virtual machines, and the parts of the other tools that need an account or a licence; [docs/FEATURES.md](docs/FEATURES.md) names each
+- The browser extension with Chrome or Edge on Windows: the link that opens the app is set by the installer, and only its tests ran
 
 **Everywhere**
+- A real VPN such as NordVPN: only made-up servers so far. It takes the connection file and, for OpenVPN, the user name and password for manual setup
+- A model with a graphics card: GitHub's machines have none, so speed there is only estimated
 - GitHub, with a real account: the code sign-in needs a registered app (its client ID goes into the repository variable `OAUTH_CLIENT_ID`), a token works without it
 - Docker Hub, with a real account
 - Radicle's public servers, and reading from them over the web

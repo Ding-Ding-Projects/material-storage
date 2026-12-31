@@ -40,6 +40,9 @@ Nothing is signed yet, so Windows may show a warning.
 - **Is a real drive:** a drive letter on Windows, a folder on Linux.
 - **Exports:** zip, 7z, tar and more. Zip and 7z can have a password.
 - **Shares files and folders** with a link that carries its own key: small ones from a free storage place, any size straight from a computer. Whoever gets the link picks from a menu, orders, and saves files or a zip, without an account.
+- **Goes through your VPN** when you want: add its WireGuard or OpenVPN file, and only this app's uploads and downloads use it. They wait when it drops.
+- **Takes downloads from your browser** straight into the locked files, after it asked you.
+- **Runs language models on your computer** through Ollama, with chats that stay locked there.
 
 ## Good to know
 
@@ -115,6 +118,18 @@ From this app, yes: empty the bin and the blocks nobody needs are removed from G
 <details><summary>What does a shared link give away?</summary>
 
 The files and folders you picked, and nothing else. They are locked again with a key of their own, and that key is the part of the link after the #. Browsers do not send that part to any website. Whoever has the whole link can open them until you stop sharing. A link straight from a computer also ends by itself, after 6 hours when you do not say otherwise.
+
+</details>
+
+<details><summary>Can it use my VPN?</summary>
+
+Yes, on Windows and Linux. Add the WireGuard or OpenVPN file your VPN gives you, for example from NordVPN's manual setup. Only this app's uploads and downloads go through it, and no administrator is needed. When the VPN drops, they wait. IKEv2 files cannot be used, because that is a setting of the whole computer.
+
+</details>
+
+<details><summary>Can my browser download straight into it?</summary>
+
+Yes. The extension in the app's folder adds an entry to the menu on links in Chrome, Edge and Brave. The app asks before anything starts, and the file is locked while it arrives. You can also paste an address on the Downloads page.
 
 </details>
 

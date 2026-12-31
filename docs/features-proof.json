@@ -37,7 +37,7 @@
   "Guided forms": "ui/src/onboarding.ts#export function startOnboarding",
   "Per-control info icon buttons": "ui/src/views/settings.ts#icon('info')",
   "Settings that explain themselves": "ui/src/views/settings.ts#icon('info')",
-  "Quick add beside every Settings pointer": "ui/src/files/places-page.ts#place.github",
+  "Quick add beside every Settings pointer": "ui/test/quick-add.test.ts#connects a storage place",
   "Choose the profile folder and save folder; the profile folder is a repository": "desktop/src/records/data-folder.mjs#export",
   "A drop helper beside every folder and file path box": "ui/src/pathfield.ts#@drop",
   "Presets for blank-slate editors": "ui/src/presets.ts#export",
@@ -77,9 +77,9 @@
   "Progress where it started, recovery where it broke": "ui/src/workbar.ts#export",
   "Queue it instead of making the user wait": "ui/src/jobs.ts#queue",
   "Drawing and annotation with Drawesome": "ui/src/draw/model.ts#export",
-  "Per-surface completeness inventory and parity": "core/test/features.test.mjs#every feature that is listed",
+  "Per-surface completeness inventory and parity": "docs/design-parity.json#boards",
   "Front-screen version and updated-at provenance": "scripts/build-facts.mjs#version",
-  "Real screenshots wherever a surface is described": "scripts/take-pictures.mjs#docs/pictures",
+  "Real screenshots wherever a surface is described": "ui/test/articles.test.ts#a real picture in every article",
   "Layout clipping defect matrix for every built surface": "scripts/layout-check.mjs#390",
   "Complete, scripted font vendoring": "ui/src/main.ts#fontsource",
   "Private vocabulary only after authentication": "scripts/check-public-language.mjs#PRIVATE_WORDS_FILE",
@@ -98,5 +98,8 @@
   "Questions people ask, in the app and on the site": "ui/src/views/questions.ts#questionsView",
   "The next step can start while another one runs": "core/src/work.js#export",
   "Codex reset meter with an estimate and updates in colour": "ui/src/resets/view.ts#resetsView",
-  "Committed screen recording": "scripts/record.mjs#walkthrough"
+  "Committed screen recording": "scripts/record.mjs#walkthrough",
+  "Universal local Ollama suite manager": "ui/src/views/tools/models/view.ts#Models on this computer",
+  "Browser-extension download hand-off surfaces": "desktop/src/handoff.mjs#export function createHandoff",
+  "Checked-in design-reference parity": "scripts/compare-designs.mjs#missing(k, text)"
 }

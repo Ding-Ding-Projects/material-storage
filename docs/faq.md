@@ -42,6 +42,14 @@ From this app, yes: empty the bin and the blocks nobody needs are removed from G
 The files and folders you picked, and nothing else. They are locked again with a key of their own, and that key is the part of the link after the #. Browsers do not send that part to any website. Whoever has the whole link can open them until you stop sharing. A link straight from a computer also ends by itself, after 6 hours when you do not say otherwise.
 [Open Shared](#/shared)
 
+## Can it use my VPN? {#vpn}
+Yes, on Windows and Linux. Add the WireGuard or OpenVPN file your VPN gives you, for example from NordVPN's manual setup. Only this app's uploads and downloads go through it, and no administrator is needed. When the VPN drops, they wait. IKEv2 files cannot be used, because that is a setting of the whole computer.
+[Open the VPN page](#/vpn)
+
+## Can my browser download straight into it? {#browser}
+Yes. The extension in the app's folder adds an entry to the menu on links in Chrome, Edge and Brave. The app asks before anything starts, and the file is locked while it arrives. You can also paste an address on the Downloads page.
+[Open Downloads](#/downloads)
+
 ## Why is a button grey? {#grey-buttons}
 The reason is written beside the button or shown when you hold the pointer over it.
 
