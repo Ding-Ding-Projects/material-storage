@@ -47,8 +47,8 @@ export async function answer(_n: number, op: string, o: any): Promise<Answer> {
     try { const b = await (await bytesOf(r.path, r.size)).arrayBuffer(); return [{ value: { status: r.status, headers: r.headers, body: b } }, [b]]; } finally { void ask('drop', { id: r.id }).catch(() => {}); }
   } catch (e) { return [{ failed: (e as Error).message || 'The phone could not do that.' }, []]; }
 }
-/** A finished file: to another app, or to a place on the phone that the person picks. */
-export async function hand(name: string, blob: Blob, share: boolean): Promise<void> { const id = await put(blob); await ask(share ? 'share' : 'save', { id, name, type: typeOf(name) }); }
+/** A finished file: to another app, or to a place on the phone that the person picks. False when called off. */
+export async function hand(name: string, blob: Blob, share: boolean): Promise<boolean> { const id = await put(blob), r = await ask(share ? 'share' : 'save', { id, name, type: typeOf(name) }); return (share ? r?.shared : r?.saved) !== false; } // Android cannot tell whether a share was called off, so it says nothing
 /** The phone makes sure its owner is there, then the files open. */
 export async function unlockWithPhone(): Promise<boolean> { const r = await ask('ask', { why: tp('Open your files', '打開你啲檔案') }).catch(() => ({ yes: false })); if (r.yes) await act('unlockHere'); return !!r.yes; }
 

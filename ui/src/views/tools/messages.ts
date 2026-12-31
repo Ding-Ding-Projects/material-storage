@@ -24,6 +24,7 @@ const PATTERNS: [RegExp, string][] = [
   [/^Keep at least one page\.$/, '最少要留一版。'], [/^.*more than 2,000 pages\.$/, '超過 2,000 版。'], [/^The new PDF did not read back.*$/, '新 PDF 讀返出嚟版數唔啱，已經掉咗。'],
   [/^The source is over the 2 MB limit\.$/, '來源大過 2 MB。'], [/^This schema points to (.*)\. Paste.*$/, '呢個 schema 指去 $1，請將成份貼喺同一份文件。'], [/^This file is over the 200 MB limit\.$/, '個檔大過 200 MB。'], [/^The background work stopped.*$/, '背景工序停咗，個檔可能大過呢部機應付到。重新載入版面再試。'],
   [/^The compressed data is damaged.*$/, '壓縮資料壞咗：核對碼唔啱。'], [/^This archive is locked with a password.*$/, '個壓縮檔上咗密碼鎖，讀唔到。'], [/^The archive holds two files called (.*), so one would be lost\.$/, '壓縮檔有兩個叫 $1 嘅檔，會唔見咗一個。'], [/^The archive holds a link or a special file, which cannot be carried over: (.*)$/, '壓縮檔有連結或者特別檔案，搬唔到：$1'], [/^The TAR file is damaged.*$/, 'TAR 檔壞咗：檔頭對唔上數。'],
+  [/^Written as letters, the limit is 50 MB\.$/, '寫做字母嘅話，上限係 50 MB。'], [/^The file could not be saved\.$/, '存唔到個檔。'],
   [/^The number (.*) is too large to keep exactly, so nothing was converted\.$/, '數字 $1 太大，保唔到原樣，所以冇轉。'], [/^The number (.*) is too large to keep exactly\.$/, '數字 $1 太大，保唔到原樣。'], [/^Tables and data are read whole.*$/, '表格同資料要成個讀入，上限 50 MB。'], [/^This is not Ascii85: a group is too large\.$/, '呢個唔係 Ascii85：有組數太大。'], [/^Latin-1 has no "(.*)"$/, 'Latin-1 冇「$1」呢個字。'],
 ];
 

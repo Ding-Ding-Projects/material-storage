@@ -1,5 +1,6 @@
 // What the app needs from a browser or a phone: its own data in IndexedDB, parts in the private file
 // store of the page (OPFS) where there is one, files from a picker, and finished files as downloads.
+import { Stopped } from '../work.js';
 import { isName } from '../object.js';
 import { PlaceError } from '../places/memory.js';
 
@@ -64,7 +65,7 @@ export function look({ files = [] }) {
 /** Collects one finished file and gives it to `save`. More than one file is packed before it comes here. */
 const collect = (save) => async (to) => {
   const made = [];
-  return { async file(path) { const parts = []; return { write: (b) => { parts.push(b.slice ? b.slice() : b); }, close: () => { made.push({ name: path.at(-1), blob: new Blob(parts) }); }, abort() { parts.length = 0; } }; }, async folder() {}, async done() { for (const m of made) await save({ ...m, to }); return { name: made[0]?.name }; } };
+  return { async file(path) { const parts = []; return { write: (b) => { parts.push(b.slice ? b.slice() : b); }, close: () => { made.push({ name: path.at(-1), blob: new Blob(parts) }); }, abort() { parts.length = 0; } }; }, async folder() {}, async done() { for (const m of made) if ((await save({ ...m, to })) === false) throw new Stopped(); return { name: made[0]?.name }; } };
 };
 export async function webPlatform({ save, name, kind = 'web', config, load, can, base = 'material-storage', store }) {
   const able = { folder: false, drive: false, radicle: false, disk: false, ...can };
