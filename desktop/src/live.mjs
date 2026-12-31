@@ -18,6 +18,8 @@ const VERSION = '2026.10.4', PROGRAMS = {
 };
 const PROGRAM = PROGRAMS[`${process.platform}-${process.arch}`] ?? (process.platform === 'win32' ? PROGRAMS['win32-x64'] : null);
 
+/** `part` is a share of the whole computer. One part is locked by one core, and that core is never kept busy more than three quarters of the time. */
+export const ofOneCore = (part, cores = availableParallelism()) => Math.min(0.75, part * cores);
 export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThis.fetch, tunnel = process.env.MS_TUNNEL, boxEnv = process.env.MS_BOX ? JSON.parse(process.env.MS_BOX) : {}, now = Date.now, wait = 4000 }) {
   const running = new Map(), tool = join(dir, 'tools', `cloudflared-${VERSION}${process.platform === 'win32' ? '.exe' : ''}`); let kept, files;
   const mine = async () => (kept ??= { last: { run: 'app' }, hosts: [], agreed: false, part: 0.25, speed: 0, ...(await kv.get('live')) }), save = async () => { await kv.set('live', kept); };
@@ -50,11 +52,11 @@ export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThi
     async ways() { const k = await mine(); let docker = null; try { docker = { version: await (await boxAt('')).look(wait) }; } catch (e) { docker = { trouble: e.message }; } return { app: !!(tunnel || PROGRAM), docker, hosts: k.hosts, last: k.last, agreed: k.agreed, part: k.part, speed: k.speed, cores: availableParallelism() }; },
     async host({ add, remove, agree, part, speed }) {
       const k = await mine(); if (add !== undefined) { if (!HOST.test(add)) throw new Error('Write it as user@computer.'); const v = await (await boxAt(add)).look(); if (!k.hosts.includes(add)) k.hosts.push(add); k.last = { run: 'ssh', where: add }; await save(); return { version: v, name: nameOf(add) }; }
-      if (remove) { k.hosts = k.hosts.filter((h) => h !== remove); if (k.last.where === remove) k.last = { run: 'app' }; } if (agree !== undefined) k.agreed = !!agree; if (part) k.part = Math.min(0.9, Math.max(0.05, part)); if (speed !== undefined) k.speed = Math.max(0, speed); for (const r of running.values()) r.server.limit({ speed: k.speed, cores: k.part }); await save(); return {};
+      if (remove) { k.hosts = k.hosts.filter((h) => h !== remove); if (k.last.where === remove) k.last = { run: 'app' }; } if (agree !== undefined) k.agreed = !!agree; if (part) k.part = Math.min(0.9, Math.max(0.05, part)); if (speed !== undefined) k.speed = Math.max(0, speed); for (const r of running.values()) r.server.limit({ speed: k.speed, cores: ofOneCore(k.part) }); await save(); return {};
     },
     /** From the app itself. Each part is locked at the moment someone asks for it. */
     async start({ id, part, size, until, signal, step }) {
-      const k = await need('app'), { page } = await stuff(), r = { url: undefined }; r.server = createShareServer({ page, list: id, until, whole: true, have: size, read: async (n, a, b) => (await part(n)).subarray(a, b), cores: k.part, speed: k.speed, onEnd: () => { r.line?.stop(); running.delete(id); tell(); } });
+      const k = await need('app'), { page } = await stuff(), r = { url: undefined }; r.server = createShareServer({ page, list: id, until, whole: true, have: size, read: async (n, a, b) => (await part(n)).subarray(a, b), cores: ofOneCore(k.part), speed: k.speed, onEnd: () => { r.line?.stop(); running.delete(id); tell(); } });
       const port = await r.server.listen(), begin = async () => { r.line = await lead(port, step, signal, () => { r.url = undefined; r.trouble = 'The tunnel closed, so the link no longer works. Share again for a new one.'; tell(); }); r.url = r.line.url; };
       try { await begin(); r.answers = await reach(r.url, step, signal); running.set(id, r); tell(); return { url: r.url, name: '', stop: () => r.server.stop() }; } catch (e) { r.line?.stop(); await r.server.stop(); throw e; }
     },

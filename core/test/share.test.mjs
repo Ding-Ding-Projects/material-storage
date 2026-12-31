@@ -21,7 +21,7 @@ test('several files come back whole through one link, whole and piece by piece',
 });
 test('a share without a copy gives the same files, and nothing by another name', async () => {
   const s = planBundle({ title: 'Trip', files }, { cut: 65528 }), link = linkOf({ ...s, where: { s: 1 } }, 'https://x-y.trycloudflare.com/'); assert.match(readLink(link).url, /^https:\/\/x-y\.trycloudflare\.com\/p\/s[a-z2-7]{26}\.bin$/);
-  const o = await openBundle(link, { fetch: site(s.part) }); assert.deepEqual(await all(o.files[2].stream()), Buffer.from(big)); assert.equal((await all(o.files[3].stream())).toString(), '<b>z</b>'); assert.equal(await s.part(`s${'a'.repeat(26)}`), null);
+  const o = await openBundle(link, { fetch: site(s.part) }); assert.deepEqual(await all(o.files[2].stream()), Buffer.from(big)); for (const n of [0, 1, 999, big.length >> 1, big.length - 1, big.length]) assert.deepEqual(await all(o.files[2].stream(undefined, n)), Buffer.from(big.subarray(n)), `from byte ${n} on`); assert.equal((await all(o.files[3].stream())).toString(), '<b>z</b>'); assert.equal(await s.part(`s${'a'.repeat(26)}`), null);
 });
 test('a broken connection is tried again and goes on where it was', async () => {
   const s = planBundle({ title: 'Trip', files }, { cut: 65528 }), link = linkOf({ ...s, where: { s: 1 } }, 'https://x.example/'), good = site(s.part), seen = new Map(), waits = []; let n = 0;

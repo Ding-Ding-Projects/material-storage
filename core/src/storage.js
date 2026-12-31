@@ -446,9 +446,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     },
     shareWays: async () => { need(); const can = places.filter((p) => !p.away && !trouble.has(p.id) && p.putShared); return { most: can.length ? Math.max(...can.map(mostOf)) : 0, live: platform.live ? await platform.live.ways() : null }; },
     liveHost: async (o) => { if (!platform.live) return {}; return platform.live.host(o); },
-    shares: () => { need(); return (me.data.shares ?? []).map(({ key: _, ...x }) => ({ ...x, ...(x.live ? { state: x.live.until <= now() ? 'ended' : x.live.run === 'app' ? (x.live.device !== device.id ? 'elsewhere' : platform.live?.runs(x.id) ? 'on' : 'ended') : 'on' } : {}) })).reverse(); },
+    shares: () => { need(); return (me.data.shares ?? []).map(({ key: _, ...x }) => ({ ...x, ...(x.live ? { state: x.live.run === 'app' && x.live.device === device.id ? (platform.live?.runs(x.id) ? 'on' : 'ended') : x.live.until <= now() ? 'ended' : x.live.run === 'app' ? 'elsewhere' : 'on' } : {}) })).reverse(); },
     /** Asks the computer it runs on whether it is still there. */
-    shareLook: async ({ id }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s?.live || !platform.live) return {}; return platform.live.look(s); },
+    shareLook: async ({ id }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s?.live || !platform.live) return {}; const v = await platform.live.look(s);
+      // It stays open by itself while somebody is still collecting an order.
+      if (v.on && v.until > s.live.until + 60_000) await change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? { ...x, live: { ...x.live, until: v.until } } : x)) })); return v; },
     /** More time, for the link itself or as the answer to a visitor who asked. `hours: 0` says no. */
     shareMore: async ({ id, hours, ask }) => {
       need(); const s = (me.data.shares ?? []).find((x) => x.id === id), L = platform.live; if (!s?.live || !L) throw new Error('That share is over.'); if (s.live.run !== 'ssh' && s.live.device !== device.id) throw new Error(`This runs on ${s.live.on}. Change it there.`);

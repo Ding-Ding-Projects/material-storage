@@ -15,11 +15,11 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { createGrandma, RULES } from './grandma.mjs';
 
 const NAME = /^s[a-z2-7]{26}$|^p[a-z2-7]{26}$/, ORDER = /^[a-z0-9]{32}$/;
-const MOST_ORDERS = 1000, AT_ONCE = 3, ASKS = 12, KEEP = 6 * 3_600_000, WAIT = [1000, 2000, 5000, 10_000, 20_000, 30_000];
+const MOST_ORDERS = 1000, AT_ONCE = 3, ASKS = 12, KEEP = 6 * 3_600_000, EXTRA = 15 * 60_000, MAKERS = 3, TIMES = 3, WAIT = [1000, 2000, 5000, 10_000, 20_000, 30_000];
 
 /** Who asks. The server listens only to the tunnel beside it, and Cloudflare writes this header itself, over whatever a visitor sent. Kept as a mixed-up mark in memory, never on disk. */
 export const visitor = (req) => { const a = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? ''); return a.includes(':') && !a.includes('.') ? a.split(':').slice(0, 4).join(':') : a; };
-export function createShareServer({ page, list, have, read, far = new Map(), store, until, now = Date.now, fetch = globalThis.fetch, saved, save = () => {}, onEnd = () => {}, speed = 0, cores = 0, cooks = 3, whole = false, who = visitor, rules = RULES }) {
+export function createShareServer({ page, list, have, read, far = new Map(), store, until, now = Date.now, fetch = globalThis.fetch, saved, save = () => {}, onEnd = () => {}, speed = 0, cores = 0, cooks = 3, whole = false, who = visitor, rules = RULES, work = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; } }) {
   const packed = gzipSync(page, { level: 9 }); page = Buffer.from(page);
   const secret = saved?.secret ? Buffer.from(saved.secret, 'base64url') : randomBytes(24), grandma = createGrandma({ now, rules, secret, saved: saved?.grandma }), late = monitorEventLoopDelay({ resolution: 20 }); late.enable();
   const orders = new Map(saved?.orders ?? []), asks = new Map(saved?.asks ?? []), running = new Set(); let end = until, closed = false, busy = 0, trouble = null, timer, cooking = 0, rest = 0;
@@ -27,6 +27,14 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   const here = (n) => have(n) !== undefined || !!store?.has(n), sizeOf = (n) => have(n) ?? far.get(n)?.size ?? 0;
   const over = () => closed || now() >= end;
   const keep = () => save({ until: end, orders: [...orders], asks: [...asks], grandma: grandma.save(), secret: secret.toString('base64url') });
+
+  /** Somebody who is still collecting an order keeps the share open until it is all there. Each part counts only a few times, so it cannot go on for ever, and new orders are not helped by it. */
+  const taken = new WeakMap();
+  function longer(name, by) {
+    const t = now(); if (closed || t >= end || end - t >= EXTRA) return; let more = false;
+    for (const o of orders.values()) if (o.by === by && t < o.until && o.parts.includes(name)) { const m = taken.get(o) ?? taken.set(o, new Map()).get(o), n = (m.get(name) ?? 0) + 1; m.set(name, n); if (n <= TIMES) { o.until = Math.max(o.until, t + EXTRA); more = true; } }
+    if (more) { end = t + EXTRA; keep(); }
+  }
 
   // ---- Fetching from public places ----
   const passes = new Map();
@@ -81,8 +89,8 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   const HEAD = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow', 'cross-origin-opener-policy': 'same-origin' };
   const json = (res, code, o) => { const b = Buffer.from(JSON.stringify(o)); res.writeHead(code, { ...HEAD, 'content-type': 'application/json', 'content-length': b.length }); res.end(b); };
   const body = async (req) => { const l = []; let n = 0; for await (const c of req) { n += c.length; if (n > 4 << 20) throw no(413, 'large'); l.push(c); } try { return JSON.parse(Buffer.concat(l)); } catch { throw no(400, 'bad'); } };
-  async function part(req, res, name) {
-    if (!known(name)) throw no(404, 'missing'); const size = sizeOf(name), m = whole ? null : /^bytes=(\d+)-(\d+)?$/.exec(req.headers.range ?? ''), from = m ? Number(m[1]) : 0, to = m?.[2] ? Math.min(size, Number(m[2]) + 1) : size; if (from >= size || to <= from) throw no(416, 'range');
+  async function part(req, res, name, by) {
+    if (!known(name)) throw no(404, 'missing'); if (req.method === 'GET') longer(name, by); const size = sizeOf(name), m = whole ? null : /^bytes=(\d+)-(\d+)?$/.exec(req.headers.range ?? ''), from = m ? Number(m[1]) : 0, to = m?.[2] ? Math.min(size, Number(m[2]) + 1) : size; if (from >= size || to <= from) throw no(416, 'range');
     const head = { ...HEAD, 'content-type': 'application/octet-stream', 'access-control-allow-origin': '*', 'accept-ranges': whole ? 'none' : 'bytes', 'content-length': to - from, ...(m ? { 'content-range': `bytes ${from}-${to - 1}/${size}` } : {}) };
     if (req.method === 'HEAD') { res.writeHead(m ? 206 : 200, head); res.end(); return; }
     let out; if (have(name) !== undefined) out = await share(() => read(name, from, to)); else if (store?.has(name)) out = await store.read(name, from, to);
@@ -94,8 +102,16 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   // ---- Not too much for one visitor, and not too much for this computer ----
   /** Lets the bytes out no faster than the person allows. */
   let owed = 0, paid = 0; const pace = async (n) => { if (!speed) return; const t = now(); owed = Math.max(0, owed - ((t - paid) / 1000) * speed) + n; paid = t; if (owed > speed) await new Promise((ok) => setTimeout(ok, ((owed - speed) / speed) * 1000)); };
-  /** When the app itself locks the parts, it works at most its share of the time. Parts are made one by one. */
-  let making = Promise.resolve(); const share = (f) => { const p = making.then(async () => { const t = performance.now(), r = await f(), took = performance.now() - t; if (cores && cores < 1) await new Promise((ok) => setTimeout(ok, took * (1 / cores - 1))); return r; }); making = p.catch(() => {}); return p; };
+  /** When the app itself locks the parts, it works at most its share of the time. Only work counts: waiting for a disk or a storage place costs this computer nothing, so a few parts are made side by side. */
+  let making = 0, seen = 0, rested = 0; const line2 = [];
+  async function share(f) {
+    if (making >= MAKERS) await new Promise((ok) => line2.push(ok)); else making++;
+    try {
+      while (cores && cores < 1 && rested > performance.now()) await new Promise((ok) => setTimeout(ok, rested - performance.now()));
+      if (making === 1) seen = work(); const t = performance.now(), r = await f(), w = work(), used = Math.max(0, Math.min(w - seen, performance.now() - t)); seen = w;
+      if (cores && cores < 1) rested = Math.max(rested, performance.now()) + used * (1 / cores - 1); return r;
+    } finally { const next = line2.shift(); if (next) next(); else making--; }
+  }
   const server = createServer(async (req, res) => {
     busy++; res.on('close', () => { busy--; if (over() && !busy) finish(); });
     try {
@@ -103,7 +119,7 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
       if (over()) { if (p === '/' && req.method === 'GET') { res.writeHead(410, { ...HEAD, 'content-type': 'text/html; charset=utf-8' }); res.end(page); return; } throw no(410, 'over'); }
       if ((p === '/' || p === '/index.html') && /^(GET|HEAD)$/.test(req.method)) { const small = /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), b = small ? packed : page; res.writeHead(200, { ...HEAD, 'content-type': 'text/html; charset=utf-8', 'content-length': b.length, vary: 'accept-encoding', ...(small ? { 'content-encoding': 'gzip' } : {}), 'x-frame-options': 'DENY' }); res.end(req.method === 'HEAD' ? undefined : b); return; }
       if (p === '/api/share' && req.method === 'GET') { sweep(); json(res, 200, { list, now: now(), until: end, orders: orders.size, collects: far.size > 0 }); return; }
-      if ((m = /^\/p\/([a-z0-9]{27})\.bin$/.exec(p)) && /^(GET|HEAD)$/.test(req.method)) { await part(req, res, m[1]); return; }
+      if ((m = /^\/p\/([a-z0-9]{27})\.bin$/.exec(p)) && /^(GET|HEAD)$/.test(req.method)) { await part(req, res, m[1], me); return; }
       // Everything that is kept about whoever asks, read from where it is kept. Only their own.
       if (p === '/api/me' && req.method === 'GET') { const l = [...orders.values()].filter((o) => o.by === me); json(res, 200, { ...grandma.knows(me), codes: [...new Set(l.map((o) => o.code).filter(Boolean))], numbers: l.map((o) => o.number), hot: grandma.hot || undefined, ends: end, now: now() }); return; }
       if (p === '/api/orders' && req.method === 'POST') { const o = await body(req); if (!Array.isArray(o.parts) || o.parts.length > 200_000 || o.parts.some((x) => typeof x !== 'string')) throw no(400, 'bad');  const code = /^[A-Za-z0-9_-]{16}$/.test(o.code) ? o.code : undefined; json(res, 201, place(o.parts, me, code, o.answer)); return; }

@@ -95,10 +95,10 @@ async function patient(go, { signal, onWait, patience = PATIENCE }) {
   for (let i = 0; ; i++) try { const r = await go(); if (i) onWait?.(0); return r; } catch (e) { signal?.throwIfAborted(); const again = e.again || e.status === 429 || e.status >= 500; if (!again || !onWait || i >= (e.code === 'damaged' ? 3 : patience)) throw e; onWait(i + 1, e.code === 'damaged' ? 'damaged' : e.status === 429 ? 'limit' : 'away'); await new Promise((ok) => { const t = setTimeout(ok, Math.min(30_000, 500 * 2 ** i)); signal?.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); }); signal?.throwIfAborted(); }
 }
 const PATIENCE = 40;
-/** Opens either kind of link the same way: { title, until, total, live, files: [{ name, path, type, size, mtime, stream(signal) }] }. */
+/** Opens either kind of link the same way: { title, until, total, live, files: [{ name, path, type, size, mtime, stream(signal, from, beyond) }] }: from this byte on, and with so many bytes behind the file wanted next. */
 export async function openBundle(link, { fetch = (...a) => globalThis.fetch(...a), config = {}, onWait, ahead = 2 } = {}) {
   const l = readLink(link);
-  if (l.v === 1) { const f = await openShare(link, { fetch, config }), one = { name: f.name, path: [f.name], type: typeOf(f.name), size: f.size, mtime: 0, async* stream() { yield f.bytes; }, parts: () => [] }; return { id: l.id, folders: [], title: f.name, total: f.size, files: [one], live: false }; }
+  if (l.v === 1) { const f = await openShare(link, { fetch, config }), one = { name: f.name, path: [f.name], type: typeOf(f.name), size: f.size, mtime: 0, async* stream(_signal, from = 0) { yield f.bytes.subarray(from); }, parts: () => [] }; return { id: l.id, folders: [], title: f.name, total: f.size, files: [one], live: false }; }
   let o; const box = await fetchPart(l.url, fetch, config); o = JSON.parse(text(open(l.key, l.id, box)));
   const l0 = l.key; if (o.v !== 2 || !Array.isArray(o.files) || !(o.cut > 0 && o.cut <= MOST)) throw bad();
   // A few pieces are kept: two files often meet in one, and the next ones are fetched while this one is used.
@@ -110,14 +110,14 @@ export async function openBundle(link, { fetch = (...a) => globalThis.fetch(...a
     if (!near2.has(id)) { const p = patient(async () => { try { const b = await openRangeWith(w.key, w.size, off, len, (a, b) => (a ? fetchPart(l.at(w.name), fetch, config, signal, [a, b]) : (w.head ??= fetchPart(l.at(w.name), fetch, config, undefined, [a, b]).catch((e) => { w.head = undefined; throw e; })))), out = z ? await inflate(b) : b; if (out.length !== plain) throw new Error('length'); return out; } catch (e) { if (e instanceof PlaceError) throw e; signal?.throwIfAborted(); throw new PlaceError('A part of this file is damaged where it is kept.', { code: 'damaged', again: true }); } }, { signal, onWait }); near2.set(id, p); p.catch(() => near2.delete(id)); while (near2.size > ahead + 3) near2.delete(near2.keys().next().value); } return near2.get(id); };
   const used = new Set(), files = o.files.map(([p, size, mtime, at, runs]) => {
     let path = cleanPath(p); if (!path.length) path = ['File']; for (let i = 2, b = path.at(-1); used.has(path.join('/').toLowerCase()); i++) { const d = b.lastIndexOf('.'); path[path.length - 1] = d > 0 ? `${b.slice(0, d)} (${i})${b.slice(d)}` : `${b} (${i})`; } used.add(path.join('/').toLowerCase());
-    return { name: path.at(-1), path, type: typeOf(path.at(-1)), size: Number(size), mtime: Number(mtime), async* stream(signal) {
-        if (!runs) { yield* copied(at, size, signal); return; } let x = at, all = 0;
-        for (let i = 0; i < runs.length; i++) { const r = runs[i]; if (typeof r === 'number') { yield* copied(x, r, signal); x += r; all += r; continue; } const c = chunk(r, signal); for (let k = i + 1; k <= i + ahead + 1 && Array.isArray(runs[k]); k++) chunk(runs[k], signal); const b = await c; all += b.length; yield b; }
+    return { name: path.at(-1), path, type: typeOf(path.at(-1)), size: Number(size), mtime: Number(mtime), async* stream(signal, from = 0, beyond = 0) {
+        if (!runs) { yield* copied(at + from, size - from, signal, beyond); return; } let x = at, all = 0;
+        for (let i = 0; i < runs.length; i++) { const r = runs[i], own = typeof r === 'number', n = own ? r : r[3], skip = Math.max(0, from - all); if (skip >= n) { if (own) x += n; all += n; continue; } if (own) { yield* copied(x + skip, r - skip, signal); x += r; all += r; continue; } const c = chunk(r, signal); for (let k = i + 1; k <= i + ahead + 1 && Array.isArray(runs[k]); k++) chunk(runs[k], signal); const b = await c; all += b.length; yield skip ? b.subarray(skip) : b; }
         if (all !== size) throw bad();
       },
       /** The names of the objects this file lies in. */
       parts: () => { const l = new Set(), own = runs ? runs.reduce((n, r) => n + (typeof r === 'number' ? r : 0), 0) : size; for (let i = Math.floor(at / o.cut); own && i <= Math.floor((at + own - 1) / o.cut); i++) l.add(partName(l0, i)); for (const r of runs ?? []) if (Array.isArray(r) && objects[r[0]]) l.add(objects[r[0]].name); return [...l]; } };
   });
-  async function* copied(at, size, signal) { for (let x = at; x < at + size;) { const i = Math.floor(x / o.cut), from = x - i * o.cut, k = Math.min(o.cut - from, at + size - x), b = await piece(i, signal, Math.floor((at + size - 1) / o.cut)); if (b.length < from + k) throw new PlaceError('This link has been switched off, or it is not whole.'); yield b.subarray(from, from + k); x += k; } }
+  const lastPart = (o.parts > 0 ? o.parts : 1) - 1; async function* copied(at, size, signal, beyond = 0) { const near = Math.floor((at + size - 1) / o.cut), end = Math.max(near, Math.min(lastPart, Math.floor((at + size + beyond - 1) / o.cut))); for (let x = at; x < at + size;) { const i = Math.floor(x / o.cut), from = x - i * o.cut, k = Math.min(o.cut - from, at + size - x), b = await piece(i, signal, end); if (b.length < from + k) throw new PlaceError('This link has been switched off, or it is not whole.'); yield b.subarray(from, from + k); x += k; } }
   return { id: l.id, title: clean(o.title ?? 'Files'), made: o.made, until: o.until, look: o.look, folders: (o.folders ?? []).map(cleanPath).filter((p) => p.length), total: files.reduce((n, f) => n + f.size, 0), files, live: l.live };
 }
