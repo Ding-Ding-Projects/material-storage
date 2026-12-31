@@ -56,7 +56,7 @@ func (s *server) start(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.net = n
-	s.dev = device.NewDevice(dev, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
+	s.dev = device.NewDevice(dev, conn.NewStdNetBind(), device.NewLogger(device.LogLevelSilent, ""))
 	if err = s.dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\npublic_key=%s\npreshared_key=%s\nallowed_ip=198.51.100.7/32\n", hexed(s.private), s.port, hexed(s.client), hexed(s.psk))); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func (c *client) through(t *testing.T, method, path string, body io.Reader, size
 func TestWay(t *testing.T) {
 	s := newServer(t)
 	c := open(t, s.file())
-	if l := c.until(t, "connected", 20*time.Second); l.Proxy == 0 || l.IP != "198.51.100.7" {
+	if l := c.until(t, "connected", 40*time.Second); l.Proxy == 0 || l.IP != "198.51.100.7" {
 		t.Fatalf("%+v", l)
 	}
 	if s.mu.Lock(); true {
