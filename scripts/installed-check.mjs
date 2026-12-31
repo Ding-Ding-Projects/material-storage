@@ -31,7 +31,8 @@ const drawn = () => until(async () => { const v = await ask("({ frame: !!documen
 const start = (file, args = [], shell = false) => spawn(file, [`--remote-debugging-port=${PORT}`, ...args], { env: { ...process.env, MS_PROFILE: join(work, 'profile') }, stdio: 'ignore', shell });
 async function fetchTo(asset) { const r = await fetch(asset.browser_download_url, { headers: { 'user-agent': headers['user-agent'] } }); if (!r.ok) throw new Error(`${asset.name}: ${r.status}`); const f = join(work, asset.name); writeFileSync(f, Buffer.from(await r.arrayBuffer())); return f; }
 
-const all = (await (await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers })).json()).filter((r) => version(r.tag_name) && !r.draft && !r.prerelease).sort((a, b) => version(b.tag_name).localeCompare(version(a.tag_name), undefined, { numeric: true }));
+const every = async () => { const all = []; for (let page = 1; page <= 6; page++) { const l = await (await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, { headers })).json(); all.push(...l); if (l.length < 100) break; } return all; };
+const all = (await every()).filter((r) => version(r.tag_name) && !r.draft && !r.prerelease).sort((a, b) => version(b.tag_name).localeCompare(version(a.tag_name), undefined, { numeric: true }));
 const [next, before] = all;
 console.log(`Newest: ${next.tag_name}. Installing first: ${before.tag_name}.`);
 const setup = await fetchTo(before.assets.find((a) => a.name.endsWith('Setup.exe')));

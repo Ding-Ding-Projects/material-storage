@@ -61,7 +61,11 @@ async function read(url: string): Promise<any> {
   if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? 'rate' : `http ${r.status}`);
   return r.json();
 }
-export const fetchReleases = async () => publishedReleases(await read(`${API}/releases?per_page=30`));
+export const fetchReleases = async () => {
+  // GitHub gives them in pages, and not the newest first, so all of them are read.
+  const all: any[] = []; for (let page = 1; page <= 6; page++) { const l = await read(`${API}/releases?per_page=100&page=${page}`); all.push(...l); if (l.length < 100) break; }
+  return publishedReleases(all);
+};
 export async function fetchBuild(current: string, now = Date.now()): Promise<Build> {
   try {
     const runs = (await read(`${API}/actions/workflows/desktop-release.yml/runs?branch=main&per_page=10`)).workflow_runs ?? [];

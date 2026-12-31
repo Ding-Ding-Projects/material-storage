@@ -44,7 +44,7 @@ jobs:
       - name: Ask GitHub about the releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/${{ github.repository }}/releases?per_page=80" > "$RUNNER_TEMP/releases.json"
+        run: for page in 1 2 3 4 5 6; do gh api "repos/${{ github.repository }}/releases?per_page=100&page=$page"; done | jq -s add > "$RUNNER_TEMP/releases.json"
       - name: Build
         run: node site/build.mjs "$RUNNER_TEMP/releases.json"
       - id: ready

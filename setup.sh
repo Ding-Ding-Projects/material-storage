@@ -83,7 +83,8 @@ kind="${V[kind]}"; [ "$kind" = auto ] && { if command -v apt-get >/dev/null && {
 work="$(mktemp -d)"; trap 'rm -rf "${work:?}"' EXIT
 api() { curl -fsSL ${GH_TOKEN:+-H "authorization: Bearer $GH_TOKEN"} "$1"; }
 say "Looking for the newest version"
-urls="$(api "https://api.github.com/repos/$REPO/releases?per_page=30" | grep -oE "https://github.com/$REPO/releases/download/desktop-linux-v[^\"]+" || true)"
+# GitHub gives the releases in pages, and not the newest first, so all of them are read.
+urls=""; for page in 1 2 3 4 5 6; do l="$(api "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page")"; urls+="$(grep -oE "https://github.com/$REPO/releases/download/desktop-linux-v[^\"]+" <<<"$l" || true)"$'\n'; [ "$(grep -c '"tag_name"' <<<"$l" || true)" -ge 100 ] || break; done
 tag="$(sed -E 's#.*/download/([^/]+)/.*#\1#' <<<"$urls" | sort -Vu | tail -1)"; [ -n "$tag" ] || die "no release for Linux was found."
 end='-portable.tar.gz'; [ $kind = package ] && end='.deb'
 url="$(grep -F "/$tag/" <<<"$urls" | grep -F -- "$end" | head -1)"; sums="$(grep -F "/$tag/" <<<"$urls" | grep SHA256SUMS | head -1)"

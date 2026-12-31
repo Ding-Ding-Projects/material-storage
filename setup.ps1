@@ -93,7 +93,8 @@ param(
   Write-Host 'Looking for the newest version'
   $headers = @{ 'User-Agent' = 'material-storage-setup' }
   if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
-  $all = Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_page=100" -Headers $headers
+  # GitHub gives the releases in pages, and not the newest first, so all of them are read.
+  $all = @(); foreach ($page in 1..6) { $l = @(Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_page=100&page=$page" -Headers $headers | ForEach-Object { $_ }); $all += $l; if ($l.Count -lt 100) { break } }
   $release = $all | Where-Object { $_.tag_name -match '^desktop-v(\d+\.\d+\.\d+)-' -and -not $_.draft -and -not $_.prerelease } | Sort-Object { [version]([regex]::Match($_.tag_name, 'v(\d+\.\d+\.\d+)').Groups[1].Value) } | Select-Object -Last 1
   if (-not $release) { throw 'No release was found.' }
   $file = $release.assets | Where-Object { $_.name -like $(if ($v.Kind -eq 'portable') { '*portable.exe' } else { '*Setup.exe' }) } | Select-Object -First 1

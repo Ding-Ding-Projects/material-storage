@@ -81,7 +81,7 @@ if (start) {
   (async () => {
     try {
       let list; try { const c = JSON.parse(sessionStorage.getItem('ms.releases')); if (c && Date.now() - c.at < 6e5) list = c.list; } catch { /* no store */ }
-      if (!list) { list = await Jobs.job('rel', async () => { const a = await fetch('https://api.github.com/repos/Ding-Ding-Projects/material-storage/releases?per_page=30', { headers: { accept: 'application/vnd.github+json' } }); if (!a.ok) throw new Error(a.status); return pick(await a.json()); }); try { sessionStorage.setItem('ms.releases', JSON.stringify({ at: Date.now(), list })); } catch { /* no store */ } }
+      if (!list) { list = await Jobs.job('rel', async () => { const all = []; for (let page = 1; page <= 6; page++) { const a = await fetch(`https://api.github.com/repos/Ding-Ding-Projects/material-storage/releases?per_page=100&page=${page}`, { headers: { accept: 'application/vnd.github+json' } }); if (!a.ok) throw new Error(a.status); const l = await a.json(); all.push(...l); if (l.length < 100) break; } return pick(all); }); try { sessionStorage.setItem('ms.releases', JSON.stringify({ at: Date.now(), list })); } catch { /* no store */ } }
       if (!list.length) return;
       rel = [...list, ...rel.filter((r) => !list.some((x) => x.v === r.v))];
       versions(); version.all = versionList(); version.set(version.value); if (version.pop) version.draw(); showFiles();
