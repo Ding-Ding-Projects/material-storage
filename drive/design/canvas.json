@@ -1,0 +1,717 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-31T06:50:00Z"
+ },
+ "title": "Material Storage Drive",
+ "launch": {
+  "view": "canvas",
+  "page": "Main"
+ },
+ "pages": [
+  {
+   "id": "Main",
+   "name": "The window at the clock"
+  },
+  {
+   "id": "Uploads",
+   "name": "Going up"
+  },
+  {
+   "id": "Bulk",
+   "name": "Many files at once"
+  },
+  {
+   "id": "Menu",
+   "name": "The right-click menu"
+  },
+  {
+   "id": "Lost",
+   "name": "If the disk is lost"
+  },
+  {
+   "id": "NewDisk",
+   "name": "A new disk"
+  },
+  {
+   "id": "GetBack",
+   "name": "Getting everything back"
+  },
+  {
+   "id": "Home",
+   "name": "The drive at a glance"
+  },
+  {
+   "id": "Kept",
+   "name": "What is where"
+  },
+  {
+   "id": "More",
+   "name": "Everything in here"
+  },
+  {
+   "id": "Start",
+   "name": "One screen to start"
+  },
+  {
+   "id": "Folders",
+   "name": "Choose folders"
+  },
+  {
+   "id": "Backup",
+   "name": "Back up this computer"
+  },
+  {
+   "id": "Versions",
+   "name": "Versions of a file"
+  },
+  {
+   "id": "Asks",
+   "name": "Two questions that protect files"
+  },
+  {
+   "id": "Settings",
+   "name": "Settings"
+  },
+  {
+   "id": "Duck",
+   "name": "🐤"
+  },
+  {
+   "id": "Setup",
+   "name": "Installing"
+  },
+  {
+   "id": "Night",
+   "name": "The window at the clock, at night"
+  },
+  {
+   "id": "Plain",
+   "name": "Plain look"
+  },
+  {
+   "id": "Find",
+   "name": "Find anything"
+  },
+  {
+   "id": "Looks",
+   "name": "Appearance"
+  },
+  {
+   "id": "Words",
+   "name": "Words and voice"
+  },
+  {
+   "id": "Locks",
+   "name": "Locks and codes"
+  },
+  {
+   "id": "Activity",
+   "name": "Activity"
+  },
+  {
+   "id": "Meter",
+   "name": "Codex resets"
+  },
+  {
+   "id": "Guides",
+   "name": "Guides"
+  },
+  {
+   "id": "Tools",
+   "name": "Tools"
+  },
+  {
+   "id": "Dimsum",
+   "name": "A dim sum surprise"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "The window at the clock",
+   "page": "Main",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Uploads.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 1080,
+   "title": "Going up",
+   "page": "Uploads",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Bulk.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 940,
+   "title": "Many files at once",
+   "page": "Bulk",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Menu.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1360,
+   "h": 820,
+   "title": "The right-click menu",
+   "page": "Menu",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Lost.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 860,
+   "title": "If the disk is lost",
+   "page": "Lost",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "NewDisk.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1180,
+   "h": 900,
+   "title": "A new disk",
+   "page": "NewDisk",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "GetBack.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1180,
+   "h": 860,
+   "title": "Getting everything back",
+   "page": "GetBack",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Home.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 960,
+   "title": "The drive at a glance",
+   "page": "Home",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Kept.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "What is where",
+   "page": "Kept",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "More.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 940,
+   "title": "Everything in here",
+   "page": "More",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Start.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1180,
+   "h": 780,
+   "title": "One screen to start",
+   "page": "Start",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Folders.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 820,
+   "title": "Choose folders",
+   "page": "Folders",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Backup.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 860,
+   "title": "Back up this computer",
+   "page": "Backup",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Versions.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1180,
+   "h": 760,
+   "title": "Versions of a file",
+   "page": "Versions",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Asks.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1180,
+   "h": 1000,
+   "title": "Two questions that protect files",
+   "page": "Asks",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Settings.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 1470,
+   "title": "Settings",
+   "page": "Settings",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Duck.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1180,
+   "h": 820,
+   "title": "🐤",
+   "page": "Duck",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Setup.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1040,
+   "h": 660,
+   "title": "Installing",
+   "page": "Setup",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Night.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "The window at the clock, at night",
+   "page": "Night",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Plain.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 960,
+   "title": "Plain look",
+   "page": "Plain",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Find.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 820,
+   "title": "Find anything",
+   "page": "Find",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Looks.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 1060,
+   "title": "Appearance",
+   "page": "Looks",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Words.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 1120,
+   "title": "Words and voice",
+   "page": "Words",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Locks.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "Locks and codes",
+   "page": "Locks",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Activity.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 940,
+   "title": "Activity",
+   "page": "Activity",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Meter.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1180,
+   "h": 780,
+   "title": "Codex resets",
+   "page": "Meter",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Guides.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 860,
+   "title": "Guides",
+   "page": "Guides",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Tools.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "Tools",
+   "page": "Tools",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Dimsum.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1080,
+   "h": 700,
+   "title": "A dim sum surprise",
+   "page": "Dimsum",
+   "is_interactive": true,
+   "expand": "fill"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Uploads.dc.html",
+  "Bulk.dc.html",
+  "Menu.dc.html",
+  "Lost.dc.html",
+  "NewDisk.dc.html",
+  "GetBack.dc.html",
+  "Home.dc.html",
+  "Kept.dc.html",
+  "More.dc.html",
+  "Start.dc.html",
+  "Folders.dc.html",
+  "Backup.dc.html",
+  "Versions.dc.html",
+  "Asks.dc.html",
+  "Settings.dc.html",
+  "Duck.dc.html",
+  "Setup.dc.html",
+  "Night.dc.html",
+  "Plain.dc.html",
+  "Find.dc.html",
+  "Looks.dc.html",
+  "Words.dc.html",
+  "Locks.dc.html",
+  "Activity.dc.html",
+  "Meter.dc.html",
+  "Guides.dc.html",
+  "Tools.dc.html",
+  "Dimsum.dc.html"
+ ],
+ "notes": {
+  "n-Main": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "One press on the cloud beside the clock. What is moving, what came in, and one button for every day.",
+   "page": "Main",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Uploads": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Every file has a menu and a slider for how much to send for now. One amount counts for all files together, and is off until you want it.",
+   "page": "Uploads",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Bulk": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Select, then send, hold back, pause, keep, free or move them all from one bar or one menu.",
+   "page": "Bulk",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Menu": {
+   "x": 1440,
+   "y": 0,
+   "w": 360,
+   "text": "The entries stand in the first menu of Windows 11. Keep, free up, link, versions: no second menu.",
+   "page": "Menu",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Lost": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "What comes back, what is only here, and whether the disk itself is encrypted.",
+   "page": "Lost",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-NewDisk": {
+   "x": 1260,
+   "y": 0,
+   "w": 360,
+   "text": "Sign in on a fresh computer and every file is in the folder at once. Then all of it, or only what is opened.",
+   "page": "NewDisk",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-GetBack": {
+   "x": 1260,
+   "y": 0,
+   "w": 360,
+   "text": "It survives a restart, says what is left and goes around a place that is busy.",
+   "page": "GetBack",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Home": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "How much is kept here, how much only online, and what freeing up would give back.",
+   "page": "Home",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Kept": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Online only, here for now, always here, and the time of the last look.",
+   "page": "Kept",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-More": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "All pages that our apps share, with a search and stars.",
+   "page": "More",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Start": {
+   "x": 1260,
+   "y": 0,
+   "w": 360,
+   "text": "The same email and password as the other apps. The folder is ready at once and nothing is downloaded yet.",
+   "page": "Start",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Folders": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "A folder that is switched off leaves this computer only. It stays in the storage.",
+   "page": "Folders",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Backup": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Desktop, Documents, Pictures and more. They stay where they are and get a locked copy.",
+   "page": "Backup",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Versions": {
+   "x": 1260,
+   "y": 0,
+   "w": 360,
+   "text": "Every saved version, from every device. Bringing one back never deletes the others.",
+   "page": "Versions",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Asks": {
+   "x": 1260,
+   "y": 0,
+   "w": 360,
+   "text": "Two devices changed one file, or many files vanished at once. Nothing is lost before you say so.",
+   "page": "Asks",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Settings": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Speed, battery, metered networks, new files, notices. Every list opens with a search and a pattern switch.",
+   "page": "Settings",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Duck": {
+   "x": 1260,
+   "y": 0,
+   "w": 360,
+   "text": "What the drive is doing right now.",
+   "page": "Duck",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Setup": {
+   "x": 1120,
+   "y": 0,
+   "w": 360,
+   "text": "One press. Everything it needs comes with it. The portable one needs no installing.",
+   "page": "Setup",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Night": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "The same, dark. Paused, and it says until when.",
+   "page": "Night",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Plain": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "For people who want it generic, with less memory. Nothing is missing.",
+   "page": "Plain",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Find": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Ctrl + Shift + F: actions, files, settings and guides in one list.",
+   "page": "Find",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Looks": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Any colour, any part, the name and the logo.",
+   "page": "Looks",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Words": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Languages, how funny, a narrator, sounds, School mode and your own words.",
+   "page": "Words",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Locks": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Toy locks, one-time codes, two keys for what cannot be undone, and tickets.",
+   "page": "Locks",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Activity": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "A live chart, updates with their steps, and notices that never block.",
+   "page": "Activity",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Meter": {
+   "x": 1260,
+   "y": 0,
+   "w": 360,
+   "text": "The meter and its estimate, with a search.",
+   "page": "Meter",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Guides": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "On the computer, read aloud, saved as PDF.",
+   "page": "Guides",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Tools": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Helpers that run here, and a door to the large ones.",
+   "page": "Tools",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Dimsum": {
+   "x": 1160,
+   "y": 0,
+   "w": 360,
+   "text": "It comes now and then. It cannot be switched off.",
+   "page": "Dimsum",
+   "fill": "blue",
+   "size": "m"
+  }
+ },
+ "designSystems": []
+}

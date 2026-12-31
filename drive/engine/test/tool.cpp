@@ -1,0 +1,39 @@
+// For the tests: takes one JSON command a line and answers with one line, so another program (the core of
+// the other apps, in interop.test.mjs) can work on the same storage as this engine.
+#include "account.h"
+#include "vault.h"
+#include <iostream>
+
+using namespace ms;
+int main() {
+  startCrypto(); Http http; Account account; std::unique_ptr<Vault> v; std::vector<PlacePtr> places; std::string line; Kdf cheap{2, 64ull << 20, ""};
+  auto run = [&](const json& o) -> json {
+    std::string op = o.at("op"); auto s = [&](const char* k) { return o.value(k, std::string()); };
+    if (op == "signIn") { account = Account::signIn(ownHost(http, s("base")), s("email"), s("password"), &cheap); return {{"data", account.data}, {"vault", account.vault}, {"vk", b64(view(account.vk))}}; }
+    if (op == "create") { account = Account::create(ownHost(http, s("base")), s("email"), s("password"), s("invite"), o.value("data", json::object()), &cheap); return {{"sheet", account.sheet}, {"vk", b64(view(account.vk))}, {"vault", account.vault}}; }
+    if (op == "change") { account.change([&](json d) { d[s("key")] = o.at("value"); return d; }); return account.data; }
+    if (op == "refresh") return account.refresh();
+    if (op == "keys") { auto k = passwordKeys(s("password"), o.at("kdf")); auto r = recoveryKeys(s("sheet")); return {{"key", b64(view(k.key))}, {"proof", k.proof}, {"recoveryKey", b64(view(r.key))}, {"recoveryProof", r.proof}, {"salt", kdfFor(s("email")).salt}}; }
+    if (op == "record") return {{"byPassword", readRecord(o.at("record"), view(openSlot("password", o["record"]["vault"].get<std::string>(), view(passwordKeys(s("password"), o["record"]["kdf"]).key), o["record"]["slots"]["password"].get<std::string>())))}, {"byRecovery", readRecord(o.at("copy"), view(openSlot("recovery", o["copy"]["vault"].get<std::string>(), view(recoveryKeys(s("sheet")).key), o["copy"]["slots"]["recovery"].get<std::string>())))}, {"copy", publicCopy(o["record"], view(unb64(s("vk"))))}};
+    if (op == "weak") return weakness(s("password"), s("email"));
+    if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here")); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
+    if (op == "place") {
+      PlacePtr p; std::string k = s("kind");
+      if (k == "folder") p = folderPlace(pathOf(s("dir")), s("dir")); else if (k == "host") p = hostPlace(http, s("base"), [&] { return account.session.at("token").get<std::string>(); }, "host " + s("base"));
+      else if (k == "github") { GithubAt a{s("api"), s("api"), s("api"), 0, o.value("perRelease", size_t(990))}; json i = prepareGithub(http, s("token"), true, a); p = githubPlace(http, i["owner"], i["repo"], i["token"], a); }
+      else if (k == "docker") { DockerAt a{s("base"), s("base"), 0}; checkDocker(http, s("user"), s("token"), a); p = dockerPlace(http, s("user"), "material-storage-files", s("token"), a); }
+      places.push_back(p); v->setPlaces(places, o.value("copies", 1)); return p->id;
+    }
+    if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }
+    if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage();
+    if (op == "folder") return v->folder(s("parent"), s("name")); if (op == "rename") { v->rename(s("id"), s("name")); return {}; } if (op == "move") { v->move(s("id"), s("parent")); return {}; } if (op == "trash") { v->trash({s("id")}, o.value("on", true)); return {}; }
+    if (op == "add" || op == "write") { Bytes b = o.contains("file") ? readFile(pathOf(s("file"))) : bytes(s("text")); return op == "add" ? v->add(s("parent"), s("name"), bytesSource(b), o.value("mtime", nowMs())) : v->write(s("id"), bytesSource(b), o.value("mtime", nowMs())); }
+    if (op == "bringBack") { v->bringBack(s("id"), s("version")); return {}; } if (op == "find") return v->look([&](auto& t) { std::string at = Tree::ROOT; for (auto& n : o.at("path")) at = t.find(at, n.template get<std::string>()); return at; });
+    if (op == "read") { if (o.value("ahead", false)) v->fetchAhead(s("id"), "", 0, UINT64_MAX, nullptr); Bytes b = v->read(s("id"), o.value("from", uint64_t(0)), o.value("length", uint64_t(UINT64_MAX))); return {{"size", b.size()}, {"hash", hex(view(sha256(view(b))))}, {"text", b.size() < 2000 && goodUtf8(str(view(b))) ? str(view(b)) : ""}}; }
+    if (op == "versions") { json a = json::array(); for (auto& x : v->look([&](auto& t) { return t.versions(s("id")); })) a.push_back(x.id); return a; }
+    if (op == "tree") return v->look([&](auto& t) { json a = json::array(); std::function<void(const std::string&, const std::string&)> go = [&](const std::string& id, const std::string& at) { for (auto& k : t.kids(id)) { auto i = *t.item(k); a.push_back({{"path", at + "/" + i.name}, {"id", k}, {"folder", i.folder}, {"size", i.size}, {"mtime", i.mtime}, {"trash", i.trash}, {"star", i.star}}); go(k, at + "/" + i.name); } }; go(Tree::ROOT, ""); return a; });
+    if (op == "share") return v->share(s("id"), s("page")); if (op == "readRecord") return places.at(0)->readRecord(nullptr); if (op == "writeRecord") { places.at(0)->writeRecord(publicCopy(account.record, view(account.vk)), nullptr); return {}; }
+    throw std::runtime_error("Unknown: " + op);
+  };
+  while (std::getline(std::cin, line)) { json a; try { a = {{"ok", run(parse(line))}}; } catch (const Fault& f) { a = {{"error", f.what()}, {"code", f.code}}; } catch (const std::exception& e) { a = {{"error", e.what()}, {"code", "broken"}}; } std::cout << a.dump(-1, ' ', false, json::error_handler_t::replace) << std::endl; }
+}
