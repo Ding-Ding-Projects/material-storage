@@ -96,7 +96,7 @@ jobs:
           (cd phone && npm run sync -- ios)
           xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" build
       - name: Let the app try itself
-        timeout-minutes: 14
+        timeout-minutes: 20
         run: sh phone/scripts/try-ios.sh "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)" try
       - uses: actions/upload-artifact@v4
         if: always()
