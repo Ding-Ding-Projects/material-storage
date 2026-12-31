@@ -4,9 +4,11 @@ import { call, Item } from './client';
 import { hand, put } from './phone';
 import { cover } from './auth';
 
+// The pretend iPhones of GitHub are many times slower than a real one.
+const SLOW = (globalThis as any).Capacitor?.getPlatform?.() === 'ios' ? 6 : 1;
 const say = (s: string) => console.log(`TRY ${s}`), wait = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
-async function until<T>(what: string, f: () => T | Promise<T>, ms = 60_000): Promise<NonNullable<T>> { for (const end = Date.now() + ms; Date.now() < end; await wait(200)) { const v = await f(); if (v) return v as NonNullable<T>; } throw new Error(`${what} did not come.`); }
-const done = async (id: string) => until('The end of the work', async () => { const w = (await call<any[]>('work')).find((x) => x.id === id); if (w?.error) throw new Error(w.error); return w?.state === 'done'; });
+async function until<T>(what: string, f: () => T | Promise<T>, ms = 60_000): Promise<NonNullable<T>> { for (const end = Date.now() + ms * SLOW; Date.now() < end; await wait(200)) { const v = await f(); if (v) return v as NonNullable<T>; } throw new Error(`${what} did not come.`); }
+const done = async (id: string) => { let last = ''; try { await until('The end of the work', async () => { const w = (await call<any[]>('work')).find((x) => x.id === id); last = JSON.stringify(w); if (w?.error) throw new Error(w.error); return w?.state === 'done'; }); } catch (e) { throw new Error(`${(e as Error).message} ${last}`); } };
 const native = (what: string, o: object) => (globalThis as any).Capacitor.nativePromise('Storage', what, o);
 const BIG = Uint8Array.from({ length: 5_000_000 }, (_, i) => (Math.imul(i, 2654435761) >>> 24) & 255);
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);

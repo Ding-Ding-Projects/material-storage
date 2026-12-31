@@ -19,7 +19,7 @@ run() { # what, seconds, log
     sleep 2; i=$((i + 2)); done
   echo "Nothing heard of: $1"; tail -40 "$out/$3" "$out/$3.err"; xcrun simctl spawn "$phone" log show --last 5m --style compact --predicate 'process == "App" OR process CONTAINS "WebContent"' 2> /dev/null | grep -iE 'error|fault|TRY|exception|terminat' | tail -40; look failed; exit 1
 }
-run 'FIRST DONE' 240 first.txt; look 1-files
+run 'FIRST DONE' 780 first.txt; look 1-files
 # The sheet for sharing stays open until a person closes it, so it is only looked at.
-run 'SECOND DONE' 240 second.txt; sleep 8; look 2-sheet
+run 'SECOND DONE' 600 second.txt; sleep 8; look 2-sheet
 grep -ho "TRY .*" "$out"/*.txt "$out"/*.err | sort -u; echo "The app works on this iPhone."
