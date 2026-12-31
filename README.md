@@ -24,6 +24,88 @@ their own limits: GitHub, Docker Hub, Radicle, or a machine of yours.
 - **Public places may keep a copy for ever.** Those copies are under a random key, not under your password, so
   nobody can guess at your password with them.
 
+## Questions
+
+<!-- faq:start -->
+<details><summary>How do I start?</summary>
+
+Type an email and a password, or let the app make one. Keep the recovery key it shows. Then drop files on the window. That is all: they are locked on this device at once. Connect a free storage place whenever you like.
+
+</details>
+
+<details><summary>Is it really free?</summary>
+
+The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Radicle takes a few small files. The places can change their rules, so keep two copies.
+
+</details>
+
+<details><summary>Can GitHub or Docker Hub see my files?</summary>
+
+No. Before anything leaves this device it is squeezed, locked and cut into blocks with random names. They see how many blocks there are, their rounded sizes and when they came. They do not see names, folders, real sizes or contents.
+
+</details>
+
+<details><summary>What if I forget my password?</summary>
+
+Use the recovery key you kept when you made the account. Press "I forgot it" on the sign-in screen and choose a new password. Without the password and without the key nobody can open the files, and that includes the people who made this app.
+
+</details>
+
+<details><summary>What if the account host disappears?</summary>
+
+Every storage place also holds a locked copy of what is needed to begin again. It opens with your recovery key only.
+
+</details>
+
+<details><summary>Can I run everything myself?</summary>
+
+Yes. The web version runs in Docker on any computer. It keeps accounts and locked files, and it opens the whole app in a browser.
+
+</details>
+
+<details><summary>How do I get my files on my phone?</summary>
+
+Sign in there with the same email and password. If your account lives on one device only, first move it to a host on the Account page.
+
+</details>
+
+<details><summary>Can I use it like a normal disk?</summary>
+
+Yes, on Windows and Linux. Turn on the drive and every program can open and save your files. Windows opens files of up to 50 MB there until you raise one setting, and up to 4 GB after that. Inside the app there is no such limit.
+
+</details>
+
+<details><summary>Can I take everything out again?</summary>
+
+Always. Pick files or folders and press Export: as they are, or as Zip, 7z, Tar with several kinds of squeezing, or Gzip. Zip and 7z can have a password of their own.
+
+</details>
+
+<details><summary>Can I really delete something?</summary>
+
+From this app, yes: empty the bin and the blocks nobody needs are removed from GitHub, Docker Hub and your own host after two weeks. A copy that someone made of a public place cannot be taken back, and Radicle never deletes. Those copies stay locked.
+
+</details>
+
+<details><summary>What does a shared link give away?</summary>
+
+One file, and nothing else. It is locked again with a key of its own, and that key is the part of the link after the #. Browsers do not send that part to any website. Whoever has the whole link can open the file until you stop sharing.
+
+</details>
+
+<details><summary>Why is a button grey?</summary>
+
+The reason is written beside the button or shown when you hold the pointer over it.
+
+</details>
+
+<details><summary>When do my Codex limits reset?</summary>
+
+Codex itself shows your own times. Type them into the Codex reset meter and it counts them down, together with the last reset for everyone and a community estimate of the next one. The estimate is a guess, not OpenAI's word, and this app is not tied to OpenAI.
+
+</details>
+<!-- faq:end -->
+
 ## For programmers
 
 - [Plan](docs/PLAN.md), [vault format](docs/VAULT-FORMAT.md), [designs](design/README.md)

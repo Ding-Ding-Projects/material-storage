@@ -1,6 +1,6 @@
 name: Drive check
-# Windows on a runner is a Server, which has no WebDAV client until it is added. This adds it and lets the
-# app make its drive there, so the letter, the saving and the reading are tried on a real Windows.
+# The app makes its drive on a real Windows 11, where the letter, saving and reading are tried. The other
+# Windows runners are Servers, which have no WebDAV client.
 on:
   workflow_dispatch:
   push:
@@ -10,23 +10,20 @@ permissions:
   contents: read
 jobs:
   windows:
-    runs-on: windows-2022
+    runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - name: Add the WebDAV client of Windows
+      - name: Which Windows this is
         shell: pwsh
         run: |
-          Install-WindowsFeature WebDAV-Redirector | Format-List
-          Get-Service WebClient, MRxDAV -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType
-          Start-Service MRxDAV -ErrorAction Continue; Start-Service WebClient -ErrorAction Continue
-          Get-Service WebClient | Format-Table Name, Status, StartType
+          (Get-ComputerInfo).OsName; Get-Service WebClient | Format-Table Name, Status, StartType
       - run: npm run build
       - name: The app makes its drive
         shell: pwsh
         run: |
-          cd desktop; npm run prepare-ui; npx electron-builder --win --dir --publish never; cd ..
-          node scripts/start-check.mjs "desktop/release/win-unpacked/Material Storage.exe" --drive
+          cd desktop; npm run prepare-ui; npx electron-builder --win --dir --arm64 --publish never; cd ..
+          node scripts/start-check.mjs "desktop/release/win-arm64-unpacked/Material Storage.exe" --drive

@@ -2318,5 +2318,19 @@
   "Give a number from 1 to 25.": "俾個 1 至 25 嘅數。",
   "Give a number from 1 to {}.": "俾個 1 至 {} 嘅數。",
   "A session holds up to 1000 yes credits.": "一個工作階段最多有 1000 個應承額。",
-  "In full yolo nothing asks, so there is nothing to give a yes for.": "全放手模式唔會問，所以唔使預先應承。"
+  "In full yolo nothing asks, so there is nothing to give a yes for.": "全放手模式唔會問，所以唔使預先應承。",
+  "This computer has no key ring, so please sign in again.": "呢部電腦冇鎖匙圈，請再登入。",
+  "That is not there any more.": "嗰樣嘢已經唔喺度。",
+  "This Windows has no WebDAV client. On Windows Server it is a feature to add first.": "呢個 Windows 冇 WebDAV 功能。喺 Windows Server 要先加返。",
+  "The WebClient service of Windows is switched off. Open Services, set WebClient to Manual, then try again.": "Windows 嘅 WebClient 服務熄咗。打開「服務」，將 WebClient 改做手動，再試過。",
+  "Every drive letter is in use.": "所有磁碟字母都用緊。",
+  "{}: is already in use. Choose another letter.": "{}: 用緊，揀過第二個字母。",
+  "Windows did not start its WebDAV client. Wait a moment and try again.": "Windows 開唔到 WebDAV 功能。等陣再試。",
+  "This needs FUSE, a part of Linux that most systems have. Install the package fuse3 with your software centre, then try again.": "呢樣要用 FUSE，大部分 Linux 都有。喺軟件中心裝 fuse3，再試過。",
+  "The folder {} already holds something. Move that away first.": "資料夾 {} 入面已經有嘢。搬走佢先。",
+  "The folder could not be made. {}": "整唔到個資料夾。{}",
+  "Windows did not change the setting. It needs the yes of an administrator.": "Windows 冇改到設定。要管理員同意。",
+  "The part of the app that keeps the files stopped. It starts again by itself.": "管檔案嗰部分停咗，佢會自己再開。",
+  "The file is read in order.": "檔案要順序讀。",
+  "Too long.": "太長。"
 }

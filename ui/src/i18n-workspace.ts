@@ -81,7 +81,8 @@ Object.assign(WORKSPACE_COPY, {
   'preset.commit.docs.what': ['First line "Improve the card"', '第一行 Improve the card'],
   'preset.pattern.oid': ['Commit ids', 'Commit 編號'],
   'preset.pattern.oid.what': ['7 to 40 hexadecimal characters', '7 至 40 個十六進位字元'],
-  'preset.pattern.rid.what': ['Ids that start with rad:z', 'rad:z 開頭嘅編號'],
+  'preset.pattern.pictures': ['Pictures', '圖片'],
+  'preset.pattern.pictures.what': ['Names that end like a picture', '檔名好似圖片咁結尾'],
   'preset.pattern.todo': ['To-do marks', 'TODO 記號'],
   'preset.pattern.todo.what': ['The words TODO and FIXME', 'TODO 同 FIXME 呢兩個字'],
 } satisfies Record<string, [Words, Words]>);

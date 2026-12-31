@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('materialStorage', {
     url: (id, version, type) => `app://files/${encodeURIComponent(id)}?${new URLSearchParams({ ...(version ? { v: version } : {}), type: type ?? '' })}`,
     paths: (files) => files.map((f) => webUtils.getPathForFile(f)).filter(Boolean), pickFolder: invoke('storage:pick-folder'), outside: (id) => ipcRenderer.invoke('storage:call', 'outside', { id }),
   },
+  save: invoke('file:save'),
   computer: { now: invoke('computer:now') },
   /** Where a pressed message leads, and what the app is fetching for itself. */
   told: { go: (fn) => listen('told:go', fn), bringing: (fn) => listen('told:bringing', fn) },

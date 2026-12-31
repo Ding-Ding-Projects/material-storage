@@ -3,6 +3,8 @@
 import { cpus, freemem, totalmem } from 'node:os';
 import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import { mkdirSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { registerVault } from './vault.mjs';
 import { scheduleFetch } from './schedule-fetch.mjs';
 
@@ -29,6 +31,10 @@ export function registerHandlers({ engine, workspace, localRun, editors, pathInf
   // The files
   handle('storage:call', (_e, op, o) => engine.call(String(op), o));
   handle('storage:pick-folder', async (event) => { const r = await dialog.showOpenDialog(windowOf(event), { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
+  handle('file:save', async (event, name, text) => {
+    const r = await dialog.showSaveDialog(windowOf(event), { defaultPath: join(app.getPath('downloads'), String(name).replace(/[\\/:*?"<>|]/g, '_')) }); if (r.canceled || !r.filePath) return { ok: false, cancelled: true };
+    try { await writeFile(r.filePath, String(text)); return { ok: true }; } catch { return { ok: false, error: 'The file could not be saved.' }; }
+  });
   handle('computer:now', () => { const t = cpus().map((c) => c.times), all = t.reduce((n, x) => n + x.user + x.nice + x.sys + x.idle + x.irq, 0); return { all, busy: all - t.reduce((n, x) => n + x.idle, 0), memory: totalmem(), free: freemem() }; });
 
   // The app's own tools and this computer

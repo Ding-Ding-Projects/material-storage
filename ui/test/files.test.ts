@@ -1,0 +1,78 @@
+// The file screens, with a pretend helper process behind the door.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { render } from 'lit';
+import { useDoor } from '../src/files/client';
+import { start as startState, me, open } from '../src/files/state';
+import { start } from '../src/files/start';
+import { folderPage } from '../src/files/view';
+import { homePage, listPage, binPage, searchPage, find } from '../src/files/pages';
+import { placesPage } from '../src/files/places-page';
+import { drivesPage } from '../src/files/drives';
+import { cover } from '../src/files/auth';
+import { menuFor } from '../src/files/actions';
+import * as pick from '../src/files/pick';
+import { settings } from '../src/settings';
+import { allWork, statusLine, workBar } from '../src/workbar';
+import { activityView } from '../src/views/activity';
+import { makePassword } from '../src/files/auth';
+
+const item = (id: string, name: string, o = {}) => ({ id, kind: 'file', name, parent: 'root', trash: false, star: false, color: '', note: '', tags: [], size: 1000, mtime: Date.now(), versions: 1, version: `v${id}`, ...o });
+const LIST = [item('f', 'Trip', { kind: 'folder', size: 0, count: 2 }), item('a', 'Rent.pdf'), item('b', '早晨.txt', { note: 'greeting' }), item('c', '<b>odd</b>.jpg', { star: true })];
+const PLACE = { id: 'g', kind: 'github', owner: 'me', repo: 'r', away: false, off: false, bytes: 5e6, parts: 9 };
+let state: any, work: any[], asked: [string, any][]; const ears = new Map<string, (v: any) => void>();
+const answers: Record<string, (o: any) => unknown> = {
+  state: () => state, list: () => ({ folder: item('root', '', { kind: 'folder', parent: null }), path: [{ id: 'root', name: '' }], items: LIST }), recent: () => LIST.slice(1), starred: () => [LIST[3]], bin: () => [item('z', 'gone.txt', { trash: true })], everything: () => ({ stamp: 1, items: LIST }), folders: () => [LIST[0]], work: () => work, formats: () => [], shares: () => [],
+  'drive.state': () => ({ on: true, at: 'S:', letter: 'S:', letters: ['T:'], auto: false, can: true, kind: 'windows', limit: 50e6 }),
+};
+const show = (v: unknown) => { const el = document.createElement('div'); document.body.append(el); render(v as any, el); return el; };
+const settle = () => new Promise((r) => { setTimeout(r, 30); });
+beforeEach(async () => {
+  document.body.replaceChildren(); location.hash = '#/files'; settings.set({ look: 'modern', language: 'en', onboarded: true } as any); asked = []; work = [];
+  state = { signedIn: true, email: 'a@b.co', host: { kind: 'device' }, device: { id: 'd', name: 'PC', kind: 'windows' }, devices: [], copies: 2, can: { folder: true, drive: true, disk: true }, ready: {}, places: [], here: { bytes: 1, parts: 1 }, sync: { state: 'idle', at: 0, done: 0, total: 0, errors: [], holes: 0 } };
+  useDoor({ call: async (op, o) => { asked.push([op, o]); const f = answers[op]; return f ? { value: f(o) } : { value: {} }; }, on: (n, f) => { ears.set(n, f); return () => {}; } });
+  startState(); await settle(); ears.get('state')?.(state); ears.get('files')?.({ stamp: Math.random() }); await settle();
+});
+
+describe('the explorer', () => {
+  it('shows folders and files, and never reads a name as page code', async () => {
+    show(folderPage('root')); await settle(); const el = show(folderPage('root')), text = el.textContent!;
+    for (const n of ['Trip', 'Rent.pdf', '早晨.txt', '<b>odd</b>.jpg']) expect(text).toContain(n); expect(el.querySelector('b')).toBeNull();
+    expect(el.querySelectorAll('.f-tile')).toHaveLength(4);
+  });
+  it('keeps every action in the plain look', async () => {
+    const names = () => menuFor([LIST[1] as any], 'files', 'root').map((m: any) => m.label ?? '').filter(Boolean); const modern = names(); settings.set({ look: 'plain' } as any); expect(names()).toEqual(modern); expect(modern.length).toBeGreaterThan(10);
+    show(folderPage('root')); await settle(); expect(show(folderPage('root')).querySelector('.f-tools')).toBeTruthy();
+  });
+  it('lets go of a pick when another folder is opened', async () => {
+    show(folderPage('root')); await settle(); show(folderPage('root')); pick.set(['a']); expect(show(folderPage('root')).querySelector('.f-picked')).toBeTruthy();
+    show(folderPage('f')); await settle(); expect(show(folderPage('f')).querySelector('.f-picked')).toBeNull();
+  });
+  it('finds by words and notes', async () => {
+    location.hash = '#/search'; const names = async () => { show(searchPage()); for (let i = 0; i < 8; i++) await settle(); return show(searchPage()).textContent!; };
+    find.regex = false; find.text = 'greeting'; expect(await names()).toContain('早晨.txt'); expect(await names()).not.toContain('Rent.pdf');
+find.text = '';
+  });
+  it('draws the other lists', async () => { for (const [v, n] of [[homePage, 'Rent.pdf'], [() => listPage('starred'), 'odd'], [binPage, 'gone.txt']] as [() => unknown, string][]) { show(v()); await settle(); expect(show(v()).textContent).toContain(n); } });
+});
+describe('getting in', () => {
+  it('covers everything until someone is signed in, and while it is locked', () => {
+    expect(open()).toBe(true); expect(cover()).toBeNull(); ears.get('state')!({ ...state, signedIn: false }); expect(show(cover()).querySelector('input[type=password]')).toBeTruthy();
+    ears.get('state')!({ ...state, locked: true }); expect(show(cover()).textContent).toContain('a@b.co'); expect(open()).toBe(false);
+  });
+  it('makes passwords that are long and never the same', () => { const l = new Set(Array.from({ length: 50 }, makePassword)); expect(l.size).toBe(50); for (const p of l) expect(p.length).toBeGreaterThan(20); });
+});
+describe('places and the drive', () => {
+  it('says so when there is only one copy, and names what is wrong', () => {
+    expect(show(placesPage()).textContent).toContain('only on this device'); ears.get('state')!({ ...state, places: [{ ...PLACE, trouble: { message: 'Sign in again.', signIn: true } }] }); expect(show(placesPage()).textContent).toMatch(/GitHub/); expect(me().places).toHaveLength(1);
+  });
+  it('tells where the drive is and what Windows allows', async () => { show(drivesPage()); await settle(); const t = show(drivesPage()).textContent!; expect(t).toContain('S:'); expect(t).toContain('50 MB'); });
+});
+describe('the bar of running work', () => {
+  it('names what runs, counts what waits, and pauses it', async () => {
+    start(); const w = { kind: 'in', unit: 'bytes', total: 100, title: 'Trip' };
+    ears.get('work')!(work = [{ ...w, id: '1', state: 'running', done: 25 }, { ...w, id: '2', state: 'waiting', done: 0, title: 'Second' }, { ...w, id: '3', state: 'done', done: 100, ended: 5 }]);
+    expect(allWork()).toHaveLength(2); const el = show(workBar(false)); expect(el.querySelector('.work-more')?.textContent).toContain('1 running, 1 waiting'); expect(el.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('25');
+    el.querySelector<HTMLElement>('[aria-label="Pause: Trip"], [label="Pause: Trip"]')!.click(); await settle(); expect(asked.some(([op, o]) => op === 'work.pause' && o.id === '1')).toBe(true);
+    expect(show(activityView()).textContent).toContain('Trip'); expect(show(statusLine()).textContent).toContain('a@b.co'); ears.get('work')!([]);
+  });
+});

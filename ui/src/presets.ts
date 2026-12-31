@@ -21,7 +21,7 @@ export const PRESETS = {
   ],
   pattern: [
     { id: 'oid', values: { pattern: '\\b[0-9a-f]{7,40}\\b' } },
-    { id: 'rid', values: { pattern: '[A-Za-z0-9][\\w.-]*/[\\w.-]+' } },
+    { id: 'pictures', values: { pattern: '\\.(jpe?g|png|webp|heic|gif)$' } },
     { id: 'todo', values: { pattern: '\\b(TODO|FIXME)\\b' } },
   ],
 } satisfies Record<string, Preset[]>;

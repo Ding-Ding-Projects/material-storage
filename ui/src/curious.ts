@@ -44,7 +44,12 @@ export const DOCKER: Form[] = [
 async function save(form: Form, read: () => Facts | undefined): Promise<void> {
   const f = read(); if (!f) { toast(tp('This work has just ended, so there is nothing to record.', '呢樣嘢啱啱做完，冇嘢可以記低。'), { tone: 'error' }); return; }
   const s = snapshot(f), name = `${s.work.replace(/ /g, '-') || 'work'}-${s.recorded.slice(0, 19).replace(/[:T]/g, '-')}.${form.ext}`, text = form.make(s);
-  download(name, text, form.type); toast(tp(`${name} was saved.`, `${name} 儲存咗。`));
+  const ask = (globalThis as any).materialStorage?.save as undefined | ((name: string, text: string) => Promise<{ ok: boolean; cancelled?: boolean; error?: string }>);
+  if (!ask) { download(name, text, form.type); toast(tp(`${name} was handed to your browser.`, `${name} 交咗俾你個瀏覽器。`)); return; }
+  try {
+    const r = await ask(name, text);
+    toast(r.ok ? tp(`Saved: ${name}`, `儲存咗：${name}`) : r.cancelled ? tp('Not saved. The work goes on.', '冇儲存，工作照繼續。') : zh(r.error ?? 'The file could not be saved.'), r.ok || r.cancelled ? {} : { tone: 'error' });
+  } catch { toast(zh('The file could not be saved.'), { tone: 'error' }); }
 }
 /** Goes right under the progress of a piece of work. `read` is asked again at the moment of saving. */
 export function curious(id: string, read: () => Facts | undefined): TemplateResult | typeof nothing {
