@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { isName } from '../object.js';
 import { PlaceError } from './memory.js';
 
+/** Windows refuses to replace a file while a virus scanner or another reader still has it open, so that is tried again. */
+export async function replace(from, to) { for (let i = 0; ; i++) try { return await rename(from, to); } catch (e) { if (i >= 9 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e; await new Promise((r) => setTimeout(r, 15 * 2 ** Math.min(i, 5))); } }
 /** Written beside it first, so a power cut never leaves half a file under a real name. */
 export async function saveFile(path, bytes) {
   await mkdir(dirname(path), { recursive: true });
@@ -11,7 +13,7 @@ export async function saveFile(path, bytes) {
   try {
     const f = await open(t, 'wx', 0o600);
     try { await f.writeFile(bytes); await f.sync(); } finally { await f.close(); }
-    await rename(t, path);
+    await replace(t, path);
   } catch (e) { await rm(t, { force: true }); throw e.code === 'ENOSPC' ? new PlaceError('The disk is full.', { full: true }) : e; }
 }
 

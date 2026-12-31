@@ -1,10 +1,10 @@
 // What the app needs from a computer: a place for its own data, files coming in and files going out.
 import { createReadStream } from 'node:fs';
-import { lstat, mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { constants, createBrotliCompress, createZstdCompress } from 'node:zlib';
 import { Readable } from 'node:stream';
-import { folderPlace, saveFile } from '../places/folder.js';
+import { folderPlace, replace, saveFile } from '../places/folder.js';
 import { PlaceError } from '../places/memory.js';
 
 /** A small notebook of the app itself, one file for each name. */
@@ -42,7 +42,7 @@ export async function folderTarget({ dir }, { name }) {
     async file(path, { mtime } = {}) {
       let p = await at(path); await mkdir(dirname(p), { recursive: true }); if (path.length > 1) p = await free(p); const t = `${p}.part`; let f;
       try { f = await open(t, 'w'); } catch (e) { throw e.code === 'ENOSPC' ? new Error('The disk is full.') : e; }
-      return { async write(b) { try { await f.writeFile(b); } catch (e) { throw e.code === 'ENOSPC' ? new Error('The disk is full.') : e; } }, async close() { await f.close(); await rename(t, p); if (mtime) await utimes(p, new Date(), new Date(mtime)).catch(() => {}); }, async abort() { await f.close().catch(() => {}); await rm(t, { force: true }); } };
+      return { async write(b) { try { await f.writeFile(b); } catch (e) { throw e.code === 'ENOSPC' ? new Error('The disk is full.') : e; } }, async close() { await f.close(); await replace(t, p); if (mtime) await utimes(p, new Date(), new Date(mtime)).catch(() => {}); }, async abort() { await f.close().catch(() => {}); await rm(t, { force: true }); } };
     },
     done: () => ({ path: first ?? root, dir: root }),
   };
