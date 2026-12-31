@@ -69,6 +69,7 @@ struct Box { std::string name; fs::path home; TheDisk* disk = nullptr; std::uniq
 static void until(const char* what, const std::function<bool()>& f, int secs = 15) { for (int i = 0; i < secs * 50; i++) { try { if (f()) { std::cout << "good: " << what << std::endl; return; } } catch (const std::exception&) {} std::this_thread::sleep_for(std::chrono::milliseconds(20)); } fail(std::string("never came: ") + what); }
 
 int main() {
+  std::set_terminate([] { try { std::rethrow_exception(std::current_exception()); } catch (const std::exception& e) { std::cout << "FAILED " << e.what() << std::endl; } catch (...) {} std::_Exit(3); });
   startCrypto(); auto base = fs::canonical(fs::temp_directory_path()) / ("drive-" + hex(view(random(5)))); fs::create_directories(base); json config{{"cost", {{"ops", 2}, {"mem", 64 << 20}}}}; const char* h = std::getenv("HOST"); json host = h ? json{{"kind", "own"}, {"base", h}} : json{{"kind", "device"}}; bool fb = std::getenv("FIREBASE");
   if (fb) { h = "firebase"; host = {{"kind", "firebase"}}; config["firebase"] = {{"apiKey", "demo"}, {"projectId", "demo-material-storage"}, {"auth", "http://127.0.0.1:9099"}, {"firestore", "http://127.0.0.1:8080"}}; }
   std::string pw = "three small boats at noon";
