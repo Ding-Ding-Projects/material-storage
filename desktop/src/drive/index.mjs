@@ -27,7 +27,8 @@ const WHY = { missing: 'This Windows has no WebDAV client. On Windows Server it 
 export function createDrive({ vault, changed, kv, need, dir, platform = process.platform, home = homedir(), run = sh, ps = powershell, start = spawn, exists = existsSync, tell = () => {} }) {
   const dav = createDav({ vault, changed }), windows = platform === 'win32'; let at = '', letter = '', child;
   const saved = async () => (await kv.get('drive')) ?? {}, keep = async (o) => kv.set('drive', { ...(await saved()), ...o });
-  const free = () => LETTERS.filter((l) => !exists(`${l}:\\`));
+  // Never look at our own letter: Windows would ask this very process for the answer while it waits here, and both would stand still.
+  const free = () => LETTERS.filter((l) => l !== letter && !exists(`${l}:\\`));
   const fuse = () => (process.env.PATH ?? '').split(':').some((d) => d && (exists(join(d, 'fusermount3')) || exists(join(d, 'fusermount'))));
   const mounted = (p) => { try { return readFileSync('/proc/self/mounts', 'utf8').split('\n').some((l) => l.split(' ')[1]?.replace(/\\040/g, ' ') === p); } catch { return false; } };
   const limit = async () => { const r = await ps(`(Get-ItemProperty '${KEY}').FileSizeLimitInBytes`, { timeout: 15_000 }).catch(() => ''); return Number(r) ? Number(r) >>> 0 : 50_000_000; };
@@ -58,7 +59,7 @@ export function createDrive({ vault, changed, kv, need, dir, platform = process.
     if (!at) { await dav.stop(); return; }
     if (windows) await run('net', ['use', `${letter}:`, '/delete', '/y']);
     else { const c = child; child = undefined; const over = c && new Promise((r) => { c.once('exit', r); setTimeout(r, 8000); }); c?.kill('SIGTERM'); await over; if (mounted(at)) await unmountLinux(at); await rmdir(at).catch(() => {}); await rm(join(dir, 'drive-open'), { recursive: true, force: true }); }
-    at = ''; await dav.stop();
+    at = ''; letter = ''; await dav.stop();
   }
   const on = async (o = {}) => { if (at) return { at }; await dav.start(); try { await (windows ? onWindows(o.letter) : onLinux()); } catch (e) { await dav.stop(); throw e; } await keep({ last: true, ...(windows ? { letter } : {}) }); tell(); return { at }; };
   return {
