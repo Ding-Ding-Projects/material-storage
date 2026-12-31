@@ -47,7 +47,9 @@ export function dialog(title: string, body: TemplateResult | string, actions: { 
     const host = document.createElement('div');
     document.body.append(host);
     const emoji = settings.effective().dialogEmoji && !settings.effective().schoolMode ? html`<span class="dialog-emoji" aria-hidden="true">${EMOJI[kind]}</span>` : nothing;
-    const close = (v: string) => { resolve(v); if (plain()) shrinkTo(host.querySelector('dialog'), 'dialogs', from); host.remove(); };
+    // It is the top layer: Escape is its own, not that of what lies under it.
+    const down = onTop(host, () => close('cancel'));
+    const close = (v: string) => { down(); resolve(v); if (plain()) shrinkTo(host.querySelector('dialog'), 'dialogs', from); host.remove(); };
     if (plain()) {
       render(html`<dialog open class="plain-dialog" @cancel=${() => close('cancel')}><h2>${emoji}${title}</h2><div>${body}</div><div class="actions">${actions.map((a) => html`<button class="plain-btn" @click=${() => close(a.value)}>${a.label}</button>`)}</div></dialog>`, host);
       (host.querySelector('dialog') as HTMLDialogElement)?.focus();

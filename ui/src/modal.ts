@@ -36,7 +36,8 @@ export function openModal(view: (m: Modal) => TemplateResult, o: { label: string
       open = false; down(); shown.delete(modal);
       shrinkTo(host.querySelector<HTMLElement>('.scrim > div'), 'dialogs', from);
       host.remove();
-      if (--openCount === 0) behind?.removeAttribute('inert');
+      // The file viewer keeps the page out of reach for as long as it is there.
+      if (--openCount === 0 && !document.querySelector('.f-viewer')) behind?.removeAttribute('inert');
       if (before?.isConnected) before.focus();
       o.onClose?.();
     },

@@ -18,6 +18,7 @@ import { draw as drawPreview, Drawing, frame, sheets } from './preview/draw';
 import type { Preview } from './preview/load';
 import { slow } from './preview/slow';
 import { source, tooLarge } from './preview/source';
+import { boxed, keepEndings } from './preview/eol';
 import css from '../styles/preview.css?inline';
 
 const BLOB_MOST = 900 << 20, SVG_MOST = 8 << 20, MARKDOWN_MOST = 1 << 20, MARKDOWN_TIME = 5000;
@@ -32,9 +33,11 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   if (!document.getElementById('preview-css')) document.head.append(Object.assign(document.createElement('style'), { id: 'preview-css', textContent: css }));
   const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, zoom = 1, turned = 0, playing = false, timer: ReturnType<typeof setInterval> | undefined;
   const box = (host = document.createElement('div')); box.className = 'f-viewer'; document.body.append(box); const app = document.getElementById('app'), before = document.activeElement as HTMLElement | null; app?.setAttribute('inert', '');
-  const dirty = () => draft !== null && draft !== shown?.text;
+  const dirty = () => draft !== null && draft !== boxed(shown?.text ?? '');
+  // A dialog opened from here: it lies above and has the keys.
+  const covered = () => document.querySelector('.f-viewer ~ div > .scrim, .f-viewer ~ div > md-dialog[open], .f-viewer ~ div > .plain-dialog');
   const free = () => { if (shown?.url?.startsWith('blob:')) URL.revokeObjectURL(shown.url); };
-  const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; clearInterval(timer); free(); down(); box.remove(); host = null; app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
+  const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; clearInterval(timer); free(); down(); box.remove(); host = null; if (!covered()) app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
   const down = onTop(box, () => void close());
   const say = (e: unknown) => zh((e as Error).message) ?? String((e as Error).message ?? e);
   async function open(how: Shows): Promise<Shown> {
@@ -67,7 +70,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     if (mine !== x || !host) { if (s.url?.startsWith('blob:')) URL.revokeObjectURL(s.url); return; } shown = s; draw();
   }
   const step = async (by: number) => { const i = list.findIndex((y) => y.id === x.id), n = list[(i + by + list.length) % list.length]; if (!n || n.id === x.id) return; if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; edit = false; x = n; void load(); };
-  const save = async () => { if (draft === null) return; const text = draft; try { await call('write', { id: x.id, text }); shown = { text, preview: { as: 'text', text, editable: true } }; draft = null; toast(tp('Saved as a new version', '儲存做新版本')); draw(); } catch (e) { toast(zh((e as Error).message) ?? '', { tone: 'error' }); } };
+  const save = async () => { if (draft === null || shown?.preview?.as !== 'text') return; const bom = !!shown.preview.bom, text = keepEndings(shown.text!, draft); try { await call('write', { id: x.id, text: bom ? `\ufeff${text}` : text }); shown = { text, preview: { as: 'text', text, editable: true, bom } }; draft = null; toast(tp('Saved as a new version', '儲存做新版本')); draw(); } catch (e) { toast(zh((e as Error).message) ?? '', { tone: 'error' }); } };
   const writable = () => shown?.text !== undefined && shown.preview?.as === 'text' && shown.preview.editable;
   const drawing = (): Drawing => ({ name: x.name, redraw: () => draw(), onKey: (e) => { if (e.key === 'Escape' || e.ctrlKey || e.metaKey) key(e); } });
   function body(): TemplateResult {
@@ -82,7 +85,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
       const p = shown.preview, now = draft ?? shown.text, ext = extOf(x.name);
       if (edit && writable()) return html`<textarea class="f-edit" spellcheck="true" aria-label=${x.name} .value=${now} @input=${(e: Event) => { const was = dirty(); draft = (e.target as HTMLTextAreaElement).value; if (was !== dirty()) draw(); }}></textarea>`;
       if (/^(md|markdown)$/.test(ext) && now.trim() && now.length <= MARKDOWN_MOST) return rich(now, p.note);
-      if ((ext === 'csv' || ext === 'tsv') && now.trim()) { const t = table(now, ext === 'tsv' ? '\t' : ',', !p.editable && x.size > now.length); if (t) return t; }
+      if ((ext === 'csv' || ext === 'tsv') && now.trim()) { const t = table(now, ext === 'tsv' ? '\t' : ',', !!p.cut); if (t) return t; }
       return drawPreview(draft === null ? p : { ...p, text: draft, lines: undefined }, drawing());
     }
     return shown.preview ? drawPreview(shown.preview, drawing()) : none(tp('This kind of file has no preview here.', '呢種檔案冇得預覽。'));
@@ -110,6 +113,11 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   }
   const none = (why: string) => html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong data-user-text>${x.name}</strong><p>${why}</p>${btn(tp('Download', '下載'), async () => (await import('./actions')).download([x]), { icon: 'download' })}</div>`;
   const slides = () => { playing = !playing; clearInterval(timer); if (playing) timer = setInterval(() => void step(1), 5000); draw(); };
+  // The same list as everywhere, less “Open” (it is open) and with “Details” leading to the panel behind.
+  function menu(a: typeof import('./actions')) {
+    const mine = x;
+    return a.menuFor([mine], 'list').filter((i) => i.icon !== 'open_in_full').map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true); }) }));
+  }
   function draw(): void {
     const how = shown?.how ?? shows(x.name), i = list.findIndex((y) => y.id === x.id), text = writable() && !version;
     render(html`<div class="f-view" role="dialog" aria-modal="true" aria-label=${x.name} tabindex="-1">
@@ -117,9 +125,9 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
         ${how === 'picture' ? html`${iconBtn('zoom_out', tp('Smaller', '縮細'), () => { zoom = Math.max(0.2, zoom / 1.4); draw(); })}${iconBtn('zoom_in', tp('Larger', '放大'), () => { zoom = Math.min(12, zoom * 1.4); draw(); })}${iconBtn('rotate_right', tp('Turn', '轉'), () => { turned += 90; draw(); })}` : nothing}
         ${how === 'picture' && list.length > 1 ? iconBtn(playing ? 'pause' : 'slideshow', playing ? tp('Stop the slides', '停止播放') : tp('Play as slides', '幻燈片播放'), slides) : nothing}
         ${text ? (edit ? html`${dirty() ? btn(tp('Save', '儲存'), () => void save(), { icon: 'save' }) : nothing}${iconBtn('visibility', tp('Read', '閱讀'), () => { edit = false; draw(); })}` : iconBtn('edit', tp('Change the text', '改文字'), () => { edit = true; draw(); })) : nothing}
-        ${iconBtn('download', tp('Download', '下載'), async () => (await import('./actions')).download([x]))}${iconBtn('swap_horiz', tp('Download as…', '下載做…'), async () => ((await import('./actions')) as unknown as { downloadAs(items: Item[]): unknown }).downloadAs([x]))}${iconBtn('more_vert', tp('More', '更多'), async (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), { menuFor } = await import('./actions'); contextMenu(r.left, r.bottom, menuFor([x], 'list')); })}</header>
+        ${iconBtn('download', tp('Download', '下載'), async () => (await import('./actions')).download([x]))}${iconBtn('swap_horiz', tp('Download as…', '下載做…'), async () => (await import('./actions')).downloadAs([x]))}${iconBtn('more_vert', tp('More', '更多'), async (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), actions = await import('./actions'); contextMenu(r.left, r.bottom, menu(actions)); })}</header>
       <div class="f-stage">${list.length > 1 && !edit ? html`<button class="f-turn left" aria-label=${tp('The one before', '上一個')} @click=${() => void step(-1)}>${plain() ? '<' : icon('chevron_left')}</button>` : nothing}${body()}${list.length > 1 && !edit ? html`<button class="f-turn right" aria-label=${tp('The next one', '下一個')} @click=${() => void step(1)}>${plain() ? '>' : icon('chevron_right')}</button>` : nothing}</div></div>`, box);
   }
-  const key = (e: KeyboardEvent) => { if (document.querySelector('.scrim, .context-menu')) return; const typing = (e.target as HTMLElement).matches?.('textarea, input, [role="tab"], .pv-scroll, .f-code'); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void close(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } else if (!typing && e.key === 'ArrowRight') void step(1); else if (!typing && e.key === 'ArrowLeft') void step(-1); else if (!typing && e.key === ' ' && list.length > 1 && (shown?.how ?? shows(x.name)) === 'picture') { e.preventDefault(); slides(); } };
+  const key = (e: KeyboardEvent) => { if (covered() || document.querySelector('.context-menu')) return; const typing = (e.target as HTMLElement).matches?.('textarea, input, [role="tab"], .pv-scroll, .f-code'); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void close(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } else if (!typing && e.key === 'ArrowRight') void step(1); else if (!typing && e.key === 'ArrowLeft') void step(-1); else if (!typing && e.key === ' ' && list.length > 1 && (shown?.how ?? shows(x.name)) === 'picture') { e.preventDefault(); slides(); } };
   addEventListener('keydown', key, true); void load(); box.querySelector<HTMLElement>('.f-view')?.focus();
 }

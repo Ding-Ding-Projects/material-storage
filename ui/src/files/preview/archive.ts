@@ -3,7 +3,7 @@
 import { Gunzip } from 'fflate';
 import { Decompress } from 'fzstd';
 import { tp } from '../../i18n';
-import { damaged, join, locked, Src, tooLarge } from './source';
+import { clip, damaged, join, locked, Src, tooLarge } from './source';
 import { unlzma } from './lzma';
 import { openZip } from './zip';
 
@@ -48,7 +48,7 @@ class Tar {
       if (type !== 'g' && type !== 'K') {
         const prefix = text(345, 155), name = this.long || (prefix ? `${prefix}/` : '') + text(0, 100), dir = type === '5';
         this.total++; this.bytes += dir ? 0 : size; this.long = '';
-        if (this.entries.length < SHOWN) this.entries.push({ name, size, time: parseInt(text(136, 12).trim() || '0', 8) * 1000, dir });
+        if (this.entries.length < SHOWN) this.entries.push({ name: clip(name), size, time: parseInt(text(136, 12).trim() || '0', 8) * 1000, dir });
       }
       at += 512;
       const have = Math.min(padded, this.buf.length - at); at += have; this.skip = padded - have;
@@ -107,7 +107,7 @@ export async function packedList(s: Src, kind: 'gzip' | 'zstd'): Promise<Listing
   }
   if (isTar) return tar.result(!tar.done);
   if (at >= s.size && isTar === undefined) { const h = join(first); if (String.fromCharCode(...h.subarray(257, 262)) === 'ustar') { tar.push(h); return tar.result(false); } }
-  const name = s.name.replace(/\.(t?gz|zst)$/i, '') || s.name;
+  const name = clip(s.name.replace(/\.(t?gz|zst)$/i, '') || s.name);
   // The last four bytes of a gzip file give the size of what is inside.
   let size = got;
   if (kind === 'gzip') { const t = await s.read(s.size - 4, 4); if (t.length === 4) size = (t[0] | (t[1] << 8) | (t[2] << 16) | (t[3] << 24)) >>> 0; }
@@ -116,7 +116,7 @@ export async function packedList(s: Src, kind: 'gzip' | 'zstd'): Promise<Listing
 
 export async function zipListing(s: Src): Promise<Listing> {
   const z = await openZip(s);
-  return { entries: z.entries.slice(0, SHOWN), total: z.total, bytes: z.entries.reduce((n, e) => n + e.size, 0), note: z.total > z.entries.length ? partial() : undefined };
+  return { entries: z.entries.slice(0, SHOWN).map((e) => ({ ...e, name: clip(e.name) })), total: z.total, bytes: z.entries.reduce((n, e) => n + e.size, 0), note: z.total > z.entries.length ? partial() : undefined };
 }
 
 // ---- 7z ----
@@ -236,7 +236,7 @@ export async function sevenList(s: Src): Promise<Listing> {
   for (let i = 0; i < files; i++) {
     const none = !!empty[i], dir = none && !emptyFile[hole++], n = none ? 0 : info?.sizes[next++] ?? 0;
     bytes += n;
-    if (entries.length < SHOWN) entries.push({ name: names[i] ?? '', size: n, time: times[i] ?? 0, dir });
+    if (entries.length < SHOWN) entries.push({ name: clip(names[i] ?? ''), size: n, time: times[i] ?? 0, dir });
   }
   return { entries, total: files, bytes };
 }

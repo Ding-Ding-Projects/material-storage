@@ -18,7 +18,7 @@ import { openZip } from './zip';
 
 export type Preview =
   | { as: 'empty' }
-  | { as: 'text'; text: string; lines?: string[]; editable: boolean; note?: string }
+  | { as: 'text'; text: string; lines?: string[]; editable: boolean; note?: string; /** Only the start was read. */ cut?: boolean; /** It began with a byte order mark, which `text` leaves out. */ bom?: boolean }
   | { as: 'sheet'; sheets: Sheet[]; on: number; note?: string }
   | { as: 'slides'; deck: Deck; note?: string }
   | { as: 'doc'; html: string; note?: string }
@@ -41,7 +41,7 @@ async function text(s: Src, orCard: boolean): Promise<Preview> {
   const ext = extOf(s.name), lines = t.text.length < HIGHLIGHT_LIMIT && languageFor(s.name) && !['md', 'markdown'].includes(ext) ? await slow({ name: 'highlight', args: [textLines(t.text).join('\n'), s.name] }, COLOUR_TIME).then(colouredLines).catch(() => undefined) : undefined;
   // Saving writes what is in the box, so only a file read whole and kept in the same letters may be changed.
   const note = cut ? firstPart(TEXT_PART, s.size) : t.utf8 ? undefined : tp('This text is not UTF-8, so it can be read but not changed here.', '呢篇文字唔係 UTF-8，呢度可以睇，但改唔到。');
-  return { as: 'text', text: t.text, lines, editable: !cut && t.utf8, note };
+  return { as: 'text', text: t.text, lines, editable: !cut && t.utf8, note, cut, bom: t.utf8 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf };
 }
 
 async function card(s: Src, have?: Uint8Array): Promise<Preview> {

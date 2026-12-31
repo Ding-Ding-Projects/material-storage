@@ -77,7 +77,7 @@ export async function xlsxSheets(s: Src): Promise<Sheet[]> {
         if (x >= 0 && x < COLUMNS) row[x] = short(cell(c)); else more = true;
       }
     }
-    out.push({ name: entry.at.name ?? '', rows: squared(rows), more });
+    out.push({ name: short(entry.at.name ?? ''), rows: squared(rows), more });
   }
   return out;
 }
@@ -102,7 +102,7 @@ export async function odsSheets(s: Src): Promise<Sheet[]> {
       empty = 0;
       for (let i = 0; i < Math.min(times, ROWS); i++) if (rows.length < ROWS) rows.push(row); else more = true;
     }
-    return { name: t.at['table:name'] ?? '', rows: squared(rows), more };
+    return { name: short(t.at['table:name'] ?? ''), rows: squared(rows), more };
   });
 }
 
@@ -149,7 +149,7 @@ export async function parquetSheets(s: Src): Promise<Sheet[]> {
     const rows = await parquetReadObjects({ file, metadata, compressors: counted, rowStart: 0, rowEnd: Math.min(ROWS, total) });
     const names = metadata.schema.slice(1, 1 + (metadata.schema[0].num_children ?? 0)).map((c) => c.name);
     const heads = (rows.length ? Object.keys(rows[0]) : names).slice(0, COLUMNS);
-    return [{ name: '', rows: [heads, ...rows.map((r) => heads.map((h) => short(value(r[h]))))], more: total > rows.length || Object.keys(rows[0] ?? {}).length > COLUMNS }];
+    return [{ name: '', rows: [heads.map(short), ...rows.map((r) => heads.map((h) => short(value(r[h]))))], more: total > rows.length || Object.keys(rows[0] ?? {}).length > COLUMNS }];
   } catch { if (over) throw tooLarge(UNPACKED); throw damaged(); }
 }
 

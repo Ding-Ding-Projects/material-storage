@@ -20,6 +20,12 @@ export async function whole(s: Src, most: number): Promise<Uint8Array> {
   return s.read(0, s.size);
 }
 
+/** A name from inside a file, short enough to show, with its ending kept. A new string: a slice would hold on
+ *  to the whole of the long one. */
+export function clip(name: string): string {
+  return name.length <= 300 ? name : new TextDecoder().decode(new TextEncoder().encode(`${name.slice(0, 180)}…${name.slice(-100)}`));
+}
+
 export function join(parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0;
   for (const p of parts) { out.set(p, at); at += p.length; }

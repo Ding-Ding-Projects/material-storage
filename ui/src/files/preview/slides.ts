@@ -12,12 +12,13 @@ const KIND: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gi
 
 function pictures(z: Zip) {
   let used = 0;
-  const names = new Set(z.entries.map((e) => e.name));
+  const names = new Map(z.entries.map((e) => [e.name, e.size]));
   const deck = { undrawn: 0 };
   const add = async (slide: Slide, name: string) => {
     const kind = KIND[name.split('.').pop()!.toLowerCase()];
     if (!names.has(name)) return;
-    if (!kind || used >= ALL_PICTURES || slide.pictures.length >= PICTURES) { deck.undrawn++; return; }
+    // One the list already calls too large is not unpacked, so it takes nothing from the others.
+    if (!kind || used >= ALL_PICTURES || slide.pictures.length >= PICTURES || names.get(name)! > PICTURE) { deck.undrawn++; return; }
     // What comes out is counted, never what the archive's list says is there.
     const { bytes, cut } = await z.head(name, Math.min(PICTURE, ALL_PICTURES - used));
     used += bytes.length;
