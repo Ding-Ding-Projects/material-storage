@@ -17,7 +17,8 @@ jobs:
           (Get-CimInstance Win32_OperatingSystem).Caption; [Environment]::OSVersion.Version.ToString()
           .\drive\test\probe\make.ps1; Copy-Item drive\test\probe\try.ps1 $env:PUBLIC\try.ps1; New-Item -ItemType Directory C:\tried | Out-Null; icacls C:\tried /grant 'Users:(OI)(CI)M' | Out-Null
           $ps = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'; $a = "-NoProfile -ExecutionPolicy Bypass -File $env:PUBLIC\try.ps1 -At $env:PUBLIC\probe"
-          & $ps -NoProfile -ExecutionPolicy Bypass -File $env:PUBLIC\try.ps1 -At $env:PUBLIC\probe -Who administrator
           $pw = [guid]::NewGuid().ToString('N') + 'aA1!'; $s = ConvertTo-SecureString $pw -AsPlainText -Force; New-LocalUser plain -Password $s | Out-Null; Add-LocalGroupMember Users plain -ErrorAction SilentlyContinue
-          Start-Process $ps "-NoProfile -ExecutionPolicy Bypass -Command `"& '$env:PUBLIC\try.ps1' -At '$env:PUBLIC\probe' -Who 'someone else' *> C:\tried\plain.txt`"" -Credential (New-Object PSCredential plain, $s) -WorkingDirectory C:\tried -LoadUserProfile -Wait; Get-Content C:\tried\plain.txt
-          runas /trustlevel:0x20000 "$ps -NoProfile -ExecutionPolicy Bypass -Command & '$env:PUBLIC\try.ps1' -At '$env:PUBLIC\probe' -Who limited *> C:\tried\limited.txt"; Start-Sleep 40; Get-Content C:\tried\limited.txt
+          Copy-Item drive\test\probe\try2.ps1 $env:PUBLIC\try2.ps1; $two = "$env:PUBLIC\try2.ps1"; $who = New-Object PSCredential plain, $s
+          function Plain($step, $out) { Start-Process $ps "-NoProfile -ExecutionPolicy Bypass -Command `"& '$two' -Step $step *> C:\tried\$out.txt`"" -Credential $who -WorkingDirectory C:\tried -LoadUserProfile -Wait; Get-Content C:\tried\$out.txt }
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue | Format-List AllowDevelopmentWithoutDevLicense, AllowAllTrustedApps
+          Plain register before; & $ps -NoProfile -ExecutionPolicy Bypass -File $two -Step stage; Plain register after
