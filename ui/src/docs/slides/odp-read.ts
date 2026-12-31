@@ -1,0 +1,332 @@
+// Reading a slide of an .odp: its shapes, the styles they name and what the master page puts behind.
+import { Package, LIMITS } from './package';
+import { El, XNode, all, attrOf, child, children, elements, find, isEl, textOf } from './xml';
+import { Align, Cell, Fill, Item, Para, ParaUnits, Run, Slide, Unit, clamp, hex, length } from './model';
+
+export const CONTENT = 'content.xml';
+export const STYLES = 'styles.xml';
+export const SHAPE_TAGS = new Set(['draw:frame', 'draw:rect', 'draw:ellipse', 'draw:circle', 'draw:line', 'draw:custom-shape', 'draw:g', 'draw:connector', 'draw:path', 'draw:polygon', 'draw:polyline', 'draw:caption', 'draw:measure', 'draw:control']);
+
+const UNIT: Record<string, number> = { cm: 72 / 2.54, mm: 72 / 25.4, in: 72, pt: 1, pc: 12, px: 0.75 };
+export function points(v: string | undefined, or = 0): number {
+  const m = /^\s*(-?[\d.]+(?:e-?\d+)?)\s*(cm|mm|in|pt|pc|px)?\s*$/.exec(v ?? '');
+  return m ? length(Number(m[1]) * UNIT[m[2] ?? 'pt']) : or;
+}
+
+export const pagesOf = (pkg: Package): El[] => children(child(child(pkg.xml(CONTENT)?.root, 'office:body'), 'office:presentation'), 'draw:page').slice(0, LIMITS.slides);
+export const mastersOf = (pkg: Package): El[] => children(child(pkg.xml(STYLES)?.root, 'office:master-styles'), 'style:master-page');
+export const masterOf = (pkg: Package, page: El): El | undefined => mastersOf(pkg).find((m) => attrOf(m, 'style:name') === attrOf(page, 'draw:master-page-name'));
+
+/** Styles by family and name, as seen from the slides or from the masters. */
+export class Styles {
+  private named = new Map<string, El>();
+  private lists = new Map<string, El>();
+  private defaults = new Map<string, El>();
+  constructor(pkg: Package, from: string) {
+    const styles = pkg.xml(STYLES)?.root;
+    const own = from === CONTENT ? child(pkg.xml(CONTENT)?.root, 'office:automatic-styles') : child(styles, 'office:automatic-styles');
+    for (const holder of [child(styles, 'office:styles'), own]) {
+      for (const s of elements(holder)) {
+        if (s.tag === 'style:style') this.named.set(`${attrOf(s, 'style:family')}/${attrOf(s, 'style:name')}`, s);
+        else if (s.tag === 'style:default-style') this.defaults.set(attrOf(s, 'style:family') ?? '', s);
+        else if (s.tag === 'text:list-style') this.lists.set(attrOf(s, 'style:name') ?? '', s);
+      }
+    }
+  }
+  find(family: string, name: string | undefined): El | undefined { return this.named.get(`${family}/${name}`); }
+  list(name: string | undefined): El | undefined { return this.lists.get(name ?? ''); }
+  /** The attributes of one kind of property, from the most general style to the named one. */
+  props(family: string, name: string | undefined, kind: string, into: Record<string, string> = {}): Record<string, string> {
+    const chain: El[] = [];
+    for (let s = this.find(family, name); s && chain.length < 20 && !chain.includes(s); s = this.find(family, attrOf(s, 'style:parent-style-name'))) chain.unshift(s);
+    const base = this.defaults.get(family);
+    for (const s of base ? [base, ...chain] : chain) for (const a of child(s, `style:${kind}-properties`)?.attrs ?? []) into[a.c] = a.v;
+    return into;
+  }
+}
+
+/* Text */
+
+export interface From { wrap: El[]; field?: El }
+export const NO_FROM: From = { wrap: [] };
+export interface Line { p: El; parent: El; depth: number; list?: string }
+
+/** The paragraphs of a shape, in reading order, with where each one hangs. */
+export function linesOf(holder: El | undefined, depth = 0, list?: string, out: Line[] = []): Line[] {
+  for (const k of elements(holder)) {
+    if (out.length >= LIMITS.items || depth > 12) break;
+    if (k.tag === 'text:p' || k.tag === 'text:h') out.push({ p: k, parent: holder!, depth, list });
+    else if (k.tag === 'text:list') { const name = attrOf(k, 'text:style-name') ?? list; for (const item of elements(k)) linesOf(item, depth + 1, name, out); }
+  }
+  return out;
+}
+export const textHolder = (shape: El): El | undefined => (shape.tag === 'draw:frame' ? child(shape, 'draw:text-box') : shape);
+
+export function unitsOf(p: El): ParaUnits<El, From> {
+  const units: Unit<From>[] = [];
+  // Spaces in the file are layout; only one of a run of them counts.
+  let space = true;
+  const add = (text: string, from: From) => { for (const ch of text) if (units.length < 200_000) units.push({ ch, from }); };
+  const walk = (e: El, wrap: El[]) => {
+    let here: From | undefined;
+    const own = () => (here ??= { wrap });
+    for (const k of e.kids) {
+      if (!isEl(k)) {
+        if (!('text' in k)) continue;
+        let t = k.text.replace(/[ \t\r\n]+/g, ' ');
+        if (space && t.startsWith(' ')) t = t.slice(1);
+        if (t) space = t.endsWith(' ');
+        add(t, own());
+      } else if (k.tag === 'text:s') { add(' '.repeat(clamp(Number(attrOf(k, 'text:c') ?? 1), 0, 500, 1)), own()); space = false; }
+      else if (k.tag === 'text:tab') { add('\t', own()); space = false; }
+      else if (k.tag === 'text:line-break') { add('\v', own()); space = true; }
+      else if (k.tag === 'text:span' || k.tag === 'text:a') walk(k, [...wrap, k]);
+      else if (k.tag !== 'office:annotation') { const t = textOf(k as XNode); if (t) { add(t, { wrap, field: k }); space = false; } }
+    }
+  };
+  walk(p, []);
+  return { para: p, units };
+}
+
+const ALIGN: Record<string, Align> = { start: 'left', left: 'left', center: 'center', end: 'right', right: 'right', justify: 'justify' };
+
+function look(props: Record<string, string>, text: string): Run {
+  const size = points(props['fo:font-size'], 18);
+  const under = props['style:text-underline-style'], strike = props['style:text-line-through-style'];
+  return {
+    text, size: clamp(size, 1, 4000, 18), color: hex(props['fo:color']) ?? '#000000',
+    font: (props['fo:font-family'] ?? props['style:font-name'])?.replace(/['"]/g, ''),
+    bold: props['fo:font-weight'] === 'bold', italic: props['fo:font-style'] === 'italic',
+    underline: !!under && under !== 'none', strike: !!strike && strike !== 'none',
+  };
+}
+
+function readText(shape: El, holder: El | undefined, styles: Styles): Para[] {
+  const graphic = attrOf(shape, 'draw:style-name'), pres = attrOf(shape, 'presentation:style-name');
+  const family = pres ? 'presentation' : 'graphic';
+  const base = () => {
+    const into: Record<string, string> = {};
+    styles.props(family, pres ?? graphic, 'text', into);
+    return styles.props('paragraph', attrOf(shape, 'draw:text-style-name'), 'text', into);
+  };
+  const numbers: number[] = [];
+  return linesOf(holder).map(({ p, depth, list }) => {
+    const name = attrOf(p, 'text:style-name');
+    const para: Record<string, string> = {};
+    styles.props(family, pres ?? graphic, 'paragraph', para);
+    styles.props('paragraph', attrOf(shape, 'draw:text-style-name'), 'paragraph', para);
+    styles.props('paragraph', name, 'paragraph', para);
+    const text = styles.props('paragraph', name, 'text', base());
+    const { units } = unitsOf(p);
+    const runs: Run[] = [];
+    let from: From | undefined, run: Run | undefined;
+    for (const u of units) {
+      if (u.from !== from || u.ch === '\v' || run?.text === '\v') {
+        from = u.from;
+        const props = { ...text };
+        for (const w of from.wrap) if (w.tag === 'text:span') styles.props('text', attrOf(w, 'text:style-name'), 'text', props);
+        runs.push((run = look(props, '')));
+      }
+      run!.text += u.ch;
+    }
+    if (!runs.length) runs.push(look(text, ''));
+    let bullet: string | undefined;
+    if (depth && units.length) {
+      const level = elements(styles.list(list)).find((l) => attrOf(l, 'text:level') === String(depth));
+      if (level?.tag === 'text:list-level-style-number') { numbers.length = depth + 1; bullet = `${(numbers[depth] = (numbers[depth] ?? 0) + 1)}.`; } else bullet = level ? [...(attrOf(level, 'text:bullet-char') ?? '•')][0] : '•';
+    }
+    return { runs, level: Math.max(0, depth - 1), bullet, margin: depth ? depth * 18 : 0, indent: depth ? -14 : 0, align: ALIGN[para['fo:text-align']] ?? 'left' };
+  });
+}
+
+/* Geometry */
+
+export interface Place { x: number; y: number; w: number; h: number; rot: number; flipH?: boolean; flipV?: boolean }
+
+/** Where a shape is, or nothing when it leaves that to its master. */
+export function placeOf(e: El): Place | undefined {
+  if (e.tag === 'draw:line' || e.tag === 'draw:connector' || e.tag === 'draw:measure') {
+    const x1 = points(attrOf(e, 'svg:x1')), y1 = points(attrOf(e, 'svg:y1')), x2 = points(attrOf(e, 'svg:x2')), y2 = points(attrOf(e, 'svg:y2'));
+    return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1), rot: 0, flipH: x2 < x1, flipV: y2 < y1 };
+  }
+  if (e.tag === 'draw:g') {
+    const boxes = elements(e).filter((k) => SHAPE_TAGS.has(k.tag)).map(placeOf).filter((b): b is Place => !!b);
+    if (!boxes.length) return undefined;
+    const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+    return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y, rot: 0 };
+  }
+  if (attrOf(e, 'svg:width') === undefined) return undefined;
+  const w = Math.max(0, points(attrOf(e, 'svg:width'))), h = Math.max(0, points(attrOf(e, 'svg:height')));
+  let x = points(attrOf(e, 'svg:x')), y = points(attrOf(e, 'svg:y'));
+  const transform = attrOf(e, 'draw:transform');
+  if (!transform) return { x, y, w, h, rot: 0 };
+  // Follow the middle of the box through the steps, in the order they are written.
+  let cx = w / 2, cy = h / 2, angle = 0, moved = false;
+  for (const [, op, args] of transform.slice(0, 500).matchAll(/(rotate|translate)\s*\(([^)]*)\)/g)) {
+    const a = args.trim().split(/[\s,]+/);
+    if (op === 'rotate') {
+      const r = clamp(Number(a[0]), -1000, 1000);
+      [cx, cy] = [cx * Math.cos(r) + cy * Math.sin(r), -cx * Math.sin(r) + cy * Math.cos(r)];
+      angle += r;
+    } else { cx += points(a[0]); cy += points(a[1] ?? '0'); moved = true; }
+  }
+  if (!moved) { cx += x; cy += y; }
+  return { x: length(cx - w / 2), y: length(cy - h / 2), w, h, rot: (((-angle * 180) / Math.PI) % 360 + 360) % 360 };
+}
+
+/* Fills */
+
+function fillOf(props: Record<string, string>, pkg: Package): Fill | undefined {
+  const kind = props['draw:fill'];
+  const office = child(pkg.xml(STYLES)?.root, 'office:styles');
+  const named = (tag: string, name: string | undefined) => children(office, tag).find((e) => attrOf(e, 'draw:name') === name);
+  if (kind === 'solid') { const c = hex(props['draw:fill-color'] ?? '#99ccff'); return c ? { color: c } : undefined; }
+  if (kind === 'bitmap') { const href = attrOf(named('draw:fill-image', props['draw:fill-image-name']), 'xlink:href'); return href && pkg.has(href) ? { picture: href } : undefined; }
+  if (kind === 'gradient') {
+    const g = named('draw:gradient', props['draw:fill-gradient-name']);
+    return g ? { stops: [{ at: 0, color: hex(attrOf(g, 'draw:start-color')) ?? '#000000' }, { at: 1, color: hex(attrOf(g, 'draw:end-color')) ?? '#ffffff' }], angle: 90 - parseFloat(attrOf(g, 'draw:angle') ?? '0') / 10 || 90 } : undefined;
+  }
+  return undefined;
+}
+
+/* Shapes */
+
+/** A name for a shape that has none, the same each time the page is read. */
+export function pageKey(page: El): string {
+  let h = 5381;
+  for (const c of attrOf(page, 'draw:name') ?? '') h = (h * 33 + c.charCodeAt(0)) >>> 0;
+  return h.toString(36);
+}
+export const ownId = (e: El): string | undefined => attrOf(e, 'draw:id') ?? attrOf(e, 'xml:id');
+/** Every shape of a page with its name, groups and what is inside them included. */
+export function shapesOf(page: El): { node: El; parent: El; top: boolean; id: string }[] {
+  const out: { node: El; parent: El; top: boolean; id: string }[] = [];
+  const key = pageKey(page);
+  const walk = (parent: El, top: boolean) => {
+    for (const node of elements(parent)) {
+      if (!SHAPE_TAGS.has(node.tag) || out.length >= LIMITS.items) continue;
+      out.push({ node, parent, top, id: ownId(node) ?? `ms-${key}-${out.length}` });
+      if (node.tag === 'draw:g') walk(node, false);
+    }
+  };
+  walk(page, true);
+  return out;
+}
+
+const CUSTOM: Record<string, string> = { rectangle: 'rect', 'round-rectangle': 'roundRect', ellipse: 'ellipse', 'isosceles-triangle': 'triangle', diamond: 'diamond', 'right-arrow': 'rightArrow', 'left-arrow': 'leftArrow', hexagon: 'hexagon', octagon: 'octagon', pentagon: 'pentagon', star5: 'star5' };
+
+interface Where { pkg: Package; styles: Styles; ids: Map<El, string>; master?: El; count: { left: number } }
+
+export function readShape(node: El, where: Where): Item | undefined {
+  if (--where.count.left < 0 || !SHAPE_TAGS.has(node.tag)) return undefined;
+  const { pkg, styles } = where;
+  const cls = attrOf(node, 'presentation:class');
+  let at = placeOf(node);
+  if (!at && cls) { const m = elements(where.master).find((k) => attrOf(k, 'presentation:class') === cls); at = m && placeOf(m); }
+  const item: Item = { id: where.ids.get(node) ?? '', name: attrOf(node, 'draw:name') ?? '', kind: 'shape', placeholder: cls, ...(at ?? { x: 0, y: 0, w: 0, h: 0, rot: 0 }), canRotate: !['draw:g', 'draw:line', 'draw:connector', 'draw:measure'].includes(node.tag) };
+  if (node.tag === 'draw:g') {
+    item.kind = 'group';
+    item.children = elements(node).flatMap((k) => readShape(k, where) ?? []);
+    return item;
+  }
+  const pres = attrOf(node, 'presentation:style-name');
+  const family = pres ? 'presentation' : 'graphic';
+  const graphic = styles.props(family, pres ?? attrOf(node, 'draw:style-name'), 'graphic');
+  item.fill = fillOf(graphic, pkg);
+  if (graphic['draw:stroke'] && graphic['draw:stroke'] !== 'none') {
+    const arrow = (n: string) => !!graphic[n];
+    item.line = { color: hex(graphic['svg:stroke-color']) ?? '#000000', width: clamp(points(graphic['svg:stroke-width'], 0.75), 0.5, 200), dash: graphic['draw:stroke'] === 'dash', head: arrow('draw:marker-start'), tail: arrow('draw:marker-end') };
+  }
+  const holder = textHolder(node);
+  const inside = () => {
+    item.text = readText(node, holder, styles);
+    const pad = (n: string) => points(graphic[`fo:padding-${n}`] ?? graphic['fo:padding'], 7);
+    item.inset = [pad('left'), pad('top'), pad('right'), pad('bottom')];
+    item.anchor = graphic['draw:textarea-vertical-align'] === 'middle' ? 'middle' : graphic['draw:textarea-vertical-align'] === 'bottom' ? 'bottom' : 'top';
+    item.wrap = true;
+  };
+  if (node.tag === 'draw:frame') {
+    const href = (e: El | undefined) => { const h = attrOf(e, 'xlink:href')?.replace(/^\.\//, ''); return h && pkg.has(h) ? h : undefined; };
+    const table = child(node, 'table:table'), image = child(node, 'draw:image');
+    const object = child(node, 'draw:object') ?? child(node, 'draw:object-ole');
+    if (table) return readTable(item, table, node, where);
+    if (object) {
+      const folder = attrOf(object, 'xlink:href')?.replace(/^\.\//, '');
+      const inner = folder ? pkg.xml(`${folder}/content.xml`)?.root : undefined;
+      return { ...item, kind: 'unknown', label: find(inner ?? node, (e) => e.tag === 'office:chart') ? 'chart' : 'object', picture: href(image) };
+    }
+    if (child(node, 'draw:plugin')) return { ...item, kind: 'unknown', label: 'media', picture: href(image) };
+    if (holder) { item.kind = 'text'; inside(); return item; }
+    if (image) return href(image) ? { ...item, kind: 'picture', picture: href(image) } : { ...item, kind: 'unknown', label: 'picture' };
+    return { ...item, kind: 'unknown', label: 'object' };
+  }
+  if (node.tag === 'draw:line' || node.tag === 'draw:connector' || node.tag === 'draw:measure') {
+    item.kind = 'line';
+    item.line ??= { color: '#000000', width: 0.75 };
+    return item;
+  }
+  if (node.tag === 'draw:rect') item.shape = attrOf(node, 'draw:corner-radius') ? 'roundRect' : 'rect';
+  else if (node.tag === 'draw:ellipse' || node.tag === 'draw:circle') item.shape = 'ellipse';
+  else if (node.tag === 'draw:custom-shape') { const type = attrOf(child(node, 'draw:enhanced-geometry'), 'draw:type') ?? ''; item.shape = Object.hasOwn(CUSTOM, type) ? CUSTOM[type] : 'rect'; }
+  else item.shape = 'rect';
+  inside();
+  return item;
+}
+
+function readTable(item: Item, table: El, frame: El, where: Where): Item {
+  const { styles } = where;
+  item.kind = 'table';
+  item.canRotate = false;
+  const size = (e: El, family: string, kind: string, prop: string) => points(styles.props(family, attrOf(e, 'table:style-name'), kind)[prop]);
+  const columns: El[] = [];
+  for (const c of all(table, 'table:table-column')) for (let i = clamp(Number(attrOf(c, 'table:number-columns-repeated') ?? 1), 1, 200, 1); i > 0 && columns.length < 200; i--) columns.push(c);
+  const rows = all(table, 'table:table-row').slice(0, 2000);
+  item.cols = columns.map((c) => size(c, 'table-column', 'table-column', 'style:column-width') || item.w / Math.max(1, columns.length));
+  item.rows = rows.map((r) => size(r, 'table-row', 'table-row', 'style:row-height') || item.h / Math.max(1, rows.length));
+  item.cells = rows.map((r) => elements(r).filter((c) => c.tag === 'table:table-cell' || c.tag === 'table:covered-table-cell').slice(0, 200).map((c): Cell => {
+    if (--where.count.left < 0) return { text: [], colSpan: 1, rowSpan: 1, hidden: true };
+    const props = styles.props('table-cell', attrOf(c, 'table:style-name'), 'graphic');
+    return {
+      text: readText(frame, c, styles), fill: fillOf(props, where.pkg),
+      colSpan: clamp(Number(attrOf(c, 'table:number-columns-spanned') ?? 1), 1, 200, 1), rowSpan: clamp(Number(attrOf(c, 'table:number-rows-spanned') ?? 1), 1, 2000, 1),
+      hidden: c.tag === 'table:covered-table-cell',
+    };
+  }));
+  return item;
+}
+
+export function pageSize(pkg: Package): { width: number; height: number } {
+  const styles = pkg.xml(STYLES)?.root;
+  const first = pagesOf(pkg)[0];
+  const master = (first && masterOf(pkg, first)) ?? mastersOf(pkg)[0];
+  const layout = children(child(styles, 'office:automatic-styles'), 'style:page-layout').find((l) => attrOf(l, 'style:name') === attrOf(master, 'style:page-layout-name'));
+  const props = child(layout, 'style:page-layout-properties');
+  return { width: clamp(points(attrOf(props, 'fo:page-width'), 793.7), 72, 10000), height: clamp(points(attrOf(props, 'fo:page-height'), 595.3), 72, 10000) };
+}
+
+export const notesFrame = (page: El): El | undefined => elements(child(page, 'presentation:notes')).find((e) => e.tag === 'draw:frame' && attrOf(e, 'presentation:class') === 'notes');
+
+export function readSlide(pkg: Package, page: El): Slide {
+  const styles = new Styles(pkg, CONTENT), masterStyles = new Styles(pkg, STYLES);
+  const master = masterOf(pkg, page);
+  const count = { left: LIMITS.items };
+  const shapes = shapesOf(page);
+  const ids = new Map(shapes.map((s) => [s.node, s.id]));
+  const z = (e: El) => Number(attrOf(e, 'draw:z-index') ?? 0) || 0;
+  const items = elements(page).filter((e) => SHAPE_TAGS.has(e.tag)).sort((a, b) => z(a) - z(b)).flatMap((e) => readShape(e, { pkg, styles, ids, master, count }) ?? []);
+  const behind = elements(master).filter((e) => SHAPE_TAGS.has(e.tag) && !attrOf(e, 'presentation:class')).flatMap((e) => readShape(e, { pkg, styles: masterStyles, ids: new Map(), count }) ?? []);
+  const own = styles.props('drawing-page', attrOf(page, 'draw:style-name'), 'drawing-page');
+  const fill = own['draw:fill'] ? fillOf(own, pkg) : fillOf(masterStyles.props('drawing-page', attrOf(master, 'draw:style-name'), 'drawing-page'), pkg);
+  const extras: Slide['extras'] = [];
+  if (own['presentation:transition-style'] && own['presentation:transition-style'] !== 'none' || find(page, (e) => e.name === 'anim:transitionFilter' && !!attrOf(e, 'smil:type'))) extras.push('transition');
+  if (find(page, (e) => e.name === 'anim:par' && elements(e).length > 0 || e.tag === 'presentation:animations')) extras.push('animations');
+  const notes = linesOf(child(notesFrame(page), 'draw:text-box')).map((l) => unitsOf(l.p).units.map((u) => u.ch).join('')).join('\n');
+  const title = items.find((i) => i.placeholder === 'title');
+  return {
+    id: attrOf(page, 'draw:name') ?? '', items, behind, notes, extras,
+    name: title?.text?.map((p) => p.runs.map((r) => r.text).join('')).join(' ').trim() || (attrOf(page, 'draw:name') ?? ''),
+    background: fill ?? { color: '#ffffff' },
+    hidden: own['presentation:visibility'] === 'hidden',
+    layout: attrOf(page, 'draw:master-page-name'),
+  };
+}

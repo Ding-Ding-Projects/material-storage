@@ -1,0 +1,544 @@
+// Changing a .pptx. Every command edits the XML of the parts it is about and nothing else.
+import { Package, LIMITS, sniff } from './package';
+import { El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, frag, isEl, path, remove, setAttr, textOf, Doc } from './xml';
+import { addRel, byExtension, free, override, relative, rels, related, relsOf, setRels, typeOf, REL } from './opc';
+import { Box, Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, Unit, clamp, group, hex, length, restyle, retext, touched } from './model';
+import { EMU, around, idOf, inherit, notesBody, presentationPart, properties, readSlide, readXfrm, slideRefs, tree, xfrmOf, Xfrm, phOf, SlideRef } from './pptx-read';
+
+const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+const CT = 'application/vnd.openxmlformats-officedocument.';
+const emu = (pt: number) => String(Math.round(length(pt) * EMU));
+const size = (pt: number) => String(Math.round(Math.max(0, length(pt)) * EMU));
+const DRAWN = new Set(['p:sp', 'p:pic', 'p:graphicFrame', 'p:grpSp', 'p:cxnSp', 'p:contentPart', 'mc:AlternateContent']);
+
+/* Text */
+
+const BREAK = '\v';
+const textIn = (run: El) => textOf(child(run, 'a:t') ?? { text: '', raw: null });
+export function unitsOf(p: El): ParaUnits<El, El | null> {
+  const units: Unit<El | null>[] = [];
+  for (const r of elements(p)) {
+    if (r.tag === 'a:br') units.push({ ch: BREAK, from: r });
+    else if (r.tag === 'a:r' || r.tag === 'a:fld') for (const ch of textIn(r)) units.push({ ch, from: r });
+  }
+  return { para: p, units };
+}
+
+/** Run properties under another name: what a new run takes from the end of its paragraph, and back. */
+const renamed = (props: El | undefined, name: 'rPr' | 'endParaRPr'): El | undefined => (props ? { ...copy(props), name: `a:${name}`, tag: `a:${name}`, open: null, close: null } : undefined);
+const runProps = (p: El | undefined, from: El | null) => (from ? child(from, 'a:rPr') : renamed(child(p, 'a:endParaRPr'), 'rPr'));
+
+function run(props: El | undefined, text: string): El {
+  const made = el(`<a:r><a:t>${escapeText(text)}</a:t></a:r>`);
+  if (props) made.kids.unshift(copy(props));
+  return made;
+}
+function writeParagraph({ para, units }: ParaUnits<El | undefined, El | null>): El {
+  const made = el('<a:p></a:p>');
+  const pPr = child(para, 'a:pPr');
+  if (pPr) made.kids.push(copy(pPr));
+  for (const { text, from } of group(units)) {
+    // A field (a slide number, a date) stays one while its words are untouched.
+    if (from?.tag === 'a:fld' && text === textIn(from)) { made.kids.push(copy(from)); continue; }
+    text.split(BREAK).forEach((piece, i) => {
+      if (i) { const br = el('<a:br></a:br>'); const props = runProps(para, from); if (props) br.kids.push(copy(props)); made.kids.push(br); }
+      if (piece) made.kids.push(run(runProps(para, from), piece));
+    });
+  }
+  const end = child(para, 'a:endParaRPr');
+  if (end) made.kids.push(copy(end));
+  return made;
+}
+
+const RPR_FILLS = ['a:noFill', 'a:solidFill', 'a:gradFill', 'a:blipFill', 'a:pattFill', 'a:grpFill'];
+function patchRun(props: El, format: TextFormat): void {
+  const flag = (name: string, v: boolean | undefined, on: string, off: string) => { if (v !== undefined) setAttr(props, name, v ? on : off); };
+  flag('b', format.bold, '1', '0');
+  flag('i', format.italic, '1', '0');
+  flag('u', format.underline, 'sng', 'none');
+  flag('strike', format.strike, 'sngStrike', 'noStrike');
+  if (format.size !== undefined) setAttr(props, 'sz', String(Math.round(clamp(format.size, 1, 4000, 18) * 100)));
+  const colour = hex(format.color);
+  if (colour) {
+    for (const k of elements(props)) if (RPR_FILLS.includes(k.tag)) remove(props, k);
+    const line = child(props, 'a:ln');
+    props.kids.splice(line ? props.kids.indexOf(line) + 1 : 0, 0, el(`<a:solidFill><a:srgbClr val="${colour.slice(1)}"/></a:solidFill>`));
+  }
+  if (format.font !== undefined) {
+    for (const k of elements(props)) if (k.tag === 'a:latin' || k.tag === 'a:ea') remove(props, k);
+    const next = elements(props).find((k) => ['a:cs', 'a:sym', 'a:hlinkClick', 'a:hlinkMouseOver', 'a:rtl', 'a:extLst'].includes(k.tag));
+    const face = escapeAttr(format.font.slice(0, 100));
+    props.kids.splice(next ? props.kids.indexOf(next) : props.kids.length, 0, ...frag(`<a:latin typeface="${face}"/><a:ea typeface="${face}"/>`));
+  }
+}
+function patched(props: El | undefined, format: TextFormat): El {
+  const made = props ? copy(props) : el('<a:rPr/>');
+  patchRun(made, format);
+  return made;
+}
+
+/** Put new paragraphs in the place of the old ones, keeping the body's own settings. */
+function setParagraphs(body: El, paras: El[]): void {
+  const first = body.kids.findIndex((k) => isEl(k) && k.tag === 'a:p');
+  body.kids = body.kids.filter((k) => !(isEl(k) && k.tag === 'a:p'));
+  body.kids.splice(first < 0 ? body.kids.length : first, 0, ...paras);
+}
+export function setText(body: El, text: string): void {
+  if (text.length > 200_000) throw new Error('That is more text than a box can hold.');
+  const old = children(body, 'a:p').map(unitsOf);
+  setParagraphs(body, retext<El, El | null>(old, text.replace(/\u2028/g, BREAK), null).map(writeParagraph));
+}
+
+/* Boxes */
+
+interface Found { node: El; parent: El; top: boolean }
+function locate(doc: Doc, id: string): Found {
+  const root = tree(doc.root);
+  const look = (parent: El, top: boolean): Found | undefined => {
+    for (const node of elements(parent)) {
+      if (!DRAWN.has(node.tag)) continue;
+      const own = node.tag === 'mc:AlternateContent' ? idOf(elements(elements(node)[0])[0] ?? node) : idOf(node.tag === 'p:grpSp' ? child(node, 'p:nvGrpSpPr') ?? node : node);
+      if (own === id) return { node, parent, top };
+      if (node.tag === 'p:grpSp') { const inner = look(node, false); if (inner) return inner; }
+    }
+    return undefined;
+  };
+  const found = root && look(root, true);
+  if (!found) throw new Error('That box is not on the slide.');
+  return found;
+}
+
+function newId(doc: Doc): number {
+  return all(doc.root, 'p:cNvPr').reduce((n, e) => Math.max(n, Number(attrOf(e, 'id')) || 0), 1) + 1;
+}
+
+/** Change the place of a box, writing one down when it only had the layout's. */
+function place(node: El, now: Xfrm, change: Partial<Xfrm>): void {
+  if (node.tag === 'mc:AlternateContent') { for (const branch of elements(node)) for (const inner of elements(branch)) place(inner, now, change); return; }
+  if (node.tag === 'p:contentPart') throw new Error('This part cannot be moved here.');
+  const next = { ...now, ...change };
+  let x = xfrmOf(node);
+  if (!x) {
+    if (node.tag === 'p:graphicFrame') { x = el('<p:xfrm></p:xfrm>'); node.kids.splice(1, 0, x); } else {
+      let pr = properties(node);
+      if (!pr) { pr = el(node.tag === 'p:grpSp' ? '<p:grpSpPr></p:grpSpPr>' : '<p:spPr></p:spPr>'); node.kids.splice(1, 0, pr); }
+      x = el('<a:xfrm></a:xfrm>');
+      pr.kids.unshift(x);
+    }
+  }
+  const set = (tag: string, a: [string, string], b: [string, string]) => {
+    let e = child(x, tag);
+    if (!e) { e = el(`<${tag}/>`); if (tag === 'a:off') x!.kids.unshift(e); else x!.kids.splice(1, 0, e); }
+    setAttr(e, a[0], a[1]);
+    setAttr(e, b[0], b[1]);
+  };
+  set('a:off', ['x', emu(next.x)], ['y', emu(next.y)]);
+  set('a:ext', ['cx', size(next.w)], ['cy', size(next.h)]);
+  if (node.tag === 'p:grpSp' && !child(x, 'a:chOff')) x.kids.push(...frag(`<a:chOff x="${emu(now.x)}" y="${emu(now.y)}"/><a:chExt cx="${size(now.w)}" cy="${size(now.h)}"/>`));
+  if (change.rot !== undefined) setAttr(x, 'rot', next.rot ? String(Math.round(next.rot * 60000)) : undefined);
+}
+
+/** A deleted box takes its animations and the ends of its connectors with it. */
+function forget(root: El, ids: Set<string>): void {
+  for (const c of [...all(root, 'a:stCxn'), ...all(root, 'a:endCxn')]) if (ids.has(attrOf(c, 'id') ?? '')) { const holder = find(root, (e) => e.kids.includes(c)); if (holder) remove(holder, c); }
+  const timing = child(root, 'p:timing');
+  if (!timing) return;
+  const aims = (e: El) => ids.has(attrOf(e, 'spid') ?? '') && (e.tag === 'p:spTgt' || e.tag.startsWith('p:bld'));
+  if (!find(timing, aims)) return;
+  // The smallest step that holds one animation: a p:par whose own timing node names an effect, or a media node.
+  const step = (e: El) => (e.tag === 'p:par' && attrOf(child(e, 'p:cTn'), 'presetClass') !== undefined) || e.tag === 'p:video' || e.tag === 'p:audio';
+  const prune = (e: El) => {
+    for (const k of elements(e)) {
+      if ((step(k) && find(k, aims)) || (k.tag.startsWith('p:bld') && aims(k))) { remove(e, k); continue; }
+      prune(k);
+      const empty = (k.tag === 'p:par' && !find(k, (x) => x.tag === 'p:spTgt') && child(child(k, 'p:cTn'), 'p:childTnLst') && !elements(child(child(k, 'p:cTn'), 'p:childTnLst')).length)
+        || (k.tag === 'p:bldLst' && !elements(k).length);
+      if (empty) remove(e, k);
+    }
+  };
+  prune(timing);
+  if (find(timing, aims) || !find(timing, (e) => e.tag === 'p:spTgt')) remove(root, timing);
+}
+
+/* The deck */
+
+export class Pptx implements Format {
+  constructor(private pkg: Package) {
+    const pres = presentationPart(pkg);
+    if (!child(pkg.xml(pres)?.root, 'p:sldSz') || !pkg.has('[Content_Types].xml')) throw new Error('This is not a PowerPoint presentation, or it is damaged.');
+  }
+  private get pres() { return presentationPart(this.pkg); }
+  size() {
+    const s = child(this.pkg.xml(this.pres)!.root, 'p:sldSz');
+    return { width: clamp(Number(attrOf(s, 'cx')) / EMU, 72, 10000, 960), height: clamp(Number(attrOf(s, 'cy')) / EMU, 72, 10000, 540) };
+  }
+  count() { return slideRefs(this.pkg).length; }
+  private ref(index: number): SlideRef {
+    const ref = slideRefs(this.pkg)[index];
+    if (!ref) throw new Error('There is no such slide.');
+    return ref;
+  }
+  slide(index: number) { return readSlide(this.pkg, this.ref(index)); }
+  private layoutParts(): string[] {
+    const masters = rels(this.pkg, this.pres).filter((r) => r.type === 'slideMaster' && this.pkg.has(r.target));
+    return masters.flatMap((m) => rels(this.pkg, m.target).filter((r) => r.type === 'slideLayout' && this.pkg.has(r.target)).map((r) => r.target)).slice(0, 200);
+  }
+  layouts() {
+    return this.layoutParts().map((id) => ({ id, name: attrOf(child(this.pkg.xml(id)!.root, 'p:cSld'), 'name') ?? id.split('/').pop()! }));
+  }
+
+  apply(command: Command): Result {
+    switch (command.type) {
+      case 'addSlide': return { slide: this.addSlide(command.at, command.layout) };
+      case 'copySlide': return { slide: this.copySlide(command.slide) };
+      case 'moveSlide': return { slide: this.moveSlide(command.slide, command.to) };
+      case 'deleteSlide': this.deleteSlide(command.slide); return {};
+      case 'notes': this.setNotes(command.slide, command.text); return {};
+      case 'background': this.background(command.slide, command.color, command.picture); return {};
+      case 'addText': case 'addShape': case 'addPicture': return { id: this.add(command) };
+    }
+    const ref = this.ref(command.slide);
+    const doc = this.pkg.edit(ref.part);
+    declare(doc, 'a', 'p', 'r');
+    const { node, parent, top } = locate(doc, command.id);
+    if (command.type === 'text' || command.type === 'format' || command.type === 'paragraph') {
+      this.editText(node, command);
+    } else if (!top) {
+      throw new Error('A box inside a group is moved and sized with its group.');
+    } else if (command.type === 'delete') {
+      remove(parent, node);
+      this.release(ref.part, doc.root, node);
+      forget(doc.root, new Set([command.id, ...all(node, 'p:cNvPr').map((e) => attrOf(e, 'id') ?? '')]));
+    } else if (command.type === 'order') {
+      const others = elements(parent).filter((e) => DRAWN.has(e.tag));
+      const i = others.indexOf(node);
+      const j = command.to === 'front' ? others.length - 1 : command.to === 'back' ? 0 : clamp(i + (command.to === 'forward' ? 1 : -1), 0, others.length - 1);
+      if (i !== j) {
+        const beside = others[j];
+        remove(parent, node);
+        parent.kids.splice(parent.kids.indexOf(beside) + (j > i ? 1 : 0), 0, node);
+      }
+    } else {
+      const item = readSlide(this.pkg, ref).items.find((i) => i.id === command.id);
+      if (!item) throw new Error('This box is hidden and cannot be changed here.');
+      const now: Xfrm = { x: item.x, y: item.y, w: item.w, h: item.h, rot: item.rot, flipH: !!item.flipH, flipV: !!item.flipV };
+      if (command.type === 'move') place(node, now, { x: command.x, y: command.y });
+      else if (command.type === 'resize') {
+        const w = Math.max(0, length(command.w)), h = Math.max(0, length(command.h));
+        if (item.kind === 'table') this.sizeTable(node, item.w ? w / item.w : 1, item.h ? h / item.h : 1);
+        place(node, now, { w, h });
+      } else {
+        if (node.tag === 'p:graphicFrame') throw new Error('Tables and charts cannot be turned.');
+        place(node, now, { rot: ((clamp(command.angle, -36000, 36000) % 360) + 360) % 360 });
+      }
+    }
+    return { id: command.id };
+  }
+
+  /** Take away the links only a removed box used, and then the parts nothing points at. */
+  private release(part: string, root: El, node: El): void {
+    const idsIn = (e: El, found = new Set<string>()): Set<string> => { for (const a of e.attrs) if (a.c.startsWith('r:')) found.add(a.v); for (const k of elements(e)) idsIn(k, found); return found; };
+    const used = idsIn(root);
+    const gone = rels(this.pkg, part).filter((r) => idsIn(node).has(r.id) && !used.has(r.id));
+    if (!gone.length) return;
+    setRels(this.pkg, part, (r) => !gone.some((g) => g.id === attrOf(r, 'Id')));
+    for (const g of gone) if (!g.external && !this.pointedAt(g.target)) this.drop(g.target);
+  }
+  private pointedAt(target: string): boolean {
+    return this.pkg.names().some((n) => n.endsWith('.rels') && rels(this.pkg, n.replace(/_rels\/([^/]*)\.rels$/, '$1')).some((r) => r.target === target));
+  }
+
+  private sizeTable(node: El, sx: number, sy: number): void {
+    const table = path(node, 'a:graphic', 'a:graphicData', 'a:tbl');
+    for (const [list, name, by] of [[children(child(table, 'a:tblGrid'), 'a:gridCol'), 'w', sx], [children(table, 'a:tr'), 'h', sy]] as const)
+      for (const e of list) setAttr(e, name, String(Math.round((Number(attrOf(e, name)) || 0) * by)));
+  }
+
+  private editText(node: El, command: Extract<Command, { type: 'text' | 'format' | 'paragraph' }>): void {
+    let body: El | undefined;
+    if (command.cell) {
+      const rows = children(path(node, 'a:graphic', 'a:graphicData', 'a:tbl'), 'a:tr');
+      const cell = children(rows[command.cell[0]], 'a:tc')[command.cell[1]];
+      if (!cell) throw new Error('There is no such cell.');
+      body = child(cell, 'a:txBody');
+      if (!body) { body = el('<a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody>'); cell.kids.unshift(body); }
+    } else {
+      if (node.tag !== 'p:sp') throw new Error('This box holds no text.');
+      body = child(node, 'p:txBody');
+      if (!body) {
+        body = el('<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>');
+        const after = child(node, 'p:style') ?? properties(node);
+        node.kids.splice(after ? node.kids.indexOf(after) + 1 : node.kids.length, 0, body);
+      }
+    }
+    if (command.type === 'text') { setText(body, command.text); return; }
+    const paras = children(body, 'a:p').map(unitsOf);
+    if (command.type === 'format') {
+      const range = command.range;
+      restyle<El, El | null>(paras, range, (from) => {
+        if (!from) return from!;
+        const made = copy(from);
+        const old = child(made, 'a:rPr');
+        const props = patched(old, command.format);
+        if (old) made.kids[made.kids.indexOf(old)] = props; else made.kids.unshift(props);
+        return made;
+      });
+      const inside = new Set(touched(paras, range));
+      setParagraphs(body, paras.map((p, i) => {
+        // The mark at the end holds the look of what is typed next, and of an empty line.
+        if (inside.has(i) && (!range || !p.units.length)) {
+          const end = child(p.para, 'a:endParaRPr');
+          const made = renamed(patched(renamed(end, 'rPr'), command.format), 'endParaRPr')!;
+          const para = { ...p.para, kids: p.para.kids.filter((k) => k !== end) };
+          return writeParagraph({ para: { ...para, kids: [...para.kids, made] }, units: p.units });
+        }
+        return writeParagraph(p);
+      }));
+      return;
+    }
+    const inside = touched(paras, command.range);
+    const all_ = children(body, 'a:p');
+    for (const i of inside) {
+      let pPr = child(all_[i], 'a:pPr');
+      if (!pPr) { pPr = el('<a:pPr/>'); all_[i].kids.unshift(pPr); }
+      if (command.align) setAttr(pPr, 'algn', { left: 'l', center: 'ctr', right: 'r', justify: 'just' }[command.align]);
+      if (command.level !== undefined) setAttr(pPr, 'lvl', String(Math.round(clamp(command.level, 0, 8))));
+    }
+  }
+
+  private media(part: string, bytes: Uint8Array): string {
+    const kind = sniff(bytes);
+    if (!kind) throw new Error('Only PNG, JPEG, GIF, BMP and WebP pictures can be added.');
+    if (bytes.length > LIMITS.picture) throw new Error('This picture is too large.');
+    let n = 1;
+    while (this.pkg.names().some((x) => x.startsWith(`ppt/media/image${n}.`))) n++;
+    const name = `ppt/media/image${n}.${kind.ext}`;
+    this.pkg.put(name, bytes);
+    byExtension(this.pkg, kind.ext, kind.type);
+    return addRel(this.pkg, part, 'image', name);
+  }
+
+  private add(command: Extract<Command, { type: 'addText' | 'addShape' | 'addPicture' }>): string {
+    const ref = this.ref(command.slide);
+    const doc = this.pkg.edit(ref.part);
+    declare(doc, 'a', 'p', 'r');
+    const spTree = tree(doc.root);
+    if (!spTree) throw new Error('This slide is damaged.');
+    const id = newId(doc);
+    const b: Box = command.box;
+    const at = `<a:xfrm><a:off x="${emu(b.x)}" y="${emu(b.y)}"/><a:ext cx="${size(b.w)}" cy="${size(b.h)}"/></a:xfrm>`;
+    let node: El;
+    if (command.type === 'addPicture') {
+      const rid = this.media(ref.part, command.bytes);
+      node = el(`<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${escapeAttr(command.name ?? `Picture ${id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${at}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`);
+    } else if (command.type === 'addText') {
+      node = el(`<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="TextBox ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${at}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p/></p:txBody></p:sp>`);
+      setText(child(node, 'p:txBody')!, command.text);
+    } else {
+      if (!SHAPES.includes(command.shape as ShapeName)) throw new Error('That shape is not known.');
+      const fill = hex(command.fill);
+      const look = command.shape === 'line'
+        ? `<a:ln w="19050"><a:solidFill>${fill ? `<a:srgbClr val="${fill.slice(1)}"/>` : '<a:schemeClr val="tx1"/>'}</a:solidFill></a:ln>`
+        : `<a:solidFill>${fill ? `<a:srgbClr val="${fill.slice(1)}"/>` : '<a:schemeClr val="accent1"/>'}</a:solidFill>`;
+      node = el(`<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${at}<a:prstGeom prst="${command.shape}"><a:avLst/></a:prstGeom>${look}</p:spPr></p:sp>`);
+    }
+    const ext = child(spTree, 'p:extLst');
+    spTree.kids.splice(ext ? spTree.kids.indexOf(ext) : spTree.kids.length, 0, node);
+    return String(id);
+  }
+
+  /* Slides */
+
+  private listSlide(part: string, at: number, after?: string): number {
+    const doc = this.pkg.edit(this.pres);
+    declare(doc, 'p', 'r');
+    let list = child(doc.root, 'p:sldIdLst');
+    if (!list) {
+      list = el('<p:sldIdLst></p:sldIdLst>');
+      const before = elements(doc.root).filter((e) => ['p:sldMasterIdLst', 'p:notesMasterIdLst', 'p:handoutMasterIdLst'].includes(e.tag)).pop();
+      doc.root.kids.splice(before ? doc.root.kids.indexOf(before) + 1 : 0, 0, list);
+    }
+    const refs = children(list, 'p:sldId');
+    if (refs.length >= LIMITS.slides) throw new Error('This deck has too many slides.');
+    const id = String(refs.reduce((n, e) => Math.max(n, Number(attrOf(e, 'id')) || 0), 255) + 1);
+    const rid = addRel(this.pkg, this.pres, 'slide', part);
+    const index = Math.round(clamp(at, 0, refs.length, refs.length));
+    const made = el(`<p:sldId id="${id}" r:id="${rid}"/>`);
+    list.kids.splice(index < refs.length ? list.kids.indexOf(refs[index]) : list.kids.length, 0, made);
+    // When the deck is in sections, every slide has to be in one.
+    const near = after ?? attrOf(refs[index - 1] ?? refs[index], 'id');
+    for (const sections of all(doc.root, 'p14:sectionLst')) {
+      const lists = all(sections, 'p14:sldIdLst');
+      const home = lists.find((l) => elements(l).some((e) => attrOf(e, 'id') === near)) ?? lists[0];
+      if (!home) continue;
+      const i = home.kids.findIndex((e) => isEl(e) && attrOf(e, 'id') === near);
+      declare(doc, 'p14');
+      home.kids.splice(i < 0 ? 0 : i + (index ? 1 : 0), 0, el(`<p14:sldId id="${id}"/>`));
+    }
+    return index;
+  }
+
+  private addSlide(at: number, layout?: string): number {
+    const layouts = this.layoutParts();
+    if (!layouts.length) throw new Error('This deck has no layouts to make a slide from.');
+    let from = layout;
+    if (from && !layouts.includes(from)) throw new Error('There is no such layout.');
+    if (!from) {
+      const refs = slideRefs(this.pkg);
+      const near = refs[clamp(at - 1, 0, refs.length - 1)];
+      const used = near && related(this.pkg, near.part, 'slideLayout');
+      const type = (p: string) => attrOf(this.pkg.xml(p)!.root, 'type');
+      from = used && type(used) !== 'title' ? used : layouts.find((p) => type(p) === 'obj') ?? used ?? layouts[0];
+    }
+    const source = this.pkg.xml(from)!.root;
+    let id = 1;
+    const shapes = elements(tree(source)).filter((e) => e.tag === 'p:sp' && phOf(e) && !['dt', 'ftr', 'sldNum', 'hdr'].includes(attrOf(phOf(e), 'type') ?? '')).map((e) => {
+      const ph = phOf(e)!;
+      const type = attrOf(ph, 'type') ?? 'obj';
+      const name = attrOf(find(e, (x) => x.tag === 'p:cNvPr'), 'name') ?? '';
+      const keep = ['type', 'orient', 'sz', 'idx'].flatMap((k) => (attrOf(ph, k) === undefined ? [] : [`${k}="${escapeAttr(attrOf(ph, k)!)}"`])).join(' ');
+      const text = ['title', 'ctrTitle', 'subTitle', 'body', 'obj'].includes(type) ? '<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>' : '';
+      return `<p:sp><p:nvSpPr><p:cNvPr id="${++id}" name="${escapeAttr(name)}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph ${keep}/></p:nvPr></p:nvSpPr><p:spPr/>${text}</p:sp>`;
+    }).join('');
+    const part = free(this.pkg, 'ppt/slides/slide', '.xml');
+    this.pkg.put(part, `${HEAD}<p:sld ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`);
+    override(this.pkg, part, `${CT}presentationml.slide+xml`);
+    addRel(this.pkg, part, 'slideLayout', from);
+    return this.listSlide(part, at);
+  }
+
+  /** A second copy of a part and of what belongs to it alone, such as a chart's numbers. */
+  private twin(part: string, made: Map<string, string>): string {
+    const m = /^(.*?)(\d*)(\.[^./]*)$/.exec(part)!;
+    const name = free(this.pkg, m[1], m[3]);
+    made.set(part, name);
+    this.pkg.put(name, this.pkg.bytes(part)!);
+    const type = typeOf(this.pkg, part);
+    if (type) override(this.pkg, name, type);
+    if (!this.pkg.has(relsOf(part))) return name;
+    this.pkg.put(relsOf(name), this.pkg.bytes(relsOf(part))!);
+    const links = rels(this.pkg, part);
+    for (const link of links) {
+      if (link.external || !this.pkg.has(link.target)) continue;
+      // Layouts, masters and pictures are shared by every slide that uses them.
+      if (['slideLayout', 'notesMaster', 'image', 'media', 'video', 'audio', 'slide', 'theme', 'tags'].includes(link.type) && !made.has(link.target)) continue;
+      if (made.size > 200) throw new Error('This slide is made of too many parts to copy.');
+      const target = made.get(link.target) ?? this.twin(link.target, made);
+      const entry = children(this.pkg.edit(relsOf(name)).root, 'Relationship').find((r) => attrOf(r, 'Id') === link.id)!;
+      setAttr(entry, 'Target', relative(name, target));
+    }
+    return name;
+  }
+  private copySlide(index: number): number {
+    const ref = this.ref(index);
+    return this.listSlide(this.twin(ref.part, new Map()), index + 1, ref.id);
+  }
+
+  private moveSlide(index: number, to: number): number {
+    const ref = this.ref(index);
+    const list = child(this.pkg.edit(this.pres).root, 'p:sldIdLst')!;
+    const node = children(list, 'p:sldId').find((e) => attrOf(e, 'r:id') === ref.rid)!;
+    remove(list, node);
+    const rest = children(list, 'p:sldId');
+    const at = Math.round(clamp(to, 0, rest.length, index));
+    list.kids.splice(at < rest.length ? list.kids.indexOf(rest[at]) : list.kids.length, 0, node);
+    return at;
+  }
+
+  /** Take a part out, with the parts that nothing else points at any more. */
+  private drop(part: string, seen = new Set<string>()): void {
+    if (seen.has(part) || !this.pkg.has(part)) return;
+    seen.add(part);
+    const links = rels(this.pkg, part).filter((r) => !r.external && this.pkg.has(r.target));
+    this.pkg.delete(part);
+    if (this.pkg.has(relsOf(part))) this.pkg.delete(relsOf(part));
+    override(this.pkg, part, undefined);
+    for (const { target } of links) {
+      if (!this.pointedAt(target)) this.drop(target, seen);
+    }
+  }
+  private deleteSlide(index: number): void {
+    const ref = this.ref(index);
+    const doc = this.pkg.edit(this.pres);
+    const list = child(doc.root, 'p:sldIdLst')!;
+    for (const e of children(list, 'p:sldId')) if (attrOf(e, 'r:id') === ref.rid) remove(list, e);
+    for (const sections of all(doc.root, 'p14:sectionLst')) for (const l of all(sections, 'p14:sldIdLst')) for (const e of elements(l)) if (attrOf(e, 'id') === ref.id) remove(l, e);
+    for (const shows of all(doc.root, 'p:custShow')) { const l = child(shows, 'p:sldLst'); for (const e of elements(l)) if (attrOf(e, 'r:id') === ref.rid) remove(l!, e); }
+    setRels(this.pkg, this.pres, (r) => attrOf(r, 'Id') !== ref.rid);
+    // Links from other slides to this one would point at nothing.
+    for (const other of slideRefs(this.pkg)) {
+      const gone = rels(this.pkg, other.part).filter((r) => r.target === ref.part).map((r) => r.id);
+      if (!gone.length) continue;
+      setRels(this.pkg, other.part, (r) => !gone.includes(attrOf(r, 'Id') ?? ''));
+      const clean = (e: El) => { for (const k of elements(e)) { if (k.tag.startsWith('a:hlink') && gone.includes(attrOf(k, 'r:id') ?? '')) remove(e, k); else clean(k); } };
+      clean(this.pkg.edit(other.part).root);
+    }
+    const notes = related(this.pkg, ref.part, 'notesSlide');
+    // The notes page points back at its slide, so it goes first.
+    if (notes) setRels(this.pkg, ref.part, (r) => !(attrOf(r, 'Type') ?? '').endsWith('/notesSlide'));
+    if (notes) this.drop(notes);
+    this.drop(ref.part);
+  }
+
+  private notesMaster(): string {
+    const known = related(this.pkg, this.pres, 'notesMaster');
+    if (known) return known;
+    const master = related(this.pkg, this.pres, 'slideMaster');
+    const theme = master && related(this.pkg, master, 'theme');
+    const part = free(this.pkg, 'ppt/notesMasters/notesMaster', '.xml');
+    const ph = (id: number, type: string, x: number, y: number, w: number, h: number, idx: string) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${type} ${id}"/><p:cNvSpPr/><p:nvPr><p:ph type="${type}"${idx}/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${type === 'body' ? '<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>' : ''}</p:sp>`;
+    this.pkg.put(part, `${HEAD}<p:notesMaster ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${ph(2, 'sldImg', 685800, 1143000, 5486400, 3086100, ' idx="2"')}${ph(3, 'body', 685800, 4400550, 5486400, 3600450, ' sz="quarter" idx="3"')}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:notesMaster>`);
+    override(this.pkg, part, `${CT}presentationml.notesMaster+xml`);
+    if (theme) {
+      const own = free(this.pkg, 'ppt/theme/theme', '.xml');
+      this.pkg.put(own, this.pkg.bytes(theme)!);
+      override(this.pkg, own, `${CT}theme+xml`);
+      addRel(this.pkg, part, 'theme', own);
+    }
+    const rid = addRel(this.pkg, this.pres, `${REL}/notesMaster`, part);
+    const doc = this.pkg.edit(this.pres);
+    declare(doc, 'p', 'r');
+    const after = child(doc.root, 'p:sldMasterIdLst');
+    doc.root.kids.splice(after ? doc.root.kids.indexOf(after) + 1 : 0, 0, el(`<p:notesMasterIdLst><p:notesMasterId r:id="${rid}"/></p:notesMasterIdLst>`));
+    return part;
+  }
+  private setNotes(index: number, text: string): void {
+    const ref = this.ref(index);
+    let part = related(this.pkg, ref.part, 'notesSlide');
+    if (!part) {
+      if (!text) return;
+      const master = this.notesMaster();
+      part = free(this.pkg, 'ppt/notesSlides/notesSlide', '.xml');
+      this.pkg.put(part, `${HEAD}<p:notes ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp></p:spTree></p:cSld></p:notes>`);
+      override(this.pkg, part, `${CT}presentationml.notesSlide+xml`);
+      addRel(this.pkg, part, 'notesMaster', master);
+      addRel(this.pkg, part, 'slide', ref.part);
+      addRel(this.pkg, ref.part, 'notesSlide', part);
+    }
+    const doc = this.pkg.edit(part);
+    declare(doc, 'a', 'p');
+    const body = notesBody(doc.root);
+    let words = body && child(body, 'p:txBody');
+    if (!words) {
+      if (!body) throw new Error('The notes of this slide have no place for words.');
+      words = el('<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>');
+      body.kids.push(words);
+    }
+    setText(words, text);
+  }
+
+  private background(index: number, colour?: string, picture?: Uint8Array): void {
+    const ref = this.ref(index);
+    const doc = this.pkg.edit(ref.part);
+    declare(doc, 'a', 'p', 'r');
+    const cSld = child(doc.root, 'p:cSld');
+    if (!cSld) throw new Error('This slide is damaged.');
+    for (const old of children(cSld, 'p:bg')) remove(cSld, old as XNode);
+    const solid = hex(colour);
+    if (colour !== undefined && !solid) throw new Error('That is not a colour.');
+    if (!solid && !picture) return;
+    const fill = picture ? `<a:blipFill><a:blip r:embed="${this.media(ref.part, picture)}"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>` : `<a:solidFill><a:srgbClr val="${solid!.slice(1)}"/></a:solidFill>`;
+    cSld.kids.unshift(el(`<p:bg><p:bgPr>${fill}<a:effectLst/></p:bgPr></p:bg>`));
+  }
+}

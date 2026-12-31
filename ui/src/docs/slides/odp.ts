@@ -1,0 +1,448 @@
+// Changing an .odp. All slides live in content.xml; the writer in xml.ts keeps the text of every
+// element nobody touched, so only the edited slide reads differently afterwards.
+import { Package, LIMITS, sniff } from './package';
+import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf } from './xml';
+import { Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, clamp, group, hex, length, restyle, retext, touched } from './model';
+import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf } from './odp-read';
+
+const cm = (pt: number) => `${Math.round(length(pt) * 25400 / 72) / 10000}cm`;
+const MANIFEST = 'META-INF/manifest.xml';
+
+/* Text */
+
+/** Spaces, tabs and breaks the way OpenDocument writes them. */
+function encode(text: string, first: boolean): string {
+  return text.split(/(\t|\v| {2,}|^ )/).map((part, i) => {
+    if (!part) return '';
+    if (part === '\t') return '<text:tab/>';
+    if (part === '\v') return '<text:line-break/>';
+    if (/^ +$/.test(part)) {
+      // One space may stay a space, unless it would open the paragraph.
+      if (first && i <= 1) return `<text:s text:c="${part.length}"/>`;
+      return part.length === 1 ? ' ' : ` <text:s text:c="${part.length - 1}"/>`;
+    }
+    return escapeText(part);
+  }).join('');
+}
+function writeParagraph({ para, units }: ParaUnits<El, From>): El {
+  const made: El = { ...para, attrs: para.attrs.map((a) => ({ ...a })), kids: [] };
+  let start = true;
+  // Wrappers shared with the piece before stay one element.
+  let open: { from: El; to: El }[] = [];
+  for (const { text, from } of group(units)) {
+    let depth = 0;
+    while (depth < open.length && depth < from.wrap.length && open[depth].from === from.wrap[depth]) depth++;
+    open = open.slice(0, depth);
+    for (const wrapper of from.wrap.slice(depth)) {
+      const to: El = { ...wrapper, attrs: wrapper.attrs.map((a) => ({ ...a })), kids: [], open: null };
+      (open.length ? open[open.length - 1].to : made).kids.push(to);
+      open.push({ from: wrapper, to });
+    }
+    const holder = open.length ? open[open.length - 1].to : made;
+    if (from.field && text === textOf(from.field)) holder.kids.push(copy(from.field));
+    else holder.kids.push(...el(`<text:span>${encode(text, start)}</text:span>`).kids);
+    start = false;
+  }
+  return made;
+}
+
+/** New words in place of the old lines; new paragraphs sit beside the one they grew out of. */
+function setLines(holder: El, text: string): void {
+  if (text.length > 200_000) throw new Error('That is more text than a box can hold.');
+  let lines: Line[] = linesOf(holder);
+  if (!lines.length) {
+    const p = el('<text:p></text:p>');
+    holder.kids.push(p);
+    lines = [{ p, parent: holder, depth: 0 }];
+  }
+  const made = retext<El, From>(lines.map((l) => unitsOf(l.p)), text.replace(/\u2028/g, '\v'), NO_FROM);
+  const used = new Set<El>();
+  let after: { node: XNode; parent: El; line: Line } | undefined;
+  const spot = (line: Line) => {
+    // A paragraph in a list is moved and copied together with its list item.
+    const item = find(holder, (e) => e.tag === 'text:list-item' && e.kids.includes(line.p));
+    return item ? { node: item as XNode, parent: find(holder, (e) => e.kids.includes(item))! } : { node: line.p as XNode, parent: line.parent };
+  };
+  for (const m of made) {
+    const line = lines.find((l) => l.p === m.para)!;
+    const fresh = writeParagraph(m);
+    if (!used.has(line.p)) {
+      used.add(line.p);
+      line.parent.kids[line.parent.kids.indexOf(line.p)] = fresh;
+      after = { ...spot({ ...line, p: fresh }), line };
+    } else {
+      const where = after!;
+      const isItem = isEl(where.node) && where.node.tag === 'text:list-item';
+      const node: El = isItem ? { ...(where.node as El), attrs: [], kids: [fresh], open: null, close: null } : fresh;
+      where.parent.kids.splice(where.parent.kids.indexOf(where.node) + 1, 0, node);
+      after = { node, parent: where.parent, line: where.line };
+    }
+  }
+  for (const line of lines) if (!used.has(line.p)) { const s = spot(line); remove(s.parent, s.node); }
+}
+
+/* Styles of our own */
+
+function automatic(doc: Doc): El {
+  let holder = child(doc.root, 'office:automatic-styles');
+  if (!holder) {
+    holder = el('<office:automatic-styles></office:automatic-styles>');
+    const body = child(doc.root, 'office:body');
+    doc.root.kids.splice(body ? doc.root.kids.indexOf(body) : doc.root.kids.length, 0, holder);
+  }
+  return holder;
+}
+/** A style like `base` with some properties changed. Styles that exist are never changed. */
+function derive(doc: Doc, family: string, base: string | undefined, kind: string, change: Record<string, string | undefined>): string {
+  declare(doc, 'style', 'fo', 'svg', 'draw', 'text');
+  const holder = automatic(doc);
+  const old = children(holder, 'style:style').find((s) => attrOf(s, 'style:name') === base && attrOf(s, 'style:family') === family);
+  let n = 1;
+  while (find(holder, (e) => attrOf(e, 'style:name') === `ms${n}`)) n++;
+  const made = old ? copy(old) : el(`<style:style style:family="${family}"${base ? ` style:parent-style-name="${escapeAttr(base)}"` : ''}></style:style>`);
+  setAttr(made, 'style:name', `ms${n}`);
+  let props = child(made, `style:${kind}-properties`);
+  if (!props) { props = el(`<style:${kind}-properties/>`); made.kids.push(props); }
+  for (const [name, value] of Object.entries(change)) setAttr(props, name, value);
+  holder.kids.push(made);
+  return `ms${n}`;
+}
+
+function textChange(format: TextFormat): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = {};
+  const three = (name: string, v: string) => { out[`fo:${name}`] = v; out[`style:${name}-asian`] = v; out[`style:${name}-complex`] = v; };
+  if (format.bold !== undefined) three('font-weight', format.bold ? 'bold' : 'normal');
+  if (format.italic !== undefined) three('font-style', format.italic ? 'italic' : 'normal');
+  if (format.size !== undefined) three('font-size', `${clamp(format.size, 1, 4000, 18)}pt`);
+  if (format.underline !== undefined) out['style:text-underline-style'] = format.underline ? 'solid' : 'none';
+  if (format.strike !== undefined) out['style:text-line-through-style'] = format.strike ? 'solid' : 'none';
+  if (hex(format.color)) out['fo:color'] = hex(format.color);
+  if (format.font !== undefined) { out['fo:font-family'] = format.font.slice(0, 100); out['style:font-name'] = undefined; }
+  return out;
+}
+
+/* Geometry */
+
+function setPlace(node: El, next: Place): void {
+  if (node.tag === 'draw:line' || node.tag === 'draw:connector' || node.tag === 'draw:measure') {
+    const x = [next.x, next.x + next.w], y = [next.y, next.y + next.h];
+    if (next.flipH) x.reverse();
+    if (next.flipV) y.reverse();
+    setAttr(node, 'svg:x1', cm(x[0])); setAttr(node, 'svg:x2', cm(x[1])); setAttr(node, 'svg:y1', cm(y[0])); setAttr(node, 'svg:y2', cm(y[1]));
+    return;
+  }
+  setAttr(node, 'svg:width', cm(next.w));
+  setAttr(node, 'svg:height', cm(next.h));
+  if (!next.rot) {
+    setAttr(node, 'draw:transform', undefined);
+    setAttr(node, 'svg:x', cm(next.x));
+    setAttr(node, 'svg:y', cm(next.y));
+    return;
+  }
+  const a = (-next.rot * Math.PI) / 180;
+  const dx = (next.w / 2) * Math.cos(a) + (next.h / 2) * Math.sin(a), dy = -(next.w / 2) * Math.sin(a) + (next.h / 2) * Math.cos(a);
+  setAttr(node, 'draw:transform', `rotate (${a}) translate (${cm(next.x + next.w / 2 - dx)} ${cm(next.y + next.h / 2 - dy)})`);
+  setAttr(node, 'svg:x', undefined);
+  setAttr(node, 'svg:y', undefined);
+}
+/** Move and stretch what is in a group along with the group. */
+function regroup(node: El, from: Place, to: Place): void {
+  const sx = from.w ? to.w / from.w : 1, sy = from.h ? to.h / from.h : 1;
+  for (const k of elements(node)) {
+    if (!SHAPE_TAGS.has(k.tag)) continue;
+    if (k.tag === 'draw:g') { regroup(k, from, to); continue; }
+    const at = placeOf(k);
+    if (at) setPlace(k, { ...at, x: to.x + (at.x - from.x) * sx, y: to.y + (at.y - from.y) * sy, w: at.w * sx, h: at.h * sy });
+  }
+}
+
+const PATHS: Record<string, [string, string]> = {
+  roundRect: ['round-rectangle', 'M 3600 0 L 18000 0 Q 21600 0 21600 3600 L 21600 18000 Q 21600 21600 18000 21600 L 3600 21600 Q 0 21600 0 18000 L 0 3600 Q 0 0 3600 0 Z N'],
+  triangle: ['isosceles-triangle', 'M 10800 0 L 21600 21600 0 21600 Z N'],
+  diamond: ['diamond', 'M 10800 0 L 21600 10800 10800 21600 0 10800 Z N'],
+  rightArrow: ['right-arrow', 'M 0 5400 L 14400 5400 14400 0 21600 10800 14400 21600 14400 16200 0 16200 Z N'],
+};
+
+/* The deck */
+
+export class Odp implements Format {
+  constructor(private pkg: Package) {
+    const manifest = pkg.xml(MANIFEST)?.root;
+    if (manifest && find(manifest, (e) => e.tag === 'manifest:encryption-data')) throw new Error('This presentation is locked with a password, so it cannot be read.');
+    if (!pkg.has(CONTENT) || !child(child(pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')) throw new Error('This is not an OpenDocument presentation, or it is damaged.');
+  }
+  size() { return pageSize(this.pkg); }
+  count() { return pagesOf(this.pkg).length; }
+  private page(index: number): El {
+    const page = pagesOf(this.pkg)[index];
+    if (!page) throw new Error('There is no such slide.');
+    return page;
+  }
+  slide(index: number) { return readSlide(this.pkg, this.page(index)); }
+  layouts() { return mastersOf(this.pkg).map((m) => ({ id: attrOf(m, 'style:name') ?? '', name: attrOf(m, 'style:display-name') ?? attrOf(m, 'style:name') ?? '' })); }
+
+  apply(command: Command): Result {
+    const doc = this.pkg.edit(CONTENT);
+    declare(doc, 'draw', 'svg', 'text', 'presentation', 'style', 'fo', 'xlink', 'office');
+    switch (command.type) {
+      case 'addSlide': return { slide: this.addSlide(command.at, command.layout) };
+      case 'copySlide': return { slide: this.copySlide(command.slide) };
+      case 'moveSlide': return { slide: this.moveSlide(command.slide, command.to) };
+      case 'deleteSlide': this.deleteSlide(command.slide); return {};
+      case 'notes': this.setNotes(command.slide, command.text); return {};
+      case 'background': this.background(command.slide, command.color, command.picture); return {};
+      case 'addText': case 'addShape': case 'addPicture': return { id: this.add(command) };
+    }
+    const page = this.page(command.slide);
+    const shapes = shapesOf(page);
+    // The names that were made up on reading are written down, so they stay with their shapes.
+    for (const s of shapes) if (!ownId(s.node)) setAttr(s.node, 'draw:id', s.id);
+    const found = shapes.find((s) => s.id === command.id);
+    if (!found) throw new Error('That box is not on the slide.');
+    const { node, parent, top } = found;
+    if (command.type === 'text' || command.type === 'format' || command.type === 'paragraph') this.editText(doc, node, command);
+    else if (!top) throw new Error('A box inside a group is moved and sized with its group.');
+    else if (command.type === 'delete') {
+      const gone = new Set([command.id, ...shapes.filter((s) => find(node, (e) => e === s.node)).map((s) => s.id)]);
+      remove(parent, node);
+      this.forget(page, gone);
+      this.release(node);
+    } else if (command.type === 'order') this.order(page, node, command.to);
+    else {
+      const at = placeOf(node) ?? this.slide(command.slide).items.find((i) => i.id === command.id)!;
+      const now: Place = { x: at.x, y: at.y, w: at.w, h: at.h, rot: at.rot, flipH: at.flipH, flipV: at.flipV };
+      let next: Place;
+      if (command.type === 'move') next = { ...now, x: command.x, y: command.y };
+      else if (command.type === 'resize') next = { ...now, w: Math.max(0, length(command.w)), h: Math.max(0, length(command.h)) };
+      else {
+        if (['draw:g', 'draw:line', 'draw:connector', 'draw:measure'].includes(node.tag) || child(node, 'table:table')) throw new Error('This cannot be turned.');
+        next = { ...now, rot: ((clamp(command.angle, -36000, 36000) % 360) + 360) % 360 };
+      }
+      if (node.tag === 'draw:g') regroup(node, now, next); else setPlace(node, next);
+    }
+    return { id: command.id };
+  }
+
+  private editText(doc: Doc, node: El, command: Extract<Command, { type: 'text' | 'format' | 'paragraph' }>): void {
+    let holder: El | undefined;
+    if (command.cell) {
+      const row = all(child(node, 'table:table'), 'table:table-row')[command.cell[0]];
+      holder = elements(row).filter((c) => c.tag === 'table:table-cell' || c.tag === 'table:covered-table-cell')[command.cell[1]];
+      if (!holder) throw new Error('There is no such cell.');
+    } else {
+      if (node.tag === 'draw:g' || node.tag === 'draw:frame' && !child(node, 'draw:text-box')) throw new Error('This box holds no text.');
+      holder = textHolder(node)!;
+    }
+    if (command.type === 'text') {
+      // A placeholder that has words is no longer an empty place.
+      setAttr(node, 'presentation:placeholder', undefined);
+      setLines(holder, command.text);
+      return;
+    }
+    const lines = linesOf(holder);
+    const paras = lines.map((l) => unitsOf(l.p));
+    if (command.type === 'paragraph') {
+      if (command.level !== undefined) throw new Error('Changing the level of a line is not possible in an OpenDocument presentation yet.');
+      if (!command.align) return;
+      const align = { left: 'start', center: 'center', right: 'end', justify: 'justify' }[command.align];
+      for (const i of touched(paras, command.range)) setAttr(lines[i].p, 'text:style-name', derive(doc, 'paragraph', attrOf(lines[i].p, 'text:style-name'), 'paragraph', { 'fo:text-align': align }));
+      return;
+    }
+    const styles = new Styles(this.pkg, CONTENT);
+    const change = textChange(command.format);
+    restyle<El, From>(paras, command.range, (from) => {
+      const spans = from.wrap.filter((w) => w.tag === 'text:span');
+      const merged: Record<string, string | undefined> = {};
+      for (const s of spans) styles.props('text', attrOf(s, 'text:style-name'), 'text', merged as Record<string, string>);
+      const name = derive(doc, 'text', undefined, 'text', { ...merged, ...change });
+      return { ...from, wrap: [...from.wrap.filter((w) => w.tag !== 'text:span'), el(`<text:span text:style-name="${name}"></text:span>`)] };
+    });
+    paras.forEach((p, i) => {
+      if (p.units.length) lines[i].parent.kids[lines[i].parent.kids.indexOf(lines[i].p)] = writeParagraph(p);
+      else if (!command.range) setAttr(lines[i].p, 'text:style-name', derive(doc, 'paragraph', attrOf(lines[i].p, 'text:style-name'), 'text', change));
+    });
+  }
+
+  private order(page: El, node: El, to: 'front' | 'back' | 'forward' | 'backward'): void {
+    const z = (e: El) => Number(attrOf(e, 'draw:z-index') ?? 0) || 0;
+    const shapes = elements(page).filter((e) => SHAPE_TAGS.has(e.tag));
+    const sorted = [...shapes].sort((a, b) => z(a) - z(b));
+    const i = sorted.indexOf(node);
+    const j = to === 'front' ? sorted.length - 1 : to === 'back' ? 0 : clamp(i + (to === 'forward' ? 1 : -1), 0, sorted.length - 1);
+    sorted.splice(i, 1);
+    sorted.splice(j, 0, node);
+    // From now on the order in the file is the order on the slide.
+    let n = 0;
+    page.kids = page.kids.map((k) => (isEl(k) && SHAPE_TAGS.has(k.tag) ? sorted[n++] : k));
+    for (const s of sorted) setAttr(s, 'draw:z-index', undefined);
+  }
+
+  /** A deleted shape takes its animations with it. */
+  private forget(e: El, ids: Set<string>): void {
+    for (const k of elements(e)) {
+      const aim = attrOf(k, 'smil:targetElement') ?? (k.name.startsWith('presentation:') ? attrOf(k, 'draw:shape-id') : undefined);
+      if (aim && ids.has(aim)) remove(e, k); else this.forget(k, ids);
+    }
+  }
+  /** Pictures and objects that only the removed part showed leave the file as well. */
+  private release(node: El): void {
+    const hrefs = (e: El | undefined, out = new Set<string>()): Set<string> => { const h = attrOf(e, 'xlink:href'); if (h) out.add(h.replace(/^\.\//, '').replace(/\/$/, '')); for (const k of elements(e)) hrefs(k, out); return out; };
+    const used = hrefs(this.pkg.xml(STYLES)?.root, hrefs(this.pkg.xml(CONTENT)!.root));
+    for (const h of hrefs(node)) {
+      if (used.has(h) || !/^(Pictures\/|Object[^/]*$|ObjectReplacements\/|Media\/)/.test(h)) continue;
+      const names = this.pkg.names().filter((n) => n === h || n.startsWith(`${h}/`));
+      for (const n of names) this.pkg.delete(n);
+      if (names.length) this.unlist((p) => p === h || p.startsWith(`${h}/`));
+    }
+  }
+  private unlist(gone: (path: string) => boolean): void {
+    if (!this.pkg.has(MANIFEST)) return;
+    const root = this.pkg.edit(MANIFEST).root;
+    for (const e of elements(root)) if (gone(attrOf(e, 'manifest:full-path') ?? '')) remove(root, e);
+  }
+  private media(bytes: Uint8Array): string {
+    const kind = sniff(bytes);
+    if (!kind) throw new Error('Only PNG, JPEG, GIF, BMP and WebP pictures can be added.');
+    if (bytes.length > LIMITS.picture) throw new Error('This picture is too large.');
+    let n = 1;
+    while (this.pkg.names().some((x) => x.startsWith(`Pictures/ms${n}.`))) n++;
+    const name = `Pictures/ms${n}.${kind.ext}`;
+    this.pkg.put(name, bytes);
+    if (this.pkg.has(MANIFEST)) this.pkg.edit(MANIFEST).root.kids.push(el(`<manifest:file-entry manifest:full-path="${name}" manifest:media-type="${kind.type}"/>`));
+    return name;
+  }
+
+  private freshId(taken = new Set<string>()): string {
+    for (const e of pagesOf(this.pkg)) for (const s of shapesOf(e)) taken.add(s.id);
+    let n = 1;
+    while (taken.has(`msnew${n}`)) n++;
+    return `msnew${n}`;
+  }
+  private add(command: Extract<Command, { type: 'addText' | 'addShape' | 'addPicture' }>): string {
+    const page = this.page(command.slide);
+    const doc = this.pkg.xml(CONTENT)!;
+    const id = this.freshId();
+    const b = command.box;
+    const at = `svg:x="${cm(b.x)}" svg:y="${cm(b.y)}" svg:width="${cm(Math.max(0, b.w))}" svg:height="${cm(Math.max(0, b.h))}"`;
+    let node: El;
+    if (command.type === 'addPicture') {
+      const style = derive(doc, 'graphic', undefined, 'graphic', { 'draw:fill': 'none', 'draw:stroke': 'none' });
+      const name = this.media(command.bytes);
+      node = el(`<draw:frame draw:id="${id}" draw:name="${escapeAttr(command.name ?? `Picture ${id}`)}" draw:style-name="${style}" ${at}><draw:image xlink:href="${name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>`);
+    } else if (command.type === 'addText') {
+      const style = derive(doc, 'graphic', undefined, 'graphic', { 'draw:fill': 'none', 'draw:stroke': 'none' });
+      node = el(`<draw:frame draw:id="${id}" draw:style-name="${style}" ${at}><draw:text-box><text:p/></draw:text-box></draw:frame>`);
+      setLines(child(node, 'draw:text-box')!, command.text);
+    } else {
+      if (!SHAPES.includes(command.shape as ShapeName)) throw new Error('That shape is not known.');
+      const fill = hex(command.fill) ?? (command.shape === 'line' ? '#000000' : '#4472c4');
+      const style = derive(doc, 'graphic', undefined, 'graphic', command.shape === 'line' ? { 'draw:stroke': 'solid', 'svg:stroke-color': fill, 'svg:stroke-width': '0.053cm' } : { 'draw:fill': 'solid', 'draw:fill-color': fill, 'draw:stroke': 'none' });
+      const head = `draw:id="${id}" draw:style-name="${style}"`;
+      const custom = PATHS[command.shape];
+      node = el(command.shape === 'line' ? `<draw:line ${head} svg:x1="${cm(b.x)}" svg:y1="${cm(b.y)}" svg:x2="${cm(b.x + b.w)}" svg:y2="${cm(b.y + b.h)}"/>`
+        : custom ? `<draw:custom-shape ${head} ${at}><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="${custom[0]}" draw:enhanced-path="${custom[1]}"/></draw:custom-shape>`
+          : `<draw:${command.shape} ${head} ${at}/>`);
+    }
+    const notes = child(page, 'presentation:notes');
+    const last = elements(page).filter((e) => SHAPE_TAGS.has(e.tag)).pop();
+    page.kids.splice(last ? page.kids.indexOf(last) + 1 : notes ? page.kids.indexOf(notes) : page.kids.length, 0, node);
+    return id;
+  }
+
+  /* Slides */
+
+  private freshName(): string {
+    const taken = new Set(pagesOf(this.pkg).map((p) => attrOf(p, 'draw:name')));
+    let n = 1;
+    while (taken.has(`page${n}`)) n++;
+    return `page${n}`;
+  }
+  private insert(page: El, at: number): number {
+    const holder = child(child(this.pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')!;
+    const pages = children(holder, 'draw:page');
+    if (pages.length >= LIMITS.slides) throw new Error('This deck has too many slides.');
+    const index = Math.round(clamp(at, 0, pages.length, pages.length));
+    const next = index < pages.length ? holder.kids.indexOf(pages[index]) : pages.length ? holder.kids.indexOf(pages[pages.length - 1]) + 1 : 0;
+    holder.kids.splice(next, 0, page);
+    return index;
+  }
+  private addSlide(at: number, layout?: string): number {
+    const pages = pagesOf(this.pkg);
+    const near = pages[clamp(at - 1, 0, pages.length - 1)];
+    const master = layout ? mastersOf(this.pkg).find((m) => attrOf(m, 'style:name') === layout) : (near && masterOf(this.pkg, near)) ?? mastersOf(this.pkg)[0];
+    if (!master) throw new Error('There is no such layout.');
+    const name = attrOf(master, 'style:name') ?? '';
+    const styles = new Styles(this.pkg, STYLES);
+    const taken = new Set<string>();
+    const frames = elements(master).filter((e) => e.tag === 'draw:frame' && ['title', 'outline', 'subtitle'].includes(attrOf(e, 'presentation:class') ?? '') && placeOf(e)).map((e) => {
+      const cls = attrOf(e, 'presentation:class')!;
+      const place = placeOf(e)!;
+      const style = `${name}-${cls === 'outline' ? 'outline1' : cls}`;
+      const id = this.freshId(taken);
+      taken.add(id);
+      return `<draw:frame draw:id="${id}" presentation:class="${cls}" presentation:placeholder="true"${styles.find('presentation', style) ? ` presentation:style-name="${escapeAttr(style)}"` : ''} svg:x="${cm(place.x)}" svg:y="${cm(place.y)}" svg:width="${cm(place.w)}" svg:height="${cm(place.h)}"><draw:text-box/></draw:frame>`;
+    }).join('');
+    return this.insert(el(`<draw:page draw:name="${this.freshName()}" draw:master-page-name="${escapeAttr(name)}">${frames}</draw:page>`), at);
+  }
+  private copySlide(index: number): number {
+    const page = copy(this.page(index));
+    setAttr(page, 'draw:name', this.freshName());
+    // Shapes get new names, and whatever in the copy pointed at the old ones follows.
+    const renamed = new Map<string, string>();
+    const taken = new Set<string>();
+    for (const s of shapesOf(this.page(index))) { const id = this.freshId(taken); taken.add(id); renamed.set(s.id, id); }
+    shapesOf(page).forEach((s, i) => { const id = [...renamed.values()][i]; setAttr(s.node, 'xml:id', undefined); setAttr(s.node, 'draw:id', id); });
+    const follow = (e: El) => { for (const a of [...e.attrs]) if (['smil:targetElement', 'draw:shape-id', 'draw:start-shape', 'draw:end-shape'].includes(a.c) && renamed.has(a.v)) setAttr(e, a.c, renamed.get(a.v)); for (const k of elements(e)) follow(k); };
+    follow(page);
+    return this.insert(page, index + 1);
+  }
+  private moveSlide(index: number, to: number): number {
+    const page = this.page(index);
+    const holder = child(child(this.pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')!;
+    remove(holder, page);
+    return this.insert(page, Number.isFinite(to) ? to : index);
+  }
+  private deleteSlide(index: number): void {
+    const page = this.page(index);
+    remove(child(child(this.pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')!, page);
+    this.release(page);
+  }
+
+  private setNotes(index: number, text: string): void {
+    const page = this.page(index);
+    let frame = notesFrame(page);
+    if (!frame) {
+      if (!text) return;
+      let notes = child(page, 'presentation:notes');
+      if (!notes) { notes = el('<presentation:notes></presentation:notes>'); page.kids.push(notes); }
+      frame = el(`<draw:frame presentation:class="notes" svg:x="2cm" svg:y="14cm" svg:width="17cm" svg:height="12cm"><draw:text-box/></draw:frame>`);
+      notes.kids.push(frame);
+    }
+    let box = child(frame, 'draw:text-box');
+    if (!box) { box = el('<draw:text-box></draw:text-box>'); frame.kids.push(box); }
+    setAttr(frame, 'presentation:placeholder', undefined);
+    setLines(box, text);
+  }
+
+  private background(index: number, colour?: string, picture?: Uint8Array): void {
+    const page = this.page(index);
+    const doc = this.pkg.xml(CONTENT)!;
+    const solid = hex(colour);
+    if (colour !== undefined && !solid) throw new Error('That is not a colour.');
+    let fillImage: string | undefined;
+    if (picture) {
+      const href = this.media(picture);
+      const styles = this.pkg.edit(STYLES);
+      declare(styles, 'draw', 'xlink');
+      const holder = child(styles.root, 'office:styles');
+      if (!holder) throw new Error('This presentation has no place for a background picture.');
+      let n = 1;
+      while (children(holder, 'draw:fill-image').some((e) => attrOf(e, 'draw:name') === `msfill${n}`)) n++;
+      fillImage = `msfill${n}`;
+      holder.kids.push(el(`<draw:fill-image draw:name="${fillImage}" xlink:href="${href}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>`));
+    }
+    setAttr(page, 'draw:style-name', derive(doc, 'drawing-page', attrOf(page, 'draw:style-name'), 'drawing-page', {
+      'draw:fill': picture ? 'bitmap' : solid ? 'solid' : undefined, 'draw:fill-color': solid, 'draw:fill-image-name': fillImage, 'style:repeat': picture ? 'stretch' : undefined,
+    }));
+  }
+}
