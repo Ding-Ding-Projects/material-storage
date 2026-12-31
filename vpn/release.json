@@ -1,0 +1,23 @@
+{
+  "version": "0.1.0",
+  "files": {
+    "linux-arm64": {
+      "sha256": "f3761f974e5386db240c99f71f60330971d90e6944bacc88381715ee3d9fee37",
+      "name": "material-storage-vpn-linux-arm64",
+      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.1.0/material-storage-vpn-linux-arm64",
+      "size": 7425208
+    },
+    "linux-x64": {
+      "sha256": "5227fe81ff39c526d5f9446bb8b1f4c7d6086f44ab2e12afa1cfeecaf266ba3c",
+      "name": "material-storage-vpn-linux-x64",
+      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.1.0/material-storage-vpn-linux-x64",
+      "size": 8602280
+    },
+    "win32-x64": {
+      "sha256": "0f071f7664b647c5ecc0a92a6b2568f30f7fe9aa845ee54b29265d46a39150a1",
+      "name": "material-storage-vpn-win32-x64.exe",
+      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.1.0/material-storage-vpn-win32-x64.exe",
+      "size": 7683072
+    }
+  }
+}
