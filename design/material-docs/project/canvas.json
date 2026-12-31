@@ -1,0 +1,605 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-31T12:00:00.000Z"
+  },
+  "title": "Material Docs",
+  "launch": {
+    "view": "canvas",
+    "page": "start"
+  },
+  "pages": [
+    {
+      "id": "start",
+      "name": "Start and files"
+    },
+    {
+      "id": "documents",
+      "name": "Documents"
+    },
+    {
+      "id": "sheets",
+      "name": "Sheets"
+    },
+    {
+      "id": "slides",
+      "name": "Slides"
+    },
+    {
+      "id": "menus",
+      "name": "Menus"
+    },
+    {
+      "id": "phone",
+      "name": "On a phone"
+    },
+    {
+      "id": "states",
+      "name": "States"
+    }
+  ],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Material Docs home",
+      "page": "start",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "OpenFile.dc.html": {
+      "x": 1884,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "A double click opens it",
+      "page": "start",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "Document.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Write a document",
+      "page": "documents",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "DocumentFind.dc.html": {
+      "x": 1884,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Find and replace",
+      "page": "documents",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "DocumentTable.dc.html": {
+      "x": 0,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "Table and picture tools",
+      "page": "documents",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "DocumentHistory.dc.html": {
+      "x": 1884,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "Version history",
+      "page": "documents",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "Sheet.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "A sheet",
+      "page": "sheets",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "SheetData.dc.html": {
+      "x": 1884,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Sort, filter and hold rows",
+      "page": "sheets",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "SheetChart.dc.html": {
+      "x": 0,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "A chart",
+      "page": "sheets",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "Slides.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Make slides",
+      "page": "slides",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "SlidesPresent.dc.html": {
+      "x": 1884,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Show the slides",
+      "page": "slides",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "MenuTab.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1080,
+      "h": 900,
+      "title": "The menu of a tab",
+      "page": "menus",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "MenuFile.dc.html": {
+      "x": 1524,
+      "y": 0,
+      "w": 1080,
+      "h": 900,
+      "title": "The menu of a file",
+      "page": "menus",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "MenuEditors.dc.html": {
+      "x": 0,
+      "y": 1020,
+      "w": 1200,
+      "h": 900,
+      "title": "The menus of the editors",
+      "page": "menus",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "PhoneDocument.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A document on a phone",
+      "page": "phone",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "PhoneDocumentTools.dc.html": {
+      "x": 834,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "All document tools",
+      "page": "phone",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "PhoneSheet.dc.html": {
+      "x": 1668,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A sheet on a phone",
+      "page": "phone",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "PhoneSheetTools.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "All sheet tools",
+      "page": "phone",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "PhoneSlides.dc.html": {
+      "x": 834,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Slides on a phone",
+      "page": "phone",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "PhoneSlidesTools.dc.html": {
+      "x": 1668,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "All slide tools",
+      "page": "phone",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "StateLarge.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1200,
+      "h": 800,
+      "title": "Opening a large file",
+      "page": "states",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "StateSaved.dc.html": {
+      "x": 1644,
+      "y": 0,
+      "w": 1200,
+      "h": 800,
+      "title": "Saved and locked",
+      "page": "states",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "StateOffline.dc.html": {
+      "x": 0,
+      "y": 920,
+      "w": 1200,
+      "h": 800,
+      "title": "Not saved while offline",
+      "page": "states",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "StateKept.dc.html": {
+      "x": 1644,
+      "y": 920,
+      "w": 1200,
+      "h": 800,
+      "title": "Parts kept as they are",
+      "page": "states",
+      "is_interactive": true,
+      "expand": "fill"
+    },
+    "StateDamaged.dc.html": {
+      "x": 0,
+      "y": 1840,
+      "w": 1200,
+      "h": 800,
+      "title": "A damaged file",
+      "page": "states",
+      "is_interactive": true,
+      "expand": "fill"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "OpenFile.dc.html",
+    "Document.dc.html",
+    "DocumentFind.dc.html",
+    "DocumentTable.dc.html",
+    "DocumentHistory.dc.html",
+    "Sheet.dc.html",
+    "SheetData.dc.html",
+    "SheetChart.dc.html",
+    "Slides.dc.html",
+    "SlidesPresent.dc.html",
+    "MenuTab.dc.html",
+    "MenuFile.dc.html",
+    "MenuEditors.dc.html",
+    "PhoneDocument.dc.html",
+    "PhoneDocumentTools.dc.html",
+    "PhoneSheet.dc.html",
+    "PhoneSheetTools.dc.html",
+    "PhoneSlides.dc.html",
+    "PhoneSlidesTools.dc.html",
+    "StateLarge.dc.html",
+    "StateSaved.dc.html",
+    "StateOffline.dc.html",
+    "StateKept.dc.html",
+    "StateDamaged.dc.html"
+  ],
+  "notes": {
+    "title-start": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Start and files",
+      "maxW": 1400,
+      "page": "start"
+    },
+    "note-Main": {
+      "x": 1464,
+      "y": 0,
+      "w": 340,
+      "text": "The first page of Material Docs, inside Material Storage. New document, sheet or slides on top, then templates, then what you worked on last, from the storage.\n\nTry: search by name, show only sheets, star a file. A new document or a recent file leads to its board.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "start"
+    },
+    "note-OpenFile": {
+      "x": 3348,
+      "y": 0,
+      "w": 340,
+      "text": "Files in the storage. A double click on an Office file opens it in Material Docs, in a tab of its own. The card shows what happens while it opens.\n\nTry: double click a document, a sheet or the slides, or press Open. More shows the file menu. On the right a person chooses what a double click does.\n\nNot built yet. Pictures and archives keep opening the way they do now.",
+      "fill": "blue",
+      "size": "s",
+      "page": "start"
+    },
+    "title-documents": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Documents",
+      "maxW": 1400,
+      "page": "documents"
+    },
+    "note-Document": {
+      "x": 1464,
+      "y": 0,
+      "w": 340,
+      "text": "Writing. The tools are grouped by task (Write, Insert, Page, Review, View) and only one task shows at a time. Outline on the left, comments on the right.\n\nTry: click a paragraph, then Bold, Marker, Align or the size. Change the task. Accept the suggested time. Mark a comment as done or add one. Click the table or the picture.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "documents"
+    },
+    "note-DocumentFind": {
+      "x": 3348,
+      "y": 0,
+      "w": 340,
+      "text": "Find and replace floats over the page, so the text stays in view. Every match is marked, the one you are at is stronger.\n\nTry: type another word, go to the next match, replace one or all, switch on Whole words, Same capitals or the regular expression (.*).\n\nNot built yet. In this drawing only the two long paragraphs are searched.",
+      "fill": "blue",
+      "size": "s",
+      "page": "documents"
+    },
+    "note-DocumentTable": {
+      "x": 1464,
+      "y": 1020,
+      "w": 340,
+      "text": "A task for the thing you chose comes up by itself: Table for a table, Picture for a picture. It goes away when you choose text.\n\nTry: add a row, take one out, sort, switch the heading row, stripes and lines. Then click the picture: change its width and write its description.\n\nNot built yet. Join, split and crop only show their place.",
+      "fill": "blue",
+      "size": "s",
+      "page": "documents"
+    },
+    "note-DocumentHistory": {
+      "x": 3348,
+      "y": 1020,
+      "w": 340,
+      "text": "Every save is a version. Choose one to see it, with what was added and taken out.\n\nTry: switch off Show what changed. Press Bring this version back, then Undo.\n\nNot built yet. The page shows the same text for every version here.",
+      "fill": "blue",
+      "size": "s",
+      "page": "documents"
+    },
+    "title-sheets": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Sheets",
+      "maxW": 1400,
+      "page": "sheets"
+    },
+    "note-Sheet": {
+      "x": 1464,
+      "y": 0,
+      "w": 340,
+      "text": "The grid with its formula bar, sheet tabs and number formats. The first row stays in view (Hold the top row).\n\nTry: click a cell and read its formula. Type another number into Units and see Cost and Total change. Choose Money, Percent or more decimals for the column. Switch to another sheet.\n\nNot built yet. Only the formulas you see here are worked out in the drawing.",
+      "fill": "blue",
+      "size": "s",
+      "page": "sheets"
+    },
+    "note-SheetData": {
+      "x": 3348,
+      "y": 0,
+      "w": 340,
+      "text": "Sort and filter in one panel. The small funnel in a heading opens it too. The top row and the first column stay in view while you scroll.\n\nTry: switch an area off, move Cost of at least, sort the chosen column with Smallest first or Largest first. Show every row brings all back. The total follows the rows you see.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "sheets"
+    },
+    "note-SheetChart": {
+      "x": 1464,
+      "y": 1020,
+      "w": 340,
+      "text": "A chart reads its cells and follows them. Its settings are in the panel, its numbers are in the cells beside it.\n\nTry: change the kind, the name, or the numbers on it. Point at a bar for its share. Go to Budget, change a price, and come back.\n\nNot built yet. Bars and columns are drawn here, the other kinds are only named.",
+      "fill": "blue",
+      "size": "s",
+      "page": "sheets"
+    },
+    "title-slides": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Slides",
+      "maxW": 1400,
+      "page": "slides"
+    },
+    "note-Slides": {
+      "x": 1464,
+      "y": 0,
+      "w": 340,
+      "text": "The slide list, the stage, the properties and the notes.\n\nTry: choose a slide in the list. Type another title in the properties and watch the list follow. Change the page colour, the text size and Bold. Choose The lantern walk, then Chosen thing, and change the width of the picture. Show the grid is under Arrange.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "slides"
+    },
+    "note-SlidesPresent": {
+      "x": 3348,
+      "y": 0,
+      "w": 340,
+      "text": "The show, with the side only the speaker sees: time, next slide and notes. On a second screen the audience gets the slide alone.\n\nTry: click the slide or the arrows. Switch on the light dot, the pen and the black screen. Start and pause the time. Hide the notes.\n\nNot built yet. The keys named in the panel do nothing in the drawing.",
+      "fill": "blue",
+      "size": "s",
+      "page": "slides"
+    },
+    "title-menus": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Menus",
+      "maxW": 1400,
+      "page": "menus"
+    },
+    "note-MenuTab": {
+      "x": 1104,
+      "y": 0,
+      "w": 340,
+      "text": "A right click on a tab. Everyday actions stay on top. The rest sits in named groups that fold: Move this tab, Size, Open tabs.\n\nTry: open and close a group. Type \"wider\" or \"float\" in the search: it looks inside folded groups too. The .* button takes a regular expression.\n\nNot built yet in this form. The actions themselves are in the app today.",
+      "fill": "blue",
+      "size": "s",
+      "page": "menus"
+    },
+    "note-MenuFile": {
+      "x": 2628,
+      "y": 0,
+      "w": 340,
+      "text": "A right click on a file. Open, share, download, rename and the bin stay on top. Groups: Take it out, Move and copy, Marks and details.\n\nTry: open all three groups, or search for \"zip\".\n\nNot built yet in this form. The actions themselves are in the app today.",
+      "fill": "blue",
+      "size": "s",
+      "page": "menus"
+    },
+    "note-MenuEditors": {
+      "x": 1224,
+      "y": 1020,
+      "w": 340,
+      "text": "The same shape inside the editors: on text, on a cell and on a thing on a slide. The first actions are the same everywhere, the groups fit the place.\n\nTry: open the groups and search in each menu.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "menus"
+    },
+    "title-phone": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "On a phone",
+      "maxW": 1400,
+      "page": "phone"
+    },
+    "note-PhoneDocument": {
+      "x": 414,
+      "y": 0,
+      "w": 340,
+      "text": "Writing on a phone. The page fills the width. The tools used most are under the thumb, Tools holds all the others.\n\nTry: Bold, Marker, the comments and Find. Press Tools.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "phone"
+    },
+    "note-PhoneDocumentTools": {
+      "x": 1248,
+      "y": 0,
+      "w": 340,
+      "text": "The sheet with every tool. The chips are the tasks of the computer, with Table and Picture always there.\n\nTry: go through the chips. Close the sheet with a tap beside it.\n\nNot built yet. Both screens are drawn from one list, so no tool can be missing on the phone.",
+      "fill": "blue",
+      "size": "s",
+      "page": "phone"
+    },
+    "note-PhoneSheet": {
+      "x": 2082,
+      "y": 0,
+      "w": 340,
+      "text": "The grid with the first row and the first column held. Cells are 44 high for a finger.\n\nTry: tap a cell, change it in the line on top, filter, add a row, go to the chart.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "phone"
+    },
+    "note-PhoneSheetTools": {
+      "x": 414,
+      "y": 964,
+      "w": 340,
+      "text": "Every sheet tool, by task. Here: how numbers look.\n\nTry: Money and Percent, then the other chips.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "phone"
+    },
+    "note-PhoneSlides": {
+      "x": 1248,
+      "y": 964,
+      "w": 340,
+      "text": "The chosen slide on top, all slides below, then the notes.\n\nTry: choose a slide, open Properties and type another title, hide the notes, start the show.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "phone"
+    },
+    "note-PhoneSlidesTools": {
+      "x": 2082,
+      "y": 964,
+      "w": 340,
+      "text": "Every slide tool, by task. Here: what can be put on a slide.\n\nTry: Arrange, then Show the grid, and close the sheet.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "phone"
+    },
+    "title-states": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "States",
+      "maxW": 1400,
+      "page": "states"
+    },
+    "note-StateLarge": {
+      "x": 1224,
+      "y": 0,
+      "w": 340,
+      "text": "A sheet of 184 MB opens. The first rows can be read while the rest arrives. Every step and its share is shown.\n\nTry: Stop, then Open it again.\n\nNot built yet. The numbers in the drawing are made up and run on a clock.",
+      "fill": "blue",
+      "size": "s",
+      "page": "states"
+    },
+    "note-StateSaved": {
+      "x": 2868,
+      "y": 0,
+      "w": 340,
+      "text": "What Saved and locked means, in plain words, with the facts of the last save.\n\nTry: Save now, and watch the time and the number of versions.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "states"
+    },
+    "note-StateOffline": {
+      "x": 1224,
+      "y": 920,
+      "w": 340,
+      "text": "The storage cannot be reached. Writing goes on, the changes wait on this computer, locked.\n\nTry: Try again, to see it connected.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "states"
+    },
+    "note-StateKept": {
+      "x": 2868,
+      "y": 920,
+      "w": 340,
+      "text": "A file with parts Material Docs cannot edit. They are named, shown where they stand, and written back unchanged.\n\nTry: choose a part in the page or in the list.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "states"
+    },
+    "note-StateDamaged": {
+      "x": 1224,
+      "y": 1840,
+      "w": 340,
+      "text": "A file that cannot be opened whole. It says what is wrong, what is safe, and what can be done.\n\nTry: choose one of the three ways out and see the button change.\n\nNot built yet.",
+      "fill": "blue",
+      "size": "s",
+      "page": "states"
+    }
+  },
+  "designSystems": []
+}
