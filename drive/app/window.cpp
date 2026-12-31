@@ -10,6 +10,7 @@
 #include <windowsx.h>
 #include <fstream>
 
+#undef small
 namespace ms {
 template <class I, class M> struct Hearing; template <class I, class C, class... A> struct Hearing<I, HRESULT (STDMETHODCALLTYPE C::*)(A...)> : I {
   ULONG n = 1; std::function<HRESULT(A...)> f; explicit Hearing(std::function<HRESULT(A...)> x) : f(std::move(x)) {} virtual ~Hearing() = default; ULONG STDMETHODCALLTYPE AddRef() override { return ++n; } ULONG STDMETHODCALLTYPE Release() override { auto k = --n; if (!k) delete this; return k; }
