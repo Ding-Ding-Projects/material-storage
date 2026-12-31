@@ -1,5 +1,7 @@
 # Opens the menu of a file in Explorer as a person does, writes down what it says, and takes pictures of it.
 param([string]$Root, [string]$Out)
+# The first steps of a fresh Windows 11 cover the whole screen of a test machine.
+Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Runtime.InteropServices;

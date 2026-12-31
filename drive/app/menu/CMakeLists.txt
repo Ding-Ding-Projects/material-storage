@@ -1,0 +1,11 @@
+# The menu of Explorer on its own, once for each kind of processor: Explorer only loads what is made for its own.
+cmake_minimum_required(VERSION 3.24)
+project(drive_menu CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+add_compile_options(/utf-8 /permissive-)
+add_library(menu MODULE ../menu.cpp ../menu.def)
+target_compile_definitions(menu PRIVATE UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00)
+target_link_libraries(menu PRIVATE ole32 shell32 shlwapi user32 advapi32)
+add_executable(none WIN32 none.cpp)

@@ -12,7 +12,7 @@ function Do_($what) {
     'rules refuse' { Set-ItemProperty $rules ConsentPromptBehaviorUser 0 }
     'rules ask' { Set-ItemProperty $rules ConsentPromptBehaviorUser 3 }
     'sweep' { Sweep }
-    'old menu' { $r = & $ps -NoProfile -Command "try { Add-AppxPackage -Stage -Path '$((Resolve-Path build\menu-old.msix).Path)' -AllowUnsigned -ErrorAction Stop; 'ok' } catch { `$_.Exception.Message }"; if ($r -ne 'ok') { return "$r" } }
+    'old menu' { $r = & $ps -NoProfile -Command "try { Add-AppxPackage -Stage -Path '$((Resolve-Path build\menu-x64-old.msix).Path)' -AllowUnsigned -ErrorAction Stop; 'ok' } catch { `$_.Exception.Message }"; if ($r -ne 'ok') { return "$r" } }
     'let it in' { $exe = "C:\Users\$Who\AppData\Local\Programs\Material Storage Drive\Material Storage Drive.exe"; $p = Start-Process $exe '--menu-for-this-computer' -PassThru -Wait; if ($p.ExitCode) { return "it ended with $($p.ExitCode)" }; $left = Get-ChildItem $env:ProgramFiles -Filter 'Material Storage*'; if ($left) { return "it left $left" } }
     'nothing left' { "left on this computer: $(All)" | Out-Host }
     default { return "I do not know $what" }

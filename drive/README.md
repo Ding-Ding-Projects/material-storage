@@ -5,7 +5,7 @@ An ordinary folder in Explorer that shows every file of your storage. A file com
 - **Get it:** the newest release whose name begins with `Drive`. `…-Setup.exe` installs it for you alone, without an administrator. `…-Online-Installer.exe` is a small file that fetches the newest Setup, checks it and opens it. `…-Portable.exe` installs nothing and keeps its lists in a folder beside itself.
 - **Unsigned:** Windows may show a warning about an unknown publisher.
 - **Setup** lets you choose the place, says which right-click menu the upload choices are in and offers the first one, and has English, Cantonese or both, a plain look and the accessibility tools. Without a window: `Setup.exe /S`, or `Setup.exe /S --to=D:\Programs` for a place of your own.
-- **Windows 10 (version 1809 or newer) and Windows 11, 64-bit.** *Always keep on this device* and *Free up space* are in the first right-click menu of Windows 11, since Windows shows them itself. The upload choices can be there too: see [the first right-click menu](#the-first-right-click-menu). Windows 10 has one menu, and they are in it.
+- **Windows 10 (version 1809 or newer) and Windows 11, 64-bit.** It runs on ARM processors too, with a menu made for them. *Always keep on this device* and *Free up space* are in the first right-click menu of Windows 11, since Windows shows them itself. The upload choices can be there too: see [the first right-click menu](#the-first-right-click-menu). Windows 10 has one menu, and they are in it.
 - **What it needs comes with it.** On an older Windows without the part that shows pages (WebView2), it fetches that from Microsoft by itself.
 
 | | |

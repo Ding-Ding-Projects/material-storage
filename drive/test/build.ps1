@@ -3,13 +3,15 @@ param([string]$Version = '0.1.0')
 $ErrorActionPreference = 'Stop'; Set-Location (Join-Path $PSScriptRoot '..\..')
 $pages = Start-Process npx.cmd 'vite build -c drive/ui/vite.config.ts --logLevel error' -NoNewWindow -PassThru; $null = $pages.Handle
 cmake -S drive -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static "-DVERSION=$Version"; if ($LASTEXITCODE) { throw 'cmake' }
-# The menu first: it travels inside the program. Its version is raised by hand, only when the menu changes.
-cmake --build build --config Release --parallel --target menu none; if ($LASTEXITCODE) { throw 'menu' }
+# The menu first: it travels inside the program, once for each kind of processor. Its version is raised by hand, only when the menu changes.
 $kit = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter makeappx.exe | Where-Object FullName -match '\\x64\\' | Sort-Object FullName | Select-Object -Last 1
-Remove-Item drive\out, build\menu-pack -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory drive\out\extra, build\menu-pack | Out-Null
-(Get-Content drive\app\menu\AppxManifest.xml -Raw).Replace('@VERSION@', (Get-Content drive\app\menu\version.txt -Raw).Trim()) | Set-Content build\menu-pack\AppxManifest.xml; Copy-Item drive\app\logo.png, build\Release\menu.dll build\menu-pack; Copy-Item build\Release\none.exe build\menu-pack\menu.exe; Copy-Item drive\app\logo.png, build\Release\menu.dll drive\out\extra
-& $kit.FullName pack /o /d build\menu-pack /p build\menu.msix | Out-Null; if ($LASTEXITCODE) { throw 'menu package' }
-$own = Get-Content build\menu-pack\AppxManifest.xml -Raw; $own -replace '(<Identity [^>]*Version=")[^"]+', '${1}0.9.0.0' | Set-Content build\menu-pack\AppxManifest.xml; & $kit.FullName pack /o /d build\menu-pack /p build\menu-old.msix | Out-Null; if ($LASTEXITCODE) { throw 'older menu, for a test' }
+Remove-Item drive\out -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory drive\out\extra | Out-Null; $own = (Get-Content drive\app\menu\version.txt -Raw).Trim(); Copy-Item drive\app\logo.png drive\out\extra
+foreach ($kind in 'x64', 'arm64') {
+  cmake -S drive/app/menu -B build/menu-$kind -A $kind; if ($LASTEXITCODE) { throw "menu for $kind" }; cmake --build build/menu-$kind --config Release --parallel; if ($LASTEXITCODE) { throw "menu for $kind" }
+  $in = "build\menu-$kind\pack"; Remove-Item $in -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $in | Out-Null; Copy-Item drive\app\logo.png, build\menu-$kind\Release\menu.dll $in; Copy-Item build\menu-$kind\Release\none.exe $in\menu.exe; Copy-Item build\menu-$kind\Release\menu.dll "drive\out\extra\$(if ($kind -eq 'x64') { 'menu.dll' } else { 'menu-arm64.dll' })"
+  # An older one too, for a test: what someone has already goes on working.
+  foreach ($v in '0.9.0.0', $own) { (Get-Content drive\app\menu\AppxManifest.xml -Raw).Replace('@VERSION@', $v).Replace('ProcessorArchitecture="x64"', "ProcessorArchitecture=`"$kind`"") | Set-Content $in\AppxManifest.xml; & $kit.FullName pack /o /d $in /p "build\menu-$kind$(if ($v -ne $own) { '-old' }).msix" | Out-Null; if ($LASTEXITCODE) { throw 'menu package' } }
+}
 cmake --build build --config Release --parallel; if ($LASTEXITCODE) { throw 'build' }
 $pages.WaitForExit(); if ($pages.ExitCode) { throw 'pages' }
 # What this build is, and the licences of what is linked into it, travel with the screens.

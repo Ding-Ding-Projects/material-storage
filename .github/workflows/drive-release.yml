@@ -107,8 +107,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: drive-check, path: build/check/online-check.exe, if-no-files-found: error, retention-days: 7 }
 
+  # The same on Windows 11 itself. The only machine GitHub has with it is one with an ARM processor.
+  eleven:
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: drive, path: got }
+      - name: The program and its entry in Explorer, on Windows 11
+        timeout-minutes: 8
+        env: { AFTER: 'drive\test\menu.ps1', WHERE: first }
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption; node drive/test/app.mjs (Get-ChildItem got -Recurse -Filter setup.exe).FullName (Get-ChildItem got -Recurse -Filter portable.exe).FullName pictures
+
   publish:
-    needs: [engine, pages, windows]
+    needs: [engine, pages, windows, eleven]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

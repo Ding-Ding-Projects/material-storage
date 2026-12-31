@@ -31,6 +31,8 @@ static const wchar_t* PACK = L"MaterialStorage.DriveMenu"; static const wchar_t*
 static fs::path menuDir() { return host.data / L"menu" / wide(host.version); }
 static void classic(const fs::path& dll) { std::wstring c = std::wstring(L"Software\\Classes\\CLSID\\") + CLS; regText(HKEY_CURRENT_USER, c, nullptr, L"Material Storage Drive"); regText(HKEY_CURRENT_USER, c + L"\\InprocServer32", nullptr, dll.wstring()); regText(HKEY_CURRENT_USER, c + L"\\InprocServer32", L"ThreadingModel", L"Apartment"); for (auto k : {L"*", L"Directory"}) { std::wstring s = std::wstring(L"Software\\Classes\\") + k + L"\\shell\\MaterialStorageDrive"; regText(HKEY_CURRENT_USER, s, L"ExplorerCommandHandler", CLS); regText(HKEY_CURRENT_USER, s, L"MUIVerb", L"Material Storage"); } }
 static void noClassic() { RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\CLSID\\") + CLS).c_str()); for (auto k : {L"*", L"Directory"}) RegDeleteTreeW(HKEY_CURRENT_USER, (std::wstring(L"Software\\Classes\\") + k + L"\\shell\\MaterialStorageDrive").c_str()); }
+/// Explorer loads only what is made for its own processor. This program runs on both.
+static bool arm() { USHORT p = 0, n = 0; using F = BOOL(WINAPI*)(HANDLE, USHORT*, USHORT*); static auto f = reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsWow64Process2"))); return f && f(GetCurrentProcess(), &p, &n) && n == IMAGE_FILE_MACHINE_ARM64; }
 static bool administrator() { HANDLE t; if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t)) return false; TOKEN_ELEVATION e{}; DWORD n; bool ok = GetTokenInformation(t, TokenElevation, &e, sizeof e, &n) && e.TokenIsElevated; CloseHandle(t); return ok; }
 static uint64_t packed(const char* v) { unsigned a[4]{}; std::sscanf(v, "%u.%u.%u.%u", a, a + 1, a + 2, a + 3); return uint64_t(a[0]) << 48 | uint64_t(a[1]) << 32 | uint64_t(a[2]) << 16 | a[3]; }
 static const uint64_t OURS = packed(MENU_VERSION);
@@ -49,7 +51,7 @@ static bool take() { try { dep::PackageManager m; auto r = m.RegisterPackageByFa
 int menuHere() {
   SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32); if (!administrator()) return ERROR_ELEVATION_REQUIRED; try {
     dep::PackageManager m; for (auto const& p : m.FindPackages(family())) if (number(p) >= OURS) return 0;
-    auto r = FindResourceW(nullptr, L"MENU", RT_RCDATA); auto g = r ? LoadResource(nullptr, r) : nullptr; auto b = g ? LockResource(g) : nullptr; DWORD n = r ? SizeofResource(nullptr, r) : 0, put = 0; if (!b || !n) return ERROR_RESOURCE_DATA_NOT_FOUND;
+    auto r = FindResourceW(nullptr, arm() ? L"MENU_FOR_ARM64" : L"MENU_FOR_X64", RT_RCDATA); auto g = r ? LoadResource(nullptr, r) : nullptr; auto b = g ? LockResource(g) : nullptr; DWORD n = r ? SizeofResource(nullptr, r) : 0, put = 0; if (!b || !n) return ERROR_RESOURCE_DATA_NOT_FOUND;
     PWSTR at = nullptr; if (FAILED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &at))) return ERROR_PATH_NOT_FOUND; GUID u; wchar_t t[40]; if (FAILED(CoCreateGuid(&u)) || !StringFromGUID2(u, t, 40)) return ERROR_GEN_FAILURE; std::wstring dir = std::wstring(at) + L"\\Material Storage Drive " + t, file = dir + L"\\menu.msix"; CoTaskMemFree(at);
     if (!CreateDirectoryW(dir.c_str(), nullptr)) return int(GetLastError()); struct Clean { std::wstring d, f; ~Clean() { DeleteFileW(f.c_str()); RemoveDirectoryW(d.c_str()); } } clean{dir, file};
     HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr); if (h == INVALID_HANDLE_VALUE) return int(GetLastError()); bool ok = WriteFile(h, b, n, &put, nullptr) && put == n; auto w = GetLastError(); CloseHandle(h); if (!ok) return int(w ? w : ERROR_WRITE_FAULT);
@@ -67,7 +69,7 @@ bool menuOn() { return !menuWas().empty(); }
 json menuNow() { auto w = menuWhere(); if (seen < 0) seen = int64_t(inFirst()); uint64_t v = w == "first" ? uint64_t(int64_t(seen)) : 0; return {{"on", menuOn()}, {"where", w}, {"newer", v && v < OURS}}; }
 std::string menuSwitch(bool on) {
   std::error_code e; auto dir = menuDir(); bool eleven = build() >= 22000; seen = -1; auto done = [] { seen = -1; SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr); }; if (!on) { noClassic(); if (eleven) { offPackage(PACK); offPackage(BEFORE); } RegDeleteKeyValueW(HKEY_CURRENT_USER, ROW, L"Menu"); done(); fs::remove_all(host.data / L"menu", e); return ""; }
-  if (!fs::exists(dir / "menu.dll", e)) host.pack.put("menu.dll", dir / "menu.dll"); regText(HKEY_CURRENT_USER, ROW, L"App", (host.portable ? host.exe : homeOfApp() / EXE).wstring());
+  if (!fs::exists(dir / "menu.dll", e)) host.pack.put(arm() ? "menu-arm64.dll" : "menu.dll", dir / "menu.dll"); regText(HKEY_CURRENT_USER, ROW, L"App", (host.portable ? host.exe : homeOfApp() / EXE).wstring());
   bool first = false; if (eleven && regRead(HKEY_CURRENT_USER, ROW, L"MenuWish") != L"more") { auto v = inFirst(); first = v >= OURS || take() || v; if (!first && administrator()) first = !menuHere() && take(); } if (eleven) offPackage(BEFORE); if (first) noClassic(); else classic(dir / "menu.dll");
   regText(HKEY_CURRENT_USER, ROW, L"Menu", first ? L"first" : L"classic"); done(); for (auto& d : fs::directory_iterator(host.data / L"menu", e)) if (d.path() != dir) fs::remove_all(d.path(), e); return "";
 }
