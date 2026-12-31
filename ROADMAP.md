@@ -28,7 +28,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Windows: the drive letter, tried on a real Windows 11 by GitHub Actions (from the source, on ARM: it reads and writes)
 - [x] Web version as a container, with accounts, files and a way through to GitHub and Docker Hub (that way only against stand-ins)
 - [ ] Android and iPhone, with sharing: built, being tried on pretend phones by GitHub Actions
-- [ ] Every page looked at in four widths, in English, Cantonese and the plain look: a third of the English ones so far, the rest is set up in GitHub Actions
+- [x] Pages looked at in four widths, in English, Cantonese and the plain look, for anything cut off or lying over something else (`scripts/layout-check.mjs`)
 - [x] Releases for Windows and Linux built by GitHub Actions
 
 ## Not tried for real yet

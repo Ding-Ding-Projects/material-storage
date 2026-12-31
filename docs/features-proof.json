@@ -79,6 +79,7 @@
   "Drawing and annotation with Drawesome": "ui/src/draw/model.ts#export",
   "Per-surface completeness inventory and parity": "core/test/features.test.mjs#every feature that is listed",
   "Front-screen version and updated-at provenance": "scripts/build-facts.mjs#version",
+  "Real screenshots wherever a surface is described": "scripts/take-pictures.mjs#docs/pictures",
   "Layout clipping defect matrix for every built surface": "scripts/layout-check.mjs#390",
   "Complete, scripted font vendoring": "ui/src/main.ts#fontsource",
   "Private vocabulary only after authentication": "scripts/check-public-language.mjs#PRIVATE_WORDS_FILE",

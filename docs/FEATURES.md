@@ -1,6 +1,6 @@
 # Features shared by all of our apps
 
-82 done, 16 partly, 5 missing, 4 not needed here, of 107. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
+82 done, 17 partly, 4 missing, 4 not needed here, of 107. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
 
 | Feature | State | Note |
 | --- | --- | --- |
@@ -87,7 +87,7 @@
 | Drawing and annotation with Drawesome | Done | Any picture in the app can be drawn on from its menu |
 | Per-surface completeness inventory and parity | Partly | This list for the features; the screens are not tied to their designs in a file yet |
 | Front-screen version and updated-at provenance | Done | From facts written when the build is made |
-| Real screenshots wherever a surface is described | Missing | No pictures of the running app in the documents yet |
+| Real screenshots wherever a surface is described | Partly | The README shows the running app; the articles have no pictures yet |
 | Committed screen recording | Missing | Not recorded yet |
 | Checked-in design-reference parity | Missing | The designs of the 17 pages are in design/, and nothing compares them with the app by itself yet |
 | Layout clipping defect matrix for every built surface | Done | GitHub Actions opens every page at 1500, 960, 560 and 390 pixels in English, Cantonese and the plain look |
