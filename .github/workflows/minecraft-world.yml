@@ -1,0 +1,54 @@
+# A real Minecraft world, on computers that are thrown away afterwards. Only started by hand: accepting
+# Minecraft's licence (https://aka.ms/MinecraftEULA) is the decision of the person who starts it, for that run alone.
+name: Minecraft world
+
+on:
+  workflow_dispatch:
+    inputs:
+      licence:
+        description: I have read Minecraft's licence and accept it for this one test
+        type: boolean
+        default: false
+      version:
+        description: Version of Minecraft (empty for the newest)
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  world:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, way: here }
+          - { os: ubuntu-24.04, way: here }
+          - { os: ubuntu-24.04, way: docker }
+          - { os: ubuntu-24.04, way: far }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      MINECRAFT_LICENCE_ACCEPTED: ${{ inputs.licence && 'yes' || 'no' }}
+      MINECRAFT_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            desktop/src
+            scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # "Another computer" is this one's own Docker, reached over SSH.
+      - if: matrix.way == 'far'
+        run: |
+          mkdir -p ~/.ssh /tmp/sshd && sudo mkdir -p /run/sshd
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+          ssh-keygen -q -t ed25519 -N '' -f /tmp/sshd/host
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys && chmod go-w ~
+          sudo chown root /tmp/sshd/host
+          sudo /usr/sbin/sshd -p 2222 -h /tmp/sshd/host -o ListenAddress=127.0.0.1
+          echo "[127.0.0.1]:2222 $(cut -d' ' -f1,2 /tmp/sshd/host.pub)" >> ~/.ssh/known_hosts
+          echo "MS_TEST_DOCKER_HOST=$(whoami)@127.0.0.1:2222" >> "$GITHUB_ENV"
+      - run: node scripts/minecraft-world.mjs ${{ matrix.way }}
