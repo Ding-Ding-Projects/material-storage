@@ -18,10 +18,10 @@ export const RULES = {
   bucket: 400, refill: 40, // requests one address may make at once, and how many come back each second
   rest: 300_000, longest: 3_600_000, bits: [14, 19], puzzle: 120_000,
   each: 14, sameCode: 4, // orders of one address at once, and how many of one code stay in the ordinary line
-  hot: { line: 60, late: 400, cool: 30_000 }, // too many in line, or answers that come too late, close the door for a while
+  hot: { line: 60, late: 400, turns: 5, cool: 30_000 }, // too many in line, or answers that come too late for five seconds on end, close the door for a while
 };
 export function createGrandma({ now = Date.now, rules = RULES, secret = randomBytes(24), saved } = {}) {
-  const all = new Map(saved ?? []), R = rules, salt = secret; let hotUntil = 0, opened = now(), log = [];
+  const all = new Map(saved ?? []), R = rules, salt = secret; let hotUntil = 0, tired = 0, opened = now(), log = [];
   const sha = (...x) => { const h = createHash('sha256'); for (const i of x) h.update(i); return h.digest(); };
   const mark = (address) => sha(salt, String(address)).toString('base64url').slice(0, 12);
   const see = (m) => { const t = now(); let v = all.get(m); if (!v) all.set(m, v = { heat: 0, at: t, left: R.bucket, orders: 0, cancels: 0, opens: 0, asks: 0, rests: 0, until: 0, solved: 0 }); v.heat *= 2 ** ((v.at - t) / R.half); v.left = Math.min(R.bucket, v.left + ((t - v.at) / 1000) * R.refill); v.at = t; return v; };
@@ -45,7 +45,7 @@ export function createGrandma({ now = Date.now, rules = RULES, secret = randomBy
     puzzle(m, bits) { const at = String(now()), seed = sha(salt, m, at, String(bits)).toString('base64url').slice(0, 22); return { seed: `${at}.${bits}.${seed}`, bits }; },
     solved(m, { seed, n }) { const [at, bits, s] = String(seed).split('.'), good = sha(salt, m, at ?? '', bits ?? '').toString('base64url').slice(0, 22); if (!s || s.length !== 22 || !timingSafeEqual(Buffer.from(s), Buffer.from(good)) || now() - Number(at) > R.puzzle || used.has(seed)) return false; if (zeros(sha(`${seed}:${n}`)) < Number(bits)) return false; used.add(seed); if (used.size > 2000) used.delete(used.values().next().value); return true; },
     /** How busy the computer is: orders in line, and how late answers come. */
-    busy({ line, late }) { const t = now(); if (line > R.hot.line || late > R.hot.late) { if (hotUntil <= t) note('', 'hot'); hotUntil = t + R.hot.cool; } return hotUntil > t; },
+    busy({ line, late }) { const t = now(); tired = late > R.hot.late ? tired + 1 : 0; if (line > R.hot.line || tired >= R.hot.turns) { if (hotUntil <= t) note('', 'hot'); hotUntil = t + R.hot.cool; } return hotUntil > t; },
     get hot() { return Math.max(0, hotUntil - now()); },
     allow(m) { const v = see(m); Object.assign(v, { trusted: true, until: 0, heat: 0 }); note(m, 'let in'); },
     /** What she knows about one visitor, for that visitor alone. */

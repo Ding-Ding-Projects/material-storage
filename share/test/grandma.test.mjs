@@ -25,6 +25,8 @@ test('an answer counts once, for one visitor, for a while', () => {
 test('a flood is held off cheaply, and a kitchen that is too hot takes no new orders until it cooled down', () => {
   const { g, go } = door(), m = g.mark('flood'); let ok = 0; const t = performance.now(); for (let i = 0; i < 50_000; i++) if (g.request(m).ok) ok++; assert.ok(ok <= RULES.bucket + 1); assert.ok(performance.now() - t < 1500); assert.equal(g.order(m, {}).why, 'rest');
   assert.equal(g.busy({ line: RULES.hot.line + 1, late: 0 }), true); const r = g.order(g.mark('new'), {}); assert.equal(r.why, 'hot'); assert.equal(r.wait, 30); go(31); assert.equal(g.busy({ line: 0, late: 5 }), false); assert.ok(g.order(g.mark('new'), {}).ok);
+  // One slow moment is nothing; a computer that stays slow is.
+  for (let i = 1; i < RULES.hot.turns; i++) assert.equal(g.busy({ line: 0, late: 900 }), false); assert.equal(g.busy({ line: 0, late: 5 }), false); for (let i = 1; i < RULES.hot.turns; i++) g.busy({ line: 0, late: 900 }); assert.equal(g.busy({ line: 0, late: 900 }), true); go(31);
   for (let i = 0; i < 5000; i++) g.request(g.mark(`v${i}`)); go(1000); g.tidy(); assert.ok(g.report().visitors < 3000);
 });
 test('no address is kept, only a mark that means nothing in another share', () => { const a = createGrandma(), b = createGrandma(); assert.notEqual(a.mark('1.2.3.4'), b.mark('1.2.3.4')); a.request(a.mark('1.2.3.4')); assert.ok(!JSON.stringify([a.report(), a.knows(a.mark('1.2.3.4')), a.save()]).includes('1.2.3.4')); });
