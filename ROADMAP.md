@@ -33,7 +33,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Windows: the drive letter, tried on a real Windows 11 by GitHub Actions (from the source, on ARM: it reads and writes)
 - [x] Web version as a container, with accounts, files and a way through to GitHub and Docker Hub (that way only against stand-ins)
 - [x] Android, with sharing: tried on a pretend phone before each release (account, files in, a restart, a shared text, the sheet for sending on). The trial key lives in a cache of GitHub Actions; if it is ever lost, the next version does not install over the old one, so a key of the owner is better
-- [x] iPhone, with sharing: tried on a pretend iPhone before each release (account, files in, a restart, the sheet for sending on). The file is not signed, so an iPhone installs it only after someone signs it with their own Apple account
+- [x] iPhone, with sharing: tried on a pretend iPhone before each release (account, files in, a restart, the sheet for sending on). The file is not signed, so an iPhone installs it only after someone signs it with their own Apple account. The try does what a signing tool such as AltStore does: it gives the app a name of its own, signs it, and later puts a newly signed copy over it; the account and the files are still there
 - [x] Pages looked at in four widths, in English, Cantonese and the plain look, for anything cut off or lying over something else (`scripts/layout-check.mjs`)
 - [x] Releases for Windows and Linux built by GitHub Actions
 
@@ -53,7 +53,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Firebase, which needs a project (`FIREBASE_API_KEY` and `FIREBASE_PROJECT_ID` as repository variables, then the rules in `firebase/`)
 - Shared links: the page that opens them in a browser is online, but no link from a real place has been opened there yet
 - Very large collections: the largest try had some 30 MB
-- The phone apps on a real phone
+- The phone apps on a real phone, and an iPhone renewing its signature there. Deleting the app deletes what is only on that phone, as with every app
 
 Uploading to a real public place, creating accounts and accepting terms are decisions of the owner of the account.
 [docs/FEATURES.md](docs/FEATURES.md) lists what is missing among the features that all of our apps share.

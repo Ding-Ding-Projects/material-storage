@@ -19,12 +19,28 @@ export async function put(from: Blob | Uint8Array): Promise<string> {
 const bytesOf = async (path: string, size: number): Promise<Blob> => (size ? (await fetch(cap().convertFileSrc(path))).blob() : new Blob([]));
 
 export async function about(): Promise<{ kind: string; name: string; biometric: boolean }> { const kind = cap().getPlatform(), r = await ask('about').catch(() => ({})); return { kind, name: r.name ?? (kind === 'ios' ? 'iPhone' : 'Android'), biometric: !!r.biometric }; }
+const unbase64 = (s: string): Uint8Array => { const t = atob(s), b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i); return b; };
+/** Files of the app itself: written beside their name first, so a phone that switches off never leaves half of one. */
+async function keep(op: string, o: any): Promise<unknown> {
+  const { dir, name } = o;
+  if (op === 'keep.list') return (await ask('keepList', { dir })).files;
+  if (op === 'keep.drop') { await ask('keepDrop', { dir, name }); return undefined; }
+  if (op === 'keep.write') {
+    const from = `${name}.${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}.part`, b = o.bytes as Uint8Array;
+    try { for (let at = 0; at < b.length || !at; at += PIECE) await ask('keepAppend', { dir, name: from, data: base64(b.subarray(at, at + PIECE)) }); await ask('keepMove', { dir, from, name }); } catch (e) { void ask('keepDrop', { dir, name: from }).catch(() => {}); throw e; }
+    return undefined;
+  }
+  let at = o.from ?? 0; const first = await ask('keepRead', { dir, name, at, length: Math.min(PIECE, (o.to ?? Infinity) - at) }); if (first.missing) return null;
+  const end = Math.min(o.to ?? Infinity, first.size), out = new Uint8Array(Math.max(0, end - at)); let r = first, n = 0;
+  for (;;) { const b = unbase64(r.data); out.set(b.subarray(0, out.length - n), n); n += b.length; at += b.length; if (n >= out.length) return out.buffer; if (!b.length) throw new Error('The file changed while it was read.'); r = await ask('keepRead', { dir, name, at, length: Math.min(PIECE, end - at) }); }
+}
 type Answer = [{ value?: unknown; failed?: string }, Transferable[]];
 /** What the worker needs from the phone. */
 export async function answer(_n: number, op: string, o: any): Promise<Answer> {
   try {
     if (op === 'seal') return [{ value: (await ask('seal', o)).box }, []];
     if (op === 'open') return [{ value: (await ask('open', o)).text }, []];
+    if (op.startsWith('keep.')) { const v = await keep(op, o); return [{ value: v }, v instanceof ArrayBuffer ? [v] : []]; }
     if (op !== 'request') throw new Error('Unknown question.');
     const body = o.body ? await put(o.body) : undefined; let r: any;
     try { r = await ask('request', { url: o.url, method: o.method, headers: o.headers, body }); } finally { if (body) void ask('drop', { id: body }).catch(() => {}); }
@@ -53,7 +69,6 @@ export function start(): void {
   if (import.meta.env.VITE_TRY) void import('./try-phone').then((x) => x.start());
   document.documentElement.dataset.phone = cap().getPlatform();
   cap().addListener?.('Storage', 'arrived', () => void take()); void take();
-  void navigator.storage?.persist?.().catch(() => {});
   // The back button closes what is on top, then goes back a page, then leaves the app.
   cap().addListener?.('App', 'backButton', ({ canGoBack }: { canGoBack: boolean }) => {
     if (document.querySelector('[role=dialog], [role=alertdialog], [role=menu], dialog[open]')) { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return; }

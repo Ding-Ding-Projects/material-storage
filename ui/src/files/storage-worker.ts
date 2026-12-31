@@ -4,6 +4,8 @@ import { createStorage, packError } from '../../../core/src/storage.js';
 // @ts-ignore plain JavaScript, shared by every app
 import { webPlatform } from '../../../core/src/platform/web.js';
 // @ts-ignore plain JavaScript, shared by every app
+import { moveIn, phoneStore } from '../../../core/src/platform/phone.js';
+// @ts-ignore plain JavaScript, shared by every app
 import config from '../../../core/src/config.js';
 
 const post = (m: unknown, move: Transferable[] = []) => (self as unknown as Worker).postMessage(m, move);
@@ -30,8 +32,10 @@ const viaHost = (input: any, o: RequestInit = {}): Promise<Response> => {
   const was = h.get('authorization'); if (was) h.set('x-pass-authorization', was); h.set('authorization', `Bearer ${s.token}`); return fetch(`${self.location.origin}/api/v1/pass?to=${encodeURIComponent(url)}`, { ...o, headers: h });
 };
 
+/** The files of a phone are files of the app. Should they not fit there yet, they stay in the page and the next start tries again. */
+async function ownStore(): Promise<any> { const s = phoneStore((op: string, o: any) => need(op, o)); try { await moveIn(s); return s; } catch (e) { post({ news: 'trouble', value: packError(e) }); return undefined; } }
 const ready = (async () => {
-  const platform = await webPlatform({ name: about?.name || (phone ? os : `${browser}, ${os}`), kind: phone || 'web', config, can: { share: !!phone, biometric: !!about?.biometric }, save: async (file: any) => post({ save: file }), load: async (what: string) => { if (what === '7z') { const [{ default: make }, { default: wasm }] = await Promise.all([import('7z-wasm'), import('7z-wasm/7zz.wasm?url')]); return (o: any) => (make as any)({ ...o, locateFile: () => wasm }); } throw new Error('This format is made in the desktop app.'); } });
+  const store = phone ? await ownStore() : undefined, platform = await webPlatform({ store, name: about?.name || (phone ? os : `${browser}, ${os}`), kind: phone || 'web', config, can: { share: !!phone, biometric: !!about?.biometric }, save: async (file: any) => post({ save: file }), load: async (what: string) => { if (what === '7z') { const [{ default: make }, { default: wasm }] = await Promise.all([import('7z-wasm'), import('7z-wasm/7zz.wasm?url')]); return (o: any) => (make as any)({ ...o, locateFile: () => wasm }); } throw new Error('This format is made in the desktop app.'); } });
   return (mine = await createStorage({ ...platform, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) } } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
 })();
 self.onmessage = async (e: MessageEvent) => {

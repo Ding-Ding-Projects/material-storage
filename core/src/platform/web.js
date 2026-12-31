@@ -17,7 +17,7 @@ export async function openBook(name = 'material-storage') {
 }
 const full = (e) => (e?.name === 'QuotaExceededError' ? new PlaceError('This device has no room left for the app.', { full: true, cause: e }) : e);
 /** Parts as rows of a table. Every browser can do this. */
-function tableParts(book, vault) {
+export function tableParts(book, vault) {
   const at = (n) => `${vault} ${n}`, range = IDBKeyRange.bound(`${vault} `, `${vault} \uffff`);
   return {
     id: 'here', kind: 'table',
@@ -29,7 +29,7 @@ function tableParts(book, vault) {
   };
 }
 /** Parts as real files of the page. Faster, and with more room. */
-async function fileParts(vault) {
+export async function fileParts(vault) {
   const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('files', { create: true }), dir = await root.getDirectoryHandle(vault, { create: true });
   const handle = async (n, create = false) => { try { return await dir.getFileHandle(n, { create }); } catch (e) { if (e.name === 'NotFoundError') throw new PlaceError('This part is not there.', { missing: true }); throw full(e); } };
   return {
@@ -66,7 +66,9 @@ const collect = (save) => async (to) => {
   const made = [];
   return { async file(path) { const parts = []; return { write: (b) => { parts.push(b.slice ? b.slice() : b); }, close: () => { made.push({ name: path.at(-1), blob: new Blob(parts) }); }, abort() { parts.length = 0; } }; }, async folder() {}, async done() { for (const m of made) await save({ ...m, to }); return { name: made[0]?.name }; } };
 };
-export async function webPlatform({ save, name, kind = 'web', config, load, can, base = 'material-storage' }) {
+export async function webPlatform({ save, name, kind = 'web', config, load, can, base = 'material-storage', store }) {
+  const able = { folder: false, drive: false, radicle: false, disk: false, ...can };
+  if (store) return { ...store, name, kind, config, look, load, target: collect(save), can: able }; // a phone keeps everything itself, see phone.js
   const book = await openBook(base), made = new Map(); let files = false;
   // Some phones offer the private file store and then refuse to write there, so it is tried once and the answer kept.
   const kept = await book.get('app', 'parts-kept-as');
@@ -78,6 +80,6 @@ export async function webPlatform({ save, name, kind = 'web', config, load, can,
   const parts = async (v) => { if (!made.has(v)) made.set(v, files ? await fileParts(v) : tableParts(book, v)); return made.get(v); };
   return {
     kv: { get: (k) => book.get('app', k), set: (k, v) => book.set('app', k, v), delete: (k) => book.delete('app', k) }, secret: await boxFor(book), name, kind, config, look, load, parts,
-    wipe: async (v) => { await (await parts(v)).wipe(); made.delete(v); }, target: collect(save), can: { folder: false, drive: false, radicle: false, disk: false, ...can },
+    wipe: async (v) => { await (await parts(v)).wipe(); made.delete(v); }, target: collect(save), can: able,
   };
 }

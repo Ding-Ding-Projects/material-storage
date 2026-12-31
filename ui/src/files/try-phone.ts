@@ -19,7 +19,10 @@ async function first(): Promise<void> {
   const b = await call('bring', { from: { files: [{ file: new File([BIG], 'big.bin'), path: 'Folder/big.bin' }, { file: new File(['good morning'], '早晨.txt'), path: 'Folder/早晨.txt' }] } }); await done(b.work); say(`${b.count} files went in`);
   const r = await native('request', { url: 'https://registry-1.docker.io/v2/', method: 'GET', headers: {} }); if (r.status !== 401 || !r.headers['www-authenticate']) throw new Error(`Docker Hub answered ${r.status}.`); say('the phone reached a place that refuses pages');
   const id = await put(BIG), back = new Uint8Array(await (await fetch((globalThis as any).Capacitor.convertFileSrc(r.path.replace(r.id, id)))).arrayBuffer()); if (!same(back, BIG)) throw new Error('Bytes changed on the way to the phone.'); await native('drop', { id }); say('bytes stay the same between page and phone');
-  const room = await navigator.storage?.estimate?.(); say(`kept for good: ${await navigator.storage?.persisted?.()}, asked: ${await navigator.storage?.persist?.()}, room ${Math.round((room?.quota ?? 0) / 1e9)} GB`);
+  // What the page itself keeps may be cleared by the phone at any time. Here it is, on purpose, before the next start.
+  for (const d of (await indexedDB.databases?.()) ?? []) await new Promise((r) => { const q = indexedDB.deleteDatabase(d.name!); q.onsuccess = q.onerror = q.onblocked = () => r(0); });
+  try { for await (const n of (await navigator.storage.getDirectory() as any).keys()) await (await navigator.storage.getDirectory()).removeEntry(n, { recursive: true }); } catch { /* no such store here */ }
+  const l = (await native('keepList', { dir: 'app' })).files as [string, number][]; if (l.length < 3) throw new Error('The phone does not keep the account itself.'); say('the page was cleared, the files are with the app');
   localStorage.setItem('try', '1'); await wait(1500); say('FIRST DONE');
 }
 async function second(): Promise<void> {

@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate, URLSessionTaskDelegate {
     public let identifier = "StoragePlugin"
     public let jsName = "Storage"
-    public let pluginMethods: [CAPPluginMethod] = ["about", "seal", "open", "ask", "append", "drop", "request", "shared", "share", "save"].map {
+    public let pluginMethods: [CAPPluginMethod] = ["about", "seal", "open", "ask", "append", "drop", "request", "shared", "share", "save", "keepAppend", "keepMove", "keepRead", "keepList", "keepDrop"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
@@ -35,6 +35,7 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     override public func load() {
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        clearHalves()
         NotificationCenter.default.addObserver(self, selector: #selector(opened(_:)), name: .capacitorOpenURL, object: nil)
         if let url = ApplicationDelegateProxy.shared.lastURL { take(url) }
     }
@@ -48,7 +49,13 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     }
 
     private func away(_ call: CAPPluginCall, _ work: @escaping () throws -> Void) {
-        queue.async { do { try work() } catch { call.reject(error.localizedDescription) } }
+        queue.async {
+            do { try work() } catch {
+                let e = error as NSError, under = e.userInfo[NSUnderlyingErrorKey] as? NSError
+                let full = (e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError) || [e, under].contains { $0?.domain == NSPOSIXErrorDomain && $0?.code == Int(ENOSPC) }
+                call.reject(full ? "This device has no room left for the app." : error.localizedDescription)
+            }
+        }
     }
 
     @objc func about(_ call: CAPPluginCall) {
@@ -114,6 +121,88 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     @objc func drop(_ call: CAPPluginCall) {
         away(call) {
             try? FileManager.default.removeItem(at: self.file(call.getString("id")))
+            call.resolve()
+        }
+    }
+
+    // MARK: What the app keeps
+
+    /// The locked files and the app's own data. The system clears neither caches nor web pages here, and a
+    /// newly signed copy of the app finds them again.
+    private let kept = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("kept", isDirectory: true)
+
+    private func shelf(_ call: CAPPluginCall) throws -> URL {
+        guard let dir = call.getString("dir"), dir.range(of: "^[a-z0-9]{1,40}$", options: .regularExpression) != nil else { throw Trouble("That is not a folder of this app.") }
+        return kept.appendingPathComponent(dir, isDirectory: true)
+    }
+
+    private func spot(_ call: CAPPluginCall, _ key: String = "name") throws -> URL {
+        guard let name = call.getString(key), name.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$", options: .regularExpression) != nil else { throw Trouble("That is not a file of this app.") }
+        return try shelf(call).appendingPathComponent(name)
+    }
+
+    /// Halves of files from a start that was cut short.
+    private func clearHalves() {
+        let files = FileManager.default
+        for dir in (try? files.contentsOfDirectory(at: kept, includingPropertiesForKeys: nil)) ?? [] {
+            for f in (try? files.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "part" { try? files.removeItem(at: f) }
+        }
+    }
+
+    @objc func keepAppend(_ call: CAPPluginCall) {
+        away(call) {
+            let to = try self.spot(call)
+            guard let data = Data(base64Encoded: call.getString("data") ?? "") else { throw Trouble("The bytes did not arrive.") }
+            if !FileManager.default.fileExists(atPath: to.path) {
+                try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: to, options: .completeFileProtectionUntilFirstUserAuthentication)
+            } else {
+                let h = try FileHandle(forWritingTo: to)
+                defer { try? h.close() }
+                try h.seekToEnd()
+                try h.write(contentsOf: data)
+            }
+            call.resolve()
+        }
+    }
+
+    /// Takes the place of a file with that name in one step.
+    @objc func keepMove(_ call: CAPPluginCall) {
+        away(call) {
+            let from = try self.spot(call, "from"), to = try self.spot(call)
+            let h = try FileHandle(forWritingTo: from)
+            defer { try? h.close() }
+            try h.synchronize()
+            guard rename(from.path, to.path) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+            call.resolve()
+        }
+    }
+
+    @objc func keepRead(_ call: CAPPluginCall) {
+        away(call) {
+            let from = try self.spot(call)
+            guard FileManager.default.fileExists(atPath: from.path) else { call.resolve(["missing": true]); return }
+            let h = try FileHandle(forReadingFrom: from)
+            defer { try? h.close() }
+            let size = try h.seekToEnd(), at = UInt64(max(0, call.getDouble("at") ?? 0))
+            try h.seek(toOffset: min(at, size))
+            let data = try h.read(upToCount: max(0, min(4 << 20, call.getInt("length") ?? 0))) ?? Data()
+            call.resolve(["size": Int(size), "data": data.base64EncodedString()])
+        }
+    }
+
+    @objc func keepList(_ call: CAPPluginCall) {
+        away(call) {
+            let dir = try self.shelf(call)
+            let all = FileManager.default.fileExists(atPath: dir.path) ? try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) : []
+            call.resolve(["files": try all.filter { $0.pathExtension != "part" }.map { [$0.lastPathComponent, try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0] as [Any] }])
+        }
+    }
+
+    @objc func keepDrop(_ call: CAPPluginCall) {
+        away(call) {
+            let what = call.getString("name") == nil ? try self.shelf(call) : try self.spot(call)
+            if FileManager.default.fileExists(atPath: what.path) { try FileManager.default.removeItem(at: what) }
             call.resolve()
         }
     }

@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
+import android.system.Os;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import androidx.biometric.BiometricManager;
@@ -28,6 +29,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -60,6 +62,9 @@ public class StoragePlugin extends Plugin {
         File dir = work();
         File[] old = dir.listFiles();
         if (old != null) for (File f : old) { File[] in = f.listFiles(); if (in != null) for (File g : in) g.delete(); f.delete(); }
+        // Halves of files from a start that was cut short.
+        File[] kept = new File(getContext().getFilesDir(), "kept").listFiles();
+        if (kept != null) for (File f : kept) { File[] in = f.listFiles((d, n) -> n.endsWith(".part")); if (in != null) for (File g : in) g.delete(); }
         take(getActivity().getIntent());
     }
 
@@ -89,7 +94,8 @@ public class StoragePlugin extends Plugin {
             try {
                 work.run();
             } catch (Exception e) {
-                call.reject(e.getMessage() == null ? e.toString() : e.getMessage());
+                String why = e.getMessage() == null ? e.toString() : e.getMessage();
+                call.reject(why.contains("ENOSPC") || why.contains("No space left") ? "This device has no room left for the app." : why);
             }
         });
     }
@@ -169,6 +175,87 @@ public class StoragePlugin extends Plugin {
     public void drop(PluginCall call) {
         away(call, () -> {
             file(call.getString("id")).delete();
+            call.resolve();
+        });
+    }
+
+    // ---- What the app keeps: the locked files and its own data, as files that nothing clears ----
+    private File shelf(PluginCall call) {
+        String dir = call.getString("dir");
+        if (dir == null || !dir.matches("[a-z0-9]{1,40}")) throw new IllegalArgumentException("That is not a folder of this app.");
+        return new File(new File(getContext().getFilesDir(), "kept"), dir);
+    }
+
+    private File spot(PluginCall call, String key) {
+        String name = call.getString(key);
+        if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,119}")) throw new IllegalArgumentException("That is not a file of this app.");
+        return new File(shelf(call), name);
+    }
+
+    @PluginMethod
+    public void keepAppend(PluginCall call) {
+        away(call, () -> {
+            shelf(call).mkdirs();
+            try (OutputStream out = new FileOutputStream(spot(call, "name"), true)) {
+                out.write(Base64.decode(call.getString("data", ""), Base64.NO_WRAP));
+            }
+            call.resolve();
+        });
+    }
+
+    /** Takes the place of a file with that name in one step. */
+    @PluginMethod
+    public void keepMove(PluginCall call) {
+        away(call, () -> {
+            File from = spot(call, "from");
+            try (FileOutputStream out = new FileOutputStream(from, true)) {
+                out.getFD().sync();
+            }
+            Os.rename(from.getPath(), spot(call, "name").getPath());
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void keepRead(PluginCall call) {
+        away(call, () -> {
+            File from = spot(call, "name");
+            if (!from.isFile()) {
+                call.resolve(new JSObject().put("missing", true));
+                return;
+            }
+            try (RandomAccessFile in = new RandomAccessFile(from, "r")) {
+                long size = in.length(), at = Math.min(size, Math.max(0, call.getData().optLong("at")));
+                byte[] b = new byte[(int) Math.min(size - at, Math.max(0, Math.min(4 << 20, call.getInt("length", 0))))];
+                in.seek(at);
+                in.readFully(b);
+                call.resolve(new JSObject().put("size", size).put("data", Base64.encodeToString(b, Base64.NO_WRAP)));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void keepList(PluginCall call) {
+        away(call, () -> {
+            JSArray list = new JSArray();
+            File[] all = shelf(call).listFiles();
+            if (all != null) for (File f : all) if (!f.getName().endsWith(".part")) list.put(new JSArray().put(f.getName()).put(f.length()));
+            call.resolve(new JSObject().put("files", list));
+        });
+    }
+
+    @PluginMethod
+    public void keepDrop(PluginCall call) {
+        away(call, () -> {
+            if (call.getString("name") != null) {
+                File f = spot(call, "name");
+                if (f.exists() && !f.delete()) throw new IllegalStateException("A file could not be removed.");
+            } else {
+                File dir = shelf(call);
+                File[] all = dir.listFiles();
+                if (all != null) for (File f : all) f.delete();
+                dir.delete();
+            }
             call.resolve();
         });
     }
