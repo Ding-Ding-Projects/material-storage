@@ -78,6 +78,9 @@ describe('getting in', () => {
     for (const b of ['http://localhost:8787', 'http://127.0.0.1', 'nonsense']) expect(inviteLink(b, 'a@b.co')).toBe(''); for (const h of ['#in=<b>@x', '#in=%', '#/home', '#in=ab']) expect(readInvite(h)).toBe('');
     ears.get('state')!({ ...state, host: { kind: 'own', base: 'http://192.168.1.5:8787' } }); addDevice(); expect(document.querySelector('.f-qr path')!.getAttribute('d')!.length).toBeGreaterThan(200); expect(document.body.textContent).toContain('192.168.1.5');
   });
+  it('keeps the room of the filters while something is picked, so the second press of a double click lands', async () => {
+    show(folderPage('root')); await settle(); pick.set(['a', 'c']); const el = show(folderPage('root')), b = el.querySelector('.f-bars')!; expect(b.classList.contains('picked')).toBe(true); expect(b.querySelector('.f-filters')).toBeTruthy(); expect(b.querySelector('.f-picked')).toBeTruthy(); pick.clear();
+  });
   it('covers everything until someone is signed in, and while it is locked', () => {
     expect(open()).toBe(true); expect(cover()).toBeNull(); ears.get('state')!({ ...state, signedIn: false }); expect(show(cover()).querySelector('input[type=password]')).toBeTruthy();
     ears.get('state')!({ ...state, locked: true }); expect(show(cover()).textContent).toContain('a@b.co'); expect(open()).toBe(false);

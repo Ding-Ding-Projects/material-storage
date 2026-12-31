@@ -4,9 +4,11 @@ Your own files, locked with your password on your own device, then kept at place
 their own limits: GitHub, Docker Hub, Radicle, or a machine of yours.
 
 > **Early.** The app for Windows and Linux can be [downloaded](https://github.com/Ding-Ding-Projects/material-storage/releases).
-> The web version [runs in Docker](docs/OWN-HOST.md). The phone apps are being tried. [ROADMAP.md](ROADMAP.md) says what is done and what was
+> The web version [runs in Docker](docs/OWN-HOST.md). The Android app is there too, tried on a pretend phone only; the iPhone app is being tried. [ROADMAP.md](ROADMAP.md) says what is done and what was
 > tested for real. Keep another copy of what matters to you while this is young.
 
+<p align="center"><img src="docs/pictures/walkthrough.webp" width="820" alt="A recording of the app: an account is made, a folder opens with two presses, a picture is looked at, and a file is found again"></p>
+<p align="center"><sub>Recorded from the running app itself by <a href="scripts/record.mjs">scripts/record.mjs</a>, with made-up files in a throwaway account.</sub></p>
 <p align="center"><img src="docs/pictures/files.webp" width="820" alt="The files page: folders and files as cards, with a search bar, filters and a details panel"></p>
 <p align="center"><img src="docs/pictures/phone-files.webp" width="240" alt="The same files at the width of a phone"> <img src="docs/pictures/phone-dark.webp" width="240" alt="The home page of a phone in the dark theme"></p>
 

@@ -19,7 +19,8 @@ const TEXT_MOST = 5 << 20, BLOB_MOST = 900 << 20;
 void unsafeSVG;
 type Shown = { url?: string; text?: string; lines?: string[]; page?: TemplateResult; wrong?: string };
 let host: HTMLElement | null = null;
-const direct = (x: Item, version?: string): string | undefined => (globalThis as any).materialStorage?.storage?.url?.(x.id, version, mimeOf(x.name));
+// A drawing could hold a script, so its address is not served; as the source of a picture it stays harmless.
+const direct = (x: Item, version?: string): string | undefined => (/svg/.test(mimeOf(x.name)) ? undefined : (globalThis as any).materialStorage?.storage?.url?.(x.id, version, mimeOf(x.name)));
 
 export function view(first: Item, others?: Item[], writing = false, version?: string): void {
   if (host) return; const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, zoom = 1, turned = 0, playing = false, timer: ReturnType<typeof setInterval> | undefined;

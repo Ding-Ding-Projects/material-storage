@@ -15,6 +15,8 @@
 .f-locked { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--g); font-size: .84rem; font-weight: 550; margin-inline-start: auto; } .f-locked md-icon { --fill: 1; font-size: 18px; width: 18px; height: 18px; }
 .f-duck { font-size: 20px; } .f-face { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--pc); color: var(--onpc); font-weight: 600; }
 @container (max-width: 1100px) { .f-locked span { display: none; } }
+/* The search stays the widest thing at the top. */
+.title-bar .busy:empty { min-width: 0; width: 0; } @media (max-width: 1400px) { .f-locked > span { display: none; } }
 .f-find { min-width: 0; } @media (max-width: 1100px) { .f-locked > span { display: none; } .title-bar .brand { width: auto; flex: 0 1 auto; min-width: 0; } .title-bar .brand strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .title-bar { gap: 4px; padding-left: 14px; } .title-bar > :is(.bell, .window-controls, .access-btn, .f-locked) { flex: none; } }
 
 /* Side */
@@ -38,6 +40,8 @@
 .f-path { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; font-size: 1.4rem; } .f-path a { color: var(--on2); text-decoration: none; padding: 4px 10px; border-radius: 12px; } .f-path a:hover { background: var(--s3); } .f-path a.over { background: var(--pc); color: var(--onpc); } .f-path h1 { padding: 4px 10px; } .f-path > :first-child { margin-inline-start: -10px; }
 .f-seg button { min-width: 48px; display: grid; place-items: center; }
 .f-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .f-filters mr-select { width: 172px; } .f-filters mr-select:last-child { width: 188px; }
+/* Both bars share one place, and the hidden one still holds its height. */
+.f-bars { display: grid; min-width: 0; } .f-bars > * { grid-area: 1 / 1; min-width: 0; } .f-bars > .f-picked { align-self: start; } .f-bars.picked > .f-filters { visibility: hidden; }
 .f-picked { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: 0 8px; border-radius: 28px; background: var(--sc); color: var(--onsc); --md-icon-button-icon-color: var(--onsc); --md-icon-button-hover-icon-color: var(--onsc); } .f-picked strong { margin-inline-end: 12px; white-space: nowrap; }
 .f-items { display: flex; flex-direction: column; gap: 12px; } .f-items h3, .f-sheet > h3 { margin: 4px 0 0; color: var(--on2); font-size: .9rem; font-weight: 550; } .f-sheet > h2 { margin: 12px 0 0; }
 .f-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 12px; }

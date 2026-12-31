@@ -10,13 +10,13 @@ import { filterBy, newSearch, searchBox, SearchState } from '../regex/search-box
 import type { Item, Crumb } from './client';
 import { act, copyPlaces, everything, keep, list, me, places, shares, again } from './state';
 import { groupOf } from './kinds';
-import { arrange, files, filters, pickedBar, sieve, viewSwitch, placeIcon, placeName } from './view';
+import { arrange, files, bars, sieve, viewSwitch, placeIcon, placeName } from './view';
 import { detailsPanel } from './details';
 import * as pick from './pick';
 import * as a from './actions';
 
 const wait = html`<div class="f-none" aria-busy="true"></div>`;
-const page = (title: string, tools: unknown, body: unknown, items?: Item[], where: 'list' | 'bin' = 'list', lead?: string): TemplateResult => html`<div class="f-page ${items && a.panelOpen() && where !== 'bin' ? 'with-info' : ''}" @click=${(e: MouseEvent) => { if (!(e.target as HTMLElement).closest('button, a, input, mr-select, .f-info, .f-tile, .f-row')) pick.clear(); }}><section class="f-sheet"><header class="f-head"><div><h1>${title}</h1>${lead ? html`<p class="muted">${lead}</p>` : nothing}</div><div class="f-tools">${tools}</div></header>${items && pick.count() ? pickedBar(where) : items?.length ? filters(items) : nothing}${body}</section>${items && a.panelOpen() && where !== 'bin' ? detailsPanel(items) : nothing}</div>`;
+const page = (title: string, tools: unknown, body: unknown, items?: Item[], where: 'list' | 'bin' = 'list', lead?: string): TemplateResult => html`<div class="f-page ${items && a.panelOpen() && where !== 'bin' ? 'with-info' : ''}" @click=${(e: MouseEvent) => { if (!(e.target as HTMLElement).closest('button, a, input, mr-select, .f-info, .f-tile, .f-row')) pick.clear(); }}><section class="f-sheet"><header class="f-head"><div><h1>${title}</h1>${lead ? html`<p class="muted">${lead}</p>` : nothing}</div><div class="f-tools">${tools}</div></header>${items?.length ? bars(where, items) : nothing}${body}</section>${items && a.panelOpen() && where !== 'bin' ? detailsPanel(items) : nothing}</div>`;
 const tools = () => html`${iconBtn('info', a.panelOpen() ? tp('Hide details', '收埋詳情') : tp('Show details', '顯示詳情'), () => a.details())}${viewSwitch()}`;
 const none = (i: string, h: string, p: string) => html`<span class="f-ic big" data-tone="grey">${icon(i)}</span><h2>${h}</h2><p>${p}</p>`;
 
@@ -38,7 +38,7 @@ function withPaths(): Item[] | undefined {
   const items = v.items.map((x) => ({ ...x, path: path(x.parent) })); index = { from: v, paths, items }; return items;
 }
 export function searchPage(): TemplateResult {
-  const l = withPaths(), f = l && find.text ? filterBy(find, l, (x) => `${x.name} ${x.tags.join(' ')} ${x.note} ${x.path!.map((c) => c.name).join('/')}`, redraw) : undefined, items = f?.items.slice(0, 3000) ?? [];
+  const l = withPaths(), f = l && find.text ? filterBy(find, l, (x) => `${x.name} ${x.tags.join(' ')} ${x.note} ${x.path!.map((c) => c.name).join('/')}`, redraw) : undefined, items = f?.items.slice(0, 3000) ?? []; if (!find.text) pick.show([], 'search');
   return page(tp('Search', '搵嘢'), tools(), html`${searchBox({ label: tp('Names, tags, notes and folders', '檔名、標籤、備註同資料夾'), state: find, onChange: redraw, id: 'files-search' })}${f?.error ? nothing : !find.text ? html`<div class="f-none">${none('search', tp('What are you looking for?', '搵緊乜？'), tp('Searching happens on this device. Turn on .* to use a regular expression.', '喺呢部機度搵。開 .* 可以用 regex。'))}</div>` : files(sieve(items), { where: 'list', key: 'search', empty: f?.pending ? html`<p>${tp('Looking', '搵緊')}</p>` : none('search_off', tp('Nothing found', '搵唔到'), tp('Try fewer letters.', '試下打少啲字。')) })}`, items);
 }
 

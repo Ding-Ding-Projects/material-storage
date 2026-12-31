@@ -162,3 +162,5 @@ f-thumb > md-icon { display: none; }
 strong + small, .f-fact > small, .f-tile button { margin-inline-start: 6px; } .f-side-card > small, .f-side-card > div { display: block; padding: 0 8px; } .f-side-card > div > small { margin-inline-start: 6px; }
 .title-bar .f-find { display: flex; align-items: center; gap: 4px; margin: 0 8px; } f-thumb img { max-width: 120px; max-height: 90px; display: block; } f-thumb pre { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin: 2px 0; }
 body:has(.onboarding) .toast-host { bottom: auto; top: 8px; }
+.f-bars { display: grid; min-width: 0; } .f-bars > * { grid-area: 1 / 1; min-width: 0; } .f-bars > .f-picked { align-self: start; } .f-bars.picked > .f-filters { visibility: hidden; }
+.f-bars { min-height: 40px; }

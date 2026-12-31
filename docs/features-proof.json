@@ -97,5 +97,6 @@
   "Exports for the curious under running work": "ui/src/curious.ts#export",
   "Questions people ask, in the app and on the site": "ui/src/views/questions.ts#questionsView",
   "The next step can start while another one runs": "core/src/work.js#export",
-  "Codex reset meter with an estimate and updates in colour": "ui/src/resets/view.ts#resetsView"
+  "Codex reset meter with an estimate and updates in colour": "ui/src/resets/view.ts#resetsView",
+  "Committed screen recording": "scripts/record.mjs#walkthrough"
 }

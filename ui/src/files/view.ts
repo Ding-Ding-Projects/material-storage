@@ -86,8 +86,10 @@ export function filters(all: Item[]): TemplateResult {
     ${any ? btn(tp('Clear', '清除'), () => { clearFilters(); redraw(); }, { kind: 'text', icon: 'filter_alt_off' }) : nothing}<span class="f-gap"></span>
     ${look.mode === 'grid' ? select(tp('Sort by', '排序'), `${look.sort}${look.down ? ' down' : ''}`, [['name', tp('Name, A to Z', '名，A 到 Z')], ['name down', tp('Name, Z to A', '名，Z 到 A')], ['mtime down', tp('Newest first', '最新行先')], ['mtime', tp('Oldest first', '最舊行先')], ['size down', tp('Largest first', '最大行先')], ['size', tp('Smallest first', '最細行先')], ['type', tp('Type', '類型')]], (v) => { const [s, d] = v.split(' '); setLook({ sort: s as Sort, down: !!d }); }) : nothing}</div>`;
 }
-/** The bar that takes the place of the filters while something is picked. */
-export function pickedBar(where: Where): TemplateResult {
+/** The filters, or what can be done with what is picked. Both keep the same room: if the files moved at the first
+ *  press, the second press of a double click would land beside them. */
+export const bars = (where: Where, all: Item[]): TemplateResult => html`<div class="f-bars ${pick.count() ? 'picked' : ''}">${filters(all)}${pick.count() ? pickedBar(where) : nothing}</div>`;
+function pickedBar(where: Where): TemplateResult {
   const l = pick.items(), all = a.menuFor(l, where), want = where === 'bin' ? ['restore_from_trash', 'delete_forever'] : ['link', 'download', 'ios_share', 'folder_zip', 'drive_file_move', 'star', 'delete'];
   return html`<div class="f-picked" role="toolbar" aria-label=${tp('With what is picked', '對揀咗嘅嘢')}>${iconBtn('close', tp('Pick nothing', '唔揀'), pick.clear)}<strong>${tp(`${l.length} picked`, `揀咗 ${l.length} 樣`)}</strong>${all.filter((m) => want.includes(m.icon ?? '')).map((m) => iconBtn(m.icon!, m.label, m.run))}${iconBtn('more_vert', tp('More', '更多'), (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, all); })}</div>`;
 }
@@ -102,7 +104,7 @@ export function folderPage(id = 'root'): TemplateResult {
   return html`<div class="f-page ${a.panelOpen() ? 'with-info' : ''} ${above ? 'above' : ''}" data-folder=${id} @click=${(e: MouseEvent) => { if (!(e.target as HTMLElement).closest('button, a, input, mr-select, .f-info, .f-tile, .f-row')) pick.clear(); }} @contextmenu=${(e: MouseEvent) => { if ((e.target as HTMLElement).closest('.f-info, .f-tile, .f-row, input, a')) return; e.preventDefault(); e.stopPropagation(); pick.clear(); contextMenu(e.clientX, e.clientY, a.menuFor([], 'files', id)); }}
     @dragover=${(e: DragEvent) => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); if (!above) { above = true; redraw(); } }} @dragleave=${(e: DragEvent) => { if (above && !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) { above = false; redraw(); } }} @drop=${(e: DragEvent) => { if (!e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); e.stopPropagation(); above = false; redraw(); void a.dropped(id, e.dataTransfer); }}>
     <section class="f-sheet"><header class="f-head">${crumbs(v.path)}<div class="f-tools">${id === 'root' ? nothing : html`${iconBtn('ios_share', tp('Export this folder', '匯出呢個資料夾'), () => a.exportThem([v.folder]))}${iconBtn('more_vert', tp('More for this folder', '呢個資料夾嘅更多'), (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, a.menuFor([v.folder], 'list')); })}`}${iconBtn('info', a.panelOpen() ? tp('Hide details', '收埋詳情') : tp('Show details', '顯示詳情'), () => a.details())}${viewSwitch()}</div></header>
-      ${pick.count() ? pickedBar('files') : filters(v.items)}
+      ${bars('files', v.items)}
       ${inside}
       ${above ? html`<div class="f-drop" aria-hidden="true">${icon('lock')}<strong>${tp('Let go to lock and keep them here', '放手就鎖好擺喺度')}</strong></div>` : nothing}</section>
     ${a.panelOpen() ? detailsPanel(v.items, v.folder) : nothing}</div>`;
