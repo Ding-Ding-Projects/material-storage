@@ -68,7 +68,7 @@ Bytes Drive::content(const std::string& id, const std::string& ver, uint64_t fro
 void Drive::say(const char* name) { std::string n = name; if (n == "state") emit_("state", state()); else if (n == "files") { auto s = have(); emit_("files", {{"stamp", s ? s->v->look([](auto& t) { return t.stamp(); }) : 0}}); } emit_("drive", json::object()); }
 void Drive::poke(int64_t in) { { std::lock_guard l(q_); talkAt_ = std::min(talkAt_, nowMs() + in); } goTalk_.notify_all(); }
 void Drive::post(std::function<void(const S&)> f) { { std::lock_guard l(q_); tasks_.push_back(std::move(f)); } go_.notify_all(); }
-void Drive::touched(const std::vector<std::string>& d) { { std::lock_guard l(q_); for (auto& x : d) dirs_.insert(x); passAt_ = nowMs() + FIRST; } go_.notify_all(); }
+void Drive::touched(const std::vector<std::string>& d) { { std::lock_guard l(q_); for (auto& x : d) if (x == "*") full_ = true; else dirs_.insert(x); passAt_ = nowMs() + (std::getenv("DRIVE_FAST") ? 200 : FIRST); bringAt_ = std::min(bringAt_, nowMs() + 1500); } go_.notify_all(); goBring_.notify_all(); }
 void Drive::lookAll(int64_t in) { { std::lock_guard l(q_); full_ = true; passAt_ = std::min(passAt_, nowMs() + in); bringAt_ = nowMs() + 1000; backAt_ = std::min(backAt_, nowMs() + 1500); } go_.notify_all(); goBring_.notify_all(); goBack_.notify_all(); }
 bool Drive::quiet() const { std::lock_guard l(const_cast<std::mutex&>(q_)); int64_t soon = nowMs() + 5000; return tasks_.empty() && !passing_ && !talking_ && !bringing2_ && !backing_ && !full_ && dirs_.empty() && passAt_ > soon && talkAt_ > soon && bringAt_ > soon && backAt_ > soon; }
 

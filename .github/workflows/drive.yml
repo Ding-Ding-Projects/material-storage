@@ -25,3 +25,23 @@ jobs:
         run: ENGINE_TOOL=$PWD/build/engine-tool node --test drive/engine/test/interop.test.mjs
       - name: Two computers, lost power, lost connections
         run: for i in 0 1 2 3; do build/mirror-test $((1 + i * 1000)) 1000 30 > out$i.txt & done; wait; tail -n 3 out?.txt; ! grep -lE 'FAILED|bad' out?.txt
+      - name: Two computers, one storage place, and a new disk
+        run: for i in 1 2 3; do build/drive-test & done; wait %1 && wait %2 && wait %3
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir vcpkg-cache -Force | Out-Null
+      - uses: actions/cache@v4
+        with: { path: vcpkg-cache, key: "drive-vcpkg-${{ hashFiles('drive/vcpkg.json') }}-1" }
+      - name: Build
+        run: |
+          cmake -S drive -B build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          cmake --build build --config Release -m
+      - name: Two computers and a new disk, with real folders of Windows
+        timeout-minutes: 6
+        run: .\build\Release\drive-test.exe

@@ -1,0 +1,1 @@
+{ "name": "material-storage-drive", "version": "0.1.0", "dependencies": [ { "name": "curl", "default-features": false, "features": ["schannel"] }, "libsodium", "nlohmann-json", "sqlite3", "utf8proc", "zlib" ] }

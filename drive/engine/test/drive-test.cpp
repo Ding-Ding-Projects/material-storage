@@ -10,6 +10,10 @@ namespace fs = std::filesystem;
 static int fail(const std::string& s) { std::cout << "FAILED " << s << std::endl; std::_Exit(1); }
 #define OK(x) do { if (!(x)) fail(std::string("line ") + std::to_string(__LINE__) + ": " #x); } while (0)
 
+#ifdef _WIN32
+#include "disk.h"
+using TheDisk = WinDisk;  // the real thing
+#else
 /// A real folder where every file is whole, with a list beside it of what is ours. Online-only files are empty files with a mark.
 struct RealDisk : Disk {
   struct Note { Identity id; bool sync = false, online = false, pinned = false, unpinned = false; uint64_t size = 0; }; fs::path root; std::map<uint64_t, Note> notes; std::recursive_mutex m; std::function<Bytes(const Identity&, uint64_t)> fetch; std::string tag = newId();
@@ -40,9 +44,22 @@ struct RealDisk : Disk {
 #include <sys/stat.h>
 uint64_t RealDisk::inode(const fs::path& p) const { struct stat s; return ::stat(p.c_str(), &s) ? 0 : uint64_t(s.st_ino) * 1000003 ^ uint64_t(s.st_ctim.tv_sec * 0); }
 
-struct Box { std::string name; fs::path home; RealDisk* disk = nullptr; std::unique_ptr<Drive> d; json facts = json::object(); std::vector<std::string> notices; json config;
-  void start() { Machine m; m.dir = home / "app"; m.name = name; m.config = config; m.facts = [this] { return facts; }; m.seal = [](View v) { return Bytes(v.rbegin(), v.rend()); }; m.open = m.seal; m.known = [this](const std::string& n) { return n == "home" ? home : home / n; }; m.shell = [](auto&, auto&) { return json(); }; m.notice = [this](auto& k, auto&) { notices.push_back(k); }; std::string tag = disk ? disk->tag : ""; auto notes = disk ? disk->notes : decltype(disk->notes){}; m.disk = [this, tag, notes](const fs::path& r) { auto x = std::make_unique<RealDisk>(r); if (!tag.empty()) { x->tag = tag; x->notes = notes; } disk = x.get(); x->fetch = [this](const Identity& i, uint64_t n) { return d->content(i.id, i.version, 0, n, nullptr); }; return x; }; d.reset(); d = std::make_unique<Drive>(std::move(m), [](auto&, auto&) {}); }
-  fs::path root() const { return home / "Material Storage"; } void write(const std::string& p, const std::string& t) { auto x = root() / p; fs::create_directories(x.parent_path()); std::ofstream(x, std::ios::binary) << t; d->lookAll(0); } std::string read(const std::string& p) { std::string t; auto e = disk->look(p); if (!e) return "(none)"; if (e->online) disk->bring(p); return str(view(readFile(root() / p))); }
+using TheDisk = RealDisk;
+#endif
+
+struct Box { std::string name; fs::path home; TheDisk* disk = nullptr; std::unique_ptr<Drive> d; json facts = json::object(); std::vector<std::string> notices; json config;
+  void start() { Machine m; m.dir = home / "app"; m.name = name; m.config = config; m.facts = [this] { return facts; }; m.seal = [](View v) { return Bytes(v.rbegin(), v.rend()); }; m.open = m.seal; m.known = [this](const std::string& n) { return n == "home" ? home : home / n; }; m.shell = [](auto&, auto&) { return json(); }; m.notice = [this](auto& k, auto&) { notices.push_back(k); };
+#ifdef _WIN32
+    m.disk = [this](const fs::path& r) { auto x = std::make_unique<WinDisk>(r, hex(view(sha256(view(textOf(home))))).substr(0, 16), [this](auto& i, auto& v, uint64_t a, uint64_t n, const Stop* st) { return d->content(i, v, a, n, st); }, [this](auto& l) { if (d) d->touched(l); }); disk = x.get(); return x; }; m.leave = [this](const fs::path& r) { WinDisk::leave(r, hex(view(sha256(view(textOf(home))))).substr(0, 16)); };
+#else
+    std::string tag = disk ? disk->tag : ""; auto notes = disk ? disk->notes : decltype(disk->notes){}; m.disk = [this, tag, notes](const fs::path& r) { auto x = std::make_unique<RealDisk>(r); if (!tag.empty()) { x->tag = tag; x->notes = notes; } disk = x.get(); x->fetch = [this](const Identity& i, uint64_t n) { return d->content(i.id, i.version, 0, n, nullptr); }; return x; };
+#endif
+    d.reset(); d = std::make_unique<Drive>(std::move(m), [](auto&, auto&) {}); }
+  fs::path root() const { return home / "Material Storage"; } void write(const std::string& p, const std::string& t) { auto x = root() / p; fs::create_directories(x.parent_path()); std::ofstream(x, std::ios::binary) << t; d->lookAll(0); } std::string read(const std::string& p) { std::string t; auto e = disk->look(p); if (!e) return "(none)"; 
+#ifndef _WIN32
+    if (e->online) disk->bring(p);  // Windows does this by itself when someone reads
+#endif
+    return str(view(readFile(root() / pathOf(p)))); }
   bool has(const std::string& p) { return disk->look(p).has_value(); } bool online(const std::string& p) { auto e = disk->look(p); return e && e->online; } };
 static void until(const char* what, const std::function<bool()>& f, int secs = 15) { for (int i = 0; i < secs * 50; i++) { try { if (f()) return; } catch (const std::exception&) {} std::this_thread::sleep_for(std::chrono::milliseconds(20)); } fail(std::string("never came: ") + what); }
 
