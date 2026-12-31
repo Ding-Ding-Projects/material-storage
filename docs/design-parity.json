@@ -1,0 +1,304 @@
+{
+ "note": "",
+ "boards": {
+  "Main": {
+   "title": "My files",
+   "width": 1440,
+   "height": 1010,
+   "by": "app",
+   "screen": "files/HOLIDAYS",
+   "steps": [
+    "pick:Lake at dawn.png"
+   ],
+   "parts": []
+  },
+  "Dark": {
+   "title": "Recent, dark",
+   "width": 1440,
+   "height": 900,
+   "by": "app",
+   "screen": "recent",
+   "look": {
+    "theme": "dark"
+   },
+   "parts": []
+  },
+  "SignIn": {
+   "title": "One screen to start",
+   "width": 1280,
+   "height": 800,
+   "by": "app",
+   "stage": "gate",
+   "parts": []
+  },
+  "Sheet": {
+   "title": "Recovery sheet",
+   "width": 1280,
+   "height": 760,
+   "by": "app",
+   "stage": "sheet",
+   "parts": []
+  },
+  "Connect": {
+   "title": "Add free storage",
+   "width": 1440,
+   "height": 940,
+   "by": "app",
+   "screen": "places",
+   "steps": [
+    "press:Connect a place"
+   ],
+   "parts": []
+  },
+  "Places": {
+   "title": "Storage places",
+   "width": 1440,
+   "height": 940,
+   "by": "app",
+   "screen": "places",
+   "parts": []
+  },
+  "Drive": {
+   "title": "Mounted as a drive",
+   "width": 1440,
+   "height": 880,
+   "by": "app",
+   "screen": "drives",
+   "parts": []
+  },
+  "Export": {
+   "title": "Export",
+   "width": 1440,
+   "height": 1000,
+   "by": "app",
+   "screen": "files/HOLIDAYS",
+   "steps": [
+    "menu:Japan 2026",
+    "press:Export"
+   ],
+   "parts": []
+  },
+  "Share": {
+   "title": "Shared",
+   "width": 1440,
+   "height": 940,
+   "by": "app",
+   "screen": "shared",
+   "parts": []
+  },
+  "ShareWays": {
+   "title": "Share: pick a way",
+   "width": 1440,
+   "height": 1000,
+   "by": "app",
+   "screen": "files/HOLIDAYS",
+   "steps": [
+    "menu:Packing list.md",
+    "press:Share"
+   ],
+   "parts": []
+  },
+  "ShareOn": {
+   "title": "Share: the link is ready",
+   "width": 1440,
+   "height": 1120,
+   "by": "app",
+   "screen": "shared",
+   "parts": []
+  },
+  "Visit": {
+   "title": "Visitor: the menu",
+   "width": 1360,
+   "height": 1060,
+   "by": "visitor",
+   "parts": []
+  },
+  "Order": {
+   "title": "Visitor: cooking",
+   "width": 1360,
+   "height": 1160,
+   "by": "visitor",
+   "parts": []
+  },
+  "OrderReady": {
+   "title": "Visitor: ready",
+   "width": 1360,
+   "height": 940,
+   "by": "visitor",
+   "parts": []
+  },
+  "OrderTrouble": {
+   "title": "Visitor: a problem",
+   "width": 1360,
+   "height": 980,
+   "by": "visitor",
+   "parts": []
+  },
+  "ShareAsk": {
+   "title": "Share: more time",
+   "width": 1440,
+   "height": 900,
+   "by": "app",
+   "screen": "shared",
+   "parts": []
+  },
+  "VisitPlain": {
+   "title": "Visitor: plain look",
+   "width": 1360,
+   "height": 820,
+   "by": "visitor",
+   "parts": []
+  },
+  "Back": {
+   "title": "Back on a new device",
+   "width": 1280,
+   "height": 780,
+   "by": "app",
+   "stage": "locked",
+   "parts": []
+  },
+  "Vpn": {
+   "title": "Transfers through a VPN",
+   "width": 1440,
+   "height": 1120,
+   "by": "app",
+   "screen": "vpn",
+   "parts": []
+  },
+  "VpnAdd": {
+   "title": "Add a VPN file",
+   "width": 1440,
+   "height": 1060,
+   "by": "app",
+   "screen": "vpn",
+   "steps": [
+    "press:Add files"
+   ],
+   "parts": []
+  },
+  "Downloads": {
+   "title": "Downloads from the browser",
+   "width": 1440,
+   "height": 1020,
+   "by": "app",
+   "screen": "downloads",
+   "parts": []
+  },
+  "DownloadStart": {
+   "title": "Window: start a download",
+   "width": 560,
+   "height": 540,
+   "by": "app",
+   "window": "start",
+   "parts": []
+  },
+  "DownloadDone": {
+   "title": "Window: a download is done",
+   "width": 460,
+   "height": 220,
+   "by": "app",
+   "window": "done",
+   "parts": []
+  },
+  "Extension": {
+   "title": "The browser extension",
+   "width": 360,
+   "height": 600,
+   "by": "extension",
+   "parts": []
+  },
+  "Models": {
+   "title": "Models on this computer",
+   "width": 1440,
+   "height": 1120,
+   "by": "app",
+   "screen": "tools/models/find",
+   "steps": [
+    "fill:model-name=qwen3:4b",
+    "press:Put in the bag"
+   ],
+   "parts": []
+  },
+  "ModelsChat": {
+   "title": "Chat with a model here",
+   "width": 1440,
+   "height": 1000,
+   "by": "app",
+   "screen": "tools/models/chat",
+   "steps": [
+    "say:What can I sow in January on a windowsill?"
+   ],
+   "parts": []
+  },
+  "Host": {
+   "title": "Web version, your own host",
+   "width": 1440,
+   "height": 900,
+   "by": "app",
+   "screen": "host",
+   "parts": []
+  },
+  "Duck": {
+   "title": "🐤",
+   "width": 1440,
+   "height": 860,
+   "by": "app",
+   "screen": "confusion",
+   "parts": []
+  },
+  "Plain": {
+   "title": "Plain look",
+   "width": 1440,
+   "height": 1000,
+   "by": "app",
+   "screen": "files/HOLIDAYS",
+   "look": {
+    "look": "plain"
+   },
+   "parts": []
+  },
+  "PhoneSignIn": {
+   "title": "Phone: start",
+   "width": 390,
+   "height": 844,
+   "by": "app",
+   "stage": "gate",
+   "parts": []
+  },
+  "PhoneFiles": {
+   "title": "Phone: files",
+   "width": 390,
+   "height": 844,
+   "by": "app",
+   "screen": "files",
+   "parts": []
+  },
+  "PhonePhotos": {
+   "title": "Phone: photos",
+   "width": 390,
+   "height": 844,
+   "by": "app",
+   "screen": "photos",
+   "parts": []
+  },
+  "PhoneShare": {
+   "title": "Phone: share",
+   "width": 390,
+   "height": 844,
+   "by": "app",
+   "screen": "files/HOLIDAYS",
+   "steps": [
+    "menu:Lake at dawn.png",
+    "press:Share"
+   ],
+   "parts": []
+  },
+  "PhoneVisit": {
+   "title": "Phone: a link you got",
+   "width": 390,
+   "height": 844,
+   "by": "visitor",
+   "parts": []
+  }
+ }
+}

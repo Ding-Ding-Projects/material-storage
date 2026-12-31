@@ -45,4 +45,4 @@ export async function call<T = any>(op: string, o?: unknown): Promise<T> {
   if (r && r.failed) throw new Refused(r.failed);
   return r?.value as T;
 }
-export function on<K extends keyof News>(name: K, fn: (v: News[K]) => void): void { void door().then((d) => d.on(name, fn)); }
+export function on<K extends keyof News>(name: K, fn: (v: News[K]) => void): void { void door().then((d) => d.on(name, fn)).catch(() => { /* a request says why, where it can be read */ }); }

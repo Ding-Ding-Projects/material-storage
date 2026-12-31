@@ -362,7 +362,7 @@
    "x": 0,
    "y": 0,
    "w": 560,
-   "h": 560,
+   "h": 540,
    "title": "Window: start a download",
    "page": "DownloadStart",
    "is_interactive": true,
@@ -372,7 +372,7 @@
    "x": 0,
    "y": 0,
    "w": 460,
-   "h": 236,
+   "h": 220,
    "title": "Window: a download is done",
    "page": "DownloadDone",
    "is_interactive": true,
@@ -381,8 +381,8 @@
   "Extension.dc.html": {
    "x": 0,
    "y": 0,
-   "w": 400,
-   "h": 520,
+   "w": 360,
+   "h": 600,
    "title": "The browser extension",
    "page": "Extension",
    "is_interactive": true,
@@ -734,7 +734,7 @@
    "size": "m"
   },
   "n-Extension": {
-   "x": 480,
+   "x": 440,
    "y": 0,
    "w": 360,
    "text": "What the button in the browser shows.",
