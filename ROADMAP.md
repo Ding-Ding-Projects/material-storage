@@ -9,7 +9,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 
 ## Accounts
 - [x] A host people run themselves: accounts, invitations, room for each person, locked files; tested over real connections on one computer
-- [ ] An app for Windows that sets up such a host by itself: on this computer, on one reached over SSH, or from a list of both. It checks Docker, asks for a port and where to keep things, starts it, waits until it answers, shows the address to open and a code for the camera of a phone, and later updates, backs up, moves and removes it. Also `host.bat` for the same from a command window
+- [ ] An app for Windows that sets up such a host by itself ([the plan](docs/HOST-SETUP.md)): on this computer, on one reached over SSH, or from a list of both. It checks Docker, asks for a port and where to keep things, starts it, waits until it answers, shows the address to open and a code for the camera of a phone, and later updates, backs up, moves and removes it. Also `host.bat` for the same from a command window
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [x] The whole app on that emulator: a new account, a second clean device with only the email and the password, the files back, and two accounts with the same password that cannot open each other's record or files (`firebase/app.test.mjs`)
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
