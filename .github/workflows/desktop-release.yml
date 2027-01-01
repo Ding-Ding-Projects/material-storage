@@ -16,7 +16,7 @@ permissions:
   contents: read
 # A release that has begun is finished; a newer push waits for it, so no release is left half made.
 concurrency:
-  group: desktop-release
+  group: desktop-releases
   cancel-in-progress: false
 env:
   GH_TOKEN: ${{ github.token }}
@@ -92,6 +92,9 @@ jobs:
       contents: write # it keeps pictures of its windows on a branch
   phone:
     uses: ./.github/workflows/phone-release.yml
+    secrets:
+      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
     permissions:
       contents: read
   web:

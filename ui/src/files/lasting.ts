@@ -28,9 +28,9 @@ function signSteps(l: Lasting, s: { here: string | null; cli: boolean; wrong: st
     ${g?.wrong || s.wrong ? html`<p class="f-wrong" role="alert">${g?.wrong ? zh(g.wrong) : s.wrong}</p>` : nothing}<p class="muted">${tp('GitHub’s own program does it. This sign-in reaches all your repositories, so it stays locked in your account here and never goes to another computer.', '由 GitHub 自己嘅程式做。呢個登入去到你所有倉庫，所以會鎖住留喺你嘅戶口，永遠唔會去第二部電腦。')}</p>`;
 }
 /** Runs `look` every few seconds while the window is open, and goes on by itself. */
-function guide(title: string, view: (m: Modal, x: { l: Lasting | null; at: Look | null; s: { here: string | null; cli: boolean; wrong: string; repo: string } }) => TemplateResult, look: (s: { repo: string }) => Promise<Look | null>, then?: () => void): void {
+function guide(title: string, view: (m: Modal, x: { l: Lasting | null; at: Look | null; s: { here: string | null; cli: boolean; wrong: string; repo: string } }) => TemplateResult, look: (s: { repo: string }) => Promise<Look | null>, then?: () => void, not?: () => void): void {
   const x = { l: null as Lasting | null, at: null as Look | null, s: { here: null as string | null, cli: false, wrong: '', repo: '' } }; let on = true, done = false;
-  const m = openModal((mm) => view(mm, x), { label: title, className: 'sheet f-mid', onClose: () => { on = false; if (x.l?.signing) void call('github.stop').catch(() => {}); if (done) then?.(); } });
+  const m = openModal((mm) => view(mm, x), { label: title, className: 'sheet f-mid', onClose: () => { on = false; if (x.l?.signing) void call('github.stop').catch(() => {}); if (done) then?.(); else not?.(); } });
   void call<{ login: string | null; can: boolean }>('github.here').then((r) => { x.s.here = r.login; x.s.cli = r.can; m.redraw(); }).catch(() => {});
   void (async () => { while (on) { try { x.l = await call<Lasting>('lasting'); x.s.repo ||= x.l.repo; if (x.l.signed) { x.at = await look(x.s); x.s.wrong = ''; } } catch (e) { x.s.wrong = words(e); } if (!on) return; if (x.at?.step === 'ready') { done = true; again(); toast(tp('It is ready', '搞掂咗'), { tone: 'success' } as any); m.close(); return; } m.redraw(); await new Promise((ok) => setTimeout(ok, x.l?.signed ? 4000 : 1000)); } })();
 }
@@ -50,8 +50,8 @@ export function setupWatch(then?: () => void): void {
     <p class="muted">${tp('It never gets the key of your link or your sign-in. Your page follows it only when its word is signed, and its key is taken away when the share ends.', '佢永遠攞唔到你條連結嘅鎖匙同你嘅登入。你個頁面淨係信簽咗名嘅嘢，分享完就會收返佢條鎖匙。')}</p>${l?.signed && s.wrong ? html`<p class="f-wrong" role="alert">${s.wrong}</p>` : nothing}<div class="actions row">${btn(tp('Not now', '而家唔要'), () => m.close(), { kind: 'text' })}</div>`, async () => { const l = await call<Lasting>('lasting'); return l.signed?.full ? call<Look>('lasting.watch') : null; }, then);
 }
 /** For a storage place at GitHub: the same sign-in, then the place. */
-export function signAtGithub(then: () => void): void {
-  const t = tp('Sign in at GitHub', '登入 GitHub'); guide(t, (m, { l, s }) => html`${head(m, t)}${l && !l.signed?.full ? signSteps(l, s, m) : html`<p>${tp('Signed in', '登入咗')}</p>`}<div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}</div>`, async () => { const l = await call<Lasting>('lasting'); return l.signed?.full ? { step: 'ready' } : null; }, then);
+export function signAtGithub(then: () => void, not?: () => void): void {
+  const t = tp('Sign in at GitHub', '登入 GitHub'); guide(t, (m, { l, s }) => html`${head(m, t)}${l && !l.signed?.full ? signSteps(l, s, m) : html`<p>${tp('Signed in', '登入咗')}</p>`}<div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}</div>`, async () => { const l = await call<Lasting>('lasting'); return l.signed?.full ? { step: 'ready' } : null; }, then, not);
 }
 export async function newLastLink(): Promise<string | undefined> { const r = await act<{ name: string }>('lasting.add', {}, tp('You have a new link', '有條新連結')); again(); return r?.name; }
 

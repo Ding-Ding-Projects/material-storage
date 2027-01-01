@@ -94,7 +94,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - A model with a graphics card: GitHub's machines have none, so speed there is only estimated
 - GitHub, with a real account: the code sign-in needs a registered app (its client ID goes into the repository variable `OAUTH_CLIENT_ID`), a token works without it
 - Docker Hub, Quay.io and Hugging Face, with a real account. Docker Hub was tried against the registry program, Quay.io against Quay's own program, Hugging Face against a stand-in
-- Telegram: everything against a stand-in. It needs this app registered at my.telegram.org first (`TELEGRAM_API_ID` and `TELEGRAM_API_HASH`, kept as secrets of the repository). Until then the app shows it as not ready
+- Telegram: everything against a stand-in. It needs this app registered first, see [docs/TELEGRAM.md](docs/TELEGRAM.md). Until then the app shows it as not ready
 - Radicle's public servers, and reading from them over the web
 - The shared account host from the forms of a released app, and its mail for a forgotten password
 - Shared links from a storage place: the page that opens them in a browser is online, but no link from a real place has been opened there yet

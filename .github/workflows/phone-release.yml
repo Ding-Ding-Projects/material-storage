@@ -5,6 +5,9 @@ name: Phone release
 # by hand to try the phone apps without publishing.
 on:
   workflow_call:
+    secrets:
+      TELEGRAM_API_ID: { required: false }
+      TELEGRAM_API_HASH: { required: false }
   workflow_dispatch:
 permissions:
   contents: read
