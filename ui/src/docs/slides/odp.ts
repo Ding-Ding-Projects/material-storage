@@ -25,8 +25,25 @@ function encode(text: string, first: boolean): string {
   }).join('');
 }
 const sameFrom = (a: From, b: From) => a.field === b.field && a.wrap.length === b.wrap.length && a.wrap.every((w, i) => w === b.wrap[i]);
-function writeParagraph({ para, units }: ParaUnits<El, From>): El {
-  if (unchanged(units, unitsOf(para).units, sameFrom)) return copy(para);
+/** What writing needs from old lines and fields, found once however many new lines come from one. */
+function reader() {
+  const paragraphs = new Map<El, ParaUnits<El, From>['units']>();
+  const fields = new Map<El, string>();
+  return {
+    units(p: El) {
+      let known = paragraphs.get(p);
+      if (!known) paragraphs.set(p, (known = unitsOf(p).units));
+      return known;
+    },
+    text(field: El) {
+      let known = fields.get(field);
+      if (known === undefined) fields.set(field, (known = textOf(field)));
+      return known;
+    },
+  };
+}
+function writeParagraph({ para, units }: ParaUnits<El, From>, read = reader()): El {
+  if (unchanged(units, read.units(para), sameFrom)) return copy(para);
   const made: El = { ...para, attrs: para.attrs.map((a) => ({ ...a })), kids: [] };
   // Whether a space written next would be read as nothing.
   let space = true;
@@ -43,7 +60,7 @@ function writeParagraph({ para, units }: ParaUnits<El, From>): El {
     }
     const holder = open.length ? open[open.length - 1].to : made;
     if (from.held) { holder.kids.push(copy(from.field!)); continue; }
-    if (from.field && text === textOf(from.field)) holder.kids.push(copy(from.field));
+    if (from.field && text === read.text(from.field)) holder.kids.push(copy(from.field));
     else holder.kids.push(...el(`<text:span>${encode(text, space)}</text:span>`).kids);
     space = /[ \v]$/.test(text);
   }
@@ -60,42 +77,61 @@ function setLines(holder: El, text: string): void {
     lines = [{ p, parent: holder, depth: 0 }];
   }
   const made = retext<El, From>(lines.map((l) => unitsOf(l.p)), text.replace(/\u2028/g, '\v'), NO_FROM);
-  const used = new Set<El>();
-  let after: { node: XNode; parent: El; line: Line; p: El } | undefined;
-  const spot = (line: Line) => {
-    // A paragraph in a list is moved and copied together with its list item.
-    const item = find(holder, (e) => e.tag === 'text:list-item' && e.kids.includes(line.p));
-    return item ? { node: item as XNode, parent: find(holder, (e) => e.kids.includes(item))! } : { node: line.p as XNode, parent: line.parent };
-  };
+  // Each old line gives its place to the first new one made from it; the rest of the new lines
+  // follow the one before them.
+  const read = reader();
+  const old = new Set(lines.map((l) => l.p));
+  const planned = new Map<El, { fresh: El; more: El[] }>();
+  let after: { more: El[] } | undefined;
   for (const m of made) {
-    const line = lines.find((l) => l.p === m.para)!;
-    const fresh = writeParagraph(m);
-    if (!used.has(line.p)) {
-      used.add(line.p);
-      // A new list line before this one may have taken it into its own item.
-      const home = line.parent.kids.includes(line.p) ? line.parent : find(holder, (e) => e.kids.includes(line.p))!;
-      home.kids[home.kids.indexOf(line.p)] = fresh;
-      after = { ...spot({ ...line, p: fresh, parent: home }), line, p: fresh };
+    const fresh = writeParagraph(m, read);
+    if (!planned.has(m.para)) {
+      const plan = { fresh, more: [] };
+      planned.set(m.para, plan);
+      after = plan;
     } else {
-      const where = after!;
-      const isItem = isEl(where.node) && where.node.tag === 'text:list-item';
-      // What hangs under the line above, such as its sub-list, now comes after the new line.
-      const under = isItem ? (where.node as El).kids.splice((where.node as El).kids.indexOf(where.p) + 1) : [];
-      const node: El = isItem ? { ...(where.node as El), attrs: [], kids: [fresh, ...under], open: null, close: null } : fresh;
       // Two paragraphs cannot share a name.
       setAttr(fresh, 'xml:id', undefined);
       setAttr(fresh, 'text:id', undefined);
-      where.parent.kids.splice(where.parent.kids.indexOf(where.node) + 1, 0, node);
-      after = { node, parent: where.parent, line: where.line, p: fresh };
+      after!.more.push(fresh);
     }
   }
-  for (const line of lines) {
-    if (used.has(line.p)) continue;
-    const s = spot(line);
-    // A list item that also holds other lines loses this one only.
-    if (s.node !== line.p && elements(s.node as El).some((k) => k !== line.p)) remove(s.node as El, line.p);
-    else remove(s.parent, s.node);
+  rebuild(holder, old, planned);
+}
+
+/**
+ * Put the planned lines in, and take out the old ones that nothing was made from, in one pass. A
+ * paragraph in a list is moved and copied together with its list item: a new line after it gets an
+ * item of its own, and what hung under the line above, such as its sub-list, comes after the new one.
+ */
+function rebuild(parent: El, old: Set<El>, planned: Map<El, { fresh: El; more: El[] }>): void {
+  const out: XNode[] = [];
+  for (const kid of parent.kids) {
+    if (!isEl(kid)) { out.push(kid); continue; }
+    if (old.has(kid)) {
+      const plan = planned.get(kid);
+      if (plan) { out.push(plan.fresh); for (const p of plan.more) out.push(p); }
+    } else if (kid.tag !== 'text:list-item') { rebuild(kid, old, planned); out.push(kid); } else {
+      let item: El = kid, kids: XNode[] = [], lost = false;
+      for (const k of kid.kids) {
+        if (isEl(k) && old.has(k)) {
+          const plan = planned.get(k);
+          if (!plan) { lost = true; continue; }
+          kids.push(plan.fresh);
+          for (const p of plan.more) {
+            item.kids = kids;
+            out.push(item);
+            item = { ...kid, attrs: [], kids: [], open: null, close: null };
+            kids = [p];
+          }
+        } else { if (isEl(k)) rebuild(k, old, planned); kids.push(k); }
+      }
+      item.kids = kids;
+      // An item that lost its only line goes as a whole.
+      if (!lost || kids.some(isEl)) out.push(item);
+    }
   }
+  parent.kids = out;
 }
 
 /* Styles of our own */
@@ -109,20 +145,49 @@ function automatic(doc: Doc): El {
   }
   return holder;
 }
-/** A style like `base` with some properties changed. Styles that exist are never changed. */
+/**
+ * The styles among a document's own, by name, so that one more does not mean looking through all of
+ * them. Only `derive` adds to such a list, and it keeps this up to date.
+ */
+const known = new WeakMap<El, { names: Set<string>; byKey: Map<string, El>; made: Map<string, string>; next: number }>();
+function catalogue(holder: El) {
+  let out = known.get(holder);
+  if (!out) {
+    out = { names: new Set(), byKey: new Map(), made: new Map(), next: 1 };
+    known.set(holder, out);
+    const names = (e: El) => { for (const k of elements(e)) { const name = attrOf(k, 'style:name'); if (name) out!.names.add(name); names(k); } };
+    names(holder);
+    for (const s of children(holder, 'style:style')) {
+      const key = `${attrOf(s, 'style:family')}/${attrOf(s, 'style:name')}`;
+      if (!out.byKey.has(key)) out.byKey.set(key, s);
+    }
+  }
+  return out;
+}
+/**
+ * A style like `base` with some properties changed. Styles that exist are never changed, so all that
+ * ask for the same change of the same base are given one.
+ */
 function derive(doc: Doc, family: string, base: string | undefined, kind: string, change: Record<string, string | undefined>): string {
   declare(doc, 'style', 'fo', 'svg', 'draw', 'text');
   const holder = automatic(doc);
-  const old = children(holder, 'style:style').find((s) => attrOf(s, 'style:name') === base && attrOf(s, 'style:family') === family);
-  let n = 1;
-  while (find(holder, (e) => attrOf(e, 'style:name') === `ms${n}`)) n++;
+  const list = catalogue(holder);
+  const asked = JSON.stringify([family, base, kind, Object.entries(change)]);
+  const done = list.made.get(asked);
+  if (done) return done;
+  const old = list.byKey.get(`${family}/${base}`);
+  while (list.names.has(`ms${list.next}`)) list.next++;
+  const name = `ms${list.next}`;
   const made = old ? copy(old) : el(`<style:style style:family="${family}"${base ? ` style:parent-style-name="${escapeAttr(base)}"` : ''}></style:style>`);
-  setAttr(made, 'style:name', `ms${n}`);
+  setAttr(made, 'style:name', name);
   let props = child(made, `style:${kind}-properties`);
   if (!props) { props = el(`<style:${kind}-properties/>`); made.kids.push(props); }
-  for (const [name, value] of Object.entries(change)) setAttr(props, name, value);
+  for (const [attr, value] of Object.entries(change)) setAttr(props, attr, value);
   holder.kids.push(made);
-  return `ms${n}`;
+  list.names.add(name);
+  list.byKey.set(`${family}/${name}`, made);
+  list.made.set(asked, name);
+  return name;
 }
 
 function textChange(format: TextFormat): Record<string, string | undefined> {
@@ -226,7 +291,10 @@ export class Odp implements Format {
     if (command.type === 'text' || command.type === 'format' || command.type === 'paragraph') this.editText(doc, node, command);
     else if (!top) throw fail('A box inside a group is moved and sized with its group.', '群組入面嘅框，要成個群組一齊移動同改大細。');
     else if (command.type === 'delete') {
-      const gone = new Set([command.id, ...shapes.filter((s) => find(node, (e) => e === s.node)).map((s) => s.id)]);
+      const inside = new Set<El>();
+      const gather = (e: El) => { for (const k of elements(e)) { inside.add(k); gather(k); } };
+      gather(node);
+      const gone = new Set([command.id, ...shapes.filter((s) => inside.has(s.node)).map((s) => s.id)]);
       remove(parent, node);
       this.forget(page, gone);
       this.release(node);
@@ -280,10 +348,13 @@ export class Odp implements Format {
       const name = derive(doc, 'text', undefined, 'text', { ...merged, ...change });
       return { ...from, wrap: [...from.wrap.filter((w) => w.tag !== 'text:span'), el(`<text:span text:style-name="${name}"></text:span>`)] };
     }, (from) => !!from.field);
+    const read = reader();
+    const written = new Map<XNode, El>();
     paras.forEach((p, i) => {
-      if (p.units.some((u) => u.ch)) lines[i].parent.kids[lines[i].parent.kids.indexOf(lines[i].p)] = writeParagraph(p);
+      if (p.units.some((u) => u.ch)) written.set(lines[i].p, writeParagraph(p, read));
       else if (!command.range) setAttr(lines[i].p, 'text:style-name', derive(doc, 'paragraph', attrOf(lines[i].p, 'text:style-name'), 'text', change));
     });
+    for (const parent of new Set(lines.map((l) => l.parent))) parent.kids = parent.kids.map((k) => written.get(k) ?? k);
   }
 
   private order(page: El, node: El, to: 'front' | 'back' | 'forward' | 'backward'): void {
@@ -302,49 +373,62 @@ export class Odp implements Format {
 
   /** A deleted shape takes its animations with it. */
   private forget(e: El, ids: Set<string>): void {
-    for (const k of elements(e)) {
+    e.kids = e.kids.filter((k) => {
+      if (!isEl(k)) return true;
       const aim = attrOf(k, 'smil:targetElement') ?? (k.name.startsWith('presentation:') ? attrOf(k, 'draw:shape-id') : undefined);
-      if (aim && ids.has(aim)) remove(e, k); else this.forget(k, ids);
-    }
+      if (aim && ids.has(aim)) return false;
+      this.forget(k, ids);
+      return true;
+    });
   }
   /** Pictures and objects that only the removed part showed leave the file as well. */
   private release(node: El): void {
     const hrefs = (e: El | undefined, out = new Set<string>()): Set<string> => { const h = attrOf(e, 'xlink:href'); if (h) out.add(h.replace(/^\.\//, '').replace(/\/$/, '')); for (const k of elements(e)) hrefs(k, out); return out; };
     const used = hrefs(this.pkg.xml(STYLES)?.root, hrefs(this.pkg.xml(CONTENT)!.root));
-    for (const h of hrefs(node)) {
-      if (used.has(h) || !/^(Pictures\/|Object[^/]*$|ObjectReplacements\/|Media\/)/.test(h)) continue;
-      const names = this.pkg.names().filter((n) => n === h || n.startsWith(`${h}/`));
-      for (const n of names) this.pkg.delete(n);
-      if (names.length) this.unlist((p) => p === h || p.startsWith(`${h}/`));
-    }
+    const dropped = new Set([...hrefs(node)].filter((h) => !used.has(h) && /^(Pictures\/|Object[^/]*$|ObjectReplacements\/|Media\/)/.test(h)));
+    if (!dropped.size) return;
+    /** Whether a path is one of these, or is inside one of these folders. */
+    const gone = (path: string) => {
+      if (dropped.has(path)) return true;
+      for (let at = path.indexOf('/'); at >= 0; at = path.indexOf('/', at + 1)) if (dropped.has(path.slice(0, at))) return true;
+      return false;
+    };
+    const names = this.pkg.names().filter(gone);
+    for (const n of names) this.pkg.delete(n);
+    if (names.length) this.unlist(gone);
   }
   private unlist(gone: (path: string) => boolean): void {
     if (!this.pkg.has(MANIFEST)) return;
     const root = this.pkg.edit(MANIFEST).root;
-    for (const e of elements(root)) if (gone(attrOf(e, 'manifest:full-path') ?? '')) remove(root, e);
+    root.kids = root.kids.filter((e) => !isEl(e) || !gone(attrOf(e, 'manifest:full-path') ?? ''));
   }
   private media(bytes: Uint8Array): string {
     const kind = sniff(bytes);
     if (!kind) throw fail('Only PNG, JPEG, GIF, BMP and WebP pictures can be added.', '只可以加 PNG、JPEG、GIF、BMP 同 WebP 圖片。');
     if (bytes.length > LIMITS.picture) throw fail('This picture is too large.', '呢張圖片太大。');
+    const taken = new Set(this.pkg.names().map((x) => /^Pictures\/ms(\d+)\./.exec(x)?.[1]));
     let n = 1;
-    while (this.pkg.names().some((x) => x.startsWith(`Pictures/ms${n}.`))) n++;
+    while (taken.has(String(n))) n++;
     const name = `Pictures/ms${n}.${kind.ext}`;
     this.pkg.put(name, bytes);
     if (this.pkg.has(MANIFEST)) this.pkg.edit(MANIFEST).root.kids.push(el(`<manifest:file-entry manifest:full-path="${name}" manifest:media-type="${kind.type}"/>`));
     return name;
   }
 
-  private freshId(taken = new Set<string>()): string {
+  /** Names no shape has, one after another. The pages are read once for all of them. */
+  private freshIds(): () => string {
+    const taken = new Set<string>();
     for (const e of pagesOf(this.pkg)) for (const s of shapesOf(e)) taken.add(s.id);
-    let n = 1;
-    while (taken.has(`msnew${n}`)) n++;
-    return `msnew${n}`;
+    let n = 0;
+    return () => {
+      do n++; while (taken.has(`msnew${n}`));
+      return `msnew${n}`;
+    };
   }
   private add(command: Extract<Command, { type: 'addText' | 'addShape' | 'addPicture' }>): string {
     const page = this.page(command.slide);
     const doc = this.pkg.xml(CONTENT)!;
-    const id = this.freshId();
+    const id = this.freshIds()();
     const b = command.box;
     const at = `svg:x="${cm(b.x)}" svg:y="${cm(b.y)}" svg:width="${cm(Math.max(0, b.w))}" svg:height="${cm(Math.max(0, b.h))}"`;
     let node: El;
@@ -396,13 +480,12 @@ export class Odp implements Format {
     if (!master) throw fail('There is no such layout.', '冇呢個版面配置。');
     const name = attrOf(master, 'style:name') ?? '';
     const styles = new Styles(this.pkg, STYLES);
-    const taken = new Set<string>();
+    const fresh = this.freshIds();
     const frames = elements(master).filter((e) => e.tag === 'draw:frame' && ['title', 'outline', 'subtitle'].includes(attrOf(e, 'presentation:class') ?? '') && placeOf(e)).map((e) => {
       const cls = attrOf(e, 'presentation:class')!;
       const place = placeOf(e)!;
       const style = `${name}-${cls === 'outline' ? 'outline1' : cls}`;
-      const id = this.freshId(taken);
-      taken.add(id);
+      const id = fresh();
       return `<draw:frame draw:id="${id}" presentation:class="${cls}" presentation:placeholder="true"${styles.find('presentation', style) ? ` presentation:style-name="${escapeAttr(style)}"` : ''} svg:x="${cm(place.x)}" svg:y="${cm(place.y)}" svg:width="${cm(place.w)}" svg:height="${cm(place.h)}"><draw:text-box/></draw:frame>`;
     }).join('');
     return this.insert(el(`<draw:page draw:name="${this.freshName()}" draw:master-page-name="${escapeAttr(name)}">${frames}</draw:page>`), at);
@@ -412,9 +495,9 @@ export class Odp implements Format {
     setAttr(page, 'draw:name', this.freshName());
     // Shapes get new names, and whatever in the copy pointed at the old ones follows.
     const renamed = new Map<string, string>();
-    const taken = new Set<string>();
-    for (const s of shapesOf(this.page(index))) { const id = this.freshId(taken); taken.add(id); renamed.set(s.id, id); }
-    shapesOf(page).forEach((s, i) => { const id = [...renamed.values()][i]; setAttr(s.node, 'xml:id', undefined); setAttr(s.node, 'draw:id', id); });
+    const fresh = this.freshIds();
+    const ids = shapesOf(this.page(index)).map((s) => { const id = fresh(); renamed.set(s.id, id); return id; });
+    shapesOf(page).forEach((s, i) => { setAttr(s.node, 'xml:id', undefined); setAttr(s.node, 'draw:id', ids[i]); });
     const follow = (e: El) => { for (const a of [...e.attrs]) if (['smil:targetElement', 'draw:shape-id', 'draw:start-shape', 'draw:end-shape'].includes(a.c) && renamed.has(a.v)) setAttr(e, a.c, renamed.get(a.v)); for (const k of elements(e)) follow(k); };
     follow(page);
     return this.insert(page, index + 1);
@@ -459,8 +542,9 @@ export class Odp implements Format {
       declare(styles, 'draw', 'xlink');
       const holder = child(styles.root, 'office:styles');
       if (!holder) throw fail('This presentation has no place for a background picture.', '呢份簡報冇地方放背景圖片。');
+      const taken = new Set(children(holder, 'draw:fill-image').map((e) => attrOf(e, 'draw:name')));
       let n = 1;
-      while (children(holder, 'draw:fill-image').some((e) => attrOf(e, 'draw:name') === `msfill${n}`)) n++;
+      while (taken.has(`msfill${n}`)) n++;
       fillImage = `msfill${n}`;
       holder.kids.push(el(`<draw:fill-image draw:name="${fillImage}" xlink:href="${href}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>`));
     }

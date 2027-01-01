@@ -1,9 +1,9 @@
 // Changing a .pptx. Every command edits the XML of the parts it is about and nothing else.
 import { Package, LIMITS, sniff, tooMuchText } from './package';
 import { El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, frag, isEl, path, remove, setAttr, textOf, Doc } from './xml';
-import { addRel, byExtension, free, override, relative, rels, related, relsOf, setRels, typeOf, REL } from './opc';
+import { addRel, byExtension, free, override, relative, rels, related, relsOf, setRels, typeOf, unoverride, REL } from './opc';
 import { Box, Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, Unit, clamp, fail, group, hex, length, restyle, retext, touched, unchanged } from './model';
-import { EMU, around, idOf, inherit, notesBody, presentationPart, properties, readSlide, readXfrm, slideRefs, textSize, tree, xfrmOf, Xfrm, phOf, SlideRef } from './pptx-read';
+import { EMU, idOf, notesBody, presentationPart, properties, readSlide, readXfrm, slideRefs, textSize, tree, xfrmOf, Xfrm, phOf, SlideRef } from './pptx-read';
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
@@ -30,29 +30,46 @@ export function unitsOf(p: El): ParaUnits<El, El | null> {
 
 /** Run properties under another name: what a new run takes from the end of its paragraph, and back. */
 const renamed = (props: El | undefined, name: 'rPr' | 'endParaRPr'): El | undefined => (props ? { ...copy(props), name: `a:${name}`, tag: `a:${name}`, open: null, close: null } : undefined);
-const runProps = (p: El | undefined, from: El | null) => (from ? child(from, 'a:rPr') : renamed(child(p, 'a:endParaRPr'), 'rPr'));
 
 function run(props: El | undefined, text: string): El {
   const made = el(`<a:r><a:t>${escapeText(text)}</a:t></a:r>`);
   if (props) made.kids.unshift(copy(props));
   return made;
 }
-function writeParagraph({ para, units }: ParaUnits<El | undefined, El | null>): El {
-  if (para && unchanged(units, unitsOf(para).units)) return copy(para);
+/** What writing needs from old paragraphs and runs, found once however many new lines come from one. */
+function reader() {
+  const paragraphs = new Map<El, { units: Unit<El | null>[]; pPr?: El; end?: El }>();
+  const texts = new Map<El, string>();
+  return {
+    para(p: El) {
+      let known = paragraphs.get(p);
+      if (!known) paragraphs.set(p, (known = { units: unitsOf(p).units, pPr: child(p, 'a:pPr'), end: child(p, 'a:endParaRPr') }));
+      return known;
+    },
+    text(run: El) {
+      let known = texts.get(run);
+      if (known === undefined) texts.set(run, (known = textIn(run)));
+      return known;
+    },
+  };
+}
+function writeParagraph({ para, units }: ParaUnits<El | undefined, El | null>, read = reader()): El {
+  const old = para && read.para(para);
+  if (old && unchanged(units, old.units)) return copy(para!);
   const made = el('<a:p></a:p>');
-  const pPr = child(para, 'a:pPr');
+  const pPr = old?.pPr;
   if (pPr) made.kids.push(copy(pPr));
+  const typed = (from: El | null) => (from ? child(from, 'a:rPr') : renamed(old?.end, 'rPr'));
   for (const { text, from } of group(units)) {
     // What is not text goes back as it was, and so does a run or a field (a slide number, a date)
     // whose words are untouched.
-    if (from && (!text || (from.tag !== 'a:br' && text === textIn(from)))) { made.kids.push(copy(from)); continue; }
+    if (from && (!text || (from.tag !== 'a:br' && text === read.text(from)))) { made.kids.push(copy(from)); continue; }
     text.split(BREAK).forEach((piece, i) => {
-      if (i) { const br = el('<a:br></a:br>'); const props = runProps(para, from); if (props) br.kids.push(copy(props)); made.kids.push(br); }
-      if (piece) made.kids.push(run(runProps(para, from), piece));
+      if (i) { const br = el('<a:br></a:br>'); const props = typed(from); if (props) br.kids.push(copy(props)); made.kids.push(br); }
+      if (piece) made.kids.push(run(typed(from), piece));
     });
   }
-  const end = child(para, 'a:endParaRPr');
-  if (end) made.kids.push(copy(end));
+  if (old?.end) made.kids.push(copy(old.end));
   return made;
 }
 
@@ -94,7 +111,8 @@ function setParagraphs(body: El, paras: El[]): void {
 export function setText(body: El, text: string): void {
   if (text.length > LIMITS.boxText) throw tooMuchText();
   const old = children(body, 'a:p').map(unitsOf);
-  setParagraphs(body, retext<El, El | null>(old, text.replace(/\u2028/g, BREAK), null).map(writeParagraph));
+  const read = reader();
+  setParagraphs(body, retext<El, El | null>(old, text.replace(/\u2028/g, BREAK), null).map((p) => writeParagraph(p, read)));
 }
 
 /* Boxes */
@@ -148,7 +166,8 @@ function place(node: El, now: Xfrm, change: Partial<Xfrm>): void {
 
 /** A deleted box takes its animations and the ends of its connectors with it. */
 function forget(root: El, ids: Set<string>): void {
-  for (const c of [...all(root, 'a:stCxn'), ...all(root, 'a:endCxn')]) if (ids.has(attrOf(c, 'id') ?? '')) { const holder = find(root, (e) => e.kids.includes(c)); if (holder) remove(holder, c); }
+  const unhook = (e: El) => { e.kids = e.kids.filter((k) => !isEl(k) || (k.tag !== 'a:stCxn' && k.tag !== 'a:endCxn') || !ids.has(attrOf(k, 'id') ?? '')); for (const k of elements(e)) unhook(k); };
+  unhook(root);
   const timing = child(root, 'p:timing');
   if (!timing) return;
   const aims = (e: El) => ids.has(attrOf(e, 'spid') ?? '') && (e.tag === 'p:spTgt' || e.tag.startsWith('p:bld'));
@@ -156,13 +175,14 @@ function forget(root: El, ids: Set<string>): void {
   // The smallest step that holds one animation: a p:par whose own timing node names an effect, or a media node.
   const step = (e: El) => (e.tag === 'p:par' && attrOf(child(e, 'p:cTn'), 'presetClass') !== undefined) || e.tag === 'p:video' || e.tag === 'p:audio';
   const prune = (e: El) => {
-    for (const k of elements(e)) {
-      if ((step(k) && find(k, aims)) || (k.tag.startsWith('p:bld') && aims(k))) { remove(e, k); continue; }
+    e.kids = e.kids.filter((k) => {
+      if (!isEl(k)) return true;
+      if ((step(k) && find(k, aims)) || (k.tag.startsWith('p:bld') && aims(k))) return false;
       prune(k);
       const empty = (k.tag === 'p:par' && !find(k, (x) => x.tag === 'p:spTgt') && child(child(k, 'p:cTn'), 'p:childTnLst') && !elements(child(child(k, 'p:cTn'), 'p:childTnLst')).length)
         || (k.tag === 'p:bldLst' && !elements(k).length);
-      if (empty) remove(e, k);
-    }
+      return !empty;
+    });
   };
   prune(timing);
   if (find(timing, aims) || !find(timing, (e) => e.tag === 'p:spTgt')) remove(root, timing);
@@ -201,7 +221,7 @@ export class Pptx implements Format {
   slide(index: number) { return readSlide(this.pkg, this.ref(index)); }
   private layoutParts(): string[] {
     const masters = rels(this.pkg, this.pres).filter((r) => r.type === 'slideMaster' && this.pkg.has(r.target));
-    return masters.flatMap((m) => rels(this.pkg, m.target).filter((r) => r.type === 'slideLayout' && this.pkg.has(r.target)).map((r) => r.target)).slice(0, 200);
+    return [...new Set(masters.map((m) => m.target))].flatMap((m) => rels(this.pkg, m).filter((r) => r.type === 'slideLayout' && this.pkg.has(r.target)).map((r) => r.target)).slice(0, 200);
   }
   layouts() {
     return this.layoutParts().map((id) => ({ id, name: attrOf(child(this.pkg.xml(id)!.root, 'p:cSld'), 'name') ?? id.split('/').pop()! }));
@@ -258,14 +278,22 @@ export class Pptx implements Format {
   /** Take away the links only a removed box used, and then the parts nothing points at. */
   private release(part: string, root: El, node: El): void {
     const idsIn = (e: El, found = new Set<string>()): Set<string> => { for (const a of e.attrs) if (a.c.startsWith('r:')) found.add(a.v); for (const k of elements(e)) idsIn(k, found); return found; };
-    const used = idsIn(root);
-    const gone = rels(this.pkg, part).filter((r) => idsIn(node).has(r.id) && !used.has(r.id));
+    const used = idsIn(root), mine = idsIn(node);
+    const gone = rels(this.pkg, part).filter((r) => mine.has(r.id) && !used.has(r.id));
     if (!gone.length) return;
-    setRels(this.pkg, part, (r) => !gone.some((g) => g.id === attrOf(r, 'Id')));
-    for (const g of gone) if (!g.external && !this.pointedAt(g.target)) this.drop(g.target);
+    const ids = new Set(gone.map((g) => g.id));
+    setRels(this.pkg, part, (r) => !ids.has(attrOf(r, 'Id') ?? ''));
+    const uses = this.uses();
+    this.drop(gone.filter((g) => !g.external && !uses.get(g.target)).map((g) => g.target), uses);
   }
-  private pointedAt(target: string): boolean {
-    return this.pkg.names().some((n) => n.endsWith('.rels') && rels(this.pkg, n.replace(/_rels\/([^/]*)\.rels$/, '$1')).some((r) => r.target === target));
+  /** How many relationships in the whole package point at each part, counted in one pass. */
+  private uses(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const n of this.pkg.names()) {
+      if (!n.endsWith('.rels')) continue;
+      for (const r of rels(this.pkg, n.replace(/_rels\/([^/]*)\.rels$/, '$1'))) out.set(r.target, (out.get(r.target) ?? 0) + 1);
+    }
+    return out;
   }
 
   private sizeTable(node: El, sx: number, sy: number): void {
@@ -304,15 +332,16 @@ export class Pptx implements Format {
         return made;
       }, (from) => from?.tag === 'a:fld');
       const inside = new Set(touched(paras, range));
+      const read = reader();
       setParagraphs(body, paras.map((p, i) => {
         // The mark at the end holds the look of what is typed next, and of an empty line.
         if (inside.has(i) && (!range || !p.units.some((u) => u.ch))) {
           const end = child(p.para, 'a:endParaRPr');
           const made = renamed(patched(renamed(end, 'rPr'), command.format), 'endParaRPr')!;
           const para = { ...p.para, kids: p.para.kids.filter((k) => k !== end) };
-          return writeParagraph({ para: { ...para, kids: [...para.kids, made] }, units: p.units });
+          return writeParagraph({ para: { ...para, kids: [...para.kids, made] }, units: p.units }, read);
         }
-        return writeParagraph(p);
+        return writeParagraph(p, read);
       }));
       return;
     }
@@ -330,8 +359,9 @@ export class Pptx implements Format {
     const kind = sniff(bytes);
     if (!kind) throw fail('Only PNG, JPEG, GIF, BMP and WebP pictures can be added.', '只可以加 PNG、JPEG、GIF、BMP 同 WebP 圖片。');
     if (bytes.length > LIMITS.picture) throw fail('This picture is too large.', '呢張圖片太大。');
+    const taken = new Set(this.pkg.names().map((x) => /^ppt\/media\/image(\d+)\./.exec(x)?.[1]));
     let n = 1;
-    while (this.pkg.names().some((x) => x.startsWith(`ppt/media/image${n}.`))) n++;
+    while (taken.has(String(n))) n++;
     const name = `ppt/media/image${n}.${kind.ext}`;
     this.pkg.put(name, bytes);
     byExtension(this.pkg, kind.ext, kind.type);
@@ -438,14 +468,17 @@ export class Pptx implements Format {
     if (!this.pkg.has(relsOf(part))) return name;
     this.pkg.put(relsOf(name), this.pkg.bytes(relsOf(part))!);
     const links = rels(this.pkg, part);
+    let entries: Map<string | undefined, El> | undefined;
     for (const link of links) {
       if (link.external || !this.pkg.has(link.target)) continue;
       // Layouts, masters and pictures are shared by every slide that uses them.
       if (['slideLayout', 'notesMaster', 'image', 'media', 'video', 'audio', 'slide', 'theme', 'tags'].includes(link.type) && !made.has(link.target)) continue;
       if (made.size > 200) throw fail('This slide is made of too many parts to copy.', '呢張投影片由太多部分組成，複製唔到。');
       const target = made.get(link.target) ?? this.twin(link.target, made);
-      const entry = children(this.pkg.edit(relsOf(name)).root, 'Relationship').find((r) => attrOf(r, 'Id') === link.id)!;
-      setAttr(entry, 'Target', relative(name, target));
+      const root = this.pkg.edit(relsOf(name)).root;
+      // Backwards, so the first of two with one id is the one kept.
+      entries ??= new Map(children(root, 'Relationship').reverse().map((r) => [attrOf(r, 'Id'), r]));
+      setAttr(entries.get(link.id)!, 'Target', relative(name, target));
     }
     return name;
   }
@@ -466,38 +499,48 @@ export class Pptx implements Format {
   }
 
   /** Take a part out, with the parts that nothing else points at any more. */
-  private drop(part: string, seen = new Set<string>()): void {
-    if (seen.has(part) || !this.pkg.has(part)) return;
-    seen.add(part);
-    const links = rels(this.pkg, part).filter((r) => !r.external && this.pkg.has(r.target));
-    this.pkg.delete(part);
-    if (this.pkg.has(relsOf(part))) this.pkg.delete(relsOf(part));
-    override(this.pkg, part, undefined);
-    for (const { target } of links) {
-      if (!this.pointedAt(target)) this.drop(target, seen);
+  private drop(parts: string[], uses: Map<string, number>): void {
+    const gone = new Set<string>();
+    // A list of what is next, not calls inside calls: a chain of parts can be very long.
+    const next = [...parts].reverse();
+    while (next.length) {
+      const part = next.pop()!;
+      if (!this.pkg.has(part)) continue;
+      const links = rels(this.pkg, part);
+      this.pkg.delete(part);
+      if (this.pkg.has(relsOf(part))) this.pkg.delete(relsOf(part));
+      gone.add(part);
+      for (const { target, external } of links) {
+        if (external) continue;
+        const left = (uses.get(target) ?? 1) - 1;
+        uses.set(target, left);
+        if (!left) next.push(target);
+      }
     }
+    unoverride(this.pkg, gone);
   }
   private deleteSlide(index: number): void {
     const ref = this.ref(index);
     const doc = this.pkg.edit(this.pres);
     const list = child(doc.root, 'p:sldIdLst')!;
-    for (const e of children(list, 'p:sldId')) if (attrOf(e, 'r:id') === ref.rid) remove(list, e);
-    for (const sections of all(doc.root, 'p14:sectionLst')) for (const l of all(sections, 'p14:sldIdLst')) for (const e of elements(l)) if (attrOf(e, 'id') === ref.id) remove(l, e);
-    for (const shows of all(doc.root, 'p:custShow')) { const l = child(shows, 'p:sldLst'); for (const e of elements(l)) if (attrOf(e, 'r:id') === ref.rid) remove(l!, e); }
+    const without = (l: El | undefined, name: string, value: string) => { if (l) l.kids = l.kids.filter((e) => !isEl(e) || attrOf(e, name) !== value); };
+    without(list, 'r:id', ref.rid);
+    for (const sections of all(doc.root, 'p14:sectionLst')) for (const l of all(sections, 'p14:sldIdLst')) without(l, 'id', ref.id);
+    for (const shows of all(doc.root, 'p:custShow')) without(child(shows, 'p:sldLst'), 'r:id', ref.rid);
     setRels(this.pkg, this.pres, (r) => attrOf(r, 'Id') !== ref.rid);
     // Links from other slides to this one would point at nothing.
-    for (const other of slideRefs(this.pkg)) {
-      const gone = rels(this.pkg, other.part).filter((r) => r.target === ref.part).map((r) => r.id);
-      if (!gone.length) continue;
-      setRels(this.pkg, other.part, (r) => !gone.includes(attrOf(r, 'Id') ?? ''));
-      const clean = (e: El) => { for (const k of elements(e)) { if (k.tag.startsWith('a:hlink') && gone.includes(attrOf(k, 'r:id') ?? '')) remove(e, k); else clean(k); } };
-      clean(this.pkg.edit(other.part).root);
+    for (const part of new Set(slideRefs(this.pkg).map((s) => s.part))) {
+      const gone = new Set(rels(this.pkg, part).filter((r) => r.target === ref.part).map((r) => r.id));
+      if (!gone.size) continue;
+      setRels(this.pkg, part, (r) => !gone.has(attrOf(r, 'Id') ?? ''));
+      const clean = (e: El) => { e.kids = e.kids.filter((k) => !isEl(k) || !k.tag.startsWith('a:hlink') || !gone.has(attrOf(k, 'r:id') ?? '')); for (const k of elements(e)) clean(k); };
+      clean(this.pkg.edit(part).root);
     }
     const notes = related(this.pkg, ref.part, 'notesSlide');
     // The notes page points back at its slide, so it goes first.
     if (notes) setRels(this.pkg, ref.part, (r) => !(attrOf(r, 'Type') ?? '').endsWith('/notesSlide'));
-    if (notes) this.drop(notes);
-    this.drop(ref.part);
+    // These two go whatever points at them; what they alone pointed at goes with them.
+    this.drop(notes ? [notes, ref.part] : [ref.part], this.uses());
   }
 
   private notesMaster(): string {

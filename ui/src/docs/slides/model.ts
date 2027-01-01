@@ -169,8 +169,8 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): Pa
   });
   const out: ParaUnits<P, T>[] = [];
   const owners: number[] = [];
-  /** Where each old character went: its new unit and the line that holds it. */
-  const kept = new Map<Unit<T>, { unit: Unit<T>; line: Unit<T>[] }>();
+  /** Where each old character went. */
+  const kept = new Map<Unit<T>, Unit<T>>();
   let line: Unit<T>[] = [];
   // A paragraph takes its own look from the old one its first character was in.
   let own = old.length ? Math.min(made[0]?.para ?? 0, old.length - 1) : 0;
@@ -180,7 +180,7 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): Pa
       const { ch, from, was } = made[i];
       const unit = { ch, from };
       line.push(unit);
-      if (was) kept.set(was, { unit, line });
+      if (was) kept.set(was, unit);
       continue;
     }
     push();
@@ -193,24 +193,58 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): Pa
   return out;
 }
 
+/** A unit in a line that takes new neighbours without moving the others. */
+interface Link<T> { unit?: Unit<T>; prev?: Link<T>; next?: Link<T> }
+
 /** What is not text stays at the end if it was there, else after the character before it or before the one after it. */
-function putBack<P, T>(old: ParaUnits<P, T>[], out: ParaUnits<P, T>[], owners: number[], kept: Map<Unit<T>, { unit: Unit<T>; line: Unit<T>[] }>): void {
+function putBack<P, T>(old: ParaUnits<P, T>[], out: ParaUnits<P, T>[], owners: number[], kept: Map<Unit<T>, Unit<T>>): void {
+  if (old.every((p) => p.units.every((u) => u.ch))) return;
+  // The lines as chains, each between two empty ends, so nothing is searched for or shifted along.
+  const links = new Map<Unit<T>, Link<T>>();
+  const add = (unit: Unit<T> | undefined, after: Link<T>): Link<T> => {
+    const link: Link<T> = { unit, prev: after, next: after.next };
+    if (after.next) after.next.prev = link;
+    after.next = link;
+    if (unit) links.set(unit, link);
+    return link;
+  };
+  const chains = out.map((p) => {
+    const head: Link<T> = {};
+    let at = head;
+    for (const u of p.units) at = add(u, at);
+    return { head, tail: add(undefined, at) };
+  });
+  const homes = new Map<number, number>();
+  owners.forEach((owner, n) => { if (!homes.has(owner)) homes.set(owner, n); });
   old.forEach((p, i) => {
-    let last: { unit: Unit<T>; line: Unit<T>[] } | undefined;
-    let leading = 0;
+    // For each place: whether a word still follows it, and the first that was kept.
+    const words: boolean[] = [], nexts: (Link<T> | undefined)[] = [];
+    for (let at = p.units.length - 1, word = false, next: Link<T> | undefined; at >= 0; at--) {
+      words[at] = word;
+      nexts[at] = next;
+      const u = p.units[at];
+      if (u.ch) word = true;
+      const stayed = kept.get(u);
+      if (stayed) next = links.get(stayed);
+    }
+    const home = homes.get(i);
+    let last: Link<T> | undefined, front = home === undefined ? undefined : chains[home].head, before = false;
     p.units.forEach((u, at) => {
-      if (u.ch) { last = kept.get(u) ?? last; return; }
+      if (u.ch) { const stayed = kept.get(u); if (stayed) last = links.get(stayed); before = true; return; }
       const held = { ch: '', from: u.from };
       // What ended the paragraph still ends it, after anything typed there.
-      if (last && !p.units.slice(at + 1).some((x) => x.ch)) { last.line.push(held); last = { unit: held, line: last.line }; return; }
-      if (last) { last.line.splice(last.line.indexOf(last.unit) + 1, 0, held); last = { unit: held, line: last.line }; return; }
-      const next = p.units.slice(at + 1).map((x) => kept.get(x)).find(Boolean);
-      if (next) { next.line.splice(next.line.indexOf(next.unit), 0, held); return; }
+      if (last && !words[at]) { let end = last; while (end.next?.unit) end = end.next; last = add(held, end); return; }
+      if (last) { last = add(held, last); return; }
+      const next = nexts[at];
+      if (next) { add(held, next.prev!); return; }
       // All its words were replaced: it stays with the paragraph, unless that was taken out whole.
-      const home = out[owners.indexOf(i)]?.units;
-      if (!home) return;
-      if (p.units.slice(0, at).some((x) => x.ch)) home.push(held); else home.splice(leading++, 0, held);
+      if (home === undefined) return;
+      if (before) add(held, chains[home].tail.prev!); else front = add(held, front!);
     });
+  });
+  out.forEach((p, n) => {
+    p.units.length = 0;
+    for (let at = chains[n].head.next; at?.unit; at = at.next) p.units.push(at.unit);
   });
 }
 

@@ -2,6 +2,7 @@
 // taken back. A part that nobody edits is the same array of bytes from opening to saving.
 import { unzipSync, zipSync, Zippable } from 'fflate';
 import { readZip } from '../../tools/convert/archive';
+import { tp } from '../../i18n';
 import { fail } from './model';
 import { Doc, El, parseXml, writeXml, MAX_XML } from './xml';
 
@@ -21,10 +22,20 @@ function unpacking({ message }: Error): Error {
 
 type Change = Map<string, { before?: Uint8Array; after?: Uint8Array }>;
 
+/** A reason kept to be given again, as long as the reader still reads the language it was written in. */
+class Failure {
+  private said = tp('en', 'yue');
+  constructor(readonly error: unknown) {}
+  stands(): boolean { return this.said === tp('en', 'yue'); }
+}
+
 export class Package {
   private parts = new Map<string, Uint8Array>();
   private docs = new Map<string, Doc>();
   private measured = new WeakMap<Uint8Array, unknown>();
+  /** Bytes that could not be read, with the reason. */
+  private broken = new WeakMap<Uint8Array, Failure>();
+  private derived = new Map<string, unknown>();
   private open?: { touched: Map<string, Uint8Array | undefined>; edited: Set<string> };
   private done: Change[] = [];
   private undone: Change[] = [];
@@ -58,7 +69,29 @@ export class Package {
     return doc;
   }
 
+  /**
+   * Something worked out from the parts named in `from`, or the reason it could not be, kept until
+   * anything in the package changes, and not kept at all while one of those parts is being changed.
+   */
+  memo<T>(key: string, from: readonly string[], make: () => T): T {
+    if (this.open && from.some((name) => this.open!.edited.has(name))) return make();
+    const known = this.derived.get(key);
+    if (known instanceof Failure) { if (known.stands()) throw known.error; } else if (known !== undefined || this.derived.has(key)) return known as T;
+    try {
+      const made = make();
+      this.derived.set(key, made);
+      return made;
+    } catch (error) { this.derived.set(key, new Failure(error)); throw error; }
+  }
+
+  /** Each version of a part is read once, also one that turns out to be unreadable. */
   private parse(b: Uint8Array): Doc {
+    const known = this.broken.get(b);
+    if (known?.stands()) throw known.error;
+    try { return this.read(b); } catch (error) { this.broken.set(b, new Failure(error)); throw error; }
+  }
+
+  private read(b: Uint8Array): Doc {
     if (b.length > MAX_XML) throw fail('A part of this file is too large to read.', '呢個檔案有部分太大，讀唔到。');
     const wide = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : '';
     // The byte order mark stays in the text, so it is written back as it was.
@@ -73,9 +106,9 @@ export class Package {
     const b = this.parts.get(name);
     if (!b) return undefined;
     if (!this.measured.has(b)) {
-      let doc: Doc;
-      try { doc = this.docs.get(name) ?? this.parse(b); } catch { return undefined; }
-      this.measured.set(b, count(doc.root));
+      let doc: Doc | undefined;
+      try { doc = this.docs.get(name) ?? this.parse(b); } catch { doc = undefined; }
+      this.measured.set(b, doc && count(doc.root));
     }
     return this.measured.get(b) as T;
   }
@@ -90,19 +123,23 @@ export class Package {
     if (!doc) throw fail(`The file has no part called ${name}.`, `檔案入面冇叫 ${name} 嘅部分。`);
     this.note(name);
     this.open!.edited.add(name);
+    this.derived.clear();
     return doc;
   }
   put(name: string, data: Uint8Array | string): void {
     this.note(name);
     this.parts.set(name, typeof data === 'string' ? new TextEncoder().encode(data) : data);
-    this.docs.delete(name);
-    this.open!.edited.delete(name);
+    this.forget(name);
   }
   delete(name: string): void {
     this.note(name);
     this.parts.delete(name);
+    this.forget(name);
+  }
+  private forget(name: string): void {
     this.docs.delete(name);
-    this.open!.edited.delete(name);
+    this.open?.edited.delete(name);
+    this.derived.clear();
   }
 
   /** Run a change. When it fails, or `check` refuses what it made, nothing has happened. */
@@ -120,6 +157,9 @@ export class Package {
         const old = this.parts.get(name);
         if (!old || next.length !== old.length || next.some((v, i) => v !== old[i])) this.parts.set(name, next);
       }
+      // Every part now matches its bytes again, so what is worked out from them can be kept.
+      edited.clear();
+      this.derived.clear();
       check();
       const change: Change = new Map();
       for (const [name, before] of touched) { const after = this.parts.get(name); if (before !== after) change.set(name, { before, after }); }
@@ -132,7 +172,7 @@ export class Package {
   }
   private restore(name: string, data: Uint8Array | undefined): void {
     if (data) this.parts.set(name, data); else this.parts.delete(name);
-    this.docs.delete(name);
+    this.forget(name);
   }
   get canUndo(): boolean { return this.done.length > 0; }
   get canRedo(): boolean { return this.undone.length > 0; }

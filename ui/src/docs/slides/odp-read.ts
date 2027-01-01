@@ -15,15 +15,20 @@ export function points(v: string | undefined, or = 0): number {
   return m ? length(Number(m[1]) * UNIT[m[2] ?? 'pt']) : or;
 }
 
-export const pagesOf = (pkg: Package): El[] => children(child(child(pkg.xml(CONTENT)?.root, 'office:body'), 'office:presentation'), 'draw:page').slice(0, LIMITS.slides);
+export const pagesOf = (pkg: Package): El[] => pkg.memo('pages', [CONTENT], () => children(child(child(pkg.xml(CONTENT)?.root, 'office:body'), 'office:presentation'), 'draw:page').slice(0, LIMITS.slides));
 export const mastersOf = (pkg: Package): El[] => children(child(pkg.xml(STYLES)?.root, 'office:master-styles'), 'style:master-page');
-export const masterOf = (pkg: Package, page: El): El | undefined => mastersOf(pkg).find((m) => attrOf(m, 'style:name') === attrOf(page, 'draw:master-page-name'));
+/** Elements under the name each one gives; the first of two with one name is the one kept. */
+const byName = (list: El[], attr: string) => new Map([...list].reverse().map((e) => [attrOf(e, attr), e]));
+export const masterOf = (pkg: Package, page: El): El | undefined =>
+  pkg.memo('masters', [STYLES], () => byName(mastersOf(pkg), 'style:name')).get(attrOf(page, 'draw:master-page-name'));
 
 /** Styles by family and name, as seen from the slides or from the masters. */
 export class Styles {
   private named = new Map<string, El>();
   private lists = new Map<string, El>();
   private defaults = new Map<string, El>();
+  private own = new Map<El, Map<string, El['attrs']>>();
+  private levels = new Map<El, Map<string | undefined, El>>();
   constructor(pkg: Package, from: string) {
     const styles = pkg.xml(STYLES)?.root;
     const own = from === CONTENT ? child(pkg.xml(CONTENT)?.root, 'office:automatic-styles') : child(styles, 'office:automatic-styles');
@@ -36,16 +41,34 @@ export class Styles {
     }
   }
   find(family: string, name: string | undefined): El | undefined { return this.named.get(`${family}/${name}`); }
-  list(name: string | undefined): El | undefined { return this.lists.get(name ?? ''); }
+  /** What a list style says for one depth, found without a search for every line. */
+  level(name: string | undefined, depth: number): El | undefined {
+    const list = this.lists.get(name ?? '');
+    if (!list) return undefined;
+    let known = this.levels.get(list);
+    if (!known) this.levels.set(list, (known = byName(elements(list), 'text:level')));
+    return known.get(String(depth));
+  }
+  /** One kind of property of one style, found once for all the shapes and lines that name it. */
+  private attrs(style: El, kind: string): El['attrs'] {
+    let known = this.own.get(style);
+    if (!known) this.own.set(style, (known = new Map()));
+    let attrs = known.get(kind);
+    if (!attrs) known.set(kind, (attrs = child(style, `style:${kind}-properties`)?.attrs ?? []));
+    return attrs;
+  }
   /** The attributes of one kind of property, from the most general style to the named one. */
   props(family: string, name: string | undefined, kind: string, into: Record<string, string> = {}): Record<string, string> {
     const chain: El[] = [];
     for (let s = this.find(family, name); s && chain.length < 20 && !chain.includes(s); s = this.find(family, attrOf(s, 'style:parent-style-name'))) chain.unshift(s);
     const base = this.defaults.get(family);
-    for (const s of base ? [base, ...chain] : chain) for (const a of child(s, `style:${kind}-properties`)?.attrs ?? []) into[a.c] = a.v;
+    for (const s of base ? [base, ...chain] : chain) for (const a of this.attrs(s, kind)) into[a.c] = a.v;
     return into;
   }
 }
+
+/** The styles as one side sees them, read once until something changes. */
+const stylesOf = (pkg: Package, from: string): Styles => pkg.memo(`styles:${from}`, [from, STYLES], () => new Styles(pkg, from));
 
 /* Text */
 
@@ -83,7 +106,8 @@ function textSize(e: El): number {
   let total = 0;
   const walk = (parent: El, box: { n: number }) => {
     for (const k of elements(parent)) {
-      if (k.tag !== 'text:p' && k.tag !== 'text:h') { walk(k, BOXES.has(k.tag) ? { n: 0 } : box); continue; }
+      // Whatever a list holds directly is read as one of its items (see linesOf), so it is no box of its own.
+      if (k.tag !== 'text:p' && k.tag !== 'text:h') { walk(k, BOXES.has(k.tag) && parent.tag !== 'text:list' ? { n: 0 } : box); continue; }
       const n = 1 + lineSize(k);
       box.n = inBox(box.n + n);
       total += n;
@@ -190,7 +214,7 @@ function readText(shape: El, holder: El | undefined, styles: Styles): Para[] {
     if (!runs.length) runs.push(look(text, ''));
     let bullet: string | undefined;
     if (depth && pieces.length) {
-      const level = elements(styles.list(list)).find((l) => attrOf(l, 'text:level') === String(depth));
+      const level = styles.level(list, depth);
       if (level?.tag === 'text:list-level-style-number') { numbers.length = depth + 1; bullet = `${(numbers[depth] = (numbers[depth] ?? 0) + 1)}.`; } else bullet = level ? [...(attrOf(level, 'text:bullet-char') ?? '•')][0] : '•';
     }
     return { runs, level: Math.max(0, depth - 1), bullet, margin: depth ? depth * 18 : 0, indent: depth ? -14 : 0, align: ALIGN[para['fo:text-align']] ?? 'left' };
@@ -237,8 +261,8 @@ export function placeOf(e: El): Place | undefined {
 
 function fillOf(props: Record<string, string>, pkg: Package): Fill | undefined {
   const kind = props['draw:fill'];
-  const office = child(pkg.xml(STYLES)?.root, 'office:styles');
-  const named = (tag: string, name: string | undefined) => children(office, tag).find((e) => attrOf(e, 'draw:name') === name);
+  const named = (tag: string, name: string | undefined) =>
+    pkg.memo(`fills:${tag}`, [STYLES], () => byName(children(child(pkg.xml(STYLES)?.root, 'office:styles'), tag), 'draw:name')).get(name);
   if (kind === 'solid') { const c = hex(props['draw:fill-color'] ?? '#99ccff'); return c ? { color: c } : undefined; }
   if (kind === 'bitmap') { const href = attrOf(named('draw:fill-image', props['draw:fill-image-name']), 'xlink:href'); return href && pkg.has(href) ? { picture: href } : undefined; }
   if (kind === 'gradient') {
@@ -281,7 +305,12 @@ export function readShape(node: El, where: Where): Item | undefined {
   const { pkg, styles } = where;
   const cls = attrOf(node, 'presentation:class');
   let at = placeOf(node);
-  if (!at && cls) { const m = elements(where.master).find((k) => attrOf(k, 'presentation:class') === cls); at = m && placeOf(m); }
+  if (!at && cls && where.master) {
+    const master = where.master;
+    const places = pkg.memo(`places:${attrOf(master, 'style:name')}`, [STYLES], () => byName(elements(master), 'presentation:class'));
+    const m = places.get(cls);
+    at = m && placeOf(m);
+  }
   const item: Item = { id: where.ids.get(node) ?? '', name: attrOf(node, 'draw:name') ?? '', kind: 'shape', placeholder: cls, ...(at ?? { x: 0, y: 0, w: 0, h: 0, rot: 0 }), canRotate: !['draw:g', 'draw:line', 'draw:connector', 'draw:measure'].includes(node.tag) };
   if (node.tag === 'draw:g') {
     item.kind = 'group';
@@ -312,7 +341,10 @@ export function readShape(node: El, where: Where): Item | undefined {
     if (object) {
       const folder = attrOf(object, 'xlink:href')?.replace(/^\.\//, '');
       const inner = folder ? pkg.xml(`${folder}/content.xml`)?.root : undefined;
-      return { ...item, kind: 'unknown', label: find(inner ?? node, (e) => e.tag === 'office:chart') ? 'chart' : 'object', picture: href(image) };
+      const charted = (e: El) => !!find(e, (k) => k.tag === 'office:chart');
+      // One object may be shown by many frames; it is looked through once.
+      const chart = inner ? pkg.memo(`chart:${folder}`, [`${folder}/content.xml`], () => charted(inner)) : charted(node);
+      return { ...item, kind: 'unknown', label: chart ? 'chart' : 'object', picture: href(image) };
     }
     if (child(node, 'draw:plugin')) return { ...item, kind: 'unknown', label: 'media', picture: href(image) };
     if (holder) { item.kind = 'text'; inside(); return item; }
@@ -366,14 +398,18 @@ export function pageSize(pkg: Package): { width: number; height: number } {
 export const notesFrame = (page: El): El | undefined => elements(child(page, 'presentation:notes')).find((e) => e.tag === 'draw:frame' && attrOf(e, 'presentation:class') === 'notes');
 
 export function readSlide(pkg: Package, page: El): Slide {
-  const styles = new Styles(pkg, CONTENT), masterStyles = new Styles(pkg, STYLES);
+  const styles = stylesOf(pkg, CONTENT), masterStyles = stylesOf(pkg, STYLES);
   const master = masterOf(pkg, page);
   const count = { left: LIMITS.items };
   const shapes = shapesOf(page);
   const ids = new Map(shapes.map((s) => [s.node, s.id]));
   const z = (e: El) => Number(attrOf(e, 'draw:z-index') ?? 0) || 0;
   const items = elements(page).filter((e) => SHAPE_TAGS.has(e.tag)).sort((a, b) => z(a) - z(b)).flatMap((e) => readShape(e, { pkg, styles, ids, master, count }) ?? []);
-  const behind = elements(master).filter((e) => SHAPE_TAGS.has(e.tag) && !attrOf(e, 'presentation:class')).flatMap((e) => readShape(e, { pkg, styles: masterStyles, ids: new Map(), count }) ?? []);
+  // What the master draws is the same behind every one of its slides.
+  const behind = pkg.memo(`behind:${attrOf(master, 'style:name')}`, [STYLES], () => {
+    const own = { left: LIMITS.items };
+    return elements(master).filter((e) => SHAPE_TAGS.has(e.tag) && !attrOf(e, 'presentation:class')).flatMap((e) => readShape(e, { pkg, styles: masterStyles, ids: new Map(), count: own }) ?? []);
+  });
   const own = styles.props('drawing-page', attrOf(page, 'draw:style-name'), 'drawing-page');
   const fill = own['draw:fill'] ? fillOf(own, pkg) : fillOf(masterStyles.props('drawing-page', attrOf(master, 'draw:style-name'), 'drawing-page'), pkg);
   const extras: Slide['extras'] = [];
