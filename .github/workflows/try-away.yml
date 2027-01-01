@@ -1,0 +1,42 @@
+name: Try the background
+on:
+  push:
+    branches: [try/away6]
+permissions: { contents: read }
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: |
+          npm ci --no-audit --no-fund; (cd phone && npm ci --no-audit --no-fund); node scripts/config.mjs
+          VITE_TRY=1 npm run build --workspace ui
+          cd phone && npm run sync -- android && cd android && ./gradlew --no-daemon -q assembleDebug
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disk-size: 6000M
+          disable-animations: true
+          script: sh phone/scripts/try-away-android.sh
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: |
+          npm ci --no-audit --no-fund; (cd phone && npm ci --no-audit --no-fund); node scripts/config.mjs
+          xcodebuild -version; swift --version
+          VITE_TRY=1 npm run build --workspace ui
+          (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" build
+      - run: sh phone/scripts/try-away-ios.sh "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)"
