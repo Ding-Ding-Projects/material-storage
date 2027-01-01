@@ -8,7 +8,8 @@ import { settings } from '../settings';
 import { tp } from '../i18n';
 import { sound, toast } from '../ui';
 import { veil } from './veil';
-import { call, Copies, Full, Item, Job, on, State, Place } from './client';
+import { forgetDots, hear, onDots } from './dot';
+import { About, call, Copies, Full, Item, Job, on, State, Place } from './client';
 
 const nobody: State = { signedIn: false, device: { id: '', name: '', kind: '' }, can: {}, ready: {} };
 let now: State = nobody, known = false, work: Job[] = [], stamp = 0;
@@ -43,13 +44,22 @@ export const full = (id: string) => keep(`item ${id}`, () => call<Full | null>('
 export const everything = () => keep('everything', () => call<{ items: Item[] }>('everything'));
 export const folders = () => keep('folders', () => call<{ id: string; name: string; parent: string; color: string }[]>('folders'));
 export const copiesNow = () => keep('copies', () => call<Copies>('sync.files'));
+export const about = (ids: string[]) => keep(`about ${ids.join(' ')}`, () => call<About>('about', { ids }));
 export const shares = () => keep('shares', () => call<any[]>('shares'));
 export const again = (): void => { stamp += 1e-6; both(); };
+/** Asks once more for what is told in full about one file. The lists stay as they are: their dots draw themselves. */
+const nearer = (): void => { for (const [k, s] of slots) if (/^(item |about |copies$)/.test(k)) s.at = -1; both(); };
+// While files are sent the engine says many times a second how far it is. Only what shows that is drawn again then.
+const ticks = new Set<() => void>(); let ticking: ReturnType<typeof setTimeout> | undefined, looks = '';
+export const onProgress = (f: () => void): (() => void) => { ticks.add(f); return () => { ticks.delete(f); }; };
+const progress = () => { ticking ??= setTimeout(() => { ticking = undefined; for (const f of ticks) f(); }, 250); };
+/** Everything of a state but how far the sending is. */
+const still = (s: State): string => JSON.stringify({ ...s, standing: !!s.standing, sync: s.sync && [s.sync.state, s.sync.errors], settings: undefined });
 /** Told of every new state, and again when a person is in front of open files. What it says twice, it says once. */
 let news: (s: State) => void = () => {}; export const onNews = (f: typeof news): void => { news = f; };
 // What each file says about its copies changes with every part that arrives. The lists are asked again for that, not more than once in a while.
 let mark = -1, later: ReturnType<typeof setTimeout> | undefined;
-function moved(s: State): void { const m = s.standing?.mark ?? -1; if (m === mark) return; mark = m; later ??= setTimeout(() => { later = undefined; again(); }, s.sync?.state === 'working' ? 2000 : 150); }
+function moved(s: State): void { const m = s.standing?.mark ?? -1; if (m === mark) return; mark = m; later ??= setTimeout(() => { later = undefined; if (now.sync?.state === 'working') nearer(); else again(); }, s.sync?.state === 'working' ? 2000 : 150); }
 
 /** Runs a request and says what went wrong in words. Gives undefined then. */
 export async function act<T = any>(op: string, o?: unknown, done?: string): Promise<T | undefined> {
@@ -107,7 +117,8 @@ function takeSettings(s: any): void {
 }
 
 export function start(): void {
-  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); workChanged(); both(); });
+  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); forgetDots(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); workChanged(); const k = still(s); if (k === looks && s.sync?.state === 'working') progress(); else { looks = k; both(); } });
+  on('dots', (m) => { if (hear(m)) again(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);
   on('work', (l) => {

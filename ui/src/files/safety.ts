@@ -3,7 +3,7 @@
 //
 // `standing` is the whole decision, from what the engine knows to one true sentence. It takes everything it needs, so a
 // test can ask it about each case. The engine calls a file safe only when a place has its parts and the lists that name it.
-import { nothing, TemplateResult } from 'lit';
+import { nothing, render, TemplateResult } from 'lit';
 import { html } from '../words';
 import { btn, icon, plain } from '../c';
 import { tp } from '../i18n';
@@ -13,7 +13,8 @@ import { redrawModals } from '../modal';
 import { formatTime, toast } from '../ui';
 import { bytes } from '../kit/format';
 import type { Item, Job, Place, Stand, State } from './client';
-import { act, EXTRA, jobsNow, me, onNews, open, tell, unseen } from './state';
+import { act, EXTRA, jobsNow, me, onNews, onProgress, open, tell, unseen } from './state';
+import { Dot, dotFrom, dotPicture } from './dot';
 
 export type Pair = readonly [en: string, yue: string];
 export type Tone = 'go' | 'wt' | 'no' | 'ok' | 'me';
@@ -137,6 +138,10 @@ export function wordFor(x: Item, all: readonly Place[] = me().places ?? []): Wor
   if (!s) return undefined;
   if (x.kind === 'folder') {
     const f = s as Exclude<Item['stand'], Stand | undefined>; if (!f.files) return undefined; if (!firm.length || (use.length && use.every((p) => p.away))) return HERE; if (!use.length) return REST;
+    const d = dotFrom(f), rest = f.files - (f.up ?? f.files - f.open);
+    if (d === 'bad') return { tone: 'no', icon: 'warning', text: two(`${f.bad} of ${f.files} ${f.bad === 1 ? 'needs' : 'need'} you`, `${f.files} 個有 ${f.bad} 個要你幫手`) };
+    if (d === 'go') return { tone: 'go', icon: 'upload', text: two(`Sending${pct(f.share)}, ${rest} of ${f.files} left`, `送緊${pct(f.share)}，${f.files} 個仲有 ${rest} 個`) };
+    if (!f.open && f.not) return { tone: 'wt', icon: 'schedule', text: two(`Safe, ${f.not} of ${f.files} ${f.not === 1 ? 'waits' : 'wait'} for a further copy`, `穩陣，${f.files} 個有 ${f.not} 個等緊多一份`) };
     if (f.open) return { tone: 'wt', icon: 'schedule', text: two(`${f.open} of ${f.files} not safe yet`, `${f.files} 個有 ${f.open} 個未穩陣`) };
     if (f.unknown) return CHECK; if (f.spread) return { tone: 'ok', icon: 'check', text: two('Safe in parts', '分開放，穩陣') };
     return { tone: 'ok', icon: 'check', text: f.at.length ? two(`Safe at ${named(f.at, all)[0]}`, `穩陣，喺 ${named(f.at, all)[1]}`) : two('Safe', '穩陣') };
@@ -147,16 +152,13 @@ export function wordFor(x: Item, all: readonly Place[] = me().places ?? []): Wor
     case 'check': return CHECK;
     case 'send': return { tone: 'go', icon: 'upload', text: two(`Sending${pct(f.share)}`, `送緊${pct(f.share)}`) };
     case 'part': return { tone: 'wt', icon: 'schedule', text: f.share === undefined ? two('Waiting, a part is there', '等緊，有一部分到咗') : two(`Waiting,${pct(f.share)} is there`, `等緊，${pct(f.share).trim()} 已經到咗`) };
-    case 'list': return { tone: 'go', icon: 'upload', text: two('Almost done, not safe yet', '就快搞掂，仲未穩陣') };
+    case 'list': if (f.idle) return { tone: 'wt', icon: 'schedule', text: two('Waiting, only the file list is missing', '等緊，爭張檔案清單') }; return { tone: 'go', icon: 'upload', text: two('Almost done, not safe yet', '就快搞掂，仲未穩陣') };
     case 'fail': { const w = reason(f.why!.reason, all.find((p) => p.id === f.why!.place)); return { tone: 'no', icon: 'warning', text: f.why!.reason === 'nowhere' ? two(`Not safe now: ${w[0]}`, `而家唔穩陣：${w[1]}`) : two(`Not sent: ${w[0]}`, `未送到：${w[1]}`) }; }
     case 'spread': return { tone: 'ok', icon: 'check', text: two(`Safe in parts at ${named(f.at, all)[0]}`, `穩陣，分開放喺 ${named(f.at, all)[1]}`) };
-    case 'safe': { const at = named(f.at, all), nth = f.at.length === 1 ? two('second copy', '第二份') : two('next copy', '下一份'); return { tone: 'ok', icon: 'check', text: f.next ? two(`Safe at ${at[0]}, ${nth[0]}${pct(f.next.share) || ' on its way'}`, `喺 ${at[1]} 穩陣，${nth[1]}${pct(f.next.share) || '送緊'}`) : two(`Safe at ${at[0]}`, `穩陣，喺 ${at[1]}`) }; }
+    case 'safe': { const at = named(f.at, all), nth = f.at.length === 1 ? two('second copy', '第二份') : two('next copy', '下一份'); if (f.done === false && !f.next) return { tone: 'wt', icon: 'schedule', text: two(`Safe at ${at[0]}, ${nth[0]} waits`, `喺 ${at[1]} 穩陣，${nth[1]}等緊`) }; return { tone: f.next ? 'go' : 'ok', icon: 'check', text: f.next ? two(`Safe at ${at[0]}, ${nth[0]}${pct(f.next.share) || ' on its way'}`, `喺 ${at[1]} 穩陣，${nth[1]}${pct(f.next.share) || '送緊'}`) : two(`Safe at ${at[0]}`, `穩陣，喺 ${at[1]}`) }; }
     default: return { tone: 'wt', icon: 'schedule', text: two('Only on this device, waiting', '淨係喺呢部機，等緊送') };
   }
 }
-/** The mark and the words of one file, for a row, a tile or a card. */
-export const standMark = (x: Item, extra?: unknown): TemplateResult | typeof nothing => { const w = wordFor(x); return w ? html`<span class="f-st ${w.tone}">${plain() ? nothing : icon(w.icon)}<span>${tp(...w.text)}</span>${extra ? html`<small>${extra}</small>` : nothing}</span>` : extra ? html`<span class="f-st"><span></span><small>${extra}</small></span>` : nothing; };
-
 // ---- On the page ----
 export const device = (): Device => { const k = me().device.kind; return k === 'ios' || k === 'android' ? k : 'computer'; };
 let back = 0;
@@ -169,11 +171,21 @@ export function press(l: Line, e?: Event): void {
   else void import('./places-page').then((m) => (b.do === 'reconnect' ? m.connect(b.place!.kind) : m.connectHere(at ?? document.body)));
 }
 export const openCopies = (): void => void import('./copies').then((m) => m.openCopies());
-/** The line itself. In the sheet it is a plain panel, because the sheet is what it opens. */
-export function safetyLine(o: { still?: boolean } = {}): TemplateResult | typeof nothing {
-  if (!open()) return nothing;
-  const l = line(), head = tp(...l.head), text = tp(...l.text), number = typeof l.share === 'number' ? `${Math.floor(l.share * 100)}%` : '';
-  const inner = html`${plain() ? nothing : icon(l.icon)}<span class="up-text"><b>${head}</b><span>${text}</span></span>${number ? html`<strong>${number}</strong>` : nothing}${o.still || l.button || plain() ? nothing : icon('chevron_right')}`;
+/** The dot of the line: the same four as beside each file. Nothing while there is nothing to say about files. */
+export const lineDot = (l: Line): Dot | undefined => (l.tone === 'go' ? 'go' : l.tone === 'wt' ? 'not' : l.tone === 'no' ? 'bad' : l.tone === 'ok' ? 'up' : l.kind === 'here' || l.kind === 'away' ? 'not' : l.kind === 'check' ? 'check' : undefined);
+/** The line itself. In the sheet it is a plain panel, because the sheet is what it opens. It draws itself while files are sent. */
+export function safetyLine(o: { still?: boolean } = {}): TemplateResult | typeof nothing { return open() ? html`<f-line .o=${{ ...o }}></f-line>` : nothing; }
+class LiveLine extends HTMLElement {
+  private how: { still?: boolean } = {}; private off?: () => void;
+  set o(v: { still?: boolean }) { this.how = v; this.draw(); }
+  connectedCallback(): void { this.off ??= onProgress(() => this.draw()); }
+  disconnectedCallback(): void { this.off?.(); this.off = undefined; }
+  draw(): void { render(open() ? lineView(this.how) : nothing, this); }
+}
+if (typeof customElements !== 'undefined' && !customElements.get('f-line')) customElements.define('f-line', LiveLine);
+function lineView(o: { still?: boolean }): TemplateResult {
+  const l = line(), head = tp(...l.head), text = tp(...l.text), number = typeof l.share === 'number' ? `${Math.floor(l.share * 100)}%` : '', d = lineDot(l);
+  const inner = html`${d ? dotPicture(d, l.share ?? undefined, '') : plain() ? nothing : icon(l.icon)}<span class="up-text"><b>${head}</b><span>${text}</span></span>${number ? html`<strong>${number}</strong>` : nothing}${o.still || l.button || plain() ? nothing : icon('chevron_right')}`;
   return html`<div class="up ${l.tone}" data-kind=${l.kind} role="group" aria-label=${tp('Copies of your files', '檔案嘅副本')}>
     ${o.still ? html`<div class="up-go">${inner}</div>` : html`<button class="up-go" aria-haspopup="dialog" aria-label=${`${head}. ${text}${number ? ` ${number}.` : ''} ${tp('Show every file', '睇晒每個檔案')}`} @click=${openCopies}>${inner}</button>`}
     ${l.button ? btn(tp(...l.button.label), (e: Event) => press(l, e), { kind: 'outlined' }) : nothing}

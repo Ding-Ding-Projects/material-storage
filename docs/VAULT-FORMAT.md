@@ -64,7 +64,8 @@ that lie only in a file in the person's own Google Drive ([Google sign-in](GOOGL
       "data": b64 }
 
 `data` is `nonce || aead(K_rec, nonce, ad = "ms1 record " || vault || " " || rev, JSON)`. The JSON holds
-storage places with their sign-ins, settings and device names. `rev` goes up by one with each change,
+storage places with their sign-ins, settings and device names. It may also hold `key`: the day on which the person
+typed the recovery key or said that it is at hand, with a hash of the slot it belongs to, and never the key. `rev` goes up by one with each change,
 and a host refuses a change that is not based on the newest one.
 
 **Where it is kept.** The full record is at the account host and on the person's devices. A storage

@@ -15,6 +15,10 @@ No. Before anything leaves this device it is squeezed, locked and cut into block
 Use the recovery key you kept when you made the account. Press "I forgot it" on the sign-in screen and choose a new password. Without the password and without the key nobody can open the files, and that includes the people who made this app.
 [Open Account](#/account)
 
+## Can I delete the app from my phone? {#delete-app}
+Ask the app: press "Can I delete the app from this phone?" on the page Storage places or in the settings. It says Yes only when everything is at a place outside the phone and you can get in again, with your account or with the recovery key. Otherwise it says what is missing. "Make room" is something else and always fine: it only takes contents off the phone that are safe elsewhere.
+[Open Storage places](#/places)
+
 ## What if the account host disappears? {#host-gone}
 Every storage place also holds a locked copy of what is needed to begin again. It opens with your recovery key only. On the sign-in screen press "I forgot it", then "The host is gone?", and choose GitHub, Docker Hub or a folder. The account then lives on that device, and you can move it to another host later. Radicle holds starred files only, so begin from another place. With more places than copies, connect the others again too, because each file is only at some of them.
 

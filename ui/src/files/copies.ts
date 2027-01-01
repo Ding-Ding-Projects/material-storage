@@ -4,13 +4,14 @@ import { nothing, TemplateResult } from 'lit';
 import { html } from '../words';
 import { btn, icon, plain } from '../c';
 import { tp } from '../i18n';
-import { openModal } from '../modal';
+import { openModal, redrawModals } from '../modal';
 import { formatTime } from '../ui';
 import { bytes } from '../kit/format';
 import type { Item, Place, Stand } from './client';
-import { act, copiesNow, EXTRA, full, me, places } from './state';
+import { act, copiesNow, EXTRA, me, places } from './state';
 import { bar, device, line, nameOf, named, press, resting, safetyLine, USE, wordFor } from './safety';
-import { detailsOf, placeIcon } from './details';
+import { detailsSheet, placeIcon } from './details';
+import { dotFor, dotPicture, fresh, onDots } from './dot';
 import './thumb';
 
 const top = (title: string, close: () => void) => html`<div class="sheet-head"><h2 data-user-text>${title}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${close}>×</button></div>`;
@@ -28,9 +29,9 @@ function words(x: Item, kind: 'sending' | 'waiting' | 'failed' | 'finished'): st
   if (next.length && next.every((p) => p.trouble || (p.pausedUntil ?? 0) > Date.now())) { const at = named(s!.at, all), to = nameOf(next[0]); return tp(`Safe at ${at[0]}. A further copy waits for ${to[0]}`, `喺 ${at[1]} 穩陣，多一份等緊 ${to[1]}`); }
   return w ? tp(...w.text) : '';
 }
-function row(x: Item, kind: 'sending' | 'waiting' | 'failed' | 'finished'): TemplateResult {
-  const s = x.stand as Stand | undefined, share = s?.next ? s.next.share : s?.share, text = words(x, kind), w = wordFor(x), why = kind === 'failed' ? s?.why : undefined;
-  return html`<li data-key=${x.id}><button class="up-file" aria-haspopup="dialog" @click=${() => openDetails(x.id)}>${plain() ? nothing : html`<f-thumb .file=${x}></f-thumb>`}<span class="up-text"><b data-user-text>${x.name}</b><span class="f-st ${kind === 'sending' ? 'go' : w?.tone ?? ''}">${plain() || !w ? nothing : icon(kind === 'sending' ? 'upload' : w.icon)}<span>${text}</span><small>${bytes(x.size)}</small></span>${kind === 'sending' ? bar(share ?? null, x.name) : nothing}</span></button>${resting(why?.reason) ? btn(tp(...USE), () => void act('place.off', { id: why!.place, off: false }), { kind: 'text' }) : kind === 'failed' ? btn(tp('Try again', '再試'), () => void act('sync'), { kind: 'text' }) : nothing}</li>`;
+function row(y: Item, kind: 'sending' | 'waiting' | 'failed' | 'finished'): TemplateResult {
+  const x = fresh(y), d = dotFor(x), s = x.stand as Stand | undefined, share = s?.next ? s.next.share : s?.share, text = words(x, kind), w = wordFor(x), why = kind === 'failed' ? s?.why : undefined;
+  return html`<li data-key=${x.id}><button class="up-file" aria-haspopup="dialog" @click=${() => openDetails(x.id)}>${plain() ? nothing : html`<f-thumb .file=${x}></f-thumb>`}<span class="up-text"><b data-user-text>${x.name}</b><span class="f-st ${kind === 'sending' ? 'go' : w?.tone ?? ''}">${d ? dotPicture(d, s?.share, kind === 'sending' ? '' : undefined) : nothing}<span>${text}</span><small>${bytes(x.size)}</small></span>${kind === 'sending' ? bar(share ?? null, x.name) : nothing}</span></button>${resting(why?.reason) ? btn(tp(...USE), () => void act('place.off', { id: why!.place, off: false }), { kind: 'text' }) : kind === 'failed' ? btn(tp('Try again', '再試'), () => void act('sync'), { kind: 'text' }) : nothing}</li>`;
 }
 function need(p: Place): TemplateResult {
   const n = nameOf(p), l = { kind: '', tone: 'no' as const, icon: '', head: ['', ''] as const, text: ['', ''] as const };
@@ -56,6 +57,6 @@ export function openCopies(): void {
   const m = openModal((mm) => copiesView(() => mm.close()), { label: tp('Copies of your files', '檔案嘅副本'), className: 'sheet up-sheet' }); shut = () => m.close();
 }
 /** One file or folder by itself, wherever it was pressed. */
-export function openDetails(id: string): void {
-  openModal((m) => { const s = full(id), x = s.value; return x ? html`<div class="f-info">${detailsOf(x, () => m.close())}</div>` : html`${top(tp('Details', '詳情'), () => m.close())}<p class="muted">${x === null ? tp('That is not here any more.', '嗰樣嘢唔喺度喇。') : s.error ? s.error.message : tp('Looking', '睇緊')}</p>`; }, { label: tp('Details', '詳情'), className: 'sheet up-sheet up-info' });
-}
+export const openDetails = (id: string): void => detailsSheet(id);
+// The amounts in the sheet follow the dots.
+onDots(() => { if (document.querySelector('.up-sheet')) redrawModals(); });

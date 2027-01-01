@@ -14,6 +14,7 @@ export const FILES_COPY: Record<string, [string, string]> = {
   'files.set.cover': ['Hide it in the list of open apps', '喺開緊嘅程式嗰度遮住'], 'files.set.cover.help': ['That list then shows no picture of your files. It locks nothing.', '嗰度就唔會影到你啲檔案。佢唔會鎖任何嘢。'],
   'x.files-cover': ['Phones keep a picture of each app for the list of open ones. With this on, that picture shows only the sign of the app or an empty card. It locks nothing, and it is off until you choose it.', '電話會為每個開緊嘅程式留一張圖。開咗呢個，嗰張圖就淨係得個程式嘅標誌或者一張空白卡。佢唔會鎖任何嘢，你唔揀就唔會開。'],
   'files.set.idle': ['Lock by itself', '自己鎖'], 'files.set.idle.help': ['Asks for your password again after a while without a touch. Work that still runs is finished first. Sending is not waited for: it stops while locked and goes on after you unlock. Paused work stops.', '一段時間冇掂過就會再問密碼。做緊嘅嘢會做埋先。送緊嘅唔會等：鎖咗就停，開返先繼續。暫停咗嘅就會停。'],
+  'files.set.leave': ['Can I delete the app?', '可唔可以刪咗個 app？'], 'files.set.leave.help': ['Says whether everything is safe somewhere else and what you need to get in again. It changes nothing.', '話你知所有嘢係咪喺第二度穩陣，同埋再入返嚟要有乜。唔會改任何嘢。'],
   'files.set.room': ['Room on this device', '呢部機嘅位'], 'files.set.room.help': ['Lets go of contents that have enough copies elsewhere. They come back when you open them.', '其他地方有夠副本嘅內容就放手，打開嗰陣再攞返嚟。'],
   'files.do.add': ['Add files', '加檔案'], 'files.do.addFolder': ['Add a folder', '加成個資料夾'], 'files.do.newFolder': ['New folder', '新資料夾'], 'files.do.send': ['Send changes to the storage places now', '即刻將改動送去儲存地方'], 'files.do.lock': ['Lock now', '即刻鎖'],
   'command.group.files': ['Files', '檔案'],
@@ -49,6 +50,7 @@ export const FILES_COPY: Record<string, [string, string]> = {
   'x.files-web': ['An extension for Chrome, Edge, Brave and others hands downloads to this app. A small window asks before anything starts, and the file is locked while it arrives. It goes on after a broken connection when the site allows that. Sites that want your sign-in stay with the browser.', 'Chrome、Edge、Brave 等嘅擴充功能會將下載交俾呢個程式。未開始之前有個細視窗問你，檔案一路嚟一路上鎖。網站准嘅話，斷咗線可以接住落。要登入嘅網站就留返俾瀏覽器。'],
   'x.files-vpn': ['A WireGuard file (.conf) or an OpenVPN file (.ovpn), such as NordVPN gives for manual setup. It needs no administrator. When the VPN drops, transfers wait instead of going out without it.', 'WireGuard 檔案（.conf）或者 OpenVPN 檔案（.ovpn），例如 NordVPN 手動設定俾嗰啲。唔使管理員。VPN 斷咗，傳送會等，唔會冇佢都照送。'],
   'x.files-password': ['Changing it takes a moment and moves no files. The other devices ask for the new one.', '改密碼一陣就得，唔使郁啲檔案。其他裝置會問你攞新嗰個。'],
+  'x.files-leave': ['It looks at your storage places once more, and then says Yes, or No with what is missing. The recovery key can be checked there too.', '會再睇一次你啲儲存地方，然後話你知得定唔得，同埋爭啲乜。救命鎖匙都可以喺嗰度對。'],
   'x.files-room': ['Only contents that are safe at enough other places leave this device. Names, folders and small pictures stay.', '淨係喺其他地方夠安全嘅內容先會離開呢部機。檔名、資料夾同細圖會留低。'],
   'motion.kind.result.help': ['The short full-window moment when something big is done or goes wrong.', '大件事做完或者出事嗰陣，全個視窗嘅一瞬間。'],
 };

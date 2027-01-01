@@ -70,7 +70,7 @@ Type an email and a password, or let the app make one. Keep the recovery key it 
 
 <details><summary>Is it really free?</summary>
 
-The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Quay.io is free for public repositories. Hugging Face gives 100 GB for an extra copy, but it is made for AI work and could take files away. Radicle takes a few starred files, sent from the Linux app. The places can change their rules, so keep two copies.
+The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Radicle takes a few starred files, sent from the Linux app. The places can change their rules, so keep two copies.
 
 </details>
 
@@ -83,6 +83,12 @@ No. Before anything leaves this device it is squeezed, locked and cut into block
 <details><summary>What if I forget my password?</summary>
 
 Use the recovery key you kept when you made the account. Press "I forgot it" on the sign-in screen and choose a new password. Without the password and without the key nobody can open the files, and that includes the people who made this app.
+
+</details>
+
+<details><summary>Can I delete the app from my phone?</summary>
+
+Ask the app: press "Can I delete the app from this phone?" on the page Storage places or in the settings. It says Yes only when everything is at a place outside the phone and you can get in again, with your account or with the recovery key. Otherwise it says what is missing. "Make room" is something else and always fine: it only takes contents off the phone that are safe elsewhere.
 
 </details>
 

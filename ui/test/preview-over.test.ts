@@ -94,7 +94,7 @@ describe('what opens from the viewer', () => {
       expect(document.querySelectorAll('.plain-dialog').length).toBeLessThan(2);
     } finally { settings.set({ look: was }); }
   });
-  it('has no menu entry that does nothing there, and Details leaves the viewer for the panel', async () => {
+  it('has no menu entry that does nothing there, and More info leaves the viewer for the panel', async () => {
     const actions = await import('../src/files/actions'), pick = await import('../src/files/pick');
     actions.details(false);
     view(item('a.txt', b('one')));
@@ -102,8 +102,7 @@ describe('what opens from the viewer', () => {
     await until('.context-menu [role="menuitem"]');
     const entry = (label: string) => [...document.querySelectorAll<HTMLElement>('.context-menu [role="menuitem"]')].find((e) => e.querySelector('span')?.textContent === label);
     expect(entry('Open')).toBeUndefined();
-    entry('Marks and details')!.click();
-    entry('Details')!.click();
+    entry('More info')!.click();
     await vi.waitFor(() => expect(document.querySelector('.f-viewer')).toBeNull());
     await vi.waitFor(() => expect(actions.panelOpen()).toBe(true));
     expect(pick.ids()).toEqual(['a.txt']);

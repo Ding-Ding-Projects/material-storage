@@ -197,7 +197,7 @@ export function narrate(text: string, category = 'info'): void {
 /** Entries with the same `group` fold into one line with that name. `groupIcon` on the first of them is its picture. */
 export interface MenuItem { label: string; icon?: string; shortcut?: string; run: () => void; disabled?: string; group?: string; groupIcon?: string }
 let menuHost: HTMLElement | null = null, menuOff: (() => void) | null = null;
-export function contextMenu(x: number, y: number, items: MenuItem[], look = ''): void {
+export function contextMenu(x: number, y: number, items: MenuItem[], look = '', about?: unknown): void {
   items = items.map((i) => ('label' in i ? { ...i, label: zh(i.label), group: zh(i.group) } : i));
   menuOff?.(); menuHost?.remove();
   const before = document.activeElement as HTMLElement | null;
@@ -222,7 +222,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
     return html`<button role="menuitem" class="fold" data-fold=${i.group!} aria-expanded=${String(on)} @click=${() => fold(i.group!)}>${i.groupIcon && !plain() ? icon(i.groupIcon) : nothing}<span>${i.group}</span>${plain() ? html`<b aria-hidden="true">${on ? '-' : '+'}</b>` : icon(on ? 'expand_less' : 'expand_more')}</button>${on ? mine.map((x) => entry(x, true)) : nothing}`; }); };
   const draw = () => {
     const found = filterBy(state, items, (i) => i.label, draw);
-    render(html`${searchBox({ label: t('menu.filter'), state, onChange: draw, small: true })}
+    render(html`${about ?? nothing}${searchBox({ label: t('menu.filter'), state, onChange: draw, small: true })}
       <p class="sr-only" role="status">${tf('menu.count', { count: found.items.length })}</p>
       <div role="menu">${lines(found.items)}</div>
       ${found.items.length || found.pending || found.error ? nothing : html`<p class="help">${t('menu.noMatch')}</p>`}`, host);

@@ -1,4 +1,5 @@
 // What a file is, by its name: its icon, its colour, its group, and what the app can show of it.
+import { tp } from '../i18n';
 export type Group = 'picture' | 'video' | 'audio' | 'document' | 'sheet' | 'slides' | 'pdf' | 'text' | 'code' | 'archive' | 'other';
 interface Sort { icon: string; tone: string; en: string; yue: string; ext: string[] }
 export const GROUPS: Record<Group, Sort> = {
@@ -17,6 +18,9 @@ export const GROUPS: Record<Group, Sort> = {
 const BY = new Map<string, Group>(Object.entries(GROUPS).flatMap(([g, s]) => s.ext.map((e) => [e, g as Group] as const)));
 export const extOf = (name: string): string => /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? (/^dockerfile$/i.test(name) ? 'dockerfile' : '');
 export const groupOf = (name: string): Group => BY.get(extOf(name)) ?? 'other';
+const ONE: Partial<Record<Group, [string, string]>> = { picture: ['Picture', '圖片'], document: ['Document', '文件'], sheet: ['Sheet', '試算表'], archive: ['Archive', '壓縮檔'], other: ['File', '檔案'] };
+/** What one thing is, in words: "Video, MP4". */
+export const kindOf = (x: { kind: string; name: string }): string => { if (x.kind === 'folder') return tp('Folder', '資料夾'); const g = groupOf(x.name), w = ONE[g] ?? [GROUPS[g].en, GROUPS[g].yue], e = extOf(x.name).toUpperCase(); return `${tp(...w)}${e && e !== w[0].toUpperCase() ? `, ${e}` : ''}`; };
 export const iconFor = (x: { kind: string; name: string }): string => (x.kind === 'folder' ? 'folder' : GROUPS[groupOf(x.name)].icon);
 export const toneFor = (x: { kind: string; name: string; color?: string }): string => (x.kind === 'folder' ? x.color || 'folder' : GROUPS[groupOf(x.name)].tone);
 

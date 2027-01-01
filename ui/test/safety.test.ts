@@ -170,7 +170,7 @@ describe('the sheet', () => {
     const host = show(folderPage('root')); await settle(); render(folderPage('root') as any, host); const go = host.querySelector<HTMLElement>('.up-go')!; go.focus(); const el = await sheet(); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle(); expect(document.querySelector('.up-sheet')).toBeNull(); expect(document.activeElement).toBe(go);
   });
   it('opens the details of one file with what is at each place', async () => {
-    openDetails('a'); await settle(); await settle(); const t = document.querySelector('.up-info')!.textContent!; for (const x of ['Not safe yet', '3 of 10 parts are at GitHub. The file list follows last.', '3 of 10 parts, 31%', 'Waiting, comes after GitHub', 'All of it, locked', 'A file is safe at a place once all its parts']) expect(t).toContain(x);
+    openDetails('a'); await settle(); await settle(); const t = document.querySelector('.f-details')!.textContent!; for (const x of ['Not safe yet', '3 of 10 parts are at GitHub. The file list follows last.', '3 of 10 parts, 31%', 'Waiting, comes after GitHub', 'All of it, locked', 'A file is safe at a place once all its parts']) expect(t).toContain(x);
   });
   it('opens as a sheet where the panel has no room', async () => { vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width'), addEventListener() {}, removeEventListener() {} })); try { show(folderPage('root')); await settle(); show(folderPage('root')); pick.set(['a']); details(); await settle(); await settle(); await settle(); expect(document.querySelector('.f-details .f-info')!.textContent).toContain('3 of 10 parts are at GitHub. The file list follows last.'); } finally { vi.unstubAllGlobals(); } });
 });

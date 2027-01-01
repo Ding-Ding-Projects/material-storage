@@ -98,6 +98,8 @@ export function keepSheet(): TemplateResult | null {
     <div class="f-go">${btn(tp('Copy', '複製'), () => { void copy(s, tp('The key', '條鎖匙')); kept = true; redraw(); }, { kind: 'text', icon: 'content_copy' })}${btn(tp('Print', '列印'), () => { kept = true; print(); redraw(); }, { kind: 'text', icon: 'print' })}${btn(tp('Save as a file', '存做檔案'), () => { download('Material Storage recovery key.txt', sheetFile(s), 'text/plain'); kept = true; redraw(); }, { kind: kept ? 'tonal' : 'filled', icon: 'download', important: !kept })}${btn(tp('Next', '下一步'), () => void leave(), { kind: kept ? 'filled' : 'outlined', important: kept })}</div></section></div></div>`;
 }
 let kept = false;
+/** The same page for a recovery key that was made anew. */
+export const showSheet = (sheet: string): void => { f.sheetToKeep = sheet; kept = false; redraw(); };
 
 let unlock = '', bad = '', opening = false;
 export function lockPage(): TemplateResult {
