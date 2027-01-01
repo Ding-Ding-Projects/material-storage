@@ -135,3 +135,37 @@ describe('while an earlier version is shown', () => {
     expect(behind.textContent).toContain('first. ');
   });
 });
+
+describe('leaving while an input method is still composing', () => {
+  /** A word the browser has written into the page, of which the model has not heard. */
+  const compose = (word: string) => {
+    const page = document.querySelector<HTMLElement>('.doc-text')!;
+    page.dispatchEvent(new Event('compositionstart', { bubbles: true }));
+    const r = getSelection()!.getRangeAt(0);
+    let node = r.startContainer, offset = r.startOffset;
+    if (node.nodeType !== 3) { const text = document.createTextNode(''); node.insertBefore(text, node.childNodes[offset] ?? null); node = text; offset = 0; }
+    (node as Text).insertData(offset, word);
+    getSelection()!.setBaseAndExtent(node, offset + word.length, node, offset + word.length);
+  };
+
+  it('closing the tab keeps the word', async () => {
+    const id = await written('said ');
+    compose('last');
+    closeTab(`doc/${id}`);
+    await vi.waitFor(() => expect(isTab(id)).toBe(false), { timeout: 5000 });
+    expect(await inFile(id)).toBe('said last');
+  });
+
+  it('locking keeps the word, though nothing else was unsaved', async () => {
+    const id = await written('said ');
+    await call('lock'); await call('unlock', { password: 'purple otters dance 41' });
+    const host = document.createElement('div'); document.body.append(host);
+    const { render } = await import('lit'); render(docPage(id), host);
+    await vi.waitFor(() => expect(host.querySelector('.doc-text')?.textContent).toContain('said'), { timeout: 5000 });
+    const p = host.querySelector('.doc-text p span')!.firstChild!;
+    getSelection()!.setBaseAndExtent(p, 5, p, 5);
+    compose('last');
+    await call('lock'); await call('unlock', { password: 'purple otters dance 41' });
+    expect(await inFile(id)).toBe('said last');
+  });
+});

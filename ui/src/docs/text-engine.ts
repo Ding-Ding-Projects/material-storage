@@ -105,6 +105,7 @@ export const textEngine: Engine = {
     }
 
     return {
+      settle: () => editor.settle(),
       bytes: () => save(model),
       tasks: () => (o.readOnly ? [] : [{ id: 'write', label: tp('Write', '寫嘢'), icon: 'edit' }, { id: 'insert', label: tp('Insert', '插入'), icon: 'add' }, ...(editor.current()?.table ? [{ id: 'table', label: tp('Table', '表格'), icon: 'table' }] : [])]),
       actions,

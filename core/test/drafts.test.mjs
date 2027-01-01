@@ -71,3 +71,41 @@ test('two windows that keep copies at the same moment lose neither from the list
   await Promise.all([a.call('draft.drop', { key: 'a0' }), b.call('draft.drop', { key: 'b0' })]);
   assert.equal((await b.call('draft.list')).length, 18);
 });
+
+// A device that has no room left for a moment: `full(true)` makes every write of a part fail.
+const crowded = async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-drafts-')), p = nodePlatform({ dir, secret, name: 'Test' }), parts = p.parts.bind(p);
+  let no = false;
+  p.parts = async (...a) => { const l = await parts(...a), put = l.put.bind(l); l.put = async (n, b) => { if (no) throw new Error('This device has no room left for the app.'); return put(n, b); }; return l; };
+  const s = await createStorage(p, { cost, emit: () => {} }); open.push(s);
+  await s.call('create', { email: 'a@b.co', password: PW, host: { kind: 'device' } });
+  return Object.assign(s, { full: (x) => { no = x; } });
+};
+
+test('a save that cannot be written down leaves the file as it was, and the next try goes into the same file', async () => {
+  const a = await crowded(), { id } = await a.call('write', { name: 'n.docx', bytes: bytes('old words') });
+  const was = (await a.call('item', { id })).version;
+  a.full(true);
+  await assert.rejects(a.call('write', { id, base: was, name: 'n (mine).docx', bytes: bytes('old words and new') }), /no room left/);
+  assert.equal((await a.call('item', { id })).version, was); assert.equal(await text(a, id), 'old words');
+  assert.equal((await a.call('item', { id })).history.length, 1);
+  a.full(false);
+  const r = await a.call('write', { id, base: was, name: 'n (mine).docx', bytes: bytes('old words and new and more') });
+  assert.deepEqual([r.id, r.kept], [id, false]); assert.equal(await text(a, id), 'old words and new and more');
+  assert.deepEqual((await a.call('list', { id: 'root' })).items.map((x) => x.name), ['n.docx']);
+});
+
+test('a second file, a plain save or a new file that cannot be written down is not left half there', async () => {
+  const a = await crowded(), { id } = await a.call('write', { name: 'n.docx', bytes: bytes('one') });
+  const was = (await a.call('item', { id })).version;
+  await a.call('write', { id, text: 'theirs' });
+  const now = (await a.call('item', { id })).version, names = async () => (await a.call('list', { id: 'root' })).items.map((x) => x.name);
+  a.full(true);
+  await assert.rejects(a.call('write', { id, base: was, name: 'n (mine).docx', bytes: bytes('mine') }), /no room left/);
+  await assert.rejects(a.call('write', { id, text: 'edited' }), /no room left/);
+  await assert.rejects(a.call('write', { name: 'new.txt', text: 'fresh' }), /no room left/);
+  assert.deepEqual(await names(), ['n.docx']); assert.equal((await a.call('item', { id })).version, now); assert.equal(await text(a, id), 'theirs');
+  a.full(false);
+  await a.call('write', { name: 'other.txt', text: 'after' });
+  assert.deepEqual((await names()).sort(), ['n.docx', 'other.txt']); assert.equal(await text(a, id), 'theirs');
+});

@@ -49,6 +49,8 @@ export interface Editor {
   replace(edits: (Place & { text: string })[]): void;
   undo(): void;
   redo(): void;
+  /** Takes in the words an input method is still composing, before the document is saved or left. */
+  settle(): void;
   destroy(): void;
 }
 export interface Found { id: number; text: string }
@@ -101,6 +103,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   if (editable) { page.setAttribute('contenteditable', 'true'); page.style.outline = 'none'; }
   interface State { blocks: Block[]; at: { a: Point; b: Point } | null }
   let past: State[] = [], future: State[] = [], typing = '', typedAt = 0, composing = false;
+  let settle = (_left?: boolean) => {};
   let last: { a: Point; b: Point } | null = null;
 
   const changed = () => options.onChange?.(model);
@@ -201,8 +204,10 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   function spot(box: HTMLElement, offset: number): [Node, number] {
     let left = offset;
     for (const child of Array.from(box.childNodes) as HTMLElement[]) {
-      if (child.dataset?.i === undefined) continue;
-      const text = child.dataset.atom === undefined ? child.firstChild : null, size = text ? text.textContent!.length : 1;
+      // Words an input method wrote may stand by themselves until the paragraph is drawn again.
+      const bare = child.nodeType === 3;
+      if (!bare && child.dataset?.i === undefined) continue;
+      const text = bare ? child : child.dataset.atom === undefined ? child.firstChild : null, size = text ? text.textContent!.length : 1;
       if (left <= size && text) return [text, left];
       if (!text && left === 0) return [box, Array.prototype.indexOf.call(box.childNodes, child)];
       left -= size;
@@ -538,7 +543,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   function read(box: HTMLElement, caret: Point | null, like?: Text) {
     const id = Number(box.dataset.id), p = paragraphAt(id);
     const was = lettersOf(p), now = drawnLetters(box);
-    if (was === now) return;
+    if (was === now) return false;
     // The caret stands after the new words, so what follows it is old. That settles which of two like letters is new.
     const shorter = Math.min(was.length, now.length), after = Math.min(shorter, caret ? now.length - caret.offset : shorter);
     let tail = 0, head = 0;
@@ -548,6 +553,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     if (was.length - tail > head) { like ??= letterAt(p, head); remove(model, id, head, was.length - tail); }
     const added = now.slice(head, now.length - tail).split(OTHER).join('');
     if (added) type({ id, offset: head }, added, like);
+    return true;
   }
 
   /** The stretch the browser means to delete, when it lies in the caret's own paragraph (a word, or a line). */
@@ -560,7 +566,9 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   function beforeinput(e: InputEvent) {
     const type = e.inputType;
     // The words of an input method are the browser's to type; they are read when it is done.
-    if (composing || e.isComposing || type.includes('Composition')) return;
+    if (e.isComposing || type.includes('Composition')) return;
+    // Anything else means it is done, also when that was never said.
+    if (composing) settle();
     e.preventDefault();
     if (type === 'historyUndo') return editor.undo();
     if (type === 'historyRedo') return editor.redo();
@@ -910,7 +918,9 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     replace: replaceAll,
     undo: () => step(past, future),
     redo: () => step(future, past),
-    destroy: () => { unmark(); document.removeEventListener('selectionchange', watch); page.remove(); past = future = []; },
+    settle: () => settle(true),
+    // Removing the page takes the focus from it, and nothing is to be read by then.
+    destroy: () => { composing = false; unmark(); document.removeEventListener('selectionchange', watch); page.remove(); past = future = []; },
   };
 
   const watch = () => { const s = selection(); if (next && s && (s.a.id !== next.at.id || s.a.offset !== next.at.offset || s.b.id !== next.at.id || s.b.offset !== next.at.offset)) next = null; };
@@ -968,7 +978,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       if (key === '.' || key === ',') editor.toggle(key === '.' ? 'superscript' : 'subscript');
       else if (key === 'y' || e.shiftKey) editor.redo(); else editor.undo();
     });
-    let before: State | null = null, over: Text | undefined, begun: { at: Point; look: Look } | null = null;
+    let before: State | null = null, over: Text | undefined, begun: { at: Point; look: Look } | null = null, writing = 0;
     page.addEventListener('compositionstart', () => {
       selection();
       const was = state(), look = waiting();
@@ -977,36 +987,58 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       over = collapsed() ? undefined : first();
       if (!collapsed()) { try { draw(cutSelection()); } catch (e) { takeBack(was, e); } }
       before = was;
+      writing = selection()?.a.id ?? 0;
       composing = true;
     });
-    /** Reads the caret's paragraph back from the page. */
-    const taken = (target: EventTarget | null, like?: Text) => {
+    /** The paragraph the browser wrote in. */
+    const boxOf = (target: EventTarget | null) => {
       const s = getSelection(), here = s?.anchorNode && (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : (s.anchorNode as Element));
-      const box = (target as HTMLElement).closest<HTMLElement>(PARA) ?? (here && page.contains(here) ? here.closest<HTMLElement>(PARA) : null);
-      if (!box) return false;
-      const caret = s?.rangeCount && box.contains(s.anchorNode) ? point(s.getRangeAt(0).startContainer, s.getRangeAt(0).startOffset) : null;
-      read(box, caret, like);
-      box.replaceWith(paragraphNode(paragraphAt(Number(box.dataset.id)), box.getAttribute('data-number') ?? ''));
-      if (caret) place(caret.id, caret.offset);
-      return true;
+      return (target as HTMLElement).closest<HTMLElement>(PARA) ?? (here && page.contains(here) ? here.closest<HTMLElement>(PARA) : null);
     };
-    page.addEventListener('compositionend', (e) => {
+    const redrawn = (id: number) => { const box = node(id); box?.replaceWith(paragraphNode(paragraphAt(id), box.getAttribute('data-number') ?? '')); };
+    /** Reads a paragraph back from the page and draws it again with the caret where it was. */
+    const taken = (box: HTMLElement, like?: Text) => {
+      const caret = caretIn(box), differs = read(box, caret, like);
+      redrawn(Number(box.dataset.id));
+      if (caret) place(caret.id, caret.offset);
+      return { caret, differs };
+    };
+    const caretIn = (box: HTMLElement) => { const s = getSelection(); return s?.rangeCount && box.contains(s.anchorNode) ? point(s.getRangeAt(0).startContainer, s.getRangeAt(0).startOffset) : null; };
+    // The one end of a composition, whether the input method says it or the page is left first: no end may ever come
+    // then, and what is typed afterwards must not go unread. A page that was left is only read: drawing it again
+    // would move the selection, and with it the focus, away from where the person went.
+    settle = (left = false) => {
+      if (!composing) return;
       composing = false;
       if (before) remember(before);
       before = null;
-      if (taken(e.target, over)) {
-        const end = selection()?.a;
-        if (begun && end && end.id === begun.at.id && end.offset > begun.at.offset) { format(model, begun.at.id, begun.at.offset, end.offset, begun.look); draw(end); }
+      const box = node(writing);
+      if (box) {
+        const end = left ? caretIn(box) : taken(box, over).caret;
+        if (left) { read(box, end, over); if (end) last = { a: end, b: end }; }
+        if (begun && end && end.id === begun.at.id && end.offset > begun.at.offset) {
+          format(model, begun.at.id, begun.at.offset, end.offset, begun.look);
+          redrawn(end.id);
+          if (!left) place(end.id, end.offset);
+        }
         changed();
-      } else draw(last?.a);
+      } else if (!left) draw(last?.a);
       over = undefined;
       begun = next = null;
+    };
+    page.addEventListener('compositionend', (e) => {
+      if (composing) return settle();
+      // Taken in before its end: what the input method wrote after that is read now.
+      const box = boxOf(e.target);
+      if (box && taken(box).differs) changed();
     });
+    page.addEventListener('blur', () => settle(true));
     // Anything the browser changed by itself after all is read back too.
     page.addEventListener('input', (e) => {
       const i = e as InputEvent;
       if (composing || i.isComposing || i.inputType?.includes('Composition')) return;
-      if (taken(e.target)) changed();
+      const box = boxOf(e.target);
+      if (box) { taken(box); changed(); }
     });
     page.addEventListener('paste', (e) => { e.preventDefault(); const data = e.clipboardData; paste(data?.getData('text/plain') ?? '', data?.getData(CLIP) ?? ''); });
     page.addEventListener('cut', (e) => {

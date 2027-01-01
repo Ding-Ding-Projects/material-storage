@@ -72,6 +72,16 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   }
   const op = (o) => { tree.apply(o); ops.push(o); };
   const set = (n, f, x) => op({ o: 'set', n, f, x, t: tree.tick() });
+  /**
+   * Makes the changes of one save to these items and writes them down. When they cannot be written down they are taken
+   * back: the file then reads as it did before, and the next try finds the version it opened, not its own failed one.
+   */
+  async function record(ids, changes) {
+    const back = tree.hold(ids), from = ops.length;
+    changes();
+    const made = ops.slice(from);
+    try { await commit(); } catch (e) { if (made.some((o) => ops.includes(o))) { ops = ops.filter((o) => !made.includes(o)); back(); } throw e; }
+  }
 
   // ---- Packs ----
   let pack = null; // { list, parts, size }
@@ -155,7 +165,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   const must = (id) => { const it = tree.item(id); if (!it) throw new Error('That is not there any more.'); return it; };
   const folder = (id) => { if (must(id).kind !== 'folder') throw new Error('That is not a folder.'); return id; };
   const named = (name) => { const t = nameTrouble(name); if (t) throw new Error(t); return String(name).normalize('NFC'); };
-  const newNode = (parent, name, kind) => { const n = newId(); set(n, 'kind', kind); set(n, 'name', name); if (parent !== ROOT) set(n, 'parent', parent); return n; };
+  const newNode = (parent, name, kind, n = newId()) => { set(n, 'kind', kind); set(n, 'name', name); if (parent !== ROOT) set(n, 'parent', parent); return n; };
 
   const vault = {
     tree, ROOT, keys,
@@ -168,10 +178,10 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     folder: (parent, name) => inLine(async () => { const id = newNode(folder(parent), named(name), 'folder'); await commit(); return id; }),
     /** Makes a chain of folders and gives the last one. Folders that are there are used. */
     folders: (parent, names) => inLine(async () => { let at = parent; for (const n of names) { const have = tree.list(at).find((x) => x.kind === 'folder' && x.name.toLowerCase() === n.normalize('NFC').toLowerCase()); at = have ? have.id : newNode(at, named(n), 'folder'); } await commit(); return at; }),
-    add: async (parent, name, source, o = {}) => { folder(parent); const n = named(name), { cs, c, size } = await store1(source, o); return inLine(async () => { const p = folder(parent), id = newNode(p, n, 'file'), v = newId(); op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); if (!o.more) await commit(); return id; }); },
+    add: async (parent, name, source, o = {}) => { folder(parent); const n = named(name), { cs, c, size } = await store1(source, o); return inLine(async () => { const p = folder(parent), id = newId(), v = newId(), put = () => { newNode(p, n, 'file', id); op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); }; if (o.more) put(); else await record([id], put); return id; }); },
     /** After several add(…, { more: true }): writes them down together. */
     done: () => inLine(commit),
-    write: async (id, source, o = {}) => { must(id); const { cs, c, size } = await store1(source, o); return inLine(async () => { must(id); const v = newId(); op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); if (!o.more) await commit(); return v; }); },
+    write: async (id, source, o = {}) => { must(id); const { cs, c, size } = await store1(source, o); return inLine(async () => { must(id); const v = newId(), put = () => { op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); }; if (o.more) put(); else await record([id], put); return v; }); },
     /**
      * A new version only if the file is still the one the writer opened. One that was changed, binned or removed in
      * the meantime is left as it is, and what was written goes into a second file beside it, so both are kept.
@@ -181,15 +191,16 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       return inLine(() => alone(async () => {
         await catchUp();
         const it = tree.item(id), same = !!it && !it.trash && it.version === base, v = newId();
-        let n = id;
+        let put = () => {}, n = id;
         if (!same) {
           const parent = it && !it.trash && !tree.inTrash(it.parent) ? it.parent : ROOT, taken = new Set(tree.list(parent).map((x) => x.name.toLowerCase()));
           const dot = other.lastIndexOf('.'), stem = dot > 0 ? other.slice(0, dot) : other, end = dot > 0 ? other.slice(dot) : '';
           let as = other; for (let i = 2; taken.has(as.toLowerCase()); i++) as = `${stem} (${i})${end}`;
-          n = newNode(folder(parent), as, 'file');
+          const to = folder(parent), made = (n = newId());
+          put = () => newNode(to, as, 'file', made);
         }
-        op({ o: 'ver', n, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(n, 'cur', v);
-        await commit(); return { id: n, version: v, kept: !same };
+        await record([n], () => { put(); op({ o: 'ver', n, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(n, 'cur', v); });
+        return { id: n, version: v, kept: !same };
       }));
     },
     rename: (id, name) => inLine(async () => { must(id); set(id, 'name', named(name)); await commit(); }),

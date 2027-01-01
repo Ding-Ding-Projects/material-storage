@@ -62,6 +62,11 @@ export function createTree(dev, now = Date.now) {
 
   return {
     apply, tick, item, inTrash,
+    /** Notes how these items stand and gives what puts them back so: only for changes that could not be written down. */
+    hold(ids) {
+      const was = ids.map((id) => { const n = nodes.get(id); return [id, n && { f: { ...n.f }, vers: new Map(n.vers) }]; });
+      return () => { for (const [id, n] of was) if (n) nodes.set(id, n); else nodes.delete(id); stamp++; view = null; };
+    },
     get stamp() { return stamp; },
     clock: () => [...clock],
     list: (id = ROOT, { trash = false } = {}) => (see2().kids.get(id) ?? []).map(item).filter((x) => x.trash === trash),

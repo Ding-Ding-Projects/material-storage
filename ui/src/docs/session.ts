@@ -128,6 +128,9 @@ export class Session {
   stop(): void { this.stopped = true; }
 
   // ---- Writing ----
+  /** Takes in a word still being composed, so it counts as unsaved before it is asked whether anything is. */
+  settle(): void { this.doc?.settle(); }
+
   private changed(): void {
     this.edits++; this.broughtBack = undefined;
     // Not put off by further typing, or a person who never pauses would never have a copy.

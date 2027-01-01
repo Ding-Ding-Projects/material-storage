@@ -39,6 +39,8 @@ export interface Editing {
   count(): [label: string, value: number][];
   /** A copy of the pages for paper. */
   printable(): HTMLElement;
+  /** Takes in what is still being composed by an input method, before the document is saved or left. */
+  settle(): void;
   /** The whole file as it stands, in its own format. */
   bytes(): Uint8Array;
   tasks(): Task[];

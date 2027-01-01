@@ -129,6 +129,7 @@ function closing(key: string): boolean {
   const id = key.slice(4), view = views.get(id);
   if (!view) return true;
   const s = view.session;
+  s.settle();
   if (!s.dirty || !mine(view)) { if (!s.dirty) { views.delete(id); view.dispose(); s.destroy(); } return true; }
   void (async () => {
     view.closing = true;
@@ -153,6 +154,7 @@ export function startDocuments(): void {
     const release = async () => { for (const s of saved) await s.release(); };
     for (const v of all()) {
       const s = v.session;
+      s.settle();
       if (!s.dirty || agreed.has(`${s.id} ${s.edits}`)) continue;
       s.held = op === 'signOut';
       const safe = await secure(s);
@@ -173,7 +175,7 @@ export function startDocuments(): void {
     const now = open();
     if (!now) {
       // Locked or signed out: pages that are all saved are taken out of memory. The others wait.
-      for (const [id, v] of views) if (!v.session.dirty) { views.delete(id); v.dispose(); v.session.destroy(); } else v.dispose();
+      for (const [id, v] of views) if ((v.session.settle(), !v.session.dirty)) { views.delete(id); v.dispose(); v.session.destroy(); } else v.dispose();
     } else if (!was || account !== me().email) {
       for (const v of all()) if (v.session.dirty) void v.session.save();
       void remind();
@@ -183,13 +185,13 @@ export function startDocuments(): void {
   });
   let frame = 0;
   document.addEventListener('selectionchange', () => { frame ||= requestAnimationFrame(() => { frame = 0; const at = getSelection()?.anchorNode; for (const v of views.values()) if (at && v.session.sheet.contains(at)) v.draw(); }); });
-  const flush = () => { for (const v of all()) if (v.session.dirty) { void v.session.keep(); if (autosave()) void v.session.save(); } };
+  const flush = () => { for (const v of all()) if ((v.session.settle(), v.session.dirty)) { void v.session.keep(); if (autosave()) void v.session.save(); } };
   // Leaving the document for another page, another program, or another window.
   addEventListener('hashchange', flush);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
   addEventListener('pagehide', flush);
   // A browser asks before the tab goes. The desktop app closes at once, with the safe copy sent on its way.
-  addEventListener('beforeunload', (e) => { const unsaved = all().filter((v) => v.session.dirty); for (const v of unsaved) void v.session.keep(); if (unsaved.length && !inApp()) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('beforeunload', (e) => { for (const v of all()) v.session.settle(); const unsaved = all().filter((v) => v.session.dirty); for (const v of unsaved) void v.session.keep(); if (unsaved.length && !inApp()) { e.preventDefault(); e.returnValue = ''; } });
   addEventListener('resize', () => { for (const v of views.values()) v.redraw(); });
   // The keys of the editor also work when the focus is on the app around it.
   addEventListener('keydown', (e) => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && !e.defaultPrevented && !view.el.contains(e.target as Node) && !(e.target as Element).closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.scrim, .context-menu') && mine(view) && open()) view.keys(e); });

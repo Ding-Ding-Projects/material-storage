@@ -2,6 +2,7 @@
 import { onTop } from './layers';
 import { zh } from './cantonese';
 import { growFrom, opener, shrinkTo } from './motion/grow';
+import { focusBack } from './focus-back';
 import { timing } from './motion/play';
 import { breakWhenGone, pressedRow } from './motion/drama';
 import { render, nothing, TemplateResult } from 'lit';
@@ -187,7 +188,7 @@ let menuHost: HTMLElement | null = null, menuOff: (() => void) | null = null;
 export function contextMenu(x: number, y: number, items: MenuItem[], look = ''): void {
   items = items.map((i) => ('label' in i ? { ...i, label: zh(i.label), group: zh(i.group) } : i));
   menuOff?.(); menuHost?.remove();
-  const before = document.activeElement as HTMLElement | null;
+  const before = document.activeElement as HTMLElement | null, back = focusBack();
   const host = (menuHost = document.createElement('div'));
   host.className = `context-menu ${look}`.trim();
   const state = newSearch();
@@ -198,7 +199,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
     if (host.isConnected) shrinkTo(host, 'menus', from);
     host.remove(); down(); menuOff = null;
     if (off) document.removeEventListener('pointerdown', off, true);
-    if (restore && before?.isConnected) before.focus();
+    if (restore) back();
   };
   let unfolded = '';
   const entry = (i: MenuItem, inside = false) => html`<button role="menuitem" class=${inside ? 'inside' : ''} ?disabled=${!!i.disabled} title=${i.disabled ?? nothing} aria-keyshortcuts=${i.shortcut ? i.shortcut.replace('Ctrl', 'Control') : nothing} @click=${() => { close(); i.run(); }}>${i.icon && !plain() ? icon(i.icon) : nothing}<span>${i.label}</span>${i.shortcut ? html`<kbd>${i.shortcut}</kbd>` : nothing}</button>`;
