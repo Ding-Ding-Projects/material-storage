@@ -1,7 +1,8 @@
 // The phone's side of the app: the page asks the Storage plugin (phone/android and phone/ios) for what a page
 // cannot do by itself. Only fetched inside the phone app.
 import { tp } from '../i18n';
-import { act, me, open as ready } from './state';
+import { open as ready } from './state';
+import { cover } from './auth';
 import { askFolder } from './dialogs';
 import { bringFiles } from './actions';
 import { typeOf } from './save';
@@ -40,6 +41,9 @@ export async function answer(_n: number, op: string, o: any): Promise<Answer> {
   try {
     if (op === 'seal') return [{ value: (await ask('seal', o)).box }, []];
     if (op === 'open') return [{ value: (await ask('open', o)).text }, []];
+    // The owner of the phone is asked here, and the key that opens the files lies behind the answer.
+    if (op === 'guard.seal') return [{ value: (await ask('guardSeal', o)).box }, []];
+    if (op.startsWith('guard.')) return [{ value: await ask({ 'guard.on': 'guardOn', 'guard.ask': 'ask', 'guard.open': 'guardOpen', 'guard.drop': 'guardDrop' }[op]!, o) }, []];
     if (op.startsWith('keep.')) { const v = await keep(op, o); return [{ value: v }, v instanceof ArrayBuffer ? [v] : []]; }
     if (op !== 'request') throw new Error('Unknown question.');
     const body = o.body ? await put(o.body) : undefined; let r: any;
@@ -49,15 +53,13 @@ export async function answer(_n: number, op: string, o: any): Promise<Answer> {
 }
 /** A finished file: to another app, or to a place on the phone that the person picks. False when called off. */
 export async function hand(name: string, blob: Blob, share: boolean): Promise<boolean> { const id = await put(blob), r = await ask(share ? 'share' : 'save', { id, name, type: typeOf(name) }); return (share ? r?.shared : r?.saved) !== false; } // Android cannot tell whether a share was called off, so it says nothing
-/** The phone makes sure its owner is there, then the files open. */
-export async function unlockWithPhone(): Promise<boolean> { const r = await ask('ask', { why: tp('Open your files', '打開你啲檔案') }).catch(() => ({ yes: false })); if (r.yes) await act('unlockHere'); return !!r.yes; }
 
 /** Files that another app shared with this one. They wait until the files are open. */
 let taking = false;
 async function take(): Promise<void> {
   if (taking) return; taking = true;
   try {
-    while (!ready() || me().locked) await new Promise((r) => setTimeout(r, 500));
+    while (!ready() || cover()) await new Promise((r) => setTimeout(r, 500));
     const { files } = (await ask('shared')) as { files: { id: string; name: string; type?: string; path: string; size: number }[] }; if (!files.length) return;
     const to = await askFolder(files.length === 1 ? tp(`Keep ${files[0].name} in`, `將 ${files[0].name} 擺去`) : tp(`Keep ${files.length} files in`, `將 ${files.length} 個檔案擺去`), []);
     if (to) await bringFiles(to, await Promise.all(files.map(async (f) => new File([await bytesOf(f.path, f.size)], f.name, { type: f.type ?? typeOf(f.name) }))));

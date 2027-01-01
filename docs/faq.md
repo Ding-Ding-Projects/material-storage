@@ -26,6 +26,10 @@ Yes. The web version runs in Docker on any computer. It keeps accounts and locke
 Sign in there with the same email and password. If your account lives on one device only, first move it to a host on the Account page.
 [Open Account](#/account)
 
+## Can I open it with my face or finger? {#face}
+Yes, in the iPhone, iPad and Android apps. Turn on Open with Face ID, or whatever your phone calls it, in Settings or on the Account page. Then the app locks 10 seconds after you leave it and at every start. Your password always works too, and whoever knows the code of the phone can open the files as well.
+[Open Settings](#/settings)
+
 ## Can I use it like a normal disk? {#drive}
 Yes, on Windows and Linux. Turn on the drive and every program can open and save your files. Windows opens files of up to 50 MB there until you raise one setting, and up to 4 GB after that. Inside the app there is no such limit.
 [Open Drives](#/drives)

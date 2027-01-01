@@ -6,7 +6,7 @@ import { openAccess } from './a11y';
 import { settings } from './settings';
 import { t, tf, tr } from './i18n';
 import { openEveryTab, closeTab, closeOtherTabs, reopenTab, pinTab, tabKey } from './tabs';
-import { ITEMS, SECTIONS, sectionTitle } from './views/settings-items';
+import { ITEMS, SECTIONS, labelOf, sectionTitle, shownHere } from './views/settings-items';
 import { parse } from './router';
 import { notifications } from './notifications';
 import { exportSettings } from './settings-io';
@@ -30,7 +30,7 @@ export function buildCommands(extra: { newTab?: () => void } = {}): Command[] {
     ...PAGES.map((p): Command => ({ id: `page:${p.id}`, group: 'pages', label: p.emojiOnly ? `${p.emojiOnly} ${t(p.key)}` : t(p.key), words: both(p.key), run: go(`#/${p.id}`) })),
     ...TOOLS.map((x): Command => ({ id: `tool:${x.id}`, group: 'pages', label: t(x.titleKey), detail: t('nav.tools'), words: `${both(x.titleKey)} ${x.about.join(' ')} ${x.words}`, run: go(`#/tools/${x.id}`) })),
     ...SECTIONS.map((id): Command => ({ id: `section:${id}`, group: 'settings', label: sectionTitle(id), words: both(`settings.section.${id}`), run: go(`#/settings/${id}`) })),
-    ...ITEMS.map((i): Command => ({ id: `setting:${i.id}`, group: 'settings', label: t(i.label), detail: sectionTitle(i.section), words: `${both(i.label)} ${i.help ? both(i.help) : ''}`, run: go(`#/settings/${i.section}/${i.id}`) })),
+    ...ITEMS.filter(shownHere).map((i): Command => ({ id: `setting:${i.id}`, group: 'settings', label: labelOf(i), detail: sectionTitle(i.section), words: `${both(i.label)} ${i.help ? both(i.help) : ''} ${i.words ?? ''}`, run: go(`#/settings/${i.section}/${i.id}`) })),
     ...ITEMS.filter((i) => i.flip).map((i): Command => {
       const on = i.flip!.get(s);
       return { id: `flip:${i.id}`, group: 'actions', label: tf(on ? 'command.turnOff' : 'command.turnOn', { name: t(i.label) }), words: both(i.label), run: () => i.flip!.set(!i.flip!.get(settings.get())) };
@@ -55,7 +55,7 @@ export function buildCommands(extra: { newTab?: () => void } = {}): Command[] {
     ...([['add-files', 'files.do.add', 'files'], ['add-folder', 'files.do.addFolder', 'folder']] as const).map(([id, key, what]) => action(id, key, () => void import('./files/actions').then((m) => m.choose(hereFolder(), what)))),
     action('new-folder', 'files.do.newFolder', () => void import('./files/actions').then((m) => m.newFolder(hereFolder()))),
     action('send-now', 'files.do.send', () => void import('./files/state').then((m) => m.act('sync'))),
-    action('lock-now', 'files.do.lock', () => void import('./files/state').then((m) => m.act('lock'))),
+    action('lock-now', 'files.do.lock', () => void import('./files/face').then((m) => m.lockNow())),
     action('mark-read', 'notices.markAll', () => notifications.markAllRead()),
     action('export-settings', 'set.export', () => download('material-storage-settings.json', exportSettings(), 'application/json')),
     action('import-settings', 'set.import', go('#/settings/data/backup')),

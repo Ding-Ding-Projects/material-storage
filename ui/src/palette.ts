@@ -3,6 +3,8 @@ import { nothing } from 'lit';
 import { t, tp } from './i18n';
 import { settings } from './settings';
 import { openModal, Modal } from './modal';
+import { veil } from './files/veil';
+import { me } from './files/state';
 import { newSearch, searchBox, filterBy } from './regex/search-box';
 import { buildCommands, remember, withRecents, Command } from './commands';
 import { openCatalog } from './catalog';
@@ -39,6 +41,8 @@ const iconOf = (c: Command): string => {
 };
 
 export function openPalette(): void {
+  // It finds files by name, and nobody may read those on the lock screen.
+  if (veil.on || me().locked) return;
   if (modal) return;
   search = newSearch();
   sel = 0; only = '';

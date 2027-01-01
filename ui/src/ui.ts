@@ -222,7 +222,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
   document.body.append(host);
   // An open dropdown lies above the whole page, so a menu of its search field has to go up there too.
   if (before?.shadowRoot && document.querySelector('mr-select[open]')) { host.popover = 'manual'; host.showPopover?.(); }
-  const down = (menuOff = onTop(host, escape));
+  const down = (menuOff = onTop(host, escape, () => close(false)));
   // Its own size, not the size it has while it still grows.
   // Wrapped labels and the filter box can make a menu taller than the window.
   Object.assign(host.style, { boxSizing: 'border-box', maxHeight: 'calc(100vh - 16px - var(--edge-top) - var(--edge-bottom))', overflowY: 'auto' });

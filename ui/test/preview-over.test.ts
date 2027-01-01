@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { useDoor } from '../src/files/client';
 import { view } from '../src/files/viewer';
+import { closeLayers } from '../src/layers';
 import { settings } from '../src/settings';
 import { listArchive } from '../src/files/preview/archive';
 import { load } from '../src/files/preview/load';
@@ -65,6 +66,9 @@ describe('what opens from the viewer', () => {
     press(document.body, 'Escape');
     await vi.waitFor(() => expect(document.querySelector('.f-viewer')).toBeNull());
     expect($('#app').hasAttribute('inert')).toBe(false);
+  });
+  it('keeps unsaved text as a new version when the files are locked, without a question', async () => {
+    written.length = 0; await changed('draft.txt', b('one'), (v) => `${v} two`); await closeLayers(); expect(written).toEqual(['one two']); expect(document.querySelector('.f-viewer, md-dialog, .plain-dialog')).toBeNull(); expect($('#app').hasAttribute('inert')).toBe(false);
   });
   it('asks once before leaving unsaved text, and that question has the keys', async () => {
     await changed('a.txt', b('one'), () => 'two');

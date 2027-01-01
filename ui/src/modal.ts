@@ -51,7 +51,7 @@ export function openModal(view: (m: Modal) => TemplateResult, o: { label: string
     if (e.shiftKey && i <= 0) { e.preventDefault(); list[list.length - 1].focus(); }
     else if (!e.shiftKey && i === list.length - 1) { e.preventDefault(); list[0].focus(); }
   };
-  const down = onTop(host, () => void leave());
+  const down = onTop(host, () => void leave(), () => modal.close());
   shown.add(modal);
   modal.redraw();
   growFrom(host.querySelector<HTMLElement>('.scrim > div'), typeof matchMedia === 'function' && matchMedia('(max-width: 700px)').matches ? 'sheets' : 'dialogs', from);

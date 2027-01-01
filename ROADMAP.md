@@ -52,6 +52,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Web version as a container, with accounts, files and a way through to GitHub and Docker Hub (that way only against stand-ins)
 - [x] Android, with sharing: tried on a pretend phone before each release (account, files in, a restart, a shared text, the sheet for sending on). The trial key lives in a cache of GitHub Actions; if it is ever lost, the next version does not install over the old one, so a key of the owner is better
 - [x] iPhone, with sharing: tried on a pretend iPhone before each release (account, files in, a restart, the sheet for sending on). The file is not signed, so an iPhone installs it only after someone signs it with their own Apple account. The try does what a signing tool such as AltStore does: it gives the app a name of its own, signs it, and later puts a newly signed copy over it; the account and the files are still there
+- [ ] iPhone and Android: open with a face, a finger or the code of the phone. It is built, with tests of the engine and of every screen. Before a release, the pretend phones turn it on and open with it, which only warns when it fails. Left: a real iPhone and a real Android, see below
 - [ ] iPhone in TestFlight ([the steps](docs/TESTFLIGHT.md)): the newest release is put together for Apple by GitHub, unsigned, and that part works. Signed with the key of the owner and sent on 2026-12-31 (0.1.113). Apple took the upload; the app has not been opened on a real iPhone from there yet
 - [ ] Before April 2027: build the iPhone app with Xcode 27 (iOS 27 SDK). Apple accepted 0.1.113, built with the iOS 26.5 SDK, and says uploads need the newer one from April 2027 (ITMS-90725). Both `testflight.yml` and `phone-release.yml` use `macos-latest`, so check which Xcode that machine has and choose 27 by name if it is not the default.
 - [ ] iPhone: a place of its own in the Files app, in the version for the paid account. First looking, opening and downloading, then saving back, then an entry for each drive. The unsigned file for free accounts stays without it
@@ -72,6 +73,9 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Biometric or PIN unlock: there is none on Windows, only the password
 - Virtual machines, and the parts of the other tools that need an account or a licence; [docs/FEATURES.md](docs/FEATURES.md) names each
 - The browser extension with Chrome or Edge on Windows: the link that opens the app is set by the installer, and only its tests ran
+
+**On phones**
+- Opening with a real face or finger: the key in the Secure Enclave and in the Android keystore, a copy signed with a free Apple account, the same app after a new signature, Android phones with their own face unlock, and the cover in the list of open apps
 
 **Everywhere**
 - A real VPN such as NordVPN: only made-up servers so far. It takes the connection file and, for OpenVPN, the user name and password for manual setup

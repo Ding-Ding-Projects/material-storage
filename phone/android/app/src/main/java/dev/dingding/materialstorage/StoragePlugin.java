@@ -1,15 +1,19 @@
 package dev.dingding.materialstorage;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.OpenableColumns;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.system.Os;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
+import androidx.annotation.RequiresApi;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
@@ -33,8 +37,16 @@ import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.KeyPairGenerator;
 import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.security.spec.MGF1ParameterSpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +57,8 @@ import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.OAEPParameterSpec;
+import javax.crypto.spec.PSource;
 
 /**
  * What the page cannot do itself on Android: keep the sign-in under a key of the phone, ask for a finger or a
@@ -132,32 +146,199 @@ public class StoragePlugin extends Plugin {
         });
     }
 
-    private static final int WAYS = BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+    // ---- A face, a finger or the screen lock ----
+    private static final int WEAK = BiometricManager.Authenticators.BIOMETRIC_WEAK, STRONG = BiometricManager.Authenticators.BIOMETRIC_STRONG, CODE = BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+    private static final String GUARD = "material-storage-guard", TRIAL = "material-storage-guard-trial";
+    private static final OAEPParameterSpec PAD = new OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT);
+
+    private boolean can(int ways) {
+        return BiometricManager.from(getContext()).canAuthenticate(ways) == BiometricManager.BIOMETRIC_SUCCESS;
+    }
+
+    private boolean secure() {
+        return getContext().getSystemService(KeyguardManager.class).isDeviceSecure();
+    }
+
+    /** Older phones cannot tie a key to both a finger and the screen lock, and a key never opens for a weak face. */
+    private boolean binds() {
+        return Build.VERSION.SDK_INT >= 30 && secure() && (can(STRONG) || !can(WEAK));
+    }
 
     @PluginMethod
     public void about(PluginCall call) {
-        String maker = android.os.Build.MANUFACTURER, model = android.os.Build.MODEL;
+        String maker = Build.MANUFACTURER, model = Build.MODEL;
+        PackageManager has = getContext().getPackageManager();
+        // Android does not say which of the two is set up, so they are named after what the phone has.
+        boolean face = has.hasSystemFeature(PackageManager.FEATURE_FACE), finger = has.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT);
         call.resolve(new JSObject().put("name", model.toLowerCase(java.util.Locale.ROOT).startsWith(maker.toLowerCase(java.util.Locale.ROOT)) ? model : maker + " " + model)
-            .put("biometric", BiometricManager.from(getContext()).canAuthenticate(WAYS) == BiometricManager.BIOMETRIC_SUCCESS));
+            .put("biometric", can(WEAK | CODE)).put("way", !can(WEAK) ? "code" : face && finger ? "both" : face ? "face" : finger ? "finger" : "code").put("shots", Build.VERSION.SDK_INT < 33));
     }
 
-    /** The phone itself makes sure that its owner is there. */
-    @PluginMethod
-    public void ask(PluginCall call) {
+    private interface Yes {
+        void with(Cipher cipher) throws Exception;
+    }
+
+    private static JSObject no(String why) {
+        return new JSObject().put("yes", false).put("why", why);
+    }
+
+    /** The phone itself makes sure that its owner is there. With a cipher, its key works for this one answer alone. */
+    private void owner(PluginCall call, Cipher cipher, Yes yes) {
         getActivity().runOnUiThread(() -> {
+            // Android shows nothing and never answers once the app is on its way out.
+            if (getActivity().isFinishing() || getActivity().getSupportFragmentManager().isStateSaved()) {
+                call.resolve(no("cancel"));
+                return;
+            }
             BiometricPrompt prompt = new BiometricPrompt(getActivity(), ContextCompat.getMainExecutor(getContext()), new BiometricPrompt.AuthenticationCallback() {
                 @Override
                 public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-                    call.resolve(new JSObject().put("yes", true));
+                    away(call, () -> yes.with(cipher == null || result.getCryptoObject() == null ? null : result.getCryptoObject().getCipher()));
                 }
 
                 @Override
                 public void onAuthenticationError(int code, CharSequence words) {
-                    call.resolve(new JSObject().put("yes", false));
+                    boolean many = code == BiometricPrompt.ERROR_LOCKOUT || code == BiometricPrompt.ERROR_LOCKOUT_PERMANENT;
+                    boolean left = code == BiometricPrompt.ERROR_USER_CANCELED || code == BiometricPrompt.ERROR_CANCELED || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON || code == BiometricPrompt.ERROR_TIMEOUT;
+                    call.resolve(no(!secure() ? "none" : many ? "many" : left ? "cancel" : "no"));
                 }
             });
-            prompt.authenticate(new BiometricPrompt.PromptInfo.Builder().setTitle("Material Storage").setSubtitle(call.getString("why", "")).setAllowedAuthenticators(WAYS).build());
+            BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder().setTitle("Material Storage").setSubtitle(call.getString("why", "")).setAllowedAuthenticators((cipher == null ? WEAK : STRONG) | CODE).build();
+            if (cipher == null) prompt.authenticate(info);
+            else prompt.authenticate(info, new BiometricPrompt.CryptoObject(cipher));
         });
+    }
+
+    @PluginMethod
+    public void ask(PluginCall call) {
+        owner(call, null, (c) -> call.resolve(new JSObject().put("yes", true)));
+    }
+
+    private static KeyStore store() throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        return store;
+    }
+
+    private static void forget(String name) throws Exception {
+        KeyStore store = store();
+        if (store.containsAlias(name)) store.deleteEntry(name);
+    }
+
+    /** Anything can be locked with the public half. The private half stays in the safe of the phone and opens for one answer at a time. */
+    @RequiresApi(30)
+    private static void guardMake(String name) throws Exception {
+        forget(name);
+        KeyPairGenerator made = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore");
+        made.initialize(new KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_DECRYPT).setKeySize(2048)
+            .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA1).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+            .setUserAuthenticationRequired(true).setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG | KeyProperties.AUTH_DEVICE_CREDENTIAL).build());
+        made.generateKeyPair();
+    }
+
+    private static byte[] guardLock(String name, byte[] text) throws Exception {
+        // As a plain key: the one of the keystore would want the owner here too.
+        PublicKey key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(store().getCertificate(name).getPublicKey().getEncoded()));
+        Cipher c = Cipher.getInstance("RSA/ECB/OAEPPadding");
+        c.init(Cipher.ENCRYPT_MODE, key, PAD);
+        return c.doFinal(text);
+    }
+
+    private static Cipher guardCipher(String name) throws Exception {
+        Cipher c = Cipher.getInstance("RSA/ECB/OAEPPadding");
+        c.init(Cipher.DECRYPT_MODE, (PrivateKey) store().getKey(name, null), PAD);
+        return c;
+    }
+
+    /** Asks once, and tries a key of its own with that same answer. Where that fails, only the screen can be guarded. */
+    @PluginMethod
+    public void guardOn(PluginCall call) {
+        away(call, () -> {
+            byte[] test = new byte[44];
+            new SecureRandom().nextBytes(test);
+            Cipher ready = null;
+            byte[] made = null;
+            if (binds() && Build.VERSION.SDK_INT >= 30) try {
+                guardMake(TRIAL);
+                made = guardLock(TRIAL, test);
+                ready = guardCipher(TRIAL);
+            } catch (Exception e) {
+                ready = null;
+            }
+            byte[] box = made;
+            owner(call, ready, (c) -> {
+                boolean bound = false;
+                if (c != null) try {
+                    bound = Arrays.equals(c.doFinal(box), test);
+                } catch (Exception e) {
+                    bound = false;
+                }
+                forget(TRIAL);
+                call.resolve(new JSObject().put("yes", true).put("bound", bound));
+            });
+        });
+    }
+
+    /** Never asks: this happens while the files are open. */
+    @PluginMethod
+    public void guardSeal(PluginCall call) {
+        away(call, () -> {
+            if (Build.VERSION.SDK_INT < 30) throw new IllegalStateException("This device cannot keep such a key.");
+            if (call.getBoolean("fresh", false) || !store().containsAlias(GUARD)) guardMake(GUARD);
+            call.resolve(new JSObject().put("box", Base64.encodeToString(guardLock(GUARD, call.getString("text", "").getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP)));
+        });
+    }
+
+    @PluginMethod
+    public void guardOpen(PluginCall call) {
+        away(call, () -> {
+            if (!secure()) {
+                call.resolve(no("none"));
+                return;
+            }
+            Cipher cipher;
+            try {
+                cipher = guardCipher(GUARD);
+            } catch (Exception e) {
+                call.resolve(no("gone"));
+                return;
+            }
+            owner(call, cipher, (c) -> {
+                try {
+                    call.resolve(new JSObject().put("yes", true).put("text", new String(c.doFinal(Base64.decode(call.getString("box", ""), Base64.NO_WRAP)), StandardCharsets.UTF_8)));
+                } catch (Exception e) {
+                    call.resolve(no("gone"));
+                }
+            });
+        });
+    }
+
+    @PluginMethod
+    public void guardDrop(PluginCall call) {
+        away(call, () -> {
+            forget(GUARD);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void cover(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            ((MainActivity) getActivity()).cover(call.getBoolean("on", false));
+            call.resolve();
+        });
+    }
+
+    /** Android has no cover of its own to take away. */
+    @PluginMethod
+    public void uncovered(PluginCall call) {
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void settings(PluginCall call) {
+        getActivity().startActivity(new Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS));
+        call.resolve();
     }
 
     // ---- Bytes between the page and a file ----

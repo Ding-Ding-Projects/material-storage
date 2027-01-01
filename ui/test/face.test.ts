@@ -1,0 +1,190 @@
+// Opening with a face, a finger or the code of the phone: what is asked and when, what the screens say, and that
+// nothing of the files shows before somebody answered. The phone and the engine behind the door are stand-ins.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'lit';
+// @ts-expect-error a plain module that the scripts use as well
+import { missing, parity } from '../../scripts/parity.mjs';
+
+const KEY = 'material-storage.face.v1', IDLE = 'material-storage.idle.v1';
+const settle = (ms = 30) => new Promise((r) => { setTimeout(r, ms); });
+let hidden = false, off: (() => void)[] = [];
+Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+type Yes = { yes: boolean; why?: string; bound?: boolean };
+interface Set { platform?: string; about?: any; state?: any; says?: Yes; work?: any[] }
+
+/** The app on a phone, with everything of it fresh, as after a start. */
+async function phone(o: Set = {}) {
+  vi.resetModules(); document.body.innerHTML = '<div id="app"></div>'; hidden = false; location.hash = '#/files';
+  const p: any = { says: { yes: true, bound: true }, native: [] as [string, any][], asked: [] as [string, any][], about: { biometric: true, way: 'face-id', ...o.about }, slow: undefined as Promise<void> | undefined, ears: new Map<string, ((v: any) => void)[]>(), work: o.work ?? [] };
+  Object.assign(p, { says: o.says ?? p.says });
+  p.state = { signedIn: true, locked: false, email: 'sam@example.com', host: { kind: 'device' }, device: { id: 'd', name: 'Phone', kind: 'ios' }, devices: [], copies: 2, can: {}, ready: {}, places: [], sync: { state: 'idle', at: 0, done: 0, total: 0, errors: [], holes: 0 }, ...o.state };
+  const tell = (name: string, v: any) => { for (const f of p.ears.get(name) ?? []) f(v); };
+  p.tell = (x: any) => { p.state = { ...p.state, ...x }; tell('state', p.state); }; p.jobs = (l: any[]) => { p.work = l; tell('work', l); };
+  (globalThis as any).Capacitor = { isNativePlatform: () => true, getPlatform: () => o.platform ?? 'ios', nativePromise: async (_: string, what: string, x: any) => { p.native.push([what, x]); return what === 'about' ? p.about : {}; } };
+  const answers: Record<string, (x: any) => any> = {
+    state: () => p.state, work: () => p.work,
+    'face.on': async () => { await p.slow; if (p.says.yes) setTimeout(() => p.tell({ face: p.says.bound === false ? 'screen' : 'bound' }), 5); return p.says; },
+    'face.off': () => { p.tell({ face: undefined }); return {}; },
+    'face.open': async () => { await p.slow; if (p.says.yes && p.state.locked) setTimeout(() => p.tell({ locked: false }), 20); return p.says; },
+    'face.password': (x) => { if (x.password !== 'right') throw { message: 'That is not the password.', code: 'wrong' }; return {}; },
+    unlock: (x) => { if (x.password !== 'right') throw { message: 'That is not the password.', code: 'wrong' }; setTimeout(() => p.tell({ locked: false }), 5); return {}; },
+    lock: () => { setTimeout(() => p.tell({ locked: true }), 5); return {}; },
+  };
+  const client = await import('../src/files/client'); client.useDoor({ call: async (op, x) => { p.asked.push([op, x]); try { return { value: await (answers[op]?.(x) ?? {}) }; } catch (e) { return { failed: e }; } }, on: (n, f) => { p.ears.set(n, [...(p.ears.get(n) ?? []), f]); return () => {}; } });
+  const [{ settings }, load, state, face, idle, auth, veil] = await Promise.all([import('../src/settings'), import('../src/load'), import('../src/files/state'), import('../src/files/face'), import('../src/files/idle'), import('../src/files/auth'), import('../src/files/veil')]);
+  settings.set({ look: 'modern', language: 'en', onboarded: true } as any);
+  const el = document.getElementById('app')!, draw = () => render((auth.cover() ?? '') as any, el); load.setRerender(draw);
+  const adds: [EventTarget, string, any, any][] = [], was = document.addEventListener; document.addEventListener = ((t: string, f: any, x: any) => { adds.push([document, t, f, x]); was.call(document, t, f, x); }) as any;
+  const timers = vi.spyOn(globalThis, 'setInterval'); state.start(); face.start(); idle.start(); document.addEventListener = was;
+  const every = timers.mock.results.map((r) => r.value); timers.mockRestore(); off.push(() => { for (const t of every) clearInterval(t); for (const [e, t, f, x] of adds) e.removeEventListener(t, f, x); });
+  await settle(); draw(); await settle();
+  return Object.assign(p, {
+    el, draw, face, idle, veil: veil.veil, settings, text: () => { draw(); return el.textContent!.replace(/\s+/g, ' ').trim(); }, count: (op: string) => p.asked.filter(([x]: [string]) => x === op).length,
+    press: async (label: string) => { draw(); const b = [...el.querySelectorAll<HTMLElement>('md-filled-button, md-filled-tonal-button, md-text-button, button')].find((x) => x.textContent!.includes(label)); if (!b) throw new Error(`No button ${label} in: ${el.textContent}`); b.click(); await settle(); },
+    type: (v: string) => { const i = el.querySelector<HTMLInputElement>('#unlock')!; i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); },
+    leave: async (ms: number) => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); const now = Date.now(); hidden = false; const t = vi.spyOn(Date, 'now').mockReturnValue(now + ms); document.dispatchEvent(new Event('visibilitychange')); t.mockRestore(); await settle(80); },
+  });
+}
+beforeEach(() => { localStorage.clear(); });
+afterEach(() => { for (const f of off) f(); off = []; delete (globalThis as any).Capacitor; hidden = false; });
+
+describe('the offer', () => {
+  it('comes once on a phone that can, turns the lock on after a yes, and is gone', async () => {
+    localStorage.setItem(IDLE, '15'); const p = await phone(); expect(p.text()).toContain('Open with Face ID?'); expect(p.text()).toContain('Whoever knows the iPhone code can open them too.'); expect(document.activeElement?.tagName).toBe('H1');
+    await p.press('Use Face ID'); expect(p.count('face.on')).toBe(1); expect(p.text()).toBe(''); expect(localStorage.getItem(KEY)).toBe('on'); expect(localStorage.getItem(IDLE)).toBe('-1'); expect(p.native).toContainEqual(['cover', { on: true }]);
+    await p.face.turnOff(); await settle(); expect(localStorage.getItem(IDLE)).toBe('15'); expect(p.native.at(-1)).toEqual(['cover', { on: false }]); expect(p.text()).toBe('');
+  });
+  it('stays away after "Not now", also at the next start', async () => {
+    const p = await phone(); await p.press('Not now'); expect(p.text()).toBe(''); expect(p.count('face.on')).toBe(0); expect((await phone()).text()).toBe('');
+  });
+  it('changes nothing without a yes, and says so', async () => {
+    for (const why of ['no', 'cancel']) { const p = await phone({ says: { yes: false, why } }); await p.press('Use Face ID'); expect(p.text()).toContain('Not turned on, because this device did not say yes.'); expect(localStorage.getItem(KEY)).toBeNull(); expect(localStorage.getItem(IDLE)).toBeNull(); expect(p.text()).toContain('Not now'); }
+  });
+  it('does not come without a code on the phone, outside a phone, over a dialog or while work runs', async () => {
+    expect((await phone({ about: { biometric: false } })).text()).toBe('');
+    const p = await phone({ work: [{ id: 'w', kind: 'in', title: 'a', state: 'running', done: 1, total: 2, unit: 'bytes' }] }); expect(p.text()).toBe(''); p.jobs([]);
+    const d = document.createElement('div'); d.setAttribute('role', 'dialog'); document.body.append(d); expect(p.text()).toBe(''); d.remove(); expect(p.text()).toContain('Open with Face ID?');
+    delete (globalThis as any).Capacitor; const { cover } = await import('../src/files/auth'); expect(cover()).toBeNull();
+  });
+  it('is asked anew for the next account after signing out', async () => {
+    localStorage.setItem(KEY, 'later'); const p = await phone(); expect(p.text()).toBe(''); p.tell({ signedIn: false }); expect(localStorage.getItem(KEY)).toBeNull(); p.tell({ signedIn: true }); await settle(); expect(p.text()).toContain('Open with Face ID?');
+  });
+});
+
+describe('the names', () => {
+  const at = async (o: Set, yue = false) => { const p = await phone(o); if (yue) p.settings.set({ language: 'yue' } as any); return p.text(); };
+  it('follow what the phone has', async () => {
+    for (const [o, name] of [[{ about: { way: 'touch-id' } }, 'Touch ID'], [{ about: { way: 'code' } }, 'the iPhone code'], [{ about: { way: 'code', pad: true } }, 'the iPad code'], [{ about: { way: 'something new' } }, 'the iPhone code'], [{ platform: 'android', about: { way: 'finger' } }, 'your fingerprint'], [{ platform: 'android', about: { way: 'face' } }, 'your face'], [{ platform: 'android', about: { way: 'both' } }, 'your face or fingerprint'], [{ platform: 'android', about: { way: 'code' } }, 'the screen lock']] as [Set, string][]) { const t = await at(o); expect(t, name).toContain(`Open with ${name}?`); expect(t).toContain(`Then ${name} opens them`); }
+    expect(await at({ about: { way: 'code' } })).not.toContain('Whoever knows');
+  });
+  it('have a space only between Chinese and Latin letters', async () => {
+    expect(await at({}, true)).toContain('用 Face ID 打開？'); expect(await at({ platform: 'android', about: { way: 'finger' } }, true)).toContain('用指紋打開？'); expect(await at({ about: { way: 'code' } }, true)).toContain('用 iPhone 密碼打開？'); expect(await at({}, true)).toContain('知道 iPhone 密碼嘅人都開到。');
+  });
+  it('begin a sentence large', async () => { const p = await phone({ platform: 'android', about: { way: 'finger' } }); expect(p.face.named('Yes. {name} opens it.', '得。')).toBe('Yes. Your fingerprint opens it.'); });
+  it('tell an old Android that pictures of the screen stop too', async () => { expect(await at({ platform: 'android', about: { way: 'finger', shots: true } })).toContain('makes no screenshots'); expect(await at({})).not.toContain('makes no screenshots'); });
+});
+
+const LOCKED = { state: { locked: true, face: 'bound' } };
+describe('the lock screen', () => {
+  it('asks by itself once, and opens', async () => {
+    const p = await phone(LOCKED); await settle(80); expect(p.count('face.open')).toBe(1); expect(p.text()).toBe(''); expect(p.count('unlock')).toBe(0);
+  });
+  it('never asks again by itself after a no or a cancel', async () => {
+    for (const why of ['no', 'cancel']) {
+      const p = await phone({ ...LOCKED, says: { yes: false, why } }); for (let i = 0; i < 5; i++) { p.draw(); await settle(10); } expect(p.count('face.open')).toBe(1);
+      expect(p.text().includes('That did not work.')).toBe(why === 'no'); expect(p.text()).toContain('Open with Face ID'); expect(p.el.querySelector('#unlock')).toBeTruthy();
+      p.says = { yes: true }; await p.press('Open with Face ID'); await settle(80); expect(p.count('face.open')).toBe(2); expect(p.text()).toBe('');
+    }
+  });
+  it('is not fooled by the window of the phone that hides the page', async () => {
+    const p = await phone({ ...LOCKED, says: { yes: false, why: 'cancel' } }); let go = () => {}; p.slow = new Promise<void>((r) => { go = r; });
+    await p.press('Open with Face ID'); expect(p.text()).toContain('Asking'); expect(p.el.querySelector('[aria-busy=true]')).toBeTruthy(); await p.leave(20_000); go(); await settle(60); await p.leave(20_000); expect(p.count('face.open')).toBe(2);
+  });
+  it('asks anew after the app was away for long, not after a moment', async () => {
+    const p = await phone({ ...LOCKED, says: { yes: false, why: 'no' } }); await settle(1100); await p.leave(3000); expect(p.count('face.open')).toBe(1); await p.leave(20_000); expect(p.count('face.open')).toBe(2);
+  });
+  it('locked by hand waits for a press, until the person has been away', async () => {
+    const p = await phone({ state: { face: 'bound' } }); await p.face.lockNow(); await settle(60); expect(p.text()).toContain('Locked'); expect(p.count('face.open')).toBe(0); await p.leave(1000); expect(p.count('face.open')).toBe(1);
+  });
+  it('keeps the button and does not ask by itself when only "Lock by itself" is on', async () => {
+    const p = await phone({ state: { locked: true } }); await settle(60); expect(p.count('face.open')).toBe(0); expect(p.text()).toContain('Open with Face ID'); await p.press('Open with Face ID'); expect(p.count('face.open')).toBe(1);
+  });
+  it('says why, and keeps the password', async () => {
+    for (const [why, words, button] of [['many', 'Too many tries.', true], ['gone', 'This device no longer has the key for Face ID.', false], ['none', 'This device has no code any more', false]] as [string, string, boolean][]) {
+      const p = await phone({ ...LOCKED, says: { yes: false, why } }); expect(p.text()).toContain(words); expect(p.text().includes('Open with Face ID')).toBe(button); p.type('wrong'); await p.press('Open'.padEnd(4)); p.type('right');
+      p.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(60); expect(p.asked.filter(([x]: [string]) => x === 'unlock').at(-1)).toEqual(['unlock', { password: 'right' }]); expect(p.text()).toBe('');
+    }
+  });
+  it('has no way in but the password when the code of the phone is gone', async () => {
+    const p = await phone({ ...LOCKED, about: { biometric: false } }); await settle(60); expect(p.count('face.open')).toBe(0); expect(p.text()).toContain('only your password opens the files'); expect(p.text()).not.toContain('Open with'); expect(document.activeElement?.id).toBe('unlock');
+  });
+  it('brings up no keyboard: the focus is on the button that asks', async () => { const p = await phone({ ...LOCKED, says: { yes: false, why: 'cancel' } }); await settle(1100); p.settings.set({ look: 'plain' } as any); p.draw(); p.tell({ locked: false }); p.tell({ locked: true }); await settle(80); p.draw(); await settle(); expect(document.activeElement?.closest('.f-main')).toBeTruthy(); expect(p.el.querySelector('#unlock')!.hasAttribute('autofocus')).toBe(false); });
+});
+
+describe('leaving the app', () => {
+  const ON = { state: { face: 'bound' } }, JOB = { id: 'w', kind: 'in', title: 'secret plans.pdf', state: 'running', done: 64, total: 100, unit: 'bytes' };
+  it('locks after 10 seconds, and not before', async () => {
+    localStorage.setItem(IDLE, '-1'); const p = await phone({ ...ON, says: { yes: false, why: 'cancel' } }); await p.leave(4000); expect(p.count('lock')).toBe(0); await p.leave(11_000); expect(p.count('lock')).toBe(1); expect(p.state.locked).toBe(true); expect(p.text()).toContain('Locked'); expect(p.count('face.open')).toBe(1);
+  });
+  it('tells the phone to take its cover away only after the lock screen stands', async () => {
+    localStorage.setItem(IDLE, '-1'); const p = await phone({ ...ON, says: { yes: false, why: 'cancel' } }); p.native.length = 0; const seen: boolean[] = [], was = (globalThis as any).Capacitor.nativePromise; (globalThis as any).Capacitor.nativePromise = (a: string, what: string, x: any) => { if (what === 'uncovered') seen.push(p.el.textContent!.includes('Locked')); return was(a, what, x); }; await p.leave(20_000); await settle(60); expect(seen).toEqual([true]);
+  });
+  it('covers the files while work runs, names none, and locks when it is done', async () => {
+    localStorage.setItem(IDLE, '-1'); const p = await phone({ ...ON, work: [JOB], says: { yes: false, why: 'cancel' } }), bar = await import('../src/workbar'); bar.provide('files', () => p.work.filter((w: any) => !w.ended).map((w: any) => ({ id: w.id, icon: 'lock', title: w.title, share: w.done / w.total })));
+    await p.leave(20_000); expect(p.count('lock')).toBe(0); expect(p.veil.on).toBe(true); expect(p.text()).toContain('Still working'); expect(p.text()).toContain('64%'); expect(p.el.innerHTML).not.toContain('secret plans'); (await import('../src/palette')).openPalette(); expect(document.querySelector('#palette-input')).toBeNull();
+    p.jobs([{ ...JOB, state: 'done', ended: 1 }]); await settle(1200); p.idle.look(); await settle(60); expect(p.count('lock')).toBe(1); expect(p.state.locked).toBe(true); expect(document.body.textContent).not.toContain('secret plans'); expect(p.text()).not.toContain('Still working');
+  });
+  it('a wrong password never lifts the cover, and the right one or the face does', async () => {
+    localStorage.setItem(IDLE, '-1'); const p = await phone({ ...ON, work: [JOB], says: { yes: false, why: 'cancel' } }); await p.leave(20_000); await settle(1100);
+    p.type('wrong'); p.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(); expect(p.text()).toContain('That is not the password.'); expect(p.veil.on).toBe(true);
+    p.type('right'); p.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(); expect(p.text()).toBe(''); expect(p.count('unlock')).toBe(0); expect(p.count('face.password')).toBe(2);
+    p.says = { yes: true }; await p.leave(20_000); await settle(60); expect(p.text()).toBe(''); expect(p.count('lock')).toBe(0);
+  });
+  it('leaves nothing above the lock screen', async () => {
+    localStorage.setItem(IDLE, '-1'); const p = await phone({ ...ON, says: { yes: false, why: 'cancel' } }), { openModal } = await import('../src/modal'), { contextMenu } = await import('../src/ui'), { html } = await import('lit');
+    let asked = 0; openModal(() => html`<p>secret plans.pdf</p>`, { label: 'x', leave: async () => { asked++; return false; } }); contextMenu(0, 0, [{ label: 'secret plans.pdf', run: () => {} }]); await p.leave(20_000); expect(document.body.textContent).not.toContain('secret plans'); expect(asked).toBe(0); expect(document.getElementById('app')!.hasAttribute('inert')).toBe(false);
+  });
+  it('without the switch, work still holds off the lock and nothing is covered', async () => { localStorage.setItem(IDLE, '-1'); localStorage.setItem(KEY, 'off'); const p = await phone({ work: [JOB] }); await p.leave(20_000); expect(p.count('lock')).toBe(0); expect(p.text()).toBe(''); });
+});
+
+describe('the switch', () => {
+  const view = async (p: any) => { const { ITEMS, shownHere, labelOf } = await import('../src/views/settings-items'), i = ITEMS.find((x) => x.id === 'files-face')!, el = document.createElement('div'); document.body.append(el); const draw = () => { render([i.control(p.settings.get(), () => {}), i.wide!(p.settings.get(), () => {})] as any, el); return el.textContent!.replace(/\s+/g, ' '); }; draw(); return { el, draw, i, shown: shownHere(i), label: labelOf(i), order: ITEMS.findIndex((x) => x.id === 'files-idle') - ITEMS.indexOf(i), flip: async (on: boolean) => { const s = el.querySelector('md-switch') as any; s.selected = on; s.dispatchEvent(new Event('change')); await settle(); return draw(); } }; };
+  it('is in Settings just above "Lock by itself", on a phone only, and is found by any name', async () => {
+    localStorage.setItem(KEY, 'later'); const p = await phone(), v = await view(p), { searchText } = await import('../src/views/settings'); expect([v.shown, v.label, v.order]).toEqual([true, 'Open with Face ID', 1]);
+    for (const w of ['face', 'finger', 'fingerprint', 'Face ID', 'Touch ID', 'lock', 'code', 'biometric', '樣', '面容', '指紋', '手指', '鎖', '密碼']) expect(searchText(v.i), w).toContain(w);
+    delete (globalThis as any).Capacitor; const { shownHere } = await import('../src/views/settings-items'); expect(shownHere(v.i)).toBe(false);
+  });
+  it('asks the face first, goes back without a yes, and says what it is worth', async () => {
+    localStorage.setItem(KEY, 'later'); const p = await phone({ says: { yes: false, why: 'no' } }), v = await view(p); let t = await v.flip(true); expect(t).toContain('Not turned on'); expect((v.el.querySelector('md-switch') as any).selected).toBe(false); expect(p.count('face.on')).toBe(1);
+    await settle(1100); p.says = { yes: true, bound: true }; t = await v.flip(true); expect(t).toContain('On, this device only'); expect(t).toContain('Only Face ID or the iPhone code gets it out. Whoever knows the iPhone code can open your files here.'); t = await v.flip(false); expect(t).toContain('Off'); expect(t).not.toContain('How strong'); expect(localStorage.getItem(KEY)).toBe('off');
+  });
+  it('tells the truth where the key is not tied to the face', async () => { const p = await phone({ state: { face: 'screen' } }), t = (await view(p)).draw(); expect(t).toContain('On, guards the screen only'); expect(t).toContain('this guards the screen and not the key'); expect(t).not.toContain('safe of this device'); });
+  it('cannot be turned on without a code, and can always be turned off', async () => {
+    const p = await phone({ about: { biometric: false } }), v = await view(p); expect(v.draw()).toContain('Set a code for this device'); expect(v.el.querySelector('md-switch')!.hasAttribute('disabled')).toBe(true); p.tell({ face: 'bound' }); v.draw(); expect(v.el.querySelector('md-switch')!.hasAttribute('disabled')).toBe(false);
+  });
+  it('leads to the settings of the iPhone when Face ID is not allowed', async () => { localStorage.setItem(KEY, 'later'); const p = await phone({ about: { way: 'code', denied: true } }), v = await view(p); expect(v.label).toBe('Open with the iPhone code'); expect(v.draw()).toContain('Face ID is off for this app. Until you allow it, the iPhone code is used.'); [...v.el.querySelectorAll<HTMLElement>('md-filled-tonal-button')][0].click(); expect(p.native.at(-1)[0]).toBe('settings'); });
+  it('is on the account page too, and "Lock by itself" says what never means now', async () => {
+    const p = await phone({ state: { face: 'bound' } }), { accountPage } = await import('../src/files/account'), { ITEMS } = await import('../src/views/settings-items'), el = document.createElement('div'); render(accountPage() as any, el); expect(el.querySelector('.f-face-row md-switch')!.getAttribute('aria-label')).toBe('Open with Face ID');
+    render(ITEMS.find((x) => x.id === 'files-idle')!.control(p.settings.get(), () => {}) as any, el); expect((el.querySelector('mr-select') as any).options[0].label).toBe('Only when the app is closed'); expect(ITEMS.find((x) => x.id === 'files-idle')!.explain!()).toContain('Face ID opens them too');
+  });
+  it('works in the plain look', async () => { localStorage.setItem(KEY, 'later'); const p = await phone(); p.settings.set({ look: 'plain' } as any); const v = await view(p), c = v.el.querySelector<HTMLInputElement>('input[role=switch]')!; c.checked = true; c.dispatchEvent(new Event('change')); await settle(); expect(v.draw()).toContain('On, this device only'); });
+});
+
+it('every screen shows what its design shows', async () => {
+  const shows = (board: string, text: string) => expect(missing(board, text), board).toEqual([]), no = (why: string): Yes => ({ yes: false, why }), finger = { platform: 'android', about: { way: 'finger' } };
+  shows('PhoneFace', (await phone()).text()); shows('PhoneFaceFinger', (await phone(finger)).text());
+  let p = await phone(); p.settings.set({ language: 'yue' } as any); shows('PhoneFaceYue', p.text()); p = await phone({ says: no('no') }); await p.press('Use Face ID'); shows('PhoneFaceNo', p.text());
+  p = await phone({ ...LOCKED, says: no('cancel') }); p.slow = new Promise(() => {}); await settle(1100); await p.press('Open with Face ID'); shows('PhoneLockAsk', p.text());
+  shows('PhoneLock', (await phone({ ...LOCKED, says: no('no') })).text()); shows('PhoneLockGone', (await phone({ ...LOCKED, says: no('gone') })).text()); shows('PhoneLockMany', (await phone({ ...finger, ...LOCKED, says: no('many') })).text());
+  p = await phone({ ...LOCKED, about: { way: 'code' }, says: no('cancel') }); p.settings.set({ look: 'plain' } as any); shows('PhoneLockPlain', p.text()); expect(p.el.querySelector('img, .f-big')).toBeNull();
+  localStorage.setItem(IDLE, '-1'); p = await phone({ state: { face: 'bound' }, work: [{ id: 'w', kind: 'in', title: 'a', state: 'running', done: 1, total: 2, unit: 'bytes' }], says: no('cancel') }); await p.leave(20_000); shows('PhoneLockWork', p.text()); localStorage.clear();
+  for (const [board, o] of [['PhoneFaceSet', { state: { face: 'bound' } }], ['PhoneFaceScreen', { platform: 'android', about: { way: 'both' }, state: { face: 'screen' } }], ['PhoneFaceCannot', { about: { way: 'code', denied: true } }]] as [string, Set][]) { await phone(o); const { settingsView } = await import('../src/views/settings'), el = document.createElement('div'); render(settingsView([], () => {}) as any, el); const t = el.textContent!.replace(/\s+/g, ' '); shows(board, t); }
+  expect(Object.keys(parity()).filter((b) => /^Phone(Face|Lock|Cover)/.test(b))).toHaveLength(14);
+});
+
+it('the phones answer what the page asks them', () => {
+  const read = (f: string) => readFileSync(resolve(__dirname, '../../phone', f), 'utf8'), swift = read('ios/App/App/StoragePlugin.swift'), java = read('android/app/src/main/java/dev/dingding/materialstorage/StoragePlugin.java');
+  for (const op of ['about', 'ask', 'guardOn', 'guardSeal', 'guardOpen', 'guardDrop', 'cover', 'uncovered', 'settings']) { expect(swift, op).toMatch(new RegExp(`"${op}"`)); expect(swift, op).toContain(`@objc func ${op}(`); expect(java, op).toMatch(new RegExp(`@PluginMethod\\s+public void ${op}\\(`)); }
+});

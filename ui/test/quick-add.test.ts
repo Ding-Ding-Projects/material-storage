@@ -16,8 +16,8 @@ afterEach(() => { document.body.replaceChildren(); });
 describe('no message leaves people to look for a setting', () => {
   it('names what is missing wherever it sends people to Settings', () => {
     const say = lines.filter(([, l]) => /['`][^'`]*\b(?:[Ii]n|[Tt]o|[Oo]pen) (?:your |the )?(?:Settings|Configuration)\b[^'`]*['`]/.test(l)); expect(say.length).toBeGreaterThan(1);
-    // A link back to the page it came from, a hidden button that has a shortcut too, and where a file is kept: nothing is missing there.
-    expect(say.filter(([, l]) => !/needs: '\w+'/.test(l) && !/'(motion\.back|a11y\.hide\.body|layouts\.about)'/.test(l)).map(([at, l]) => `${at} ${l.trim().slice(0, 120)}`)).toEqual([]);
+    // A link back to the page it came from, a hidden button that has a shortcut too, where a file is kept, and where an answer can be changed later: nothing is missing there.
+    expect(say.filter(([, l]) => !/needs: '\w+'/.test(l) && !/'(motion\.back|a11y\.hide\.body|layouts\.about)'/.test(l) && !l.includes('You can change this in Settings.')).map(([at, l]) => `${at} ${l.trim().slice(0, 120)}`)).toEqual([]);
     for (const [, l] of say) { const n = /needs: '(\w+)'/.exec(l)?.[1]; if (n) expect(mender(n)?.label(), n).toBeTruthy(); }
   });
   it('has no button beside a missing storage place that only leads to its page', () => { expect(lines.filter(([at, l]) => /^ui\/src\/files\/(share|details)/.test(at) && /#\/places/.test(l)).map(([at]) => at)).toEqual([]); });

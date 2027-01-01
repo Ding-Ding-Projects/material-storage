@@ -104,6 +104,12 @@ Sign in there with the same email and password. If your account lives on one dev
 
 </details>
 
+<details><summary>Can I open it with my face or finger?</summary>
+
+Yes, in the iPhone, iPad and Android apps. Turn on Open with Face ID, or whatever your phone calls it, in Settings or on the Account page. Then the app locks 10 seconds after you leave it and at every start. Your password always works too, and whoever knows the code of the phone can open the files as well.
+
+</details>
+
 <details><summary>Can I use it like a normal disk?</summary>
 
 Yes, on Windows and Linux. Turn on the drive and every program can open and save your files. Windows opens files of up to 50 MB there until you raise one setting, and up to 4 GB after that. Inside the app there is no such limit.

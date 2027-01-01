@@ -68,11 +68,56 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
   // ---- What this device remembers ----
   async function remember() {
-    if (!me) return; const { email, vault: v, session, vk, record } = me;
+    if (!me) return; const { email, vault: v, session, vk, record, face } = me;
+    if (face === 'bound') await bind();
     // A key store that refuses (an app signed anew, a locked key ring) must not cost the account: the password is asked for after the next start.
-    const secret = await Promise.resolve().then(() => platform.secret.put(JSON.stringify({ session, vk: b64(vk), google: me.google }))).catch(() => null);
-    await kv.set('me', { email, vault: v, host: hostFacts(me.host), hostId: me.hostId, record, locked: !!me.hold, secret });
+    const secret = await Promise.resolve().then(() => platform.secret.put(JSON.stringify(face === 'bound' ? { session, drive: me.google && inVault(vk, me.google) } : { session, vk: b64(vk), google: me.google }))).catch(() => null);
+    await kv.set('me', { email, vault: v, host: hostFacts(me.host), hostId: me.hostId, record, locked: !!me.hold, secret, ...(face ? { face } : {}), ...(face === 'bound' && me.guard ? { guard: me.guard } : {}) });
   }
+  // ---- Opening with a face, a finger or the code of the device ----
+  // `face` is "bound" when the vault key lies under a key that the device gives out only after it saw its owner, and
+  // "screen" when the device only answers yes or no. The sign-in itself is readable either way, so that opening with the
+  // password while the host is away never puts an empty sign-in in its place. Google's part is locked with the vault key.
+  const DRIVE = utf8('ms1 drive sign-in'), driveKey = (vk) => hash(32, vk, utf8('ms1 drive sign-ins'));
+  const inVault = (vk, x) => { const nonce = random(24); return b64(concat(nonce, lock(driveKey(vk), nonce, DRIVE, utf8(JSON.stringify(x))))); };
+  const ofVault = (vk, t) => { const b = unb64(t), v = unlock(driveKey(vk), b.subarray(0, 24), DRIVE, b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; };
+  /** The vault key never changes, so it is put away once. After the device lost its key, a new one is made here, without a question. */
+  async function bind() {
+    if (me.guard && !me.stale) return;
+    me.guard = await Promise.resolve().then(() => platform.guard.seal({ text: b64(me.vk), fresh: !!me.stale })).catch(() => null); if (me.guard) me.stale = false;
+  }
+  const askOwner = (why) => platform.guard.ask({ why }), noGuard = { yes: false, why: 'none' };
+  const faceOps = {
+    /** Asks the owner first. Only a yes changes anything. */
+    'face.on': async ({ why } = {}) => {
+      need(); if (!platform.guard) return noGuard; const r = await platform.guard.on({ why }); if (!r.yes) return r; need();
+      Object.assign(me, { face: r.bound ? 'bound' : 'screen', guard: null, stale: false }); await remember();
+      // A key that was tried and then refuses to keep: the vault key stays where it was, and the page says so.
+      if (me.face === 'bound' && !me.guard) { me.face = 'screen'; await remember(); }
+      tellState(); return { yes: true, bound: me.face === 'bound' };
+    },
+    /** Asks nothing, so nobody gets stuck. The vault key is back at its old place before the other key goes. */
+    'face.off': async () => { need(); me.face = me.guard = undefined; await remember(); await Promise.resolve(platform.guard?.drop()).catch(() => {}); tellState(); return {}; },
+    /** Opens a locked screen after the device saw its owner. While the files are open behind it, only the question is asked. */
+    'face.open': async ({ why } = {}) => {
+      if (!me) throw new AccountError('signed-out', 'Sign in first.'); if (!platform.guard) return noGuard;
+      if (!me.hold) { const r = await askOwner(why); return { yes: !!r.yes, why: r.why }; }
+      // A sign-in that the key store lost cannot come back without the password, so nothing is asked in vain.
+      if (!me.session) return { yes: false, why: 'gone' }; let vk;
+      if (me.face === 'bound') {
+        if (!me.guard) return { yes: false, why: 'gone' };
+        const r = await platform.guard.open({ box: me.guard, why }); if (!r.yes) { if (r.why === 'gone') me.stale = true; return { yes: false, why: r.why }; } vk = r.text;
+      } else {
+        const r = await askOwner(why); if (!r.yes) return { yes: false, why: r.why };
+        const m = await kv.get('me'), x = await Promise.resolve().then(() => platform.secret.get(m.secret)).then(JSON.parse).catch(() => null); if (!x?.vk) return { yes: false, why: 'gone' }; vk = x.vk; me.google ??= x.google;
+      }
+      if (!me?.hold) return { yes: true };
+      let o; try { o = { vk: unb64(vk), data: readData(me.record, unb64(vk)) }; } catch { me.stale = true; return { yes: false, why: 'gone' }; }
+      await reopen(o); return { yes: true };
+    },
+    /** For a screen that is only covered because work still runs: is this the password? */
+    'face.password': async ({ password } = {}) => { need(); const { openWithPassword } = await import('./record.js'); try { openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; } return {}; },
+  };
   async function forgetMe() { await kv.delete('me'); }
 
   // ---- Places ----
@@ -125,13 +170,13 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   function changed() { filesTimer ??= setTimeout(() => { filesTimer = undefined; emit('files', { stamp: vault?.tree.stamp ?? 0 }); }, 60); }
   let stateTimer; const tellState = () => { stateTimer ??= setTimeout(() => { stateTimer = undefined; emit('state', state()); }, 40); };
   /** Google sign-in needs the shared host, the names of this build and a device that Google's page can answer to. */
-  const google = !!(config.firebase && config.google?.clientId && platform.loopback), ways = () => ({ password: !!me.record.slots.password, google: !!me.record.slots.drive, folder: me.google?.folder, linked: !!me.google });
+  const google = !!(config.firebase && config.google?.clientId && platform.loopback), ways = () => ({ password: !!me.record.slots.password, google: !!me.record.slots.drive, folder: me.google?.folder, linked: !!(me.google || me.drive) });
   function state() {
     if (!me) return { signedIn: false, device, ready: { firebase: !!config.firebase, github: !!config.githubClient, google }, can: platform.can ?? {} };
-    if (me.hold || !vault) return { signedIn: true, locked: !!me.hold, opening: !me.hold, email: me.email, device, can: platform.can ?? {}, ready: { google }, ways: ways() };
+    if (me.hold || !vault) return { signedIn: true, face: me.face, locked: !!me.hold, opening: !me.hold, email: me.email, device, can: platform.can ?? {}, ready: { google }, ways: ways() };
     const u = vault.usage(), off = me.data.off ?? [];
     return {
-      signedIn: true, locked: false, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
+      signedIn: true, locked: false, face: me.face, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
       can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google },
       places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
       here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5) }, code: code && { code: code.code, page: code.page, minutes: code.minutes },
@@ -264,10 +309,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const endOf = (e) => (e?.code === 'stopped' ? 'stopped' : 'failed');
   const webFind = async (id) => { const r = (await webList()).find((x) => x.id === id); if (!r) throw new Error('That is not in the list any more.'); return r; };
 
-  async function reopen(o) { me.vk = o.vk; me.data = o.data; await openIt(); me.hold = false; tellState(); await remember(); soon(200); }
+  async function reopen(o) { me.vk = o.vk; me.data = o.data; if (!me.google && me.drive) me.google = ofVault(o.vk, me.drive); me.drive = undefined; await openIt(); me.hold = false; tellState(); await remember(); soon(200); }
   const ops = {
     ...googleOps({ platform, config, fetch: fetcher, emit, now, cost, hostOf, need, begin, reopen, me: () => me, inLine: (f) => { const r = writing.then(f); writing = r.catch(() => {}); return r; }, took: async (o) => { me.record = o.record; if (o.google !== undefined) me.google = o.google ?? undefined; await remember(); tellState(); } }),
-    state,
+    ...faceOps, state,
     formats: () => FORMATS,
     'host.about': async (h) => hostOf(h.kind === 'own' ? { ...h, base: hostAddress(h.base ?? '') } : h).about(),
     'host.address': ({ base }) => { need(); if (me.host.kind !== 'own') throw new AccountError('refused', 'That is another host. Your account is not there.'); return moveHost(base); },
@@ -307,18 +352,16 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
       const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
       await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
-      vpn.stop(); await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
+      vpn.stop(); await forgetMe(); await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; vpn.stop(); await remember(); if (me.face === 'bound' && me.google) { me.drive = inVault(me.vk, me.google); me.google = undefined; } me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
       // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
       if (!me.session) try { const r = await signIn(me.host, { email: me.email, password, cost }); me.session = r.session; me.record = r.record; o = r; } catch (e) { if (me.host.kind === 'device') throw e; me.session = {}; }
       await reopen(o); return {};
     },
-    /** For a fingerprint or a face, after the device itself said yes. */
-    async unlockHere() { if (!me?.hold) return {}; const m = await kv.get('me'), s = await Promise.resolve().then(() => platform.secret.get(m.secret)).then(JSON.parse).catch(() => { throw new Error('Please type the password again.'); }); me.vk = unb64(s.vk); me.data = readData(me.record, me.vk); await openIt(); me.hold = false; tellState(); await remember(); soon(200); return {}; },
     settings: async (s) => { need(); await change((d) => ({ ...d, settings: cleanSettings(s) })); return {}; },
     renameDevice: async ({ name }) => { device = { ...device, name: String(name).slice(0, 80) }; await kv.set('device', device); if (me) await change((d) => ({ ...d, devices: (d.devices ?? []).map((x) => (x.id === device.id ? { ...x, name: device.name } : x)) })); tellState(); return {}; },
     dropDevice: async ({ id }) => { need(); await change((d) => ({ ...d, devices: (d.devices ?? []).filter((x) => x.id !== id) })); return {}; },
@@ -500,7 +543,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     try {
       const host = hostOf(m.host);
       const s = await Promise.resolve(platform.secret.get(m.secret)).then(JSON.parse).catch(() => null);
-      if (m.locked || !s) { me = { host, hostId: m.hostId, email: m.email, vault: m.vault, record: m.record, hold: true, session: s?.session ?? null, google: s?.google }; return; }
+      // With a face or a finger asked for, every start begins locked, also when the device ended the app while it was away.
+      if (m.locked || m.face || !s?.vk) { me = { host, hostId: m.hostId, email: m.email, vault: m.vault, record: m.record, hold: true, session: s?.session ?? null, google: s?.google, drive: s?.drive, face: m.face, guard: m.guard }; return; }
       me = { host, hostId: m.hostId, session: s.session, email: m.email, vk: unb64(s.vk), vault: m.vault, record: m.record, google: s.google }; me.data = readData(m.record, me.vk);
       await openIt(); soon(400);
     } catch (e) { me = null; vault = null; emit('trouble', plainError(e)); }

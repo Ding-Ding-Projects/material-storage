@@ -17,3 +17,18 @@ adb shell am force-stop "$app"; sleep 2; adb shell am start -W -n "$app/.MainAct
 adb shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT hello -n "$app/.MainActivity"; sleep 4; adb exec-out screencap -p > "$out/3-shared.png"
 heard 'SHARED DONE' 150; sleep 3; adb exec-out screencap -p > "$out/4-sheet.png"
 grep -o "TRY .*" "$out/log.txt" | sort -u; echo "The app works on this phone."
+# The lock with the code of the phone. A pretend phone has no finger, so its screen lock answers. This part only warns: each
+# Android shows that window in its own way.
+face() { # what to wait for
+  adb logcat -c; adb shell am force-stop "$app"; adb shell am start -W -n "$app/.MainActivity" > /dev/null; i=0; asked=0
+  while [ "$i" -lt 120 ]; do
+    adb logcat -d -s Capacitor/Console:* chromium:* AndroidRuntime:E > "$out/face.txt"
+    if grep -q "TRY FACE FAILED\|TRY FACE NOT HERE\|FATAL EXCEPTION" "$out/face.txt"; then break; fi
+    if grep -q "TRY $1" "$out/face.txt"; then grep -o "TRY .*" "$out/face.txt" | sort -u; return 0; fi
+    n=$(grep -c "TRY FACE ASKS" "$out/face.txt" || true); if [ "$n" -gt "$asked" ]; then asked=$n; sleep 3; adb shell input text 1111; adb shell input keyevent 66; fi
+    sleep 2; i=$((i + 2)); done
+  grep "TRY\|FATAL" -A12 "$out/face.txt" | tail -40 || true; adb exec-out screencap -p > "$out/face-failed.png"; echo "::warning::The lock with the code was not proved on the pretend phone: $1."; return 1
+}
+adb shell locksettings set-pin 1111 || true
+if face 'FACE ON' && face 'FACE DONE'; then echo "The lock with the code works on this phone."; fi
+adb shell locksettings clear --old 1111 || true

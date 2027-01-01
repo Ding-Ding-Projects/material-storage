@@ -118,6 +118,15 @@ f-thumb { display: grid; place-items: center; height: 136px; border-radius: 10px
 
 .f-qr { display: block; width: min(260px, 70vw); margin: 4px auto 12px; background: #fff; border-radius: 16px; padding: 8px; box-sizing: border-box; }
 
+/* Opening with a face, a finger or the code of the phone */
+.f-phone { gap: 20px; align-content: start; } .f-phone form { gap: 18px; justify-items: stretch; } .f-phone h1 { outline: 0; } .f-phone h1 + .muted { margin-top: -8px; overflow-wrap: anywhere; } .f-phone .f-why { margin-top: 22px; } .f-big { display: grid; place-items: center; width: 88px; height: 88px; border-radius: 50%; background: var(--pc); color: var(--onpc); } .f-big md-icon { width: 48px; height: 48px; font-size: 48px; }
+.f-phone .f-main { display: grid; } .f-phone :is(md-filled-button, md-filled-tonal-button, md-text-button) { width: 100%; --md-filled-button-container-height: 52px; --md-filled-tonal-button-container-height: 52px; --md-text-button-container-height: 48px; } .f-phone .plain-btn { min-height: 44px; }
+.f-said { padding: 12px 16px; border-radius: 16px; background: var(--ec); color: var(--onec); } .f-said md-icon { flex: none; }
+.f-or { display: flex; align-items: center; gap: 14px; color: var(--on2); } .f-or::before, .f-or::after { content: ""; flex: 1; height: 1px; background: var(--ln); }
+.f-still { display: grid; gap: 10px; padding: 14px 18px; border-radius: 20px; background: var(--o3); } .f-still > div { display: flex; justify-content: space-between; gap: 12px; } .f-still small { color: var(--on2); }
+.f-face-row { display: flex; align-items: center; gap: 16px; min-height: 60px; } .f-face-row > md-icon { color: var(--p); flex: none; } .f-face-row > div { flex: 1; min-width: 0; } .f-face-row small { display: block; color: var(--on2); }
+.f-face-about { display: grid; gap: 10px; } .f-face-about p { margin: 0; } .f-strong { padding: 14px 16px; border-radius: 16px; background: var(--o3); display: grid; gap: 4px; }
+
 /* Two quick taps press twice. They do not enlarge the page. */
 html { touch-action: manipulation; }
 /* A phone draws its clock and its home line over the page. Android tells their size in a variable of the app, iPhone in env(). */

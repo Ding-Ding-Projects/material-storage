@@ -3,6 +3,7 @@
 import { call, Item } from './client';
 import { hand, put } from './phone';
 import { cover } from './auth';
+import { look, openWithFace, phoneNow, turnOn } from './face';
 
 // The pretend iPhones of GitHub are many times slower than a real one.
 const SLOW = (globalThis as any).Capacitor?.getPlatform?.() === 'ios' ? 6 : 1;
@@ -14,6 +15,7 @@ const BIG = Uint8Array.from({ length: 5_000_000 }, (_, i) => (Math.imul(i, 26544
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 async function first(): Promise<void> {
+  localStorage.setItem('material-storage.face.v1', 'later'); // The offer of a face lock is tried on its own, further down.
   await until('The sign-in screen', () => cover() && document.querySelector('.f-once') && document.body.innerText.length > 100); say('the sign-in screen is there');
   await call('create', { email: 'check@example.org', password: 'a throwaway pass 5', host: { kind: 'device' } }); say('an account was made');
   const b = await call('bring', { from: { files: [{ file: new File([BIG], 'big.bin'), path: 'Folder/big.bin' }, { file: new File(['good morning'], '早晨.txt'), path: 'Folder/早晨.txt' }] } }); await done(b.work); say(`${b.count} files went in`);
@@ -28,7 +30,7 @@ async function first(): Promise<void> {
 async function second(): Promise<void> {
   const s = await until('The files', async () => { const x = await call('state'); return x.signedIn && !x.opening && x; }); if (s.locked) throw new Error('The sign-in was not kept.'); say('the sign-in was kept');
   const top = (await call('list')).items.find((x: Item) => x.name === 'Folder'), l: Item[] = (await call('list', { id: top.id })).items; if (!same(await call<Uint8Array>('read', { id: l.find((x) => x.name === 'big.bin')!.id }), BIG)) throw new Error('The large file came back changed.'); say('the large file came back the same');
-  say('SECOND DONE');
+  localStorage.setItem('try', '2'); say('SECOND DONE');
   if ((globalThis as any).Capacitor.getPlatform() === 'android') {
     // The script outside now shares a text with the app.
     const yes = await until('The question where to keep it', () => [...document.querySelectorAll<HTMLElement>('[role=dialog] .actions md-filled-button, [role=dialog] .actions button')].at(-1), 120_000); await wait(500); yes.click();
@@ -36,4 +38,16 @@ async function second(): Promise<void> {
   }
   await hand('Folder.zip', new Blob([BIG]), true).catch((e) => { throw e; }); say('SHARED DONE');
 }
-export function start(): void { void (localStorage.getItem('try') ? second() : first()).catch((e) => say(`FAILED ${(e as Error).message}`)); }
+/** Turning on the lock with a face or the code of the phone. The script outside answers the window of the phone. */
+async function third(): Promise<void> {
+  await until('The files', async () => { const x = await call('state'); return x.signedIn && !x.opening; }); await look(); if (!phoneNow()?.ready) { say('FACE NOT HERE'); return; }
+  say(`FACE ASKS 1 ${phoneNow()!.way}`); if (!(await turnOn())) throw new Error('This phone did not say yes.'); localStorage.setItem('try', '3'); await wait(1500); say(`FACE ON ${(await call('state')).face}`);
+}
+/** The app was ended while its files were open. It has to begin locked and ask by itself. */
+async function fourth(): Promise<void> {
+  if (!(await until('The state', async () => { const x = await call('state'); return x.signedIn && x; })).locked) throw new Error('The app began with open files.');
+  await until('The lock screen', () => document.querySelector('.f-phone .f-main')); say('FACE ASKS 2'); await until('The files', async () => !(await call('state')).locked); say('the phone opened the files');
+  await call('lock'); await call('unlock', { password: 'a throwaway pass 5' }); await until('The files', async () => !(await call('state')).locked); say('the password opened them too');
+  await call('lock'); say('FACE ASKS 3'); await openWithFace(); if ((await call('state')).locked) throw new Error('It did not open a second time.'); say('FACE DONE');
+}
+export function start(): void { const at = localStorage.getItem('try'); if (at === '2' || at === '3') { void (at === '2' ? third() : fourth()).catch((e) => say(`FACE FAILED ${(e as Error).message}`)); return; } void (at ? second() : first()).catch((e) => say(`FAILED ${(e as Error).message}`)); }

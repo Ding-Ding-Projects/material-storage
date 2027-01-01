@@ -38,3 +38,18 @@ xcrun simctl terminate "$phone" "$id" || true; personal "$out/signed-2" 2; xcrun
 # The sheet for sharing stays open until a person closes it, so it is only looked at.
 run 'SECOND DONE' 600 second.txt; sleep 8; look 2-sheet
 echo "The app works on this iPhone."
+# The lock with a face. A pretend iPhone has a pretend face, and these messages show it. This part only warns: the messages are
+# not promised by Apple, and a pretend iPhone may keep keys in another way than a real one.
+bio=com.apple.BiometricKit; tell() { xcrun simctl spawn "$phone" notifyutil "$@" > /dev/null 2>&1 || true; }
+tell -s $bio.enrollmentChanged 1; tell -p $bio.enrollmentChanged
+face() { # what to wait for, log
+  xcrun simctl launch --terminate-running-process --stdout="$PWD/$out/$2" --stderr="$PWD/$out/$2.err" "$phone" "$id" > /dev/null; i=0; asked=0
+  while [ "$i" -lt 300 ]; do
+    if grep -qh "TRY FACE FAILED\|TRY FACE NOT HERE" "$out/$2" "$out/$2.err" 2> /dev/null; then break; fi
+    if grep -qh "TRY $1" "$out/$2" "$out/$2.err" 2> /dev/null; then grep -ho "TRY .*" "$out/$2" "$out/$2.err" | sort -u; return 0; fi
+    n=$(cat "$out/$2" "$out/$2.err" 2> /dev/null | grep -c "TRY FACE ASKS" || true); if [ "$n" -gt "$asked" ]; then sleep 4; [ "$asked" = 0 ] && look "face-$2"; asked=$n; fi
+    [ "$asked" -gt 0 ] && tell -p ${bio}_Sim.pearl.match
+    sleep 2; i=$((i + 2)); done
+  grep -ho "TRY .*" "$out/$2" "$out/$2.err" | sort -u || true; echo "::warning::The lock with a face was not proved on the pretend iPhone: $1."; return 1
+}
+if face 'FACE ON' third.txt && face 'FACE DONE' fourth.txt; then echo "The lock with a face works on this iPhone."; fi

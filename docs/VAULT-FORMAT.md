@@ -160,6 +160,25 @@ could still fetch and open those files later. They could have saved the files th
 A computer that serves a share holds the pieces and the name of the list. It never has the key, so it sees how many
 pieces there are and which are fetched, and no name, no type and no content. The zip is made in the visitor's browser.
 
+### What a phone keeps to open by itself
+
+This is no part of the format and never leaves the phone. Without the lock with a face, one box holds the sign-in and the vault
+key, locked with a key that the phone keeps for this app and gives to it without a question.
+
+With that lock on, there are two boxes:
+
+- The first holds the sign-in at the account host, and the sign-ins of storage places locked with a key made from the vault key.
+  The app reads it at every start without a question. It does not open a file.
+- The second holds the vault key. Its lock is a key pair in the Secure Enclave of an iPhone or iPad, or in the keystore of
+  Android 11 and later. The public half closes the box without a question. The private half opens it only after the phone has
+  seen the face, the finger or the code of the phone.
+
+A new face or finger does not end that key, and the code of the phone opens it too, so whoever knows that code can open the files
+on that phone. The password never needs either box. When the key is gone, as after a copy of the app with another
+signature, the password opens the files once and a new key is made. On Android 8 to 10, and on phones whose face unlock Android
+calls weak, the key cannot be tied to the answer. The vault key then stays in the first box, the phone still asks, and Settings
+says that only the screen is guarded. While files are open, their key is in the memory of the app.
+
 ## 7. What this does not hide
 
 - How many objects there are, their padded sizes, when they came, and which account put them there.
