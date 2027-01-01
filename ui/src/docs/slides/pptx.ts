@@ -2,7 +2,7 @@
 import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
 import { El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, frag, isEl, path, remove, setAttr, textOf, weigh, Doc } from './xml';
 import { addRel, byExtension, free, override, relative, rels, related, relsOf, setRels, typeOf, unoverride, REL } from './opc';
-import { Box, Clip, Command, Format, Item, ListKind, Result, ShapeName, SHAPES, TableChange, TextFormat, ParaUnits, Unit, around, clamp, fail, group, hex, length, rescaled, restyle, retext, said, sized, touched, unchanged } from './model';
+import { Box, Clip, Command, Edit, Format, Item, ListKind, Result, ShapeName, SHAPES, TableChange, TextFormat, ParaUnits, Unit, around, clamp, fail, group, hex, length, rescaled, restyle, retext, said, sized, touched, unchanged } from './model';
 import { EMU, idOf, notesBody, presentationPart, properties, readSlide, readXfrm, slideRefs, textSize, tree, xfrmOf, Xfrm, phOf, SlideRef } from './pptx-read';
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -131,11 +131,11 @@ function setParagraphs(body: El, paras: El[]): void {
   body.kids = [...rest.slice(0, at), ...paras, ...rest.slice(at)];
 }
 /** Gives where each old line went, by its number, when any of them is no longer where it was. */
-export function setText(body: El, text: string): Map<number, number> | undefined {
+export function setText(body: El, text: string, edit?: Edit): Map<number, number> | undefined {
   if (text.length > LIMITS.boxText) throw tooMuchText();
   const old = children(body, 'a:p').map(unitsOf);
   const read = reader();
-  const made = retext<El, El | null>(old, text.replace(/\u2028/g, BREAK), null);
+  const made = retext<El, El | null>(old, text.replace(/\u2028/g, BREAK), null, edit);
   setParagraphs(body, made.map((p) => writeParagraph(p, read)));
   const now = new Map(made.flatMap((p, i) => (p.heir === undefined ? [] : [[p.heir, i] as const])));
   return old.every((_, i) => now.get(i) === i) ? undefined : now;
@@ -368,7 +368,7 @@ export class Pptx implements Format {
       case 'copySlide': return { slide: this.copySlide(command.slide) };
       case 'moveSlide': return { slide: this.moveSlide(command.slide, command.to) };
       case 'deleteSlide': this.deleteSlide(command.slide); return {};
-      case 'notes': this.setNotes(command.slide, command.text); return {};
+      case 'notes': this.setNotes(command.slide, command.text, command.edit); return {};
       case 'background': this.background(command.slide, command.color, command.picture); return {};
       case 'addText': case 'addShape': case 'addPicture': case 'addTable': return { id: this.add(command) };
       case 'paste': return { id: this.paste(command.slide, command.clip, command.dx, command.dy) };
@@ -641,7 +641,7 @@ export class Pptx implements Format {
         node.kids.splice(after ? node.kids.indexOf(after) + 1 : node.kids.length, 0, body);
       }
     }
-    if (command.type === 'text') { const moved = setText(body, command.text); return command.cell ? undefined : moved; }
+    if (command.type === 'text') { const moved = setText(body, command.text, command.edit); return command.cell ? undefined : moved; }
     const paras = children(body, 'a:p').map(unitsOf);
     if (command.type === 'format') {
       const range = command.range;
@@ -1021,7 +1021,7 @@ export class Pptx implements Format {
     doc.root.kids.splice(after ? doc.root.kids.indexOf(after) + 1 : 0, 0, el(`<p:notesMasterIdLst><p:notesMasterId r:id="${rid}"/></p:notesMasterIdLst>`));
     return part;
   }
-  private setNotes(index: number, text: string): void {
+  private setNotes(index: number, text: string, edit?: Edit): void {
     const ref = this.ref(index);
     let part = related(this.pkg, ref.part, 'notesSlide');
     if (!part) {
@@ -1044,7 +1044,7 @@ export class Pptx implements Format {
       words = el('<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>');
       body.kids.push(words);
     }
-    setText(words, text);
+    setText(words, text, edit);
   }
 
   private background(index: number, colour?: string, picture?: Uint8Array): void {

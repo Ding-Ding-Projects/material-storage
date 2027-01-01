@@ -2,7 +2,7 @@
 // typed goes to the deck at once, key by key, and is drawn again from there, so what stands in the file and what is
 // seen cannot part. Only a word being put together by an input method is left to the browser until it is whole, and
 // even then the deck is told of every step, so that nothing typed is ever only on the screen.
-import { plainText, write, type Para, type TextFormat } from '../slides';
+import { fits, narrowed, plainText, write, type Edit, type Para, type TextFormat } from '../slides';
 
 /** One line of the box as it stands on the page. The sign before a list line is not part of it. */
 function readLine(line: Node): string {
@@ -103,8 +103,8 @@ export function reach(text: string, at: number, back: boolean, by: 'letter' | 'w
 export interface Writes {
   paras(): Para[];
   wrap: boolean;
-  /** All the words as they now are, and the stretch that is new with the look it was given. False when it was refused. */
-  write(text: string, fresh?: { range: [number, number]; format: TextFormat }): boolean;
+  /** All the words as they now are, where they were changed when that is known, and the stretch that is new with the look it was given. False when it was refused. */
+  write(text: string, edit?: Edit, fresh?: { range: [number, number]; format: TextFormat }): boolean;
   /** One line in or out. Gives false when the line has no levels. */
   level(by: number, range: [number, number]): boolean;
   format(name: 'bold' | 'italic' | 'underline'): void;
@@ -142,6 +142,8 @@ export class Typing {
     this.draw();
   }
   private start = 0; private behind = 0;
+  /** The stretch of the words that the browser said it is about to change by itself. */
+  private aim?: [number, number];
   /** The words the deck holds. */
   text(): string { return plainText(this.o.paras()); }
   private same(): boolean { return readWords(this.el) === this.text(); }
@@ -152,7 +154,14 @@ export class Typing {
     this.el.replaceChildren();
     write(this.el, paras.length ? paras : [{ runs: [], level: 0 }], this.o.wrap);
     for (const line of lines(this.el)) {
-      for (const m of Array.from(line.querySelectorAll<HTMLElement>('[data-mark]'))) m.setAttribute('contenteditable', 'false');
+      // The sign before a list line is drawn by the style sheet and is no part of what can be written in: a caret that
+      // came to stand in it, as Home would put it, could write nothing at all.
+      const mark = line.querySelector<HTMLElement>('[data-mark]');
+      if (mark) {
+        line.dataset.sign = mark.textContent ?? '';
+        for (const name of Array.from(mark.style)) line.style.setProperty(`--deck-sign-${name}`, mark.style.getPropertyValue(name));
+        mark.remove();
+      }
       const words = readLine(line);
       // A line with nothing in it, or ending in a break, needs something for the caret to stand before.
       if (!words || words.endsWith('\v')) { const br = document.createElement('br'); br.dataset.fill = ''; line.append(br); }
@@ -182,10 +191,11 @@ export class Typing {
   private kept(): [number, number] { return [this.from, this.to]; }
 
   /** Puts words in the place of a stretch. */
-  put(words: string, from: number, to: number): void {
+  put(words: string, from: number, to: number, mended = false): void {
     const was = this.text(), clean = words.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000c\u000e-\u001f]/g, '');
     const fresh = clean && Object.keys(this.next).length ? { range: [from, from + clean.length] as [number, number], format: this.next } : undefined;
-    if (!this.o.write(was.slice(0, from) + clean + was.slice(to), fresh)) { this.draw(); return; }
+    const now = was.slice(0, from) + clean + was.slice(to), edit = { at: from, gone: to - from, put: clean.length };
+    if (!this.o.write(now, mended ? narrowed(was, now, edit) : edit, fresh)) { this.draw(); return; }
     this.from = this.to = from + clean.length;
     if (clean) this.next = {};
     this.draw();
@@ -193,15 +203,25 @@ export class Typing {
   }
   /** What stands on the page is told to the deck, without drawing it again. */
   private tell(): void {
-    const now = readWords(this.el);
-    if (now !== this.text() && !this.o.write(now) && !this.composing) this.draw();
+    const now = readWords(this.el), was = this.text();
+    if (now !== was && !this.o.write(now, this.edit(was, now)) && !this.composing) this.draw();
+    this.aim = undefined;
+  }
+  /** Where the browser changed the words by itself: where it said it would, or else where the word being put together stands. */
+  private edit(was: string, now: string): Edit | undefined {
+    for (const [from, to] of [...(this.aim ? [this.aim] : []), [this.start, was.length - this.behind]]) {
+      const e = { at: from, gone: to - from, put: now.length - was.length + to - from };
+      if (fits(was, now, e)) return narrowed(was, now, e);
+    }
+    return undefined;
   }
   private ended(): void {
     if (!this.composing) return;
     this.composing = false;
     const now = readWords(this.el), end = now.length - this.behind;
     const fresh = Object.keys(this.next).length && end > this.start && now !== this.before ? { range: [this.start, end] as [number, number], format: this.next } : undefined;
-    if (fresh || now !== this.text()) this.o.write(now, fresh);
+    if (fresh || now !== this.text()) this.o.write(now, this.edit(this.text(), now), fresh);
+    this.aim = undefined;
     if (fresh) this.next = {};
     this.from = this.to = Math.max(0, end);
     this.draw();
@@ -214,18 +234,17 @@ export class Typing {
 
   private beforeInput(e: InputEvent): void {
     // Words of an input method are the browser's until they are whole. What cannot be stopped is read afterwards.
-    if (this.composing || e.isComposing || e.inputType === 'insertCompositionText') return;
+    const target = e.getTargetRanges?.()[0], meant: [number, number] | undefined = target && this.el.contains(target.startContainer) && this.el.contains(target.endContainer)
+      ? [offsetAt(this.el, target.startContainer, target.startOffset), offsetAt(this.el, target.endContainer, target.endOffset)] : undefined;
+    if (this.composing || e.isComposing || e.inputType === 'insertCompositionText') { this.aim = meant; return; }
     e.preventDefault();
     let [from, to] = this.range();
-    const text = this.text(), target = e.getTargetRanges?.()[0];
-    const aimed = (): void => {
-      if (from === to && target && this.el.contains(target.startContainer) && this.el.contains(target.endContainer)) { from = offsetAt(this.el, target.startContainer, target.startOffset); to = offsetAt(this.el, target.endContainer, target.endOffset); }
-    };
+    const text = this.text();
     const t = e.inputType, back = /Backward$/.test(t);
     if (t === 'insertText' || t === 'insertReplacementText' || t === 'insertFromPaste' || t === 'insertFromDrop' || t === 'insertFromYank') {
-      if (t === 'insertReplacementText') { from = to; aimed(); }
+      if (t === 'insertReplacementText') [from, to] = meant ?? [to, to];
       const data = e.data ?? e.dataTransfer?.getData('text/plain') ?? '';
-      if (data || from !== to) this.put(data, from, to);
+      if (data || from !== to) this.put(data, from, to, t === 'insertReplacementText');
     } else if (t === 'insertParagraph') this.put('\n', from, to);
     else if (t === 'insertLineBreak') this.put('\v', from, to);
     else if (t.startsWith('delete')) {

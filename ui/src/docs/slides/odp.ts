@@ -2,7 +2,7 @@
 // element nobody touched, so only the edited slide reads differently afterwards.
 import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
 import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf, weigh, weighTag } from './xml';
-import { Clip, Command, Format, Item, ListKind, Result, ShapeName, SHAPES, TableChange, TextFormat, ParaUnits, around, clamp, fail, group, hex, length, number, rescaled, restyle, retext, said, sized, touched, unchanged } from './model';
+import { Clip, Command, Edit, Format, Item, ListKind, Result, ShapeName, SHAPES, TableChange, TextFormat, ParaUnits, around, clamp, fail, group, hex, length, number, rescaled, restyle, retext, said, sized, touched, unchanged } from './model';
 import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf, pageText, masterText, points } from './odp-read';
 import { animated, forget, handOn, idsIn, ownIds, rename, unshared } from './odp-ids';
 
@@ -77,7 +77,7 @@ function writeParagraph({ para, units }: ParaUnits<El, From>, read = reader()): 
 }
 
 /** New words in place of the old lines; new paragraphs sit beside the one they grew out of. */
-function setLines(holder: El, text: string): void {
+function setLines(holder: El, text: string, edit?: Edit): void {
   if (text.length > LIMITS.boxText) throw tooMuchText();
   let lines: Line[] = linesOf(holder);
   if (!lines.length) {
@@ -85,7 +85,7 @@ function setLines(holder: El, text: string): void {
     holder.kids.push(p);
     lines = [{ p, parent: holder, depth: 0 }];
   }
-  const made = retext<El, From>(lines.map((l) => unitsOf(l.p)), text.replace(/\u2028/g, '\v'), NO_FROM);
+  const made = retext<El, From>(lines.map((l) => unitsOf(l.p)), text.replace(/\u2028/g, '\v'), NO_FROM, edit);
   // Each old line gives its place to the first new one made from it; the rest of the new lines
   // follow the one before them.
   const read = reader();
@@ -402,7 +402,7 @@ export class Odp implements Format {
       case 'copySlide': return { slide: this.copySlide(command.slide) };
       case 'moveSlide': return { slide: this.moveSlide(command.slide, command.to) };
       case 'deleteSlide': this.deleteSlide(command.slide); return {};
-      case 'notes': this.setNotes(command.slide, command.text); return {};
+      case 'notes': this.setNotes(command.slide, command.text, command.edit); return {};
       case 'background': this.background(command.slide, command.color, command.picture); return {};
       case 'addText': case 'addShape': case 'addPicture': case 'addTable': return { id: this.add(command) };
       case 'paste': return { id: this.paste(command.slide, command.clip, command.dx, command.dy) };
@@ -625,7 +625,7 @@ export class Odp implements Format {
     if (command.type === 'text') {
       // A placeholder that has words is no longer an empty place.
       setAttr(node, 'presentation:placeholder', undefined);
-      setLines(holder, command.text);
+      setLines(holder, command.text, command.edit);
       return;
     }
     const lines = linesOf(holder);
@@ -840,7 +840,7 @@ export class Odp implements Format {
     this.release(page);
   }
 
-  private setNotes(index: number, text: string): void {
+  private setNotes(index: number, text: string, edit?: Edit): void {
     const page = this.page(index);
     let frame = notesFrame(page);
     if (!frame) {
@@ -853,7 +853,7 @@ export class Odp implements Format {
     let box = child(frame, 'draw:text-box');
     if (!box) { box = el('<draw:text-box></draw:text-box>'); frame.kids.push(box); }
     setAttr(frame, 'presentation:placeholder', undefined);
-    setLines(box, text);
+    setLines(box, text, edit);
   }
 
   private background(index: number, colour?: string, picture?: Uint8Array): void {

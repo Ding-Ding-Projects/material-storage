@@ -7,7 +7,6 @@ import { canEdit, isSlides } from '../src/docs/engine';
 import { open, plainText, type Deck } from '../src/docs/slides';
 import { emptySlides } from '../src/docs/deck/empty';
 import { aligned, angleTo, offered, pulled, snapped } from '../src/docs/deck/geometry';
-import { clearVocabulary, saveVocabulary } from '../src/vocab';
 import { idsTwice } from './docs-slides-ids';
 import { b as bytesOf, odp, pptx, t as textOf } from './docs-slides-fixtures';
 import { nameOf } from '../src/docs/deck/desk';
@@ -269,15 +268,14 @@ describe('the list of slides', () => {
     d.e.find.replace([{ id: at, from: 0, to: 1, text: 'Z' }]); expect(order(d)).toBe('ABZD'); d.rows()[0].click(); d.e.undo(); expect(order(d)).toBe('ABCD'); expect(d.rows()[2].classList.contains('now')).toBe(true);
   });
   it('a letter costs the same with one slide as with many', () => {
-    // Every label asks for the words of the person, so the labels that are made again can be counted.
-    expect(saveVocabulary('{"version":1,"entries":{"qqq":"zzz"}}').ok).toBe(true);
-    try {
+    // Every label asks which language it is to be in, so the labels that are made again can be counted.
+    {
       const cost = (n: number): number => {
         const d = edit(); for (let i = 1; i < n; i++) d.act('slide-new'); choose(d); press(d.stage, 'Enter'); type(d, 'a');
-        const ask = vi.spyOn(Object.getPrototypeOf(localStorage) as Storage, 'getItem'); type(d, 'b'); const count = ask.mock.calls.length; ask.mockRestore(); return count;
+        const ask = vi.spyOn(settings, 'effective'); type(d, 'b'); const count = ask.mock.calls.length; ask.mockRestore(); return count;
       };
       const few = cost(2), lots = cost(40); expect(few).toBeGreaterThan(0); expect(lots).toBeLessThanOrEqual(few + 3);
-    } finally { clearVocabulary(); }
+    }
   });
 });
 
@@ -447,9 +445,10 @@ describe('the show', () => {
     const out = (i: number) => { d.rows()[i].click(); d.act('hide'); }, f5 = (shiftKey = false) => d.e.place!.key(new KeyboardEvent('keydown', { key: 'F5', shiftKey }));
     out(0); d.rows()[2].click(); f5(); expect(opened()).toBe('1 / 2'); expect(d.e.facts()[0]).toBe('Slide 2 of 4'); d.act('show-first'); opened(); expect(d.e.facts()[0]).toBe('Slide 2 of 4');
     out(1); d.act('show-first'); expect(opened()).toBe('1 / 1'); expect(d.e.facts()[0]).toBe('Slide 4 of 4');
-    // Asked for from this very slide, it is shown. With nothing else to show, all are.
+    // Asked for from this very slide, it is shown. With nothing at all to show, that is said.
     d.rows()[1].click(); f5(true); expect(opened()).toBe('1 / 2'); expect(d.e.facts()[0]).toBe('Slide 2 of 4');
-    out(3); d.act('show-first'); expect(opened()).toBe('1 / 4'); expect(d.e.facts()[0]).toBe('Slide 1 of 4');
+    out(3); for (const start of [() => d.act('show-first'), f5]) { said.length = 0; start(); expect(show()).toBeNull(); expect(said).toEqual(['Every slide is left out of the show. Put one back in, or start from this slide.']); expect(d.e.facts()[0]).toBe('Slide 4 of 4'); }
+    f5(true); expect(opened()).toBe('1 / 1');
   });
   it('no key loads the app again, leaves the page or reaches what is behind while the show runs', () => {
     const d = four(); d.act('show'); press(show(), 'ArrowRight'); let behind = 0; const more = () => { behind++; }; addEventListener('keydown', more);

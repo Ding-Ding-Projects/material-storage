@@ -2,7 +2,7 @@
 // and the one way every change goes to the deck. The stage, the list and the panel all read and ask here.
 import { tp } from '../../i18n';
 import type { Asks } from '../engine';
-import { around, everything, plainText, type Clip, type Command, type Deck, type Item, type ListKind, type Para, type Result, type Slide, type TextFormat } from '../slides';
+import { around, everything, plainText, type Clip, type Command, type Deck, type Edit, type Item, type ListKind, type Para, type Result, type Slide, type TextFormat } from '../slides';
 import { aligned, type Align } from './geometry';
 import { Typing } from './typing';
 
@@ -35,13 +35,17 @@ export function titleOf(s: Slide): string {
 }
 /** A field of a page has one sign for every break, so those inside a paragraph are shown in it as new lines. */
 export const inField = (text: string): string => text.replace(/\r\n?|\v/g, '\n');
-/** What now stands in such a field, with the breaks inside a paragraph kept wherever nobody wrote. */
-export function outOfField(old: string, now: string): string {
+/**
+ * What now stands in such a field and where it was changed, with the breaks inside a paragraph kept wherever nobody wrote.
+ * What stands behind the caret was not written just now, which tells lines that read alike apart.
+ */
+export function outOfField(old: string, now: string, caret: number | null = null): { text: string; edit: Edit } {
   const all = old.replace(/\r\n?/g, '\n'), was = inField(old), most = Math.min(was.length, now.length);
-  let a = 0, b = 0;
-  while (a < most && was[a] === now[a]) a++;
+  let a = 0, b = caret === null ? 0 : now.length - caret;
+  if (b > most || was.slice(was.length - b) !== now.slice(now.length - b)) b = 0;
+  while (a < most - b && was[a] === now[a]) a++;
   while (b < most - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
-  return all.slice(0, a) + now.slice(a, now.length - b) + all.slice(all.length - b);
+  return { text: all.slice(0, a) + now.slice(a, now.length - b) + all.slice(all.length - b), edit: { at: a, gone: was.length - a - b, put: now.length - a - b } };
 }
 /** Whole points and never a long tail of decimals. */
 const round = (n: number): number => Math.round(n * 100) / 100;
@@ -250,13 +254,20 @@ export class Desk {
     return { x: round(x), y: round(y), w: round(w), h: round(h) };
   }
   /** The words for the speaker, as they now stand in their field. */
-  note(text: string): boolean { return !!this.run({ type: 'notes', slide: this.at, text: outOfField(this.slide?.notes ?? '', text) }, `notes ${this.at} ${Math.floor(Date.now() / 4000)}`); }
+  note(text: string, caret: number | null = null): boolean { return !!this.run({ type: 'notes', slide: this.at, ...outOfField(this.slide?.notes ?? '', text, caret) }, `notes ${this.at} ${Math.floor(Date.now() / 4000)}`); }
   add(command: Command, write = false): void { const id = this.run(command)?.[0].id; if (!id) return; this.choose([id]); if (write) this.write(id); }
-  async picture(bytes: Uint8Array | null, name?: string): Promise<void> {
-    if (!bytes) return;
-    let w = this.deck.width / 2, h = w * 0.75;
-    try { const made = await createImageBitmap(new Blob([bytes.slice()])); w = made.width * 0.75; h = made.height * 0.75; made.close(); } catch { /* the deck says whether it can be used */ }
-    this.add({ type: 'addPicture', slide: this.at, box: this.room(w, h), bytes, ...(name ? { name } : {}) });
+  async picture(bytes: Uint8Array | null, name?: string): Promise<void> { if (bytes) await this.pictures([{ bytes, name }]); }
+  /** Puts down one or several, each a little aside from the one before. All of them are one step of undo. */
+  async pictures(list: { bytes: Uint8Array; name?: string }[]): Promise<void> {
+    const sizes = await Promise.all(list.map(async ({ bytes }) => {
+      let w = this.deck.width / 2, h = w * 0.75;
+      try { const made = await createImageBitmap(new Blob([bytes.slice()])); w = made.width * 0.75; h = made.height * 0.75; made.close(); } catch { /* the deck says whether it can be used */ }
+      return [w, h] as const;
+    }));
+    const join = `pictures ${++this.burst}`;
+    // One that cannot be used is said, and the others are still put down.
+    const ids = list.flatMap(({ bytes, name }, n) => this.run({ type: 'addPicture', slide: this.at, box: this.room(...sizes[n]), bytes, ...(name ? { name } : {}) }, join)?.[0].id ?? []);
+    if (ids.length) this.choose(ids);
   }
 
   // ---- Writing ----
@@ -278,9 +289,9 @@ export class Desk {
     const join = (): string => { const now = Date.now(); if (now - this.last > 1200) this.burst++; this.last = now; return `type ${key} ${this.burst}`; };
     this.typing = new Typing({
       paras: () => this.parasOf(t) ?? [], wrap: cell ? true : i.wrap !== false,
-      write: (text, fresh) => {
+      write: (text, edit, fresh) => {
         const at = { slide: this.at, ...t };
-        const done = this.run([{ type: 'text', ...at, text }, ...(fresh ? [{ type: 'format', ...at, ...fresh } as Command] : [])], join());
+        const done = this.run([{ type: 'text', ...at, text, ...(edit ? { edit } : {}) }, ...(fresh ? [{ type: 'format', ...at, ...fresh } as Command] : [])], join());
         if (done) this.draw();
         return !!done;
       },

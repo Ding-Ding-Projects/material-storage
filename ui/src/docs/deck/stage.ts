@@ -137,7 +137,7 @@ export class Stage {
   /** The things by name, for a screen reader. */
   private list(): void {
     const { desk } = this;
-    this.names.replaceChildren(...desk.items.map((i, n) => { const o = make(''); o.id = `${this.id}-${n}`; o.setAttribute('role', 'option'); o.setAttribute('aria-selected', String(desk.chosen.includes(i.id))); o.textContent = nameOf(i); return o; }));
+    this.names.replaceChildren(...desk.items.map((i, n) => { const o = make(''); o.id = `${this.id}-${n}`; o.setAttribute('role', 'option'); o.setAttribute('aria-selected', String(desk.chosen.includes(i.id))); o.dataset.userText = ''; o.textContent = nameOf(i); return o; }));
     const last = desk.items.findIndex((i) => i.id === desk.chosen[desk.chosen.length - 1]);
     if (last >= 0) this.el.setAttribute('aria-activedescendant', `${this.id}-${last}`); else this.el.removeAttribute('aria-activedescendant');
   }

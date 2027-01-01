@@ -242,6 +242,8 @@ export function draw(deck: Deck, index: number): SVGSVGElement {
   const { width, height } = deck;
   const svg = node('svg', { viewBox: `0 0 ${width} ${height}`, width: '100%', height: '100%', role: 'img' }) as SVGSVGElement;
   svg.style.display = 'block';
+  // The words on a slide are the person's own, and no words of the app are ever put in their place.
+  svg.setAttribute('data-user-text', '');
   svg.setAttribute('aria-label', `${tp('Slide', '投影片')} ${index + 1}${slide.name ? `: ${slide.name}` : ''}`);
   const paint = new Painter(deck, svg);
   svg.append(node('rect', { x: 0, y: 0, width, height, fill: '#ffffff' }), paint.background(slide.background, width, height));

@@ -25,11 +25,17 @@ export class Screen {
     host.addEventListener('copy', (e) => this.copy(e)); host.addEventListener('cut', (e) => { if (this.copy(e)) desk.remove(); });
     host.addEventListener('paste', (e) => this.paste(e), true);
     host.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = desk.readOnly ? 'none' : 'copy'; } });
-    host.addEventListener('drop', (e) => { const f = e.dataTransfer?.files[0]; if (!f) return; e.preventDefault(); e.stopPropagation(); this.file(f); });
+    host.addEventListener('drop', (e) => { const all = Array.from(e.dataTransfer?.files ?? []); if (!all.length) return; e.preventDefault(); e.stopPropagation(); this.files(all); });
   }
   destroy(): void { this.stage.destroy(); this.list.destroy(); render(nothing, this.host); }
 
-  private file(f: File): void { if (this.desk.readOnly) return; if (!f.type.startsWith('image/')) { this.desk.ask.say(tp('Only a picture can be put on a slide here.', '喺呢度淨係可以放圖片落投影片。')); return; } void f.arrayBuffer().then((b) => this.desk.picture(new Uint8Array(b), f.name.replace(/\.[^.]+$/, ''))); }
+  private files(all: File[]): void {
+    if (this.desk.readOnly) return;
+    const pictures = all.filter((f) => f.type.startsWith('image/'));
+    if (pictures.length < all.length) this.desk.ask.say(pictures.length ? tp('Only the pictures were put on the slide. Other files cannot be put there.', '淨係放咗啲圖片落投影片。其他檔案放唔到。') : tp('Only a picture can be put on a slide here.', '喺呢度淨係可以放圖片落投影片。'));
+    if (!pictures.length) return;
+    void Promise.all(pictures.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), name: f.name.replace(/\.[^.]+$/, '') }))).then((list) => this.desk.pictures(list), () => this.desk.ask.say(tp('A picture could not be read.', '有張圖片讀唔到。')));
+  }
   private field(e: Event): boolean { return !!(e.target as Element).closest?.('input, textarea, mr-select, [contenteditable]'); }
   private copy(e: ClipboardEvent): boolean {
     if (this.field(e) || !this.desk.chosen.length || !e.clipboardData) return false;
@@ -41,9 +47,9 @@ export class Screen {
   private paste(e: ClipboardEvent): void {
     const { desk } = this, t = e.target as Element, data = e.clipboardData;
     if (desk.readOnly || !data || t.closest?.('input, textarea')) return;
-    const picture = Array.from(data.files).find((f) => f.type.startsWith('image/')), text = data.getData('text/plain');
+    const pictures = Array.from(data.files).filter((f) => f.type.startsWith('image/')), text = data.getData('text/plain');
     // Words and a picture of them come together from some programs: the words are wanted then.
-    if (picture && !text) { e.preventDefault(); e.stopPropagation(); this.file(picture); return; }
+    if (pictures.length && !text) { e.preventDefault(); e.stopPropagation(); this.files(pictures); return; }
     if (desk.typing) return;
     e.preventDefault(); e.stopPropagation();
     this.pasteText(text);
@@ -78,7 +84,7 @@ export class Screen {
   render(): void {
     const { desk } = this, s = desk.slide, n = desk.deck.count;
     this.stage.draw();
-    const note = (e: Event): void => { if (!desk.note((e.target as HTMLTextAreaElement).value)) this.render(); };
+    const note = (e: Event): void => { const t = e.target as HTMLTextAreaElement; if (!desk.note(t.value, t.selectionEnd)) this.render(); };
     render(html`<div class="deck ${desk.side && !desk.readOnly ? 'sided' : ''}" data-deck>
       ${this.list.view()}
       <section class="deck-mid" aria-label=${tp('The slide', '張投影片')}>

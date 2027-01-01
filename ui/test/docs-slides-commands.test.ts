@@ -173,7 +173,7 @@ describe.each(CASES)('%s', (_kind, file, parts) => {
   it('does several things as one step, or none of them', () => {
     const deck = ready(), id = add(deck), before = save(deck);
     expect(() => deck.runAll([{ type: 'move', slide: 0, id, x: 1, y: 1 }, { type: 'delete', slide: 0, id: 'nobody' }])).toThrow();
-    expect(save(deck)).toEqual(before);
+    expect(readZip(save(deck))).toEqual(readZip(before));
     deck.runAll([{ type: 'move', slide: 0, id, x: 1, y: 1 }, { type: 'order', slide: 0, id, to: 'back' }]);
     expect(all(deck)[0].id).toBe(id);
     deck.undo();

@@ -1,12 +1,12 @@
 // The slide engine as the frame sees it: its workplace, its facts and its actions.
 import { tp } from '../i18n';
 import type { DocAction, Editing, Engine, Hit, Kept } from './engine';
-import { draw, everything, open, plainText, type Command, type ShapeName, type TextFormat } from './slides';
+import { draw, everything, narrowed, open, plainText, type Command, type ShapeName, type TextFormat } from './slides';
 import { Desk, partName, titleOf, type Cell } from './deck/desk';
 import type { Align } from './deck/geometry';
 import { inks, pages } from './deck/panel';
 import { Screen } from './deck/screen';
-import { Show } from './deck/show';
+import { Show, shownIn } from './deck/show';
 import { settings } from '../settings';
 import css from '../styles/deck.css?inline';
 
@@ -64,20 +64,20 @@ export const slidesEngine: Engine = {
     const replace = (edits: (Hit & { text: string })[]): number => {
       desk.stop();
       // From the last to the first, so that no place moves before it is used.
-      const can = edits.filter((e) => places[e.id] && !places[e.id].twin), order = can.sort((a, b) => b.id - a.id || b.from - a.from), notes = new Map<number, string>(), commands: Command[] = [], now = new Map<number, string>();
+      const can = edits.filter((e) => places[e.id] && !places[e.id].twin), order = can.sort((a, b) => b.id - a.id || b.from - a.from), commands: Command[] = [], now = new Map<number, string>();
       for (const e of order) {
         const p = places[e.id], was = now.get(e.id) ?? p.text, text = was.slice(0, e.from) + e.text + was.slice(e.to);
         now.set(e.id, text);
-        if (!p.item) notes.set(p.slide, text); else commands.push({ type: 'text', slide: p.slide, id: p.item, ...(p.cell ? { cell: p.cell } : {}), text });
+        const what = { slide: p.slide, text, edit: narrowed(was, text, { at: e.from, gone: e.to - e.from, put: e.text.length }) };
+        commands.push(p.item ? { type: 'text', id: p.item, ...(p.cell ? { cell: p.cell } : {}), ...what } : { type: 'notes', ...what });
       }
-      for (const [slide, text] of notes) commands.push({ type: 'notes', slide, text });
       if (can.length < edits.length) o.ask.say(tp('Some words were left as they are: their box has the same number in the file as another one.', '有啲字冇改到：佢哋個框喺檔案入面同另一個框用同一個編號。'));
       if (!desk.run(commands)) return 0;
       desk.stale = true; desk.draw();
       return can.length;
     };
     /** From this slide, or from the first one that is not left out. */
-    const begin = (from?: number): void => { desk.settle(); if (!deck.count || show) return; desk.stop(); show = new Show(deck, from, (at) => { show = undefined; if (host.isConnected) desk.go(at); }); };
+    const begin = (from?: number): void => { desk.settle(); if (!deck.count || show) return; if (!shownIn(deck, from).length) { o.ask.say(tp('Every slide is left out of the show. Put one back in, or start from this slide.', '全部投影片都設定咗播放嗰陣唔出。放返一張入去，或者由呢張開始。')); return; } desk.stop(); show = new Show(deck, from, (at) => { show = undefined; if (host.isConnected) desk.go(at); }); };
 
     function actions(): DocAction[] {
       const a = (id: string, task: string, group: string, icon: string, label: string, run: (v?: string) => void, more: Partial<DocAction> = {}): DocAction => ({ id, task, group, icon, label, run, ...more });

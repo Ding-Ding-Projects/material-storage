@@ -15,6 +15,9 @@ const leaves = (e: KeyboardEvent): boolean => e.ctrlKey || e.metaKey || e.altKey
 const clock = (ms: number): string => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), two = (n: number) => String(n).padStart(2, '0'); return `${h ? `${h}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`; };
 type Line = { x: number; y: number }[];
 
+/** The slides of a show. Those left out are passed over, unless this very one was asked for. */
+export const shownIn = (deck: Deck, from?: number): number[] => Array.from({ length: deck.count }, (_, i) => i).filter((i) => i === from || !deck.slide(i).hidden);
+
 export class Show {
   readonly el = document.createElement('div');
   private stage = document.createElement('div'); private next = document.createElement('div');
@@ -32,9 +35,7 @@ export class Show {
   private stop = new AbortController();
 
   constructor(private deck: Deck, from: number | undefined, private ended: (at: number) => void) {
-    // Slides left out are passed over, unless this very one was asked for or there is nothing else.
-    const all = Array.from({ length: deck.count }, (_, i) => i), seen = all.filter((i) => i === from || !deck.slide(i).hidden);
-    this.order = seen.length ? seen : all;
+    this.order = shownIn(deck, from);
     this.i = Math.max(0, from === undefined ? 0 : this.order.indexOf(from));
     const e = this.el, on = { signal: this.stop.signal };
     e.className = 'deck-show'; e.tabIndex = -1;

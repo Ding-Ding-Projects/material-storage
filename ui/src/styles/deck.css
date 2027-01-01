@@ -56,6 +56,7 @@ div:has(> .dx-host > .dx.own) { padding: 8px 12px 8px !important; }
 .deck-write { position: absolute; pointer-events: auto; cursor: text; user-select: text; -webkit-user-select: text; }
 .deck-words { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; outline: 0; min-height: 1em; caret-color: #2155cd; }
 .deck-words span { white-space: inherit; }
+.deck-words [data-sign]::before { content: attr(data-sign); display: inline-block; text-indent: 0; white-space: inherit; min-width: var(--deck-sign-min-width); margin-right: var(--deck-sign-margin-right); font-style: var(--deck-sign-font-style); font-weight: var(--deck-sign-font-weight); font-size: var(--deck-sign-font-size); font-family: var(--deck-sign-font-family); color: var(--deck-sign-color); }
 .deck-names { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .deck-say { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 .deck-turner { display: none; align-items: center; justify-content: space-between; font-size: .85rem; }
@@ -79,7 +80,7 @@ div:has(> .dx-host > .dx.own) { padding: 8px 12px 8px !important; }
 .deck-dots { display: flex; flex-wrap: wrap; gap: 6px; }
 .deck-dot { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer; background: radial-gradient(circle, var(--dot, transparent) 14px, transparent 14.5px); box-shadow: inset 0 0 0 1px var(--deck-edge); color: var(--deck-soft); font: inherit; font-size: .75rem; }
 .deck-dot[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--deck-lead); }
-.deck-dot.own { position: relative; background: conic-gradient(#c1211f, #ffc400, #00682e, #2155cd, #7b3fbf, #c1211f); } .deck-dot.own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; } .deck-dot.own:focus-within { outline: 2px solid var(--deck-lead); outline-offset: 2px; }
+.deck-dot.own { background: conic-gradient(#c1211f, #ffc400, #00682e, #2155cd, #7b3fbf, #c1211f); } .deck-dot.own:focus-visible { outline: 2px solid var(--deck-lead); outline-offset: 2px; }
 .deck-does { display: flex; flex-wrap: wrap; gap: 8px; }
 .deck :is(button):focus-visible { outline: 2px solid var(--deck-lead); outline-offset: 1px; }
 
@@ -101,7 +102,7 @@ div:has(> .dx-host > .dx.own) { padding: 8px 12px 8px !important; }
 .dx.phone .deck-row.before::before { inset-block: 4px; inset-inline: -4px auto; width: 4px; height: auto; } .dx.phone .deck-row.after::after { inset-block: 4px; inset-inline: auto -4px; width: 4px; height: auto; }
 .deck-host { position: relative; } .dx.phone .deck { position: static; }
 .dx.phone .deck-side { position: absolute; z-index: 6; inset: auto 0 0 0; width: auto; max-height: 78%; border-radius: 28px 28px 0 0; }
-.dx.phone .deck-side :is(button, input:not([type="color"])), .dx.phone .deck-dot { min-height: 48px; } .dx.phone .deck-dot { width: 48px; height: 48px; }
+.dx.phone .deck-side :is(button, input), .dx.phone .deck-dot { min-height: 48px; } .dx.phone .deck-dot { width: 48px; height: 48px; }
 /* In the plain look a colour has its name beside it: on the colour itself it could not be read. */
 .deck-host .deck-dot.named { width: auto; border-radius: 0; padding: 0 10px 0 36px; background: radial-gradient(circle at 19px 50%, var(--dot) 11px, var(--deck-soft) 11.5px 12px, transparent 12.5px); color: var(--deck-ink); font-size: .85rem; } .deck-host .deck-dot.named.none { padding: 0 10px; background: none; }
 /* While a box is written in on a phone, the slide and the keys have the room. */

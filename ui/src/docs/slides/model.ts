@@ -66,12 +66,14 @@ export interface Slide {
 
 export interface TextFormat { bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; size?: number; color?: string; font?: string }
 type At = { slide: number; id: string };
+/** Where a text was changed: from this letter of the old text so many were taken out, and so many now stand there. */
+export interface Edit { at: number; gone: number; put: number }
 export type ListKind = 'bullets' | 'numbers' | 'none';
 export type TableChange = 'rowBelow' | 'columnRight' | 'removeRow' | 'removeColumn';
 /** One thing taken from a slide, to be put down again in the same deck. Only the format that made it reads it. */
 export interface Clip { owner: unknown; node: unknown; at: Box; pictures: { id: string; part: string; bytes: Uint8Array; type?: string }[] }
 export type Command =
-  | (At & { type: 'text'; text: string; cell?: [number, number] })
+  | (At & { type: 'text'; text: string; cell?: [number, number]; edit?: Edit })
   | (At & { type: 'format'; format: TextFormat; range?: [number, number]; cell?: [number, number] })
   | (At & { type: 'paragraph'; align?: Align; level?: number; range?: [number, number]; cell?: [number, number] })
   | (At & { type: 'move'; x: number; y: number })
@@ -100,7 +102,7 @@ export type Command =
   | { type: 'copySlide'; slide: number }
   | { type: 'moveSlide'; slide: number; to: number }
   | { type: 'deleteSlide'; slide: number }
-  | { type: 'notes'; slide: number; text: string }
+  | { type: 'notes'; slide: number; text: string; edit?: Edit }
   /** A colour, a picture, or neither to take the slide's own background away. */
   | { type: 'background'; slide: number; color?: string; picture?: Uint8Array };
 export interface Result { id?: string; slide?: number }
@@ -230,6 +232,38 @@ function diff(old: string[], next: string[], a0: number, a1: number, b0: number,
   }
 }
 
+/** Whether one text became the other by this edit alone. */
+export function fits(old: string, next: string, { at, gone, put }: Edit): boolean {
+  return at >= 0 && gone >= 0 && put >= 0 && at + gone <= old.length && old.length - gone === next.length - put
+    && old.slice(0, at) === next.slice(0, at) && old.slice(at + gone) === next.slice(at + put);
+}
+/**
+ * The same edit without the letters at its ends that read as before, for a word that was put right or went on.
+ * One letter that was there is kept in it when all begins anew, so that what is new has a look to take.
+ */
+export function narrowed(old: string, next: string, { at, gone, put }: Edit): Edit {
+  let a = 0, b = 0;
+  while (a < gone && a < put && old[at + a] === next[at + a]) a++;
+  const most = Math.min(gone - a - (a ? 0 : 1), put - a);
+  while (b < most && old[at + gone - 1 - b] === next[at + put - 1 - b]) b++;
+  return { at: at + a, gone: gone - a - b, put: put - a - b };
+}
+
+/** What `align` finds by comparing, told by the edit itself: words and lines that read alike are then never taken for each other. */
+function told(old: string[], next: string[], edit: Edit): { same: number[]; lines: Map<number, number> } | undefined {
+  if (!fits(old.join(''), next.join(''), edit)) return undefined;
+  /** Places are counted as the page counts them, where some letters are two long. */
+  const index = (s: string[], at: number): number => { let i = 0, n = 0; while (n < at) n += s[i++].length; return n === at ? i : -1; };
+  const from = index(old, edit.at), to = index(old, edit.at + edit.gone), till = index(next, edit.at + edit.put);
+  if (from < 0 || to < 0 || till < 0 || index(next, edit.at) !== from || old.length - to !== next.length - till) return undefined;
+  const same = next.map((_, i) => (i < from ? i : i < till ? -1 : i - till + to));
+  const a = rows(old), z = rows(next), lines = new Map<number, number>();
+  let head = 0;
+  for (; head < a.length && head < z.length && a[head].to <= from && a[head].to === z[head].to; head++) lines.set(head, head);
+  for (let i = a.length - 1, j = z.length - 1; i >= head && j >= head && a[i].from >= to && a[i].from - to === z[j].from - till; i--, j--) lines.set(j, i);
+  return { same, lines };
+}
+
 interface Row { from: number; to: number; text: string }
 const rows = (chars: string[]): Row[] => {
   const out: Row[] = [];
@@ -318,13 +352,15 @@ function compare(old: string[], next: string[], a = rows(old)): { same: number[]
 /**
  * The paragraphs after the text became `next`: what stayed keeps its own look, and what is new
  * takes the look of what it replaced, or else of the place where it was typed. A whole line added
- * follows the one above it, as Enter does; at the top it follows the one below.
+ * follows the one above it, as Enter does; at the top it follows the one below. Where the text was
+ * changed is only guessed from the two texts when `edit` does not say it.
  */
-export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): ParaUnits<P, T>[] {
+export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T, edit?: Edit): ParaUnits<P, T>[] {
   type U = { ch: string; from: T; para: number; was?: Unit<T> };
   const flat: U[] = old.flatMap((p, i) => [...(i ? [{ ch: '\n', from: empty, para: i - 1 }] : []), ...p.units.filter((u) => u.ch).map((u) => ({ ch: u.ch, from: u.from, para: i, was: u }))]);
   const chars = [...next.replace(/\r\n?/g, '\n')];
-  const { same, lines } = align(flat.map((u) => u.ch), chars);
+  const was = flat.map((u) => u.ch);
+  const { same, lines } = (edit && told(was, chars, edit)) ?? align(was, chars);
   const made: U[] = [];
   let used = 0, para = 0, look: T | undefined;
   chars.forEach((ch, i) => {
