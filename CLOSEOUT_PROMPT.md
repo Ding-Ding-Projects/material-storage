@@ -1,3 +1,4 @@
+The provider change landed in 06577e2. A separate Windows test used a Unix search path from Node and missed its test doubles. The follow-up selects Git Bash and sets the search path inside the shell. All 17 shell tests passed locally. Follow the latest combined release and Checks on main. The local standalone provider tests passed, but a separate experimental Windows test process stopped during synthetic account creation. Check the drive job before drawing conclusions about the request-level test.
 # Windows provider follow-up
 
 Continue from [issue 1](https://github.com/Ding-Ding-Projects/material-storage/issues/1) and [the handoff](HANDOFF.md). Check the combined release for the revision adding both Windows connection handlers. Local provider tests passed. Real account connections and the installed upgrade are still unverified. Preserve active transfers and other work in progress.
