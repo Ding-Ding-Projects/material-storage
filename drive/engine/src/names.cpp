@@ -13,10 +13,11 @@ std::string HiddenNames::read(const std::string& n) const {
 }
 struct Hidden : Place {
   PlacePtr p; std::shared_ptr<const HiddenNames> n; std::mutex m; std::map<std::string, std::string> met;  // reading a name costs two hashes, and a place may hold a hundred thousand
-  std::function<void(const Stop*)> before; std::mutex b_; bool ready = false;
+  std::function<void(const Stop*)> before; std::mutex b_; int64_t sure = 0;
   Hidden(PlacePtr a, std::shared_ptr<const HiddenNames> b, std::function<void(const Stop*)> c) : p(std::move(a)), n(std::move(b)), before(std::move(c)) { id = p->id; kind = p->kind; extra = p->extra; reads = p->reads; last = p->last; }
   std::map<std::string, uint64_t> list(const Stop* s) override { auto all = p->list(s); std::map<std::string, uint64_t> o; std::lock_guard l(m); for (auto& [x, z] : all) { auto i = met.find(x); if (i == met.end()) i = met.emplace(x, n->read(x)).first; if (!i->second.empty()) o[i->second] = z; } return o; }
-  void put(const std::string& x, const Bytes& b, const Stop* s) override { first(s); p->put(HiddenNames::out(x), b, s); } void first(const Stop* s) { std::lock_guard l(b_); if (!ready && before) before(s); ready = true; } Bytes get(const std::string& x, uint64_t a, uint64_t b, const Stop* s) override { return p->get(HiddenNames::out(x), a, b, s); } bool remove(const std::string& x, const Stop* s) override { return p->remove(HiddenNames::out(x), s); }
+  void put(const std::string& x, const Bytes& b, const Stop* s) override { first(s); p->put(HiddenNames::out(x), b, s); } void first(const Stop* s) { std::lock_guard l(b_); if (!before || (sure && nowMs() - sure < SURE)) return; before(s); sure = nowMs(); } static constexpr int64_t SURE = 10 * 60000;  // another device may have put something else there since
+  Bytes get(const std::string& x, uint64_t a, uint64_t b, const Stop* s) override { return p->get(HiddenNames::out(x), a, b, s); } bool remove(const std::string& x, const Stop* s) override { return p->remove(HiddenNames::out(x), s); }
   json readRecord(const Stop* s) override { return p->readRecord(s); } void writeRecord(const json& r, const Stop* s) override { p->writeRecord(r, s); } int64_t pausedUntil() const override { return p->pausedUntil(); } json putShared(const std::string& x, const Bytes& b, const Stop* s) override { first(s); return p->putShared(x, b, s); }
 };
 /// One after the other: two drives that talk with one repository at the same moment would choose the same room in it.

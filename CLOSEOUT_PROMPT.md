@@ -1,3 +1,6 @@
+# Windows provider follow-up
+
+Continue from [issue 1](https://github.com/Ding-Ding-Projects/material-storage/issues/1) and [the handoff](HANDOFF.md). Check the combined release for the revision adding both Windows connection handlers. Local provider tests passed. All four account and connection tests passed against the compiled Windows engine with a simulated folder after loading matching SQLite and stopping the test drive before removing its files. The portable Proxmox shell test fix in a9222d4 passed all 17 tests locally. Check the latest combined release for the signed-in user experience. Real account connections and the installed upgrade are still unverified. Preserve active transfers and other work in progress.
 # Where to go on
 
 Written on 30 December 2026, after running the app on a real Windows 11 computer. This is a stopping point, not the end of the work.

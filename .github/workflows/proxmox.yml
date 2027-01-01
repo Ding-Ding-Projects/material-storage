@@ -3,7 +3,7 @@ name: Proxmox
 on:
   push:
     branches: [main]
-    paths: ['core/src/proxmox/**', 'core/src/platform/pinned-*', 'core/test/proxmox*', 'core/test/proxmox/**', 'phone/**/PinnedLines.*', 'phone/**/ProxmoxPlugin.*', 'phone/line-check/**', 'host/src/proxmox.js', 'ssh/**', 'core/src/ssh/**', 'core/test/ssh*', 'core/test/ssh/**', 'core/src/platform/lines-*', 'ui/src/views/tools/proxmox/**', 'scripts/proxmox-*', '.github/workflows/proxmox.yml']
+    paths: ['core/src/proxmox/**', 'core/src/platform/pinned-*', 'core/test/proxmox*', 'core/test/proxmox/**', 'phone/**/PinnedLines.*', 'phone/**/ProxmoxPlugin.*', 'phone/line-check/**', 'host/src/proxmox.js', 'ssh/**', 'core/src/ssh/**', 'core/test/ssh*', 'core/test/ssh/**', 'core/src/platform/lines-*', 'ui/src/views/tools/proxmox/**', 'ui/src/views/tools/ssh/**', 'ui/test/proxmox*', 'scripts/proxmox-*', '.github/workflows/proxmox.yml']
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: 'proxmox-${{ github.ref }}', cancel-in-progress: true }
@@ -64,7 +64,7 @@ jobs:
       - run: curl -fsSL "$LISTING" -o "$RUNNER_TEMP/apidata.js" && echo "PVE_APIDATA=$RUNNER_TEMP/apidata.js" >> "$GITHUB_ENV"
       - run: npm run build -w ui && node desktop/scripts/bundle-engine.mjs && npm run prepare-ui -w desktop
       - if: matrix.look == 'English'
-        run: (cd ui && npx vitest run test/proxmox.test.ts) && xvfb-run -a -s "-screen 0 1500x1000x24" node scripts/proxmox-web-check.mjs shots
+        run: (cd ui && npx vitest run test/proxmox.test.ts test/proxmox-hood.test.ts test/proxmox-shell.test.ts) && xvfb-run -a -s "-screen 0 1500x1000x24" node scripts/proxmox-web-check.mjs shots
       - run: xvfb-run -a -s "-screen 0 1500x1000x24" node scripts/proxmox-check.mjs ${{ matrix.look }} "" shots
       - if: always()
         uses: actions/upload-artifact@v4
