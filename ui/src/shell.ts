@@ -47,6 +47,7 @@ import { placesPage } from './files/places-page';
 import { downloadsPage } from './files/downloads';
 import { vpnPage } from './files/vpn';
 import { drivesPage } from './files/drives';
+import { emblem, nameOf, openDrive, openSwitcher, sideDrive } from './files/my-drives';
 import { hostPage } from './files/host-page';
 import { accountPage } from './files/account';
 import { cover } from './files/auth';
@@ -70,6 +71,7 @@ import { authenticatorView, stopCamera, onScreen as authenticatorOnScreen } from
 import { installPersonal, elementMenu } from './personal/install';
 import { aidStrip } from './personal/aids';
 import { logoSrc } from './personal/logo';
+import { skin } from './skin';
 
 export { PAGES, type Page } from './pages';
 export { initTabs, closeTab, openEveryTab } from './tabs';
@@ -80,6 +82,7 @@ let current: Location = parse();
 const narrowQuery = typeof matchMedia === 'function' ? matchMedia('(max-width: 700px)') : undefined;
 
 export function viewFor(l: Location): TemplateResult {
+  if (skin()?.covers(l)) return html``;
   switch (l.name) {
     case 'notifications': return notificationsView(draw);
     case 'tools': return toolsView(l.params);
@@ -112,7 +115,7 @@ export function viewFor(l: Location): TemplateResult {
     case 'places': return placesPage();
     case 'downloads': return downloadsPage();
     case 'vpn': return vpnPage();
-    case 'drives': return drivesPage();
+    case 'drives': return drivesPage(l.params[0]);
     case 'host': return hostPage();
     case 'account': return accountPage();
     default: return lost();
@@ -143,9 +146,9 @@ function placesCard(): TemplateResult {
   return html`<div class="f-side-card"><a href="#/places"><strong>${t('nav.places')}</strong>${plain() ? nothing : icon('chevron_right')}</a>${l.length ? l.slice(0, 4).map((p) => html`<div class=${p.trouble ? 'bad' : ''}>${plain() ? nothing : icon(p.trouble ? 'error' : placeIcon(p.kind))}<span>${placeName(p)}</span><small>${p.trouble ? tp('look', '睇下') : p.away ? tp('another device', '另一部機') : bytes(p.bytes)}</small></div>`) : nothing}
     <small class="muted">${!n ? tp('Only on this device so far. Connect a free one.', '暫時淨係喺呢部機。接駁個免費嘅。') : y?.state === 'working' && y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : n === 1 && (me().copies ?? 2) > 1 ? tp('One copy. Add another place for two.', '得一份。加多個地方就有兩份。') : tp(`Every file goes to ${copies} ${copies === 1 ? 'place' : 'places'}.`, `每個檔案擺 ${copies} 個地方。`)}</small></div>`;
 }
-const SHOWN = () => RAIL.filter((id) => byId(id)).filter((id) => id !== 'drives' || me().can.drive);
+const SHOWN = () => RAIL.filter((id) => byId(id)).filter((id) => id !== 'drives' || me().can.drive || me().drives);
 function rail(): TemplateResult {
-  return html`<nav class="rail" aria-label=${t('shell.nav')}>${plain() ? nothing : newButton()}<div class="rail-list">${SHOWN().map((id) => navLink(byId(id)))}${moreButton(SHOWN())}</div>${placesCard()}</nav>`;
+  return html`<nav class="rail" aria-label=${t('shell.nav')}>${sideDrive()}${plain() ? nothing : newButton()}<div class="rail-list">${SHOWN().map((id) => navLink(byId(id)))}${moreButton(SHOWN())}</div>${placesCard()}</nav>`;
 }
 
 function bottomBar(): TemplateResult {
@@ -166,7 +169,7 @@ function titleBar(): TemplateResult {
     ${inside() && !cover() ? html`<a class="bell f-duck" style="-webkit-app-region: no-drag" href="#/confusion" aria-label=${t('confusion.title')} title=${t('confusion.title')}>🐤</a>` : nothing}
     ${accessButton()}
     <a class="bell" style="-webkit-app-region: no-drag" href="#/notifications" aria-label="${t('nav.notifications')}, ${tf('notices.unreadCount', { count: unread })}" title=${t('nav.notifications')}>${plain() ? html`${t('nav.notifications')} (${unread})` : html`${icon('notifications')}${unread ? html`<span class="nav-count" aria-hidden="true">${unread > 99 ? '99+' : unread}</span>` : nothing}`}</a>
-    ${inside() && !cover() ? html`<a class="bell" style="-webkit-app-region: no-drag" href="#/settings" aria-label=${t('nav.settings')} title=${t('nav.settings')}>${plain() ? t('nav.settings') : icon('settings')}</a><a class="bell f-who" style="-webkit-app-region: no-drag" href="#/account" aria-label="${t('nav.account')}: ${me().email}" title=${me().email ?? ''}>${plain() ? t('nav.account') : html`<span class="f-face">${(me().email ?? '?')[0].toUpperCase()}</span>`}</a>` : nothing}
+    ${inside() && !cover() ? html`<a class="bell" style="-webkit-app-region: no-drag" href="#/settings" aria-label=${t('nav.settings')} title=${t('nav.settings')}>${plain() ? t('nav.settings') : icon('settings')}</a>${me().drives ? html`<button class="bell f-who" style="-webkit-app-region: no-drag" aria-haspopup="dialog" aria-label=${tp(`Account and drives. ${nameOf(openDrive())} is open`, `戶口同磁碟。而家開緊 ${nameOf(openDrive())}`)} title=${me().email ?? ''} @click=${openSwitcher}>${plain() ? tp('Drives', '磁碟') : html`<span class="f-face">${(me().email ?? '?')[0].toUpperCase()}</span>${me().drives!.length > 1 ? emblem(openDrive()!, 22, true) : nothing}`}</button>` : html`<a class="bell f-who" style="-webkit-app-region: no-drag" href="#/account" aria-label="${t('nav.account')}: ${me().email}" title=${me().email ?? ''}>${plain() ? t('nav.account') : html`<span class="f-face">${(me().email ?? '?')[0].toUpperCase()}</span>`}</a>`}` : nothing}
     ${desktop ? html`<span class="window-controls" style="-webkit-app-region: no-drag">
       <button aria-label=${t('window.minimise')} @click=${() => desktop.minimize()}>${icon('remove')}</button>
       <button aria-label=${t('window.maximise')} @click=${() => desktop.maximize()}>${icon('crop_square')}</button>
@@ -220,15 +223,15 @@ export function draw(): void {
 
 function drawNow(): void {
   const s = settings.effective();
-  const narrow = !!narrowQuery?.matches;
+  const phone = skin(), narrow = !!phone || !!narrowQuery?.matches;
   document.documentElement.dataset.page = current.name;
   document.documentElement.lang = s.language === 'yue' && !s.schoolMode ? 'zh-HK' : 'en';
   const over = ready() ? cover() : html`<div class="f-gate" aria-busy="true"></div>`; document.documentElement.toggleAttribute('data-gate', !!over);
-  if (over) { render(html`<div class="app f-covered">${titleBar()}<main id="content" tabindex="-1">${over}</main></div>`, root); drawBusyOnly(); return; }
+  if (over) { render(html`<div class="app f-covered">${titleBar()}<main id="content" tabindex="-1">${over}</main></div>`, root); drawBusyOnly(); phone?.drawn(current, true); return; }
   render(html`<div class="app ${s.adhd.focus ? 'focus-mode' : ''}">
     ${plain() ? nothing : html`<div class="sky at-${placeOf(current.name)}" aria-hidden="true"><i></i><i></i><i></i><i></i></div>`}
     <a class="skip-link" href="#content" @click=${(e: Event) => { e.preventDefault(); document.getElementById('content')?.focus(); }}>${t('shell.skip')}</a>
-    ${titleBar()}${plain() ? menuBar() : nothing}
+    ${phone ? nothing : titleBar()}${plain() && !phone ? menuBar() : nothing}
     <div class="body">
       ${narrow ? nothing : rail()}
       <div class="main">
@@ -236,18 +239,20 @@ function drawNow(): void {
         ${aidStrip(draw)}
         <main id="content" class="dock-main" tabindex="-1"><div class="dock-host"></div></main>
       </div>
-      ${narrow ? html`<div class="foot"><div class="work-host"></div>${bottomBar()}</div>${['home', 'files', 'folder', 'photos', 'recent', 'starred', 'search', ...(vaultOpen() ? ['vault'] : [])].includes(current.name) ? newButton(' f-float') : nothing}` : nothing}
+      ${narrow && !phone ? html`<div class="foot"><div class="work-host"></div>${bottomBar()}</div>${['home', 'files', 'folder', 'photos', 'recent', 'starred', 'search', ...(vaultOpen() ? ['vault'] : [])].includes(current.name) ? newButton(' f-float') : nothing}` : nothing}
     </div>
     ${narrow ? nothing : html`<div class="work-host"></div>`}
   </div>`, root);
   drawBusyOnly();
   drawWork();
   syncDock(root.querySelector('.dock-host') as HTMLElement, viewFor, narrow, dockTools);
+  phone?.drawn(current, false);
   queueMicrotask(() => drafts.sync(root));
 }
 
 /** Draws the bar of running work alone; the shell template leaves its place empty. */
 function drawWork(): void {
+  if (skin()) { skin()!.work(); return; }
   const el = root.querySelector<HTMLElement>('.work-host'), narrow = !!narrowQuery?.matches;
   if (el) render(html`${workBar(narrow)}${narrow ? nothing : statusLine()}`, el);
 }
@@ -282,6 +287,8 @@ export function startShell(el: HTMLElement): void {
     const from = drawnAt || `#/${left}`;
     // Another panel that was on screen already, and not another page in the same one.
     const beside = frontPage();
+    // A phone that draws the frame moves from page to page itself.
+    if (skin()) { arrive(); draw(); if (!authenticatorOnScreen()) stopCamera(); settle(left, 'other', from, beside); return; }
     changeScreen(from, location.hash || '#/home', {
       page: frontPage,
       tabs: { from: tabKey(current), to: tabKey(parse()), order: settings.get().openTabs },

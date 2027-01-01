@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(StoragePlugin.class);
+        registerPlugin(WorkPlugin.class);
         registerPlugin(ProxmoxPlugin.class);
         registerPlugin(VaultPlugin.class);
         super.onCreate(savedInstanceState);

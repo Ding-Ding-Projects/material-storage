@@ -61,6 +61,9 @@ settings.subscribe(() => { const now = themeKey(); if (now === shade) applyTheme
 setInterval(() => applyTheme(), 60_000); // schedules can switch looks while the app is open
 startOwnWords();
 initTabs();
+// The iPhone app draws its own frame when its new look is switched on.
+const phone = (globalThis as any).Capacitor?.getPlatform?.() === 'ios' ? await import('./ios') : undefined;
+if (phone?.inUse()) phone.start();
 startShell(document.getElementById('app')!);
 
 // Drop a personal-wording JSON anywhere on the window.
@@ -76,4 +79,5 @@ addEventListener('drop', async (e) => {
 });
 
 startFiles();
+if (phone) void import('./ios/live').then((l) => l.start());
 if (settings.get().onboarded) maybeDimSum();

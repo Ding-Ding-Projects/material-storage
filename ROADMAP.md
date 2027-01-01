@@ -15,7 +15,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
 - [x] The sign-in forms of the released app at the real Firebase, on Windows and Linux: new account, restart, second clean device, wrong password, no connection, new password, signing out, and deleting it again (`scripts/firebase-forms.mjs`). The mail for a forgotten password needs a real mailbox and was not tried
 - [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md)). The engine is built and tried against stand-ins of Google, Drive and Firebase; its buttons, the names from Google and a real try are missing
-- [ ] Several accounts inside one sign-in ([the plan](docs/INNER-ACCOUNTS.md)), each with its own storage places, files, key and drive letter, so that none sees another's
+- [x] As many drives as you want in one account ([how](docs/DRIVES.md)), each with its own storage places, files, key and drive letter, so that none sees another's
+- [ ] Every drive in the Windows Explorer drive, not only the first one
 - [ ] "Delete my account" inside the app. The App Store asks for it
 - [ ] The iPhone app in the App Store: signing and sending from GitHub Actions, and Sign in with Apple beside Google, once there is an Apple Developer membership
 - [x] Recovery key, at both kinds of host
@@ -39,6 +40,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Sharing of several files and folders, of any size: a page with a menu, a bag and an order, saving piece by piece, a container of its own for each share here or over SSH, an end after 6 hours, and Grandma at the door. `npm run shops` opens three made-up shops to try it ([how](share/shops/README.md))
 - [x] Links that last: one public page in the person's own GitHub repository with a name for each link, a guided sign-in through GitHub's own program, and a watcher that may follow a new address while the app is closed. Tried in Chrome's, Firefox's and Safari's engines, and the watcher in Docker here and over SSH
 - [x] Orders that are packed ahead, as a zip, as a Windows disk (VHDX) and as single files. In Docker, here or over SSH, everything is packed and locked before the link opens and stays until the share ends, so the computer that shared may be off when it runs on another one. All ways use the same locked parts. The computer that runs the share never gets the key, so the visitor's browser unlocks while it saves. Windows itself opened such a disk in GitHub Actions, and a share of 5.5 GB was taken as one
+- [x] A manager for Proxmox VE and an SSH client, on every version of the app ([what is in it](docs/PROXMOX.md)). Tried against a pretend Proxmox server and a real OpenSSH server
 - [x] Export as it is, Zip, 7z, Tar with gzip, xz, bzip2, Zstandard, Brotli or LZ4, and Gzip
 - [x] Linux: explorer and drive, tried for real as a packaged app
 - [x] Windows: explorer, tried by GitHub's Windows machine before each release (the unpacked app: account, files in, export, restart)
@@ -61,6 +63,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Android, with sharing: tried on a pretend phone before each release (account, files in, a restart, a shared text, the sheet for sending on). The trial key lives in a cache of GitHub Actions; if it is ever lost, the next version does not install over the old one, so a key of the owner is better
 - [x] iPhone, with sharing: tried on a pretend iPhone before each release (account, files in, a restart, the sheet for sending on). The file is not signed, so an iPhone installs it only after someone signs it with their own Apple account. The try does what a signing tool such as AltStore does: it gives the app a name of its own, signs it, and later puts a newly signed copy over it; the account and the files are still there
 - [ ] iPhone in TestFlight ([the steps](docs/TESTFLIGHT.md)): the newest release is put together for Apple by GitHub, unsigned, and that part works. Signed with the key of the owner and sent on 2026-12-31 (0.1.113). Apple took the upload; the app has not been opened on a real iPhone from there yet
+- [x] Android: files go on being added while another app is open, and with the screen off in the deepest sleep. Tried on a pretend phone: 3,351 made-up files went in while the app was away
+- [ ] iPhone: the same, through the longer time that iOS 26 gives to work a person began, and half a minute before that. A pretend iPhone does not offer the longer time, so only a real one can show it
 - [ ] Before April 2027: build the iPhone app with Xcode 27 (iOS 27 SDK). Apple accepted 0.1.113, built with the iOS 26.5 SDK, and says uploads need the newer one from April 2027 (ITMS-90725). Both `testflight.yml` and `phone-release.yml` use `macos-latest`, so check which Xcode that machine has and choose 27 by name if it is not the default.
 - [ ] iPhone: a place of its own in the Files app ([the plan](docs/FILES-APP-PLAN.md)), in the version for the paid account. First looking, opening and downloading, then saving back, then an entry for each drive. The unsigned file for free accounts stays without it. Built so far: the reader, the second Xcode project and a trial with made-up files that is sent only on request. Next: the owner tells Apple about the group, then the trial on a real iPhone
 - [ ] iPhone and Android: offer Face ID or the fingerprint when an account is made, ask for it by itself only after signing out (never on coming back to the app), and give it a switch in Settings (the button on the lock screen exists)
@@ -101,6 +105,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Sharing large files that already lie at GitHub or Docker Hub without a second copy, from a container: tried against stand-ins, not with the real places
 - Saving very large shares in Safari on a real iPhone. A zip of 5.8 GB came out whole in the engines of Chrome, Firefox and Safari on computers (`share/test/large.mjs`)
 - Very large collections: the largest try had some 30 MB
+- A real Proxmox VE server. The jobs for ZFS, LVM, BTRFS and disks ran on disks made of files
 - The phone apps on a real phone, and an iPhone renewing its signature there. Deleting the app deletes what is only on that phone, as with every app
 
 Uploading to a real public place, creating accounts and accepting terms are decisions of the owner of the account.
@@ -109,3 +114,7 @@ Uploading to a real public place, creating accounts and accepting terms are deci
 ## Windows drive connections
 - [x] Verify Quay.io archive interoperability and private Hugging Face transfers with local services.
 - [ ] Confirm the release installer and live connections with dedicated accounts. See [#1](https://github.com/Ding-Ding-Projects/material-storage/issues/1).
+
+## Telegram bot
+- [x] Test private pairing, encrypted index reopening, chunked reads, tamper rejection and extra-copy handling against a local Bot API.
+- [ ] Verify the released drive with a dedicated bot and a live restore. See [#3](https://github.com/Ding-Ding-Projects/material-storage/issues/3).

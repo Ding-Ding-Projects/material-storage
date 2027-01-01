@@ -36,3 +36,23 @@ export function pinnedHost({ session, fetch = globalThis.fetch, Socket = globalT
     },
   };
 }
+/** Plain lines through the same host, only to what its owner allowed. What goes over them locks itself: the host sees no more of it than any other machine on the way. */
+export function linesHost({ session, way = pinnedHost({ session }), Socket = globalThis.WebSocket, fetch = globalThis.fetch }) {
+  const base = () => `${session().base.replace(/\/$/, '')}/api/v1/proxmox/line`, lost = (message, code = 'ssh-away') => Object.assign(new Error(message), { code }); let blocked;
+  return {
+    state: way.state, allow: way.allow, /** What was asked for last and is not allowed yet. */ get blocked() { return blocked; },
+    async dial({ host, port }) {
+      let r; try { r = await fetch(base(), { method: 'POST', headers: { authorization: `Bearer ${session().token}`, 'content-type': 'application/json' }, body: JSON.stringify({ host, port }) }); } catch { throw lost('Your host cannot be reached right now.'); }
+      const v = await r.json().catch(() => null); if (!r.ok) { const e = failure(v, r.status), no = e.code === 'pve-blocked'; if (no) blocked = { host, port }; throw Object.assign(e, { code: no ? 'ssh-blocked' : 'ssh-away' }); }
+      const s = new Socket(`${base().replace(/^http/, 'ws')}?ticket=${v.ticket}`, 'binary'), got = []; let over = false, closed = false, wake; s.binaryType = 'arraybuffer';
+      await new Promise((ok, no) => { s.onopen = ok; s.onerror = () => no(lost('Your host did not open the line.')); }); s.onerror = null;
+      s.onmessage = (e) => { if (typeof e.data === 'string') over = true; else got.push(new Uint8Array(e.data)); wake?.(); }; s.onclose = () => { over = closed = true; wake?.(); };
+      return {
+        async read() { while (!got.length && !over) await new Promise((k) => { wake = k; }); return got.shift() ?? null; },
+        /** Waits while much is on its way, so a large file does not pile up in the page. */
+        async write(b) { if (closed) throw lost('The connection is closed.'); s.send(b); while (!closed && s.bufferedAmount > 1 << 20) await new Promise((k) => setTimeout(k, 5)); },
+        finish() { if (!closed) s.send('end'); }, close() { over = closed = true; wake?.(); s.close(); },
+      };
+    },
+  };
+}

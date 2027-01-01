@@ -1,0 +1,22 @@
+name: Proxmox disk jobs
+# The jobs for ZFS, LVM, BTRFS and disks, with real programs on a machine that is thrown away. The disks are files.
+on:
+  push:
+    branches: [main]
+    paths: ['ui/src/views/tools/proxmox/shell/**', 'ui/test/real-disks*', 'core/src/ssh/quote.js', '.github/workflows/proxmox-disks.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'proxmox-disks-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  disks:
+    name: The jobs for disks, on real ones
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y zfsutils-linux lvm2 thin-provisioning-tools btrfs-progs xfsprogs gdisk parted psmisc
+      - run: for m in zfs dm_thin_pool dm_cache dm_snapshot btrfs xfs; do sudo modprobe $m || echo "$m is not in this kernel"; done
+      - run: cd ui && sudo REAL_DISKS=yes-erase-them "PATH=$PATH" npx vitest run test/real-disks.test.ts
