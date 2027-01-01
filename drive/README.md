@@ -78,3 +78,9 @@ An account that is kept only on one computer is lost with it. The recovery key a
 `drive\test\build.ps1` on Windows with Visual Studio, vcpkg and Node after `npm ci`. The engine and its tests also build on Linux: `cmake -S drive/engine -B build -G Ninja && ninja -C build`.
 
 What it does beside other drives for desktops: [FEATURES.md](FEATURES.md).
+
+## Quay.io and Hugging Face on Windows
+
+In Storage places, connect Quay.io with a robot account that can write to a dedicated public repository. The name before the plus sign identifies the namespace. Leave the repository field empty for `material-storage-files` or enter the existing name. The drive checks public visibility and rejects unrelated image tags before saving the connection.
+
+Connect a regular destination before adding Hugging Face. Use a dedicated private bucket and its S3 access pair. The drive checks access and privacy and writes a description in `README.md`. This destination is an extra copy. It cannot by itself make a file safe to remove locally. Keep sign-in values out of support reports.

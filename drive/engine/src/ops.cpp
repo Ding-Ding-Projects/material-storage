@@ -55,6 +55,20 @@ json Drive::addPlace(json p) { std::string id = p.at("id"); p["added"] = nowMs()
 json Drive::placesOp(const std::string& op, const json& o) {
   auto s = need(); auto id = str(o, "id"); auto offs = [](json d, const std::string& x, bool on) { json l = json::array(); for (auto& y : d.value("off", json::array())) if (y != x) l.push_back(y); if (on) l.push_back(x); d["off"] = l; return d; };
   if (op == "place.github") { GithubAt a; json at = pc_.config.value("github", json()); if (at.is_object()) { a.api = at.value("api", a.api); a.uploads = at.value("uploads", a.uploads); a.site = at.value("site", a.site); a.gap = at.value("gap", a.gap); } json p = vpn_.run(Way::any, 20000, nullptr, [&] { return prepareGithub(http_, trim(str(o, "token")), true, a); }); p["id"] = "github " + p["owner"].get<std::string>() + "/" + p["repo"].get<std::string>(); return addPlace(p); }
+  if (op == "place.quay" || op == "place.huggingface") {
+    const bool extra = op == "place.huggingface";
+    if (extra) {
+      auto active = s->v->places();
+      if (std::none_of(active.begin(), active.end(), [](auto& p) { return !p->extra; }))
+        throw Fault("extra", "Connect another place first. This one only takes an extra copy.");
+    }
+    auto p = providerDetails(op.substr(6), o);
+    vpn_.run(Way::any, 20000, nullptr, [&] {
+      if (extra) hfPlace(http_, p, pc_.config, true);
+      else checkQuay(http_, p, quayAt(pc_.config));
+    });
+    return addPlace(p);
+  }
   if (op == "place.docker") { DockerAt a; json d = pc_.config.value("docker", json()); if (d.is_object()) { a.registry = d.value("registry", a.registry); a.hub = d.value("hub", a.hub); a.gap = d.value("gap", a.gap); } std::string user = lower(trim(str(o, "user"))), token = trim(str(o, "token")); if (user.size() < 3 || user.size() > 39 || !std::all_of(user.begin(), user.end(), [](unsigned char c) { return std::isalnum(c); })) throw Fault("refused", "That is not a Docker Hub user name."); vpn_.run(Way::any, 20000, nullptr, [&] { checkDocker(http_, user, token, a); }); return addPlace({{"id", "docker " + user + "/material-storage-files"}, {"kind", "dockerhub"}, {"user", user}, {"repo", "material-storage-files"}, {"token", token}}); }
   if (op == "place.folder") { std::string dir = str(o, "dir"); auto p = ms::pathOf(dir); std::error_code e; if (s->d) { auto rel = fs::weakly_canonical(p, e).lexically_relative(fs::weakly_canonical(s->root, e)); if (!rel.empty() && *rel.begin() != "..") throw Fault("refused", "Choose a folder outside of the drive itself."); } fs::create_directories(p, e); try { saveFile(p / ".try", view("x")); fs::remove(p / ".try", e); } catch (const std::exception&) { throw Fault("refused", "That folder cannot be written to."); } return addPlace({{"id", "folder " + device_["id"].get<std::string>() + " " + dir}, {"kind", "folder"}, {"dir", dir}, {"device", device_["id"]}, {"name", dir}}); }
   if (op == "place.host") { std::string b = hostAddress(str(o, "base")); if (b.empty()) throw Fault("host", "That is not an address."); json c = pc_.config.value("cost", json()); Kdf k; if (c.is_object()) k = {c.at("ops"), c.at("mem"), ""}; auto in = [&] { return Account::signIn(ownHost(http_, b), str(o, "email"), str(o, "password"), c.is_object() ? &k : nullptr); }; auto a = vpn_.runTo(b, Way::any, 20000, nullptr, in); return addPlace({{"id", "host " + b}, {"kind", "host"}, {"base", b}, {"token", a.session.at("token")}}); }

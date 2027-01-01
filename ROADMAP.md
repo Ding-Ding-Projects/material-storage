@@ -108,3 +108,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 
 Uploading to a real public place, creating accounts and accepting terms are decisions of the owner of the account.
 [docs/FEATURES.md](docs/FEATURES.md) lists what is missing among the features that all of our apps share.
+
+## Windows drive connections
+- [x] Verify Quay.io archive interoperability and private Hugging Face transfers with local services.
+- [ ] Confirm the release installer and live connections with dedicated accounts. See [#1](https://github.com/Ding-Ding-Projects/material-storage/issues/1).
