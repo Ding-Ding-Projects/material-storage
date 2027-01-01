@@ -26,7 +26,9 @@ const richPptx = () => pptx((p) => {
   ].join('')}</p:spTree>`);
   // An effect, and one that waits for a box to be clicked.
   const effect = '<p:par><p:cTn presetClass="entr"><p:childTnLst><p:set><p:cBhvr><p:tgtEl><p:spTgt spid="3"/></p:tgtEl></p:cBhvr></p:set></p:childTnLst></p:cTn></p:par>';
-  edit(p, 'ppt/slides/slide1.xml', '</p:sld>', `<p:timing><p:tnLst><p:par><p:cTn><p:childTnLst><p:seq><p:cTn nodeType="mainSeq"><p:childTnLst>${effect}</p:childTnLst></p:cTn></p:seq><p:seq><p:cTn nodeType="interactiveSeq"><p:stCondLst><p:cond evt="onClick"><p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cond></p:stCondLst><p:childTnLst>${effect}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>`);
+  // One that brings in the first line of a box alone.
+  const line = effect.replace('<p:spTgt spid="3"/>', '<p:spTgt spid="3"><p:txEl><p:pRg st="0" end="0"/></p:txEl></p:spTgt>');
+  edit(p, 'ppt/slides/slide1.xml', '</p:sld>', `<p:timing><p:tnLst><p:par><p:cTn><p:childTnLst><p:seq><p:cTn nodeType="mainSeq"><p:childTnLst>${effect}${line}</p:childTnLst></p:cTn></p:seq><p:seq><p:cTn nodeType="interactiveSeq"><p:stCondLst><p:cond evt="onClick"><p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cond></p:stCondLst><p:childTnLst>${effect}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>`);
   p['ppt/commentAuthors.xml'] = b('<p:cmAuthorLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cmAuthor id="0" name="A" initials="A" lastIdx="1" clrIdx="0"/></p:cmAuthorLst>');
   p['ppt/comments/comment1.xml'] = b('<p:cmLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cm authorId="0" idx="1"><p:pos x="1" y="1"/><p:text>Hi</p:text></p:cm></p:cmLst>');
   edit(p, 'ppt/slides/_rels/slide1.xml.rels', '</Relationships>', '<Relationship Id="cm" Type="a/comments" Target="../comments/comment1.xml"/></Relationships>');
@@ -80,9 +82,11 @@ interface Edit {
   fields?: (keyof Slide)[];
   /** Parts of a .pptx that may differ; of an .odp, besides content.xml. */
   parts: RegExp;
+  /** What the saved slide must hold: animations stay on the lines they were on. */
+  holds?: RegExp;
 }
 
-function check(file: Uint8Array, kind: 'pptx' | 'odp', { command, boxes = [], fields = [], parts: allowed }: Edit) {
+function check(file: Uint8Array, kind: 'pptx' | 'odp', { command, boxes = [], fields = [], parts: allowed, holds }: Edit) {
   const deck = open(file);
   const before = plain(deck.slides), was = parts(deck);
   const result = deck.run(command);
@@ -124,6 +128,7 @@ function check(file: Uint8Array, kind: 'pptx' | 'odp', { command, boxes = [], fi
     for (const [name, markup] of own) if (name !== edited) expect(next.get(name), `${what}: page ${name}`).toBe(markup);
   }
 
+  if (holds) expect(t(now[kind === 'odp' ? 'content.xml' : 'ppt/slides/slide1.xml']), `${what}: kept with its line`).toMatch(holds);
   expect(idsTwice(save(deck)), `${what}: ids used twice`).toEqual([]);
   // What is saved reads as what is shown, and taking the edit back gives every byte again.
   expect(plain(open(save(deck)).slides), `${what}: saved and opened`).toEqual(after);
@@ -166,6 +171,7 @@ describe('every kind of edit leaves everything else as it was', () => {
     // The picture only this slide showed leaves with it.
     { command: { type: 'deleteSlide', slide: 0 }, parts: new RegExp(`${SLIDES.source}|^ppt/media/image1\\.png$`) },
   ];
+  edits.push({ command: { type: 'text', ...one, id: '3', text: 'new\nFirst\nSecond & last' }, boxes: ['3'], parts: S1, holds: /<p:pRg st="1" end="1"\/>/ });
   it.each(edits.map((e, i) => [i, e.command.type, e] as const))('.pptx %i: %s', (_i, _type, e) => {
     check(richPptx(), 'pptx', e);
   });
@@ -174,7 +180,7 @@ describe('every kind of edit leaves everything else as it was', () => {
   const PICTURES = /^(styles\.xml|META-INF\/manifest\.xml|Pictures\/.*)$/;
   const two = { slide: 1 };
   const odpEdits: Edit[] = [
-    { command: { type: 'text', ...two, id: 'list', text: 'one\nnew\ntwo bold' }, boxes: ['list'], parts: NONE },
+    { command: { type: 'text', ...two, id: 'list', text: 'one\nnew\ntwo bold' }, boxes: ['list'], parts: NONE, holds: /<text:p xml:id="line2">two / },
     { command: { type: 'text', ...two, id: 'table', cell: [0, 0], text: 'changed' }, boxes: ['table'], parts: NONE },
     { command: { type: 'format', ...two, id: 'list', format: { italic: true }, range: [0, 5] }, boxes: ['list'], parts: NONE },
     { command: { type: 'paragraph', ...two, id: 'list', align: 'center' }, boxes: ['list'], parts: NONE },
