@@ -27,6 +27,8 @@ async function connect(at, tries = 160) {
 // With PICTURES=1 the pictures of the articles are taken on the way.
 const PICTURES = { SignIn: 'sign-in', Main: 'folder', Export: 'export', ShareWays: 'share', Downloads: 'downloads', DownloadStart: 'download-start', Vpn: 'vpn', Models: 'models', ModelsChat: 'models-chat' };
 const bad = []; let done = 0;
+// The pictures are made during the run, so their month is the one of today. The design was drawn in December.
+const month = new Date().toLocaleDateString('en', { month: 'long' }), drawn = (s) => s.replaceAll(month, 'December');
 try {
   const { send, js } = await connect('app://ui'); await wait(1500);
   const call = async (op, o = {}) => { const r = JSON.parse(await js(`materialStorage.storage.call(${JSON.stringify(op)}, ${JSON.stringify(o)}).then((r) => JSON.stringify(r))`)); if (r.failed) throw new Error(`${op}: ${r.failed.message}`); return r.value; };
@@ -51,9 +53,9 @@ try {
       if (b.window) { await js(`materialStorage.links.open('${files}/Lecture%204.mp4'); 1`); page = await connect('app://handoff', 40); await wait(900); if (b.window === 'done') { await page.js(`document.querySelector('.x').click(); 1`).catch(() => {}); for (const w of await call('work')) if (w.kind === 'web' && !w.ended) await call('work.stop', { id: w.id }); await wait(400); await call('web.start', { url: `${files}/Poster.png` }); await wait(2500); page = await connect('app://handoff', 40); await wait(700); } }
       else if (b.screen) { await js(`location.hash = '#/${fill(b.screen)}'`); await wait(1300); }
       for (const s of b.steps ?? []) { const [, what, text] = /^(\w+):(.*)$/s.exec(fill(s)); await steps[what](text); }
-      if (b.stage === 'sheet') made = true; let text = await page.js(SHOWN);
+      if (b.stage === 'sheet') made = true; let text = drawn(await page.js(SHOWN));
       // Some screens ask the computer first, which takes a moment on a busy one.
-      for (let i = 0; i < 16 && missing(k, text).length; i++) { await wait(500); text = await page.js(SHOWN); } if (dump) console.log(`\n${k} ${Math.round(performance.now() / 1000)}s: ${text.slice(0, Number(dump) || 1500)}`);
+      for (let i = 0; i < 16 && missing(k, text).length; i++) { await wait(500); text = drawn(await page.js(SHOWN)); } if (dump) console.log(`\n${k} ${Math.round(performance.now() / 1000)}s: ${text.slice(0, Number(dump) || 1500)}`);
       const lost = missing(k, text); if (lost.length) bad.push(`${k}: the screen does not show ${lost.map((x) => `"${x}"`).join(', ')}`); done++;
       if (process.env.PICTURES && PICTURES[k]) writeFileSync(join(root, 'docs', 'pictures', `${PICTURES[k]}.webp`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'webp', quality: 82 })).result.data, 'base64'));
       if (out) { writeFileSync(join(out, `${k}.txt`), text); writeFileSync(join(out, `${k}.png`), Buffer.from((await page.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); copyFileSync(join(root, 'design', 'boards', `${k}.dc.html`), join(out, `${k}.dc.html`)); }
