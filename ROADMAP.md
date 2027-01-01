@@ -33,6 +33,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 ## Apps
 - [x] The part behind the screens: files in and out, work that can be paused, places, shared links
 - [x] Sharing of several files and folders, of any size: a page with a menu, a bag and an order, saving piece by piece, a container of its own for each share here or over SSH, an end after 6 hours, and Grandma at the door. `npm run shops` opens three made-up shops to try it ([how](share/shops/README.md))
+- [ ] Orders that are packed ahead, as a zip, as a Windows disk (VHDX) and as single files. Chosen by the owner on 2026-12-31: the computer that shares packs and locks everything first, before the link opens, for every way to take it. After that it may be off when the share runs on another computer. What is packed stays until the share ends, and the computer that runs the share never gets the key
 - [x] Export as it is, Zip, 7z, Tar with gzip, xz, bzip2, Zstandard, Brotli or LZ4, and Gzip
 - [x] Linux: explorer and drive, tried for real as a packaged app
 - [x] Windows: explorer, tried by GitHub's Windows machine before each release (the unpacked app: account, files in, export, restart)
