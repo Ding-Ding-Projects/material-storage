@@ -1,0 +1,1 @@
+export const toasts = (say: (s: string) => void): void => { new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n instanceof HTMLElement && /while you were away|stopped the work/.test(n.innerText ?? '')) say(`TOAST ${n.innerText.replace(/\s+/g, ' ')}`); }).observe(document.body, { childList: true, subtree: true }); };
