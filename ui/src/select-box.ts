@@ -6,6 +6,7 @@
 // move, Enter picks, Escape closes and returns focus, typing goes to the search bar. Alt+R toggles
 // regex. A broken pattern says so and keeps the last good result. The list never covers the screen.
 
+import { byFinger } from './fingers';
 import { onTop } from './layers';
 export interface SelectOption { value: string; label: string; hint?: string; disabled?: boolean }
 
@@ -180,7 +181,7 @@ export class MrSelect extends HTMLElement {
     const rx = pop.shadowRoot!.querySelector('.rx') as HTMLButtonElement;
     input.addEventListener('input', () => { this.query = input.value; this.active = 0; this.list(); });
     input.addEventListener('keydown', (e) => this.onKey(e));
-    rx.addEventListener('click', () => { this.regex = !this.regex; rx.setAttribute('aria-pressed', String(this.regex)); this.list(); input.focus(); });
+    rx.addEventListener('click', () => { this.regex = !this.regex; rx.setAttribute('aria-pressed', String(this.regex)); this.list(); if (!byFinger()) input.focus(); });
     const idx = this._options.findIndex((o) => o.value === this._value);
     this.active = Math.max(0, idx);
     this.list();
@@ -191,7 +192,8 @@ export class MrSelect extends HTMLElement {
     document.addEventListener('pointerdown', this.outside, true);
     window.addEventListener('resize', this.reflow);
     window.addEventListener('scroll', this.reflow, true);
-    input.focus();
+    // Under a finger the list takes the focus, so no keyboard covers it. A tap on the search bar brings one.
+    if (byFinger()) { const ul = pop.shadowRoot!.querySelector('ul')!; ul.tabIndex = -1; ul.style.outline = 'none'; ul.focus({ preventScroll: true }); } else input.focus();
   }
 
   close(refocus: boolean) {

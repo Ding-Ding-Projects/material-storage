@@ -213,7 +213,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   async function openIt() {
     vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, book: damagedBook(me), emit: (e) => { if (e.type === 'changed') { changed(); if (!e.heard) soon(FIRST); } } });
-    forgetCopies(heldVault !== me.vault); safeAt = (await seenSafe.get('places', true).catch(() => null)) ?? {}; usePlaces(); live = true; vpn.start(); tellState(); changed();
+    forgetCopies(heldVault !== me.vault); safeAt = (await seenSafe.get('places', true).catch(() => null)) ?? {}; usePlaces(); live = true; vpn.start(); tellState(); changed(); void goOn();
   }
   /** Changes the locked record at the host. Works again by itself when another device was first. */
   let writing = Promise.resolve();
@@ -288,7 +288,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       signedIn: true, locked: false, face: me.face, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null, key: keyNote(me),
       can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google, telegram: !!config.telegram },
       places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), safeAt: safeAt[p.id], bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
-      here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5) }, standing: copiesNow(), code: code && { code: code.code, page: code.page, minutes: code.minutes },
+      here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5), told: vault.told(), open: vault.alone() }, ...(cut.length ? { cut } : {}), standing: copiesNow(), code: code && { code: code.code, page: code.page, minutes: code.minutes },
     };
   }
 
@@ -340,11 +340,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const copied = new Map(), dressed = new Set();
 
   // ---- Files, as the screens want them ----
-  /** `safe`: at how many places the whole file is, with the lists that name it. `stand`: the one true word about it. A folder counts its files. */
+  /** `safe`: at how many places the whole file is, with the lists that name it. Left out before any place has said what it holds. `stand`: the one true word about it. A folder counts its files. */
   const dress = (it) => {
     if (!it) return null; const x = { ...it, kids: undefined };
     if (it.kind === 'folder') { x.count = vault.list(it.id).length; x.stand = folderStand(it.id); return x; }
-    const s = vault.stand(it.id), w = it.size ? vault.whereIs(it.id) : null; x.stand = plainStand(s); x.safe = s.at.length && s.s === 'safe' ? s.at.length : 0; x.here = !w || w.here >= w.packs; return x;
+    const s = vault.stand(it.id), w = it.size ? vault.whereIs(it.id) : null; x.stand = plainStand(s); if (vault.told() || !it.size || !vault.places.length) x.safe = s.s === 'safe' ? s.at.length : 0; x.here = !w || w.here >= w.packs; return x;
   };
   /** For one file: what is at each place, and since when. Where that was not seen from here, the time of the last round in which everything was right there. */
   const eachPlace = (id) => Object.fromEntries(Object.entries(vault.standsAt(id)).map(([p, { error, rest, since, ...x }]) => { const y = error && !x.safe ? why({ place: p, error, rest }) : undefined; return [p, { ...x, since: x.safe ? since ?? safeAt[p] : undefined, ...(y ? { error: plainError(error), why: y.reason, whyAt: y.place } : {}) }]; }));
@@ -419,26 +419,58 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   async function keepShare(o, ids, { name, total, list }) { const s = { ...o, item: ids[0], name, size: total, count: list.length, made: now() }; await change((d) => ({ ...d, shares: [...(d.shares ?? []), { ...s, key: s.link }] })); return s; }
 
   /** Puts a list of entries into a folder. An entry is { path: [names], source, mtime }, or a folder. */
-  function takeIn(parent, entries, { title, total, items, clash = 'version' } = {}) {
+  // What is being taken in is written down, locked, so that a lock or an app that was closed in the middle does not end it. `live` is what
+  // only this run of the app can read, such as files a page was given.
+  const bag = new Map(); let leaving = false, cut = [], bagged = Promise.resolve();
+  /** What is going in, noted so that it can go on later. Another program may hold the note for a moment, so it is tried again. */
+  const noteBag = () => (bagged = bagged.then(async () => { for (let i = 0; i < 4; i++) try { return await writeBag(); } catch { await new Promise((ok) => setTimeout(ok, 50 * 4 ** i)); } }));
+  const writeBag = async () => { const l = [...bag.values()].map(({ live, ...x }) => x); if (l.length) await kv.set('bringing', await platform.secret.put(JSON.stringify(l))); else await kv.delete('bringing'); };
+  async function bringIn({ parent = ROOT, from, clash }, skip = 0) {
+    const look = Promise.resolve().then(() => platform.look(from)); look.catch(() => {});
+    // Looking through a large folder takes a while. The work is on the screen meanwhile.
+    const l = await Promise.race([look, new Promise((ok) => { setTimeout(ok, 150); })]); if (l && !l.files && !l.folders) return { count: 0 };
+    const b = { id: newId(), parent, clash, paths: from.paths, title: l?.title ?? '', files: l?.files ?? 0, done: 0, live: from }; bag.set(b.id, b); void noteBag();
+    const w = takeIn(parent, l?.entries, { look: l ? undefined : look, title: l?.title, total: l?.bytes, items: l?.files, clash, skip, tell: (o) => { Object.assign(b, o); void noteBag(); } });
+    w.ended.catch(() => {}).then(() => { if (!leaving) { bag.delete(b.id); void noteBag(); } });
+    return { work: w.id, count: l?.files };
+  }
+  /** Goes on with what a lock or a closed app cut short. What nobody can read any more is told, with how far it came. */
+  async function goOn() {
+    leaving = false; let l = [...bag.values()]; bag.clear();
+    if (!l.length) try { const t = await kv.get('bringing'); if (t) l = JSON.parse(await platform.secret.get(t)); } catch { l = []; }
+    for (const b of l) if (b.live || b.paths) void bringIn({ parent: vault.item(b.parent) ? b.parent : ROOT, from: b.live ?? { paths: b.paths }, clash: b.clash }, b.clash === 'both' ? b.done : 0).catch(() => {}); else if (b.files > b.done) cut.push({ title: b.title, files: b.files, done: b.done });
+    void noteBag(); if (cut.length) tellState();
+  }
+  let lately = 0; const show2 = () => { const t = now(); if (t - lately > 700) { lately = t; changed(); } };
+  function takeIn(parent, entries, { title, total, items, clash = 'version', look, skip = 0, tell = () => {} } = {}) {
     return work.start('in', title ?? 'Files', async (w) => {
-      let done = 0, n = 0; const folders = new Map([['', parent]]), made = []; w.title = title;
+      if (look) { await w.step({ detail: 'look' }); const l = await look; w.signal.throwIfAborted(); ({ entries, title, bytes: total, files: items } = l); await w.step({ detail: undefined, title, total, items: { done: 0, total: items } }); tell({ title, files: items }); }
+      let done = 0, n = 0, same = 0, wrote = now(); const folders = new Map([['', parent]]), made = [], bad = []; w.title = title;
+      const facts = () => ({ more: { parent, ...(same ? { same } : {}), ...(bad.length ? { bad: bad.length, names: bad.slice(0, 20) } : {}) } });
       const dir = async (names) => { const k = names.join('/'); if (!folders.has(k)) folders.set(k, await vault.folders(parent, names)); return folders.get(k); };
       try {
         for await (const e of entries) try {
           await w.step({ item: e.path.at(-1), items: { done: n, total: items } });
           if (e.kind === 'folder') { await dir(e.path); continue; }
-          const at = await dir(e.path.slice(0, -1)), name = e.path.at(-1), had = vault.list(at).find((x) => x.kind === 'file' && x.name.toLowerCase() === name.normalize('NFC').toLowerCase());
+          if (n < skip) { n++; done += e.source?.size ?? 0; continue; }
+          if (e.trouble) throw Object.assign(new Error(e.trouble), { unread: true });
+          const at = await dir(e.path.slice(0, -1)), name = e.path.at(-1), it = vault.tree.named(at, name), had = it?.kind === 'file' && !it.trash ? it : undefined;
           if (had && clash === 'skip') { done += e.source.size; n++; continue; }
           const base = done, tick = { v: Promise.resolve() }, o = { mtime: e.mtime, more: true, signal: w.signal, onPart: (d) => { tick.v = w.step({ done: base + d, total }); tick.v.catch(() => {}); } };
-          const source = { size: e.source.size, read: async (a, b) => { await tick.v; return e.source.read(a, b); } };
+          const source = { size: e.source.size, read: async (a, b) => { await tick.v; try { return await e.source.read(a, b); } catch (x) { w.signal.throwIfAborted(); throw Object.assign(new Error(x?.message || 'This file could not be read.', { cause: x }), { unread: true }); } } };
+          // Picked a second time, such as after the app was closed in the middle: it is here already.
+          if (had && clash === 'version' && had.size === e.source.size && await vault.same(had.id, source)) { same++; done = base + e.source.size; n++; await w.step({ done, total, items: { done: n, total: items }, ...facts() }); continue; }
           made.push(had && clash === 'version' ? (await vault.write(had.id, source, o), had.id) : await vault.add(at, name, source, o));
           done = base + e.source.size; n++;
-          if (n % 25 === 0) await vault.done();
+          if (n % 25 === 0 || now() - wrote > 10_000) { await vault.done(); wrote = now(); tell({ done: n }); } else show2();
           await w.step({ done, total, items: { done: n, total: items } });
+          // One file that cannot be read is named at the end, and the others go in all the same.
+        } catch (x) { if (!x?.unread) throw x; bad.push({ name: e.path.join('/'), why: x.message }); n++; await w.step({ items: { done: n, total: items }, ...facts() });
           // The file is open already when its turn comes, so it is closed however that turn ends.
         } finally { await e.source?.close?.(); }
       } finally { await vault.done(); }
-      return { items: made };
+      if (bad.length && !made.length && !same) throw new PlaceError(bad.length === 1 ? `${bad[0].name} could not be read.` : 'None of these files could be read.');
+      return { items: made, same, bad };
     }, { total: total ?? 0, items: { done: 0, total: items }, more: { parent } });
   }
   /** Files and folders below these ids, as { path, id, size, mtime, read }. */
@@ -602,10 +634,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       // First it is put away. If that fails, such as without room, nobody is signed out and nothing is lost.
       if (stays) try { await putAway(who); } catch (e) { soon(200); throw e; } else if (host.kind !== 'device') await host.signOut(session).catch(() => {});
       const safe = stillSafe(who); code?.stop.abort(); code = null; me = null; wakeUp(); vault = null; places = []; live = false; trouble.clear(); copied.clear(); forgetCopies(); if (!stays) await kv.delete(seenSafe.at('places', v));
+      bag.clear(); cut = []; await noteBag();
       vpn.stop(); await who.binding; await noteLeft(v, gone ? null : { at: safe, chats: left?.chats, downloads: left?.downloads }).catch(() => {}); await forgetMe(); if (!stays) { if (!kept.bound()) await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (gone) { await platform.wipe(v); await forgetDamaged(v); } } tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); telegram.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await vault?.settled(); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); const left = await countLeft().catch(() => undefined); need(); holdCopies(); me.hold = true; me.left = left; me.safe = undefined; vpn.stop(); await remember(); if (me.face === 'bound') me.google = undefined; me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); leaving = true; telegram.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await vault?.settled(); await bagged; await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); const left = await countLeft().catch(() => undefined); need(); holdCopies(); me.hold = true; me.left = left; me.safe = undefined; vpn.stop(); await remember(); if (me.face === 'bound') me.google = undefined; me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js');
       // The host said that the password is another one now, so the old one opens nothing here any more. When it only refused this
@@ -648,7 +681,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     everything: () => { need(); const v = look(); return { stamp: vault.tree.stamp, items: all().map((x) => ({ id: x.id, kind: x.kind, name: x.name, parent: x.parent, size: x.size, mtime: x.mtime, star: x.star, tags: x.tags, color: x.color, note: x.note, version: x.version, versions: x.versions, stand: x.kind === 'folder' ? folderStand(x.id) : plainStand(v.by.get(x.id)) })) }; },
     folders: () => { need(); return all().filter((x) => x.kind === 'folder').map((x) => ({ id: x.id, name: x.name, parent: x.parent, color: x.color })); },
     twins: () => { need(); const by = new Map(); for (const x of all()) if (x.kind === 'file' && x.size) { const k = `${x.size} ${vault.tree.version(x.id).c.join()}`; by.set(k, [...(by.get(k) ?? []), x]); } return [...by.values()].filter((l) => l.length > 1).map((l) => l.map((x) => ({ ...dress(x), path: path(x.parent) }))); },
-    clashes: ({ parent, names }) => { need(); const have = new Set(vault.list(parent).map((x) => x.name.toLowerCase())); return names.filter((n) => have.has(String(n).normalize('NFC').toLowerCase())); },
+    /** Names that are taken. With sizes, a file of the same size is not asked about: it is looked through when its turn comes. */
+    clashes: ({ parent, names, sizes }) => { need(); return names.filter((n, i) => { const x = vault.tree.named(parent, n); return x && !x.trash && !(x.kind === 'file' && sizes?.[i] !== undefined && sizes[i] === x.size); }); },
     async read({ id, from = 0, length = Infinity, version }) { need(); return vault.read(id, from, length, version); },
 
     // ---- Changing ----
@@ -665,7 +699,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     emptyBin: async () => { const ids = ops.bin().map((x) => x.id); if (ids.length) await vault.forget(ids); return { count: ids.length }; },
 
     // ---- In and out ----
-    async bring({ parent = ROOT, from, clash }) { need(); const l = await platform.look(from); if (!l.files && !l.folders) return { count: 0 }; const w = takeIn(parent, l.entries, { title: l.title, total: l.bytes, items: l.files, clash }); w.ended.catch(() => {}); return { work: w.id, count: l.files }; },
+    async bring(o) { need(); return bringIn(o); },
+    'bring.seen': () => { cut = []; tellState(); return {}; },
     async send({ ids, to, format = 'plain', password, name, level }) {
       need(); const list = [...tree(ids)], total = list.reduce((n, e) => n + (e.size ?? 0), 0), one = list.length === 1 && list[0].kind === 'file', title = name ?? vault.item(ids[0])?.name ?? 'Files';
       const w = work.start('out', title, async (h) => { const out = await platform.target(to, { name: title, format, one }); try { const r = await exportAs(format, list, out, { password, level, total, step: (o) => h.step(o), signal: h.signal, load: platform.load }); return (await out.done(r)) ?? {}; } catch (e) { await out.abort?.(); throw e; } }, { total, more: { format } });
@@ -848,7 +883,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    follow, async close() { webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); let late; await Promise.race([Promise.all([writing, vault?.settled()]), new Promise((ok) => { late = setTimeout(ok, 5000); })]); clearTimeout(late); await platform.drive?.unmount().catch(() => {}); }, // what is being saved is finished first, but a host that never answers does not hold it up
+    follow, async close() { leaving = true; webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); let late; await Promise.race([Promise.all([writing, vault?.settled(), bagged]), new Promise((ok) => { late = setTimeout(ok, 5000); })]); clearTimeout(late); await platform.drive?.unmount().catch(() => {}); }, // what is being saved is finished first, but a host that never answers does not hold it up
   };
 }
 /** Errors keep their plain words on the way to the page. */

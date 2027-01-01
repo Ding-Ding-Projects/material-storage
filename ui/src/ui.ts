@@ -13,6 +13,7 @@ import { icon, plain } from './c';
 import { history } from './history';
 import { t, tf } from './i18n';
 import { openModal } from './modal';
+import { byFinger } from './fingers';
 import { say } from './personal/narrator';
 import { html, say as worded } from './words';
 
@@ -232,7 +233,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = '', 
       ${found.items.length || found.pending || found.error ? nothing : html`<p class="help">${t('menu.noMatch')}</p>`}`, host);
   };
   // Escape empties the filter first, then closes.
-  const escape = () => { if (state.text) { state.text = ''; draw(); host.querySelector<HTMLElement>('input')?.focus(); } else close(); };
+  const escape = () => { if (state.text) { state.text = ''; draw(); if (!byFinger()) host.querySelector<HTMLElement>('input')?.focus(); } else close(); };
   draw();
   document.body.append(host);
   // An open dropdown lies above the whole page, so a menu of its search field has to go up there too.
@@ -249,8 +250,10 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = '', 
   growFrom(host, 'menus', from);
   // The filter can only take the focus once it has drawn itself.
   const field = host.querySelector('input, md-outlined-text-field') as (HTMLElement & { updateComplete?: Promise<unknown> }) | null;
-  field?.focus();
-  void field?.updateComplete?.then(() => { if (host.isConnected) place(); if (host.isConnected && !host.contains(document.activeElement)) field.focus(); });
+  // Under a finger the menu itself takes the focus, and the keyboard stays away until the field is tapped.
+  const finger = byFinger(), first = () => { if (finger) { host.tabIndex = -1; host.focus({ preventScroll: true }); } else field?.focus(); };
+  first();
+  void field?.updateComplete?.then(() => { if (host.isConnected) place(); if (host.isConnected && !host.contains(document.activeElement)) first(); });
   off = (e: Event) => { if (!host.contains(e.target as Node)) close(false); };
   document.addEventListener('pointerdown', off, true);
   host.addEventListener('keydown', (e) => {

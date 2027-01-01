@@ -22,6 +22,11 @@ export const places = (): Place[] => now.places ?? [];
 export const EXTRA = ['radicle', 'huggingface', 'telegram'];
 /** The places that hold a copy of every file and that this device reaches. */
 export const copyPlaces = (): Place[] => places().filter((p) => !p.off && !p.away && !EXTRA.includes(p.kind));
+/** How the copies stand, said the same everywhere. Nothing counts as copied before a place has said that it is there. */
+export function copyState(): 'none' | 'busy' | 'trouble' | 'check' | 'open' | 'done' {
+  const y = now.sync; if (!copyPlaces().length) return 'none';
+  return y?.state === 'working' && y.total ? 'busy' : y?.state === 'trouble' ? 'trouble' : y?.told === false ? 'check' : y?.open ? 'open' : 'done';
+}
 export const stampNow = (): number => stamp;
 const watchers = new Set<() => void>();
 /** Told whenever the account, the lock or the files may have changed. */
@@ -92,7 +97,7 @@ function ended(w: Job, old: Job | undefined): void {
   if (w.state === 'failed' && old?.state !== 'failed') wrong(() => `${w.title}: ${zh(w.error) ?? ''}`);
   // Only the lock stops it at such a moment. Whoever presses Stop knows it already.
   if (w.state === 'stopped' && old?.state === 'paused' && unseen()) wrong(() => tp(`${w.title} was paused, and locking stopped it. Please start it again.`, `${w.title} 暫停咗，一鎖就停埋。請你再開始過。`));
-  if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') tell({ went: true, say: () => toast(w.items?.total === 1 ? tp(`${w.title} is locked on this device.`, `${w.title} 喺呢部機鎖好咗。`) : tp(`${w.items?.done ?? ''} files are locked on this device.`, `${w.items?.done ?? ''} 個檔案喺呢部機鎖好咗。`)) });
+  if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') tell(w.more?.bad ? { bad: w.title, say: () => came(w) } : { went: true, say: () => came(w) });
 }
 
 let synced = '';
@@ -119,8 +124,23 @@ function takeSettings(s: any): void {
   synced = JSON.stringify({ ...travelling(), ...Object.fromEntries([...mine].map((k) => [k, s[k]])) }); if (mine.size) sendSettings();
 }
 
+/** What became of files that were added: how many are in, how many were here already, and which could not be read. */
+function came(w: Job): void {
+  const same = Number(w.more?.same ?? 0), bad = Number(w.more?.bad ?? 0), names = (w.more?.names ?? []) as { name: string; why: string }[], n = Math.max(0, (w.items?.done ?? 1) - same - bad);
+  const words = [n === 1 && !same && !bad && (w.items?.total ?? 1) === 1 ? tp(`${w.title} is locked on this device.`, `${w.title} 喺呢部機鎖好咗。`) : n ? tp(n === 1 ? '1 file is locked on this device.' : `${n} files are locked on this device.`, `${n} 個檔案喺呢部機鎖好咗。`) : '',
+    same ? tp(same === 1 ? '1 was here already.' : `${same} were here already.`, `${same} 個本身已經喺度。`) : '', bad ? tp(bad === 1 ? `${names[0]?.name ?? '1 file'} could not be read.` : `${bad} could not be read.`, `${bad} 個讀唔到。`) : ''].filter(Boolean).join(' ');
+  toast(words, bad ? { tone: 'error', timeout: 15_000, ...(names.length ? { action: tp('See which', '睇下邊啲'), onAction: () => void import('./dialogs').then((d) => d.showUnread(names, bad)) } : {}) } : {});
+}
+let told = false;
+/** Once: what a closed app cut short and only the person can pick again. */
+function cutShort(): void {
+  if (!now.cut?.length) { told = false; return; } if (told) return; told = true;
+  const files = now.cut.reduce((n, c) => n + c.files, 0), done = now.cut.reduce((n, c) => n + c.done, 0); void call('bring.seen').catch(() => {});
+  tell({ bad: now.cut[0].title, say: () => toast(tp(`The app was closed while ${files} files were being added. At least ${done} are in. Pick the same ones again: what is here already is left out.`, `加緊 ${files} 個檔案嗰陣程式閂咗，最少 ${done} 個已經入咗。再揀過同一批就得，已經喺度嗰啲會跳過。`), { timeout: 30_000 }) });
+}
+
 export function start(): void {
-  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); forgetDots(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); workChanged(); const k = still(s); if (k === looks && s.sync?.state === 'working') progress(); else { looks = k; both(); } });
+  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); forgetDots(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); cutShort(); workChanged(); const k = still(s); if (k === looks && s.sync?.state === 'working') progress(); else { looks = k; both(); } });
   on('dots', (m) => { if (hear(m)) again(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);

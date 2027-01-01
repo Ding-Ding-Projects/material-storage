@@ -12,7 +12,7 @@ import { liveRow, showLink, stopAll } from './share';
 import { lastLinks } from './lasting';
 import { act, everything, keep, list, me, places, shares, again } from './state';
 import { groupOf } from './kinds';
-import { arrange, files, bars, sieve, viewSwitch, placeIcon, placeName } from './view';
+import { arrange, beside, files, bars, sieve, viewSwitch, selectButton, placeIcon, placeName } from './view';
 import { detailsPanel } from './details';
 import { safetyLine } from './safety';
 import { dot, firstKey, menuHead } from './dot';
@@ -20,7 +20,7 @@ import * as pick from './pick';
 import * as a from './actions';
 
 const wait = html`<div class="f-none" aria-busy="true"></div>`;
-const page = (title: string, tools: unknown, body: unknown, items?: Item[], where: 'list' | 'bin' = 'list', lead?: string): TemplateResult => html`<div class="f-page ${items && a.panelOpen() && where !== 'bin' ? 'with-info' : ''}" @click=${(e: MouseEvent) => { if (!(e.target as HTMLElement).closest('button, a, input, mr-select, .f-info, .f-tile, .f-row')) pick.clear(); }}><section class="f-sheet"><header class="f-head"><div><h1>${title}</h1>${lead ? html`<p class="muted">${lead}</p>` : nothing}</div><div class="f-tools">${tools}</div></header>${safetyLine()}${where === 'bin' ? nothing : firstKey(!!items?.length)}${items?.length ? bars(where, items) : nothing}${body}</section>${items && a.panelOpen() && where !== 'bin' ? detailsPanel(items) : nothing}</div>`;
+const page = (title: string, tools: unknown, body: unknown, items?: Item[], where: 'list' | 'bin' = 'list', lead?: string): TemplateResult => html`<div class="f-page ${items && a.panelOpen() && where !== 'bin' ? 'with-info' : ''}" @click=${(e: MouseEvent) => { if (beside(e)) pick.clear(); }}><section class="f-sheet"><header class="f-head"><div><h1>${title}</h1>${lead ? html`<p class="muted">${lead}</p>` : nothing}</div><div class="f-tools">${tools}</div></header>${safetyLine()}${where === 'bin' ? nothing : firstKey(!!items?.length)}${items?.length ? bars(where, items) : nothing}${body}</section>${items && a.panelOpen() && where !== 'bin' ? detailsPanel(items) : nothing}</div>`;
 const tools = () => html`${iconBtn('info', a.panelOpen() && !a.slim() ? tp('Hide details', '收埋詳情') : tp('Show details', '顯示詳情'), () => a.details())}${viewSwitch()}`;
 const none = (i: string, h: string, p: string) => html`<span class="f-ic big" data-tone="grey">${icon(i)}</span><h2>${h}</h2><p>${p}</p>`;
 
@@ -51,7 +51,7 @@ export function photosPage(): TemplateResult {
   const l = withPaths()?.filter((x) => x.kind === 'file' && ['picture', 'video'].includes(groupOf(x.name))).sort((x, y) => y.mtime - x.mtime);
   if (l) pick.show(l, 'photos');
   const months = new Map<string, Item[]>(); for (const x of (l ?? []).slice(0, 1500)) { const m = new Date(x.mtime).toLocaleDateString(document.documentElement.lang || undefined, { year: 'numeric', month: 'long' }); months.set(m, [...(months.get(m) ?? []), x]); }
-  return page(tp('Photos', '相片'), iconBtn('info', tp('Details', '詳情'), () => a.details()), !l ? wait : !l.length ? html`<div class="f-none">${none('photo_library', tp('No photos yet', '仲未有相'), tp('Pictures and videos from every folder show up here by month.', '所有資料夾嘅相同片會喺度按月份排好。'))}</div>` : html`${[...months].map(([m, p]) => html`<h3>${m}</h3><div class="f-photos">${p.map((x) => html`<button class=${pick.isPicked(x.id) ? 'on' : ''} data-key=${x.id} aria-label=${x.name} title=${x.name} @click=${(e: MouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey || pick.count()) pick.tap(x.id, { ctrl: !e.shiftKey, shift: e.shiftKey }); else void import('./viewer').then((v) => v.view(x, l)); }} @contextmenu=${(e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); pick.set([x.id]); void import('../ui').then((u) => u.contextMenu(e.clientX, e.clientY, a.menuFor([x], 'list'), '', menuHead([x]))); }}><f-thumb .file=${x}></f-thumb>${dot(x)}${groupOf(x.name) === 'video' ? html`<i>${icon('play_circle')}</i>` : nothing}</button>`)}</div>`)}`, l ?? []);
+  return page(tp('Photos', '相片'), html`${l?.length ? selectButton() : nothing}${iconBtn('info', tp('Details', '詳情'), () => a.details())}`, !l ? wait : !l.length ? html`<div class="f-none">${none('photo_library', tp('No photos yet', '仲未有相'), tp('Pictures and videos from every folder show up here by month.', '所有資料夾嘅相同片會喺度按月份排好。'))}</div>` : html`${[...months].map(([m, p]) => html`<h3>${m}</h3><div class="f-photos">${p.map((x) => html`<button class=${pick.isPicked(x.id) ? 'on' : ''} data-key=${x.id} aria-label=${x.name} title=${x.name} @click=${(e: MouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey || pick.count()) pick.tap(x.id, { ctrl: !e.shiftKey, shift: e.shiftKey }); else void import('./viewer').then((v) => v.view(x, l)); }} @contextmenu=${(e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); pick.set([x.id]); void import('../ui').then((u) => u.contextMenu(e.clientX, e.clientY, a.menuFor([x], 'list'), '', menuHead([x]))); }}><f-thumb .file=${x}></f-thumb>${dot(x)}${groupOf(x.name) === 'video' ? html`<i>${icon('play_circle')}</i>` : nothing}</button>`)}</div>`)}`, l ?? []);
 }
 
 // ---- Shared links ----

@@ -1,4 +1,5 @@
 // Joins the files to the rest of the window: the work bar, the tabs, a first visit, and coming back.
+import { start as startHold } from './hold';
 import { provide } from '../workbar';
 import { tp } from '../i18n';
 import { settings } from '../settings';
@@ -17,14 +18,16 @@ import { everything, jobsNow, me, open, start as startState } from './state';
 
 const ICON: Record<string, string> = { in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin', share: 'link', web: 'download' };
 const WAY: Record<string, [string, string]> = { in: ['Locking', '上緊鎖'], out: ['Taking out', '攞緊出嚟'], check: ['Checking', '檢查緊'], keep: ['Fetching', '攞緊'], share: ['Sharing', '分享緊'], web: ['Downloading', '下載緊'] };
+/** The engine counts in English; a name of a file stays as it is. */
+const titleOf = (s = ''): string => { const m = /^(\d+) files$/.exec(s); return m ? tp(s, `${m[1]} 個檔案`) : s === 'Files' ? tp('Files', '檔案') : s; };
 export function start(): void {
   provide('files', () => jobsNow().filter((w) => !w.ended).map((w) => ({
-    id: `f:${w.id}`, icon: ICON[w.kind], title: w.title, waiting: w.state === 'waiting', held: w.state === 'paused', share: w.total ? w.done / w.total : undefined, href: w.kind === 'web' ? '#/downloads' : w.kind === 'in' ? (w.more?.parent && w.more.parent !== 'root' ? `#/files/${w.more.parent}` : '#/files') : undefined,
-    detail: [tp(...(WAY[w.kind] ?? ['Working', '做緊'])), w.items?.total && w.items.total > 1 ? tp(`${w.items.done} of ${w.items.total}`, `${w.items.done} / ${w.items.total}`) : '', w.unit === 'bytes' && w.total ? `${bytes(w.done)} / ${bytes(w.total)}` : '', w.speed ? tp(`${bytes(w.speed)} a second`, `每秒 ${bytes(w.speed)}`) : ''].filter(Boolean).join(', '),
+    id: `f:${w.id}`, icon: ICON[w.kind], title: titleOf(w.title), waiting: w.state === 'waiting', held: w.state === 'paused', share: w.total ? w.done / w.total : w.items?.total ? w.items.done / w.items.total : undefined, href: w.kind === 'web' ? '#/downloads' : w.kind === 'in' ? (w.more?.parent && w.more.parent !== 'root' ? `#/files/${w.more.parent}` : '#/files') : undefined,
+    detail: [w.detail === 'look' ? tp('Looking at what you picked', '睇緊你揀咗啲乜') : tp(...(WAY[w.kind] ?? ['Working', '做緊'])), w.items?.total && w.items.total > 1 ? tp(`${w.items.done} of ${w.items.total}`, `${w.items.done} / ${w.items.total}`) : '', w.unit === 'bytes' && w.total ? `${bytes(w.done)} / ${bytes(w.total)}` : '', w.speed ? tp(`${bytes(w.speed)} a second`, `每秒 ${bytes(w.speed)}`) : ''].filter(Boolean).join(', '),
     pause: w.state === 'paused' ? undefined : () => void call('work.pause', { id: w.id }), resume: w.state === 'paused' ? () => void call('work.resume', { id: w.id }) : undefined, stop: () => void call('work.stop', { id: w.id }),
   })));
   nameFolders((id) => everything().value?.items.find((x) => x.id === id)?.name);
-  startSafety(); startState(); startFace(); startIdle(); startDocuments(); if ((globalThis as any).Capacitor?.isNativePlatform?.()) void import('./phone').then((p) => p.start());
+  startSafety(); startState(); startFace(); startHold(); startIdle(); startDocuments(); if ((globalThis as any).Capacitor?.isNativePlatform?.()) void import('./phone').then((p) => p.start());
   // What the desktop app says: where a pressed message leads, and a program it is fetching for itself.
   const told = (globalThis as any).materialStorage?.told; let coming: { id: string; name: string; step: string; done: number; total: number }[] = [];
   told?.go((href: string) => { location.hash = href; }); told?.bringing((l: typeof coming) => { coming = l; refresh(); });

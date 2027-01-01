@@ -11,6 +11,7 @@ import { contextMenu } from '../../../ui/src/ui';
 import { on } from './door';
 import { dress, language, menus } from './around';
 import { act, drive, watch, type Now } from './data';
+import { speakAsHere } from './own';
 import { bar, pauseMenu, progressOf, standing, STATE, uploadMenu, vpnLane, when } from './pages';
 
 dress(mine); addEventListener('storage', () => location.reload());
@@ -39,5 +40,5 @@ function draw(): void {
     <section>${shown === 'now' ? (up.length ? up.map((u) => html`<div class="d-row" .own=${() => rows(u)}><div class="d-text"><strong data-user-text>${name(u.path)}</strong><small>${tp(...STATE[u.state])}, ${bytes(Math.min(u.got, u.size))} / ${bytes(u.size)}</small>${u.got && u.got < u.size ? bar(u.got / u.size, name(u.path)) : nothing}</div>${iconBtn('menu', `${tp('Menu for', '選單')} ${name(u.path)}`, (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom + 4, rows(u)); })}</div>`) : html`<p class="muted">${tp('Nothing is waiting.', '冇嘢等緊。')}</p>`) : d.lately.length ? d.lately.slice(0, 6).map((l) => html`<button class="d-row" @click=${() => void act('drive.open', { path: l.path, select: true })}><div class="d-text"><strong data-user-text>${name(l.path)}</strong><small>${when(l.at)}</small></div></button>`) : html`<p class="muted">${tp('Nothing yet.', '仲未有。')}</p>`}</section>
     <footer>${btn(tp('Folder', '資料夾'), () => void act('drive.open', {}), { icon: 'folder_open', important: true })}${language() === 'both' ? iconBtn('open_in_full', tp('Open', '打開'), whole) : btn(tp('Open', '打開'), whole, { kind: 'tonal', icon: 'open_in_full' })}${d.paused?.why === 'you' ? iconBtn('play_arrow', tp('Go on', '繼續'), () => void act('drive.resume')) : iconBtn('pause', tp('Pause', '暫停'), pauseMenu)}${iconBtn('delete', tp('Bin', '垃圾桶'), () => go('#/bin'))}${iconBtn('power_settings_new', tp('Close the drive', '關閉磁碟'), () => void act('drive.quit'))}</footer></main>`, root);
 }
-watch(draw); on('shown', () => { applyTheme(); draw(); }); draw(); addEventListener('keydown', (e) => { if (e.key === 'Escape') (globalThis as any).materialStorage.window.close(); });
+speakAsHere(); watch(draw); on('shown', () => { applyTheme(); draw(); }); draw(); addEventListener('keydown', (e) => { if (e.key === 'Escape') (globalThis as any).materialStorage.window.close(); });
 menus(() => [{ label: tp('Drive settings', '磁碟設定'), icon: 'settings', run: () => go('#/drive-settings') }, { label: tp('Close the drive', '關閉磁碟'), icon: 'power_settings_new', run: () => void act('drive.quit') }], draw);
