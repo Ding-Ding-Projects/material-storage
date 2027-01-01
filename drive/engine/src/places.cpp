@@ -183,8 +183,8 @@ PlacePtr radiclePlace(Http& h, const std::string& r, const std::vector<std::stri
 void checkDocker(Http& h, const std::string& u, const std::string& k, const DockerAt& a, const Stop* s) { static const std::regex ok("[a-z0-9]{3,39}"); if (!std::regex_match(u, ok)) throw Fault("refused", "That is not a Docker Hub user name."); Docker(h, u, "material-storage-files", k, a).call("POST", "blobs/uploads/", true, s); }
 
 static const char* README = "# Locked files\n\nThese are the locked files of someone who uses [Material Storage](https://github.com/Ding-Ding-Projects/material-storage).\nThey are attached to the releases of this repository, under random names. They cannot be opened without a key\nthat is not here. Changing or deleting something here can lose files of that person.\n";
-json prepareGithub(Http& h, const std::string& token, bool make, const GithubAt& at, const Stop* s) {
-  const std::string repo = "material-storage-files"; Github g(h, "", repo, token, at); g.owner = g.t.ask(g.rq("GET", at.api + "/user"), {}, s).parsed().at("login"); auto have = g.t.ask(g.rq("GET", g.base()), {404}, s);
+json prepareGithub(Http& h, const std::string& token, bool make, const GithubAt& at, const Stop* s, const std::string& repo) {
+  Github g(h, "", repo, token, at); g.owner = g.t.ask(g.rq("GET", at.api + "/user"), {}, s).parsed().at("login"); auto have = g.t.ask(g.rq("GET", g.base()), {404}, s);
   if (have.status == 404) {
     if (!make) throw missing("There is no storage of this app at that place.");
     g.t.ask(g.rq("POST", at.api + "/user/repos", json{{"name", repo}, {"private", false}, {"auto_init", false}, {"has_issues", false}, {"has_wiki", false}, {"has_projects", false}, {"description", "Locked files of Material Storage. They open only with their owner\xE2\x80\x99s key."}}), {}, s);

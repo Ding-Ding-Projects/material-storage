@@ -11,7 +11,7 @@ Source bytesSource(Bytes b) { auto p = std::make_shared<Bytes>(std::move(b)); re
 std::string nameTrouble(const std::string& n) { if (trim(n).empty()) return "A name is needed."; if (n == "." || n == "..") return "A name cannot have / or \\ in it."; for (unsigned char c : n) if (c < 32 || c == 127 || c == '/' || c == '\\') return "A name cannot have / or \\ in it."; if (n.size() > 240) return "That name is too long."; return ""; }
 static std::string named(const std::string& n) { auto t = nameTrouble(n); if (!t.empty()) throw Fault("name", t); return nfc(n); }
 
-Vault::Vault(Bytes vk, std::string dev, PlacePtr local, Tree::Now now) : vk_(std::move(vk)), keys_(view(vk_)), dev_(std::move(dev)), local_(std::move(local)), tree_(dev_, now), now_(std::move(now)) {}
+Vault::Vault(Bytes vk, std::string dev, PlacePtr local, Tree::Now now, std::function<std::string(char)> make) : make_(std::move(make)), vk_(std::move(vk)), keys_(view(vk_)), dev_(std::move(dev)), local_(std::move(local)), tree_(dev_, now), now_(std::move(now)) {}
 void Vault::load() { Lock l(m_); for (auto& [n, s] : local_->list(nullptr)) { sizes_[n] = s; here_.insert(n); } auto all = here_; for (auto& n : all) if (n[0] == 'l') learn(n, local_->get(n, 0, UINT64_MAX, nullptr)); }
 void Vault::setPlaces(std::vector<PlacePtr> p, int c) { Lock l(m_); places_ = std::move(p); copies_ = c; for (auto& x : places_) at_[x->id]; }
 std::vector<PlacePtr> Vault::places() const { Lock l(m_); return places_; }
@@ -40,7 +40,7 @@ void Vault::meet(const json& ops) {
     bool old = false; for (auto& v : tree_.versions(n)) old = old || (v.t.dev == t.dev && later(v.t, t) > 0) || json(v.c) == o.at("c"); if (old) continue; for (auto& c : clash_) if (c.id == n && c.dev == t.dev) { c.version = id; old = true; } if (!old) clash_.push_back({n, id, t.dev}); }
 }
 std::string Vault::commit() {
-  flush(); if (ops_.empty()) return ""; json mine = std::move(ops_); ops_ = json::array(); std::string name = newName('l');
+  flush(); if (ops_.empty()) return ""; json mine = std::move(ops_); ops_ = json::array(); std::string name = make_('l');
   try { json j{{"v", 1}, {"dev", dev_}, {"seq", seq_ + 1}, {"ops", mine}}; auto t = j.dump(-1, ' ', false, json::error_handler_t::replace); store(name, seal(view(keys_.obj), name, view(deflate(view(t))))); needsOf(name, mine); } catch (...) { ops_ = std::move(mine); throw; }
   seq_++; seen_.insert(name); madeBy_[name] = {dev_, seq_}; lists_++; lastOf_[dev_] = seq_; got_[dev_].insert(seq_); if (changed) changed(); return name;
 }
@@ -53,7 +53,7 @@ void Vault::set(const std::string& n, const char* f, json x) { op({{"o", "set"},
 static size_t portion(const std::vector<Bytes>& parts) { size_t all = 0; for (auto& p : parts) all += p.size(); size_t w = fits(all); if (w <= MIB || w - all <= all / 4) return parts.size(); size_t size = w / 2 - 8, n = 0, k = 0; while (k < parts.size() && n + parts[k].size() <= size) n += parts[k++].size(); return double(n) >= double(size) * 0.75 ? k : parts.size(); }
 void Vault::flush() {
   while (pack_) {
-    size_t k = portion(pack_->parts); std::string name = newName('p'); Bytes all; uint64_t used = 0; for (size_t i = 0; i < k; i++) used += pack_->parts[i].size(); all.reserve(used); for (size_t i = 0; i < k; i++) all.insert(all.end(), pack_->parts[i].begin(), pack_->parts[i].end());
+    size_t k = portion(pack_->parts); std::string name = make_('p'); Bytes all; uint64_t used = 0; for (size_t i = 0; i < k; i++) used += pack_->parts[i].size(); all.reserve(used); for (size_t i = 0; i < k; i++) all.insert(all.end(), pack_->parts[i].begin(), pack_->parts[i].end());
     store(name, seal(view(keys_.obj), name, view(all)));  // when this fails, everything is still waiting
     json c = json::array(); for (size_t i = 0; i < k; i++) { auto& [id, x] = pack_->list[i]; c.push_back({id, x.at, x.length, x.plain, x.squeezed ? 1 : 0}); waiting_.erase(id); }
     auto next = std::make_unique<Pack>(); for (size_t i = k; i < pack_->parts.size(); i++) { auto e = std::move(pack_->list[i]); e.second.at -= used; next->list.push_back(std::move(e)); next->size += pack_->parts[i].size(); next->parts.push_back(std::move(pack_->parts[i])); }
@@ -175,13 +175,29 @@ bool Vault::tidy(int64_t grace, bool force) {
     for (auto& p : tree_.packs()) { bool used = false; for (auto& [c, x] : tree_.inside(p)) if (need.count(c)) { bool other = false; for (auto& w : tree_.where(c)) other = other || (w.pack != p && !tree_.idle(w.pack)); used = used || !other; } if (!used) free.push_back(p); }
     // First a part is only marked. It goes after two weeks, so a device that was away can still say it needs it.
     for (auto& p : free) if (!tree_.idle(p)) op({{"o", "idle"}, {"p", p}, {"t", tree_.tick().toJson()}}); for (auto& p : free) if (now_() - *tree_.idle(p) >= grace) drop.push_back(p); for (auto& p : drop) op({{"o", "drop"}, {"p", p}, {"t", tree_.tick().toJson()}}); commit();
-    if (force || lists_ > SNAP_AFTER) { json s = json::object(); for (auto& [d, n] : lastOf_) s[d] = n; auto t = json{{"v", 1}, {"snap", s}, {"ops", tree_.dump()}}.dump(-1, ' ', false, json::error_handler_t::replace); Bytes body = deflate(view(t)); if (body.size() <= MOST) { old.assign(seen_.begin(), seen_.end()); snap = newName('l'); box = seal(view(keys_.obj), snap, view(body)); store(snap, box); seen_.insert(snap); snap_ = lastOf_; } } }
+    if (force || lists_ > SNAP_AFTER) { json s = json::object(); for (auto& [d, n] : lastOf_) s[d] = n; auto t = json{{"v", 1}, {"snap", s}, {"ops", tree_.dump()}}.dump(-1, ' ', false, json::error_handler_t::replace); Bytes body = deflate(view(t)); if (body.size() <= MOST) { old.assign(seen_.begin(), seen_.end()); snap = make_('l'); box = seal(view(keys_.obj), snap, view(body)); store(snap, box); seen_.insert(snap); snap_ = lastOf_; } } }
   if (!snap.empty()) { for (auto& p : all) if (!p->reads) { p->put(snap, box, nullptr); Lock l(m_); at_[p->id][snap] = box.size(); } for (auto& n : old) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); seen_.erase(n); } Lock l(m_); lists_ = seen_.size(); }
   for (auto& n : drop) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); } return true;
 }
+std::vector<std::string> Vault::carryOn(const PlacePtr& from, const std::function<bool(const std::string&)>& kept, const Stop* stop) {
+  std::lock_guard one(talk_); std::vector<std::string> theirs, stay; std::vector<PlacePtr> to; auto there = from->list(stop);
+  // A part of our own that another device has just sent is named by a list that was read before.
+  { Lock l(m_); for (auto& [n, z] : there) if (n[0] == 'p' && !tree_.knows(n) && !(kept && kept(n))) theirs.push_back(n); for (auto& p : places_) if (!p->extra && !p->reads && p->id != from->id) to.push_back(p); }
+  if (theirs.empty()) return stay; std::map<std::string, std::map<std::string, uint64_t>> have; for (auto& p : to) try { have[p->id] = p->list(stop); } catch (const Stopped&) { throw; } catch (const std::exception&) {}
+  for (auto& n : theirs) {
+    int got = 0, want = std::max(1, std::min<int>(copies_, int(have.size()))); for (auto& [id, l] : have) got += l.count(n) > 0; Bytes b;
+    for (auto& p : to) { if (got >= want) break; auto h = have.find(p->id); if (h == have.end() || h->second.count(n)) continue; if (stop) stop->check(); try { if (b.empty()) b = from->get(n, 0, UINT64_MAX, stop); p->put(n, b, stop); { Lock l(m_); at_[p->id][n] = b.size(); } got++; } catch (const Stopped&) { throw; } catch (const std::exception&) {} }
+    if (!got) stay.push_back(n);
+  }
+  return stay;
+}
+void Vault::clearPlace(const PlacePtr& from, const std::vector<std::string>& shared, const Stop* stop) {
+  std::lock_guard one(talk_); std::vector<std::string> mine; auto there = from->list(stop); { Lock l(m_); for (auto& [n, z] : there) if (n[0] == 'l' || (n[0] == 'p' && tree_.knows(n))) mine.push_back(n); } mine.insert(mine.end(), shared.begin(), shared.end());
+  for (auto& n : mine) { if (stop) stop->check(); from->remove(n, stop); Lock l(m_); at_[from->id].erase(n); }
+}
 uint64_t Vault::makeRoom(uint64_t keep) { std::lock_guard one(talk_); Lock l(m_); uint64_t total = 0, freed = 0; std::vector<std::string> p; for (auto& n : here_) if (n[0] == 'p') { p.push_back(n); total += sizes_[n]; } int firm = 0; for (auto& x : places_) firm += !x->extra; for (auto& n : p) { if (total <= keep) break; int k = 0; for (auto& x : places_) k += !x->extra && has(x->id, n); if (k < std::max(1, std::min(copies_, firm))) continue; if (!local_->remove(n, nullptr)) continue; here_.erase(n); total -= sizes_[n]; freed += sizes_[n]; } return freed; }
 size_t Vault::waitingParts() const { Lock l(m_); size_t n = pack_ ? 1 : 0; for (auto& p : tree_.packs()) n += std::none_of(places_.begin(), places_.end(), [&](auto& x) { return has(x->id, p); }); return n; }
-json Vault::usage() const { Lock l(m_); json o{{"places", json::object()}}; for (auto& p : places_) { uint64_t b = 0; size_t n = 0; auto i = at_.find(p->id); if (i != at_.end()) for (auto& [k, s] : i->second) { b += s; n++; } o["places"][p->id] = {{"bytes", b}, {"parts", n}}; } uint64_t b = 0; for (auto& n : here_) { auto s = sizes_.find(n); b += s == sizes_.end() ? 0 : s->second; } o["here"] = {{"bytes", b}, {"parts", here_.size()}}; return o; }
+json Vault::usage(bool own) const { Lock l(m_); json o{{"places", json::object()}}; for (auto& p : places_) { uint64_t b = 0; size_t n = 0; auto i = at_.find(p->id); if (i != at_.end()) for (auto& [k, s] : i->second) if (!own || k[0] != 'p' || tree_.knows(k)) { b += s; n++; } o["places"][p->id] = {{"bytes", b}, {"parts", n}}; } uint64_t b = 0; for (auto& n : here_) { auto s = sizes_.find(n); b += s == sizes_.end() ? 0 : s->second; } o["here"] = {{"bytes", b}, {"parts", here_.size()}}; return o; }
 
 /// Section 6: one file, locked with a key of its own that is only in the link, after the "#".
 json Vault::share(const std::string& id, const std::string& page, const Stop* stop) {

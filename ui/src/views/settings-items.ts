@@ -8,6 +8,7 @@ import { live } from 'lit/directives/live.js';
 import { settings, Settings, SHIPPED_NAME, defaults } from '../settings';
 import { t, tf, tp } from '../i18n';
 import { SEEDS } from '../roles';
+import { accentPicker, accentRainbow, colourButton, rainbowStore } from '../personal/picker';
 import { drumStore } from '../personal/drumroll';
 import { say, voiceStatus } from '../personal/narrator';
 import { FILE_ITEMS } from '../files/settings-items';
@@ -60,13 +61,14 @@ export const set = (patch: Partial<Settings>, what: string) => {
 
 const read = (s: any, path: string) => path.split('.').reduce((o, k) => o?.[k], s);
 
-export const isChanged = (item: SettingItem, s: Settings) => (item.keys ?? []).some((k) => {
+export const isChanged = (item: SettingItem, s: Settings) => (item.id === 'rainbow' ? accentRainbow.on() : (item.keys ?? []).some((k) => {
   // The shine stores a whole motion record, so compare what it does, not whether a record exists.
   if (k === 'motion.kinds.shine') return JSON.stringify(kindPrefs(s.motion, 'shine')) !== JSON.stringify(shipped('shine'));
   return JSON.stringify(read(s, k)) !== JSON.stringify(read(defaults, k));
-});
+}));
 
 export function resetItem(item: SettingItem): void {
+  if (item.id === 'rainbow') { rainbowStore.reset(); return; }
   const s = settings.get();
   const patch: Record<string, any> = {};
   for (const k of item.keys ?? []) {
@@ -186,8 +188,14 @@ export const ITEMS: SettingItem[] = [
   choice('glass', 'appearance', 'glass', () => [['auto', t('set.glass.auto')], ['little', t('set.glass.little')], ['full', t('set.glass.full')], ['light', t('set.glass.light')], ['solid', t('set.glass.solid')]], 'set.glass.help', 'select'),
   {
     id: 'colour', section: 'appearance', label: 'set.colour', help: 'set.colour.help', keys: ['seedColor'],
-    control: (s) => html`<input type="color" aria-label=${t('set.colour')} .value=${s.seedColor} @change=${(e: Event) => set({ seedColor: (e.target as HTMLInputElement).value }, 'theme colour')}>`,
-    wide: (s) => html`<div class="swatches" role="group" aria-label=${t('set.colour')}>${SEEDS.map(({ hex: c }) => html`<button class="swatch" style="--swatch:${c}" aria-label="${t('set.colour')} ${c}" aria-pressed=${String(c === s.seedColor)} @click=${() => set({ seedColor: c }, 'theme colour')}></button>`)}</div>${plainNote()}`,
+    control: (_s, update) => colourButton(accentPicker(update)),
+    wide: (s, update) => html`<div class="swatches" role="group" aria-label=${t('set.colour')}>${SEEDS.map(({ hex: c }) => html`<button class="swatch" style="--swatch:${c}" aria-label="${t('set.colour')} ${c}" aria-pressed=${String(c === s.seedColor && !accentRainbow.on())} @click=${() => { if (accentRainbow.on()) accentRainbow.set(false); set({ seedColor: c }, 'theme colour'); update(); }}></button>`)}<button class="swatch is-rainbow" aria-label=${t('set.rainbow')} title=${t('set.rainbow')} aria-pressed=${String(accentRainbow.on())} @click=${() => { accentRainbow.set(!accentRainbow.on()); update(); }}></button></div>${plainNote()}`,
+  },
+  {
+    id: 'rainbow', section: 'appearance', label: 'set.rainbow', help: 'set.rainbow.help', from: () => t('set.rainbow.from'),
+    flip: { get: () => accentRainbow.on(), set: (on) => accentRainbow.set(on) },
+    control: (_s, update) => sw(t('set.rainbow'), accentRainbow.on(), (on) => { accentRainbow.set(on); update(); }),
+    wide: (_s, update) => accentRainbow.on() ? html`<label class="rainbow-speed"><span>${t('set.rainbow.speed')}</span><input type="range" min="1" max="4" aria-label=${t('set.rainbow.speed')} .value=${String(rainbowStore.get().level)} @input=${(e: Event) => { rainbowStore.set({ ...rainbowStore.get(), level: +(e.target as HTMLInputElement).value }); update(); }}><output>${rainbowStore.get().level}</output></label>${plainNote()}` : html``,
   },
   {
     id: 'layoutStart', section: 'appearance', label: 'set.layoutStart', help: 'set.layoutStart.help', keys: ['workspace.start'],

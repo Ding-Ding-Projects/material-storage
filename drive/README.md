@@ -17,6 +17,14 @@ An ordinary folder in Explorer that shows every file of your storage. A file com
 
 Real pictures, taken by GitHub Actions on Windows Server 2025. What it shares with our other apps: [SHARED.md](SHARED.md).
 
+## Several drives in one account
+
+One account can hold many drives, each with its own files, its own key and its own storage places. Each one in use here gets a folder of its own beside the first, such as `Material Storage - Family photos`, up to 12 by themselves. All of them work at the same time.
+
+- **The small window** beside the clock names the drive it shows. Press the name to see the others and change to one. With a single drive nothing about drives is shown.
+- **Before the first file of a drive is sent**, the account's own record with the key of that drive is at the storage place. So a lost disk never leaves files behind that nobody can open. When that record is missing there and the account's host does not answer, the files of that drive wait, and the drive says why. Only a record that the host has just confirmed replaces the one at a place.
+- **A drive that is set aside or removed** is no longer kept up on this computer. Its online-only files go from the folder, and the files that are here stay as ordinary files.
+
 ## How it keeps up
 
 - Your changes leave 2.5 seconds after you save. Changes from other devices are looked for every 60 seconds. Without a connection, changes wait and leave later.

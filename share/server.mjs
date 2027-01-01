@@ -40,6 +40,8 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   // ---- Fetching from public places ----
   const passes = new Map();
   async function docker(f, headers, signal) {
+    // At Quay.io a part lies inside a small archive, always the same way in.
+    if (f.skip) { const r = /^bytes=(\d+)-(\d+)$/.exec(headers.range ?? ''), a = r ? Number(r[1]) : 0, b = r ? Number(r[2]) : f.size - 1; headers = { ...headers, range: `bytes=${a + f.skip}-${b + f.skip}` }; }
     for (let turn = 0; ; turn++) {
       const pass = passes.get(f.repo), res = await fetch(`${f.registry}/v2/${f.repo}/blobs/sha256:${f.digest}`, { headers: { ...headers, ...(pass ? { authorization: `Bearer ${pass}` } : {}) }, signal, redirect: 'follow' });
       if (res.status !== 401 || turn) return res; await res.body?.cancel();
@@ -51,7 +53,7 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   async function open(name, headers, signal) {
     let last; for (const f of far.get(name)?.from ?? []) try {
       const res = f.url ? await fetch(f.url, { headers, signal, redirect: 'follow' }) : await docker(f, headers, signal); if (res.ok) return res;
-      last = Object.assign(new Error(`${f.url ? 'GitHub' : 'Docker Hub'} answered ${res.status}.`), { status: res.status, wait: Number(res.headers.get('retry-after')) || 0 }); await res.body?.cancel();
+      last = Object.assign(new Error(`${f.url ? 'GitHub' : f.skip ? 'Quay.io' : 'Docker Hub'} answered ${res.status}.`), { status: res.status, wait: Number(res.headers.get('retry-after')) || 0 }); await res.body?.cancel();
     } catch (e) { signal?.throwIfAborted(); last = e; }
     throw last ?? new Error('That part is nowhere.');
   }
@@ -127,9 +129,11 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
     busy++; res.on('close', () => { busy--; if (over() && !busy) finish(); });
     try {
       const u = new URL(req.url, 'http://x'), p = u.pathname, me = grandma.mark(who(req)); let m; const may = grandma.request(me, p === '/' ? 'open' : 'other'); if (!may.ok) throw Object.assign(no(429, may.why), { wait: may.wait });
-      if (over()) { if (p === '/' && req.method === 'GET') { res.writeHead(410, { ...HEAD, 'content-type': 'text/html; charset=utf-8' }); res.end(page); return; } throw no(410, 'over'); }
+      if (over()) { if (p === '/' && req.method === 'GET') { res.writeHead(410, { ...HEAD, 'content-type': 'text/html; charset=utf-8' }); res.end(page); return; } if (p === '/api/open') res.setHeader('access-control-allow-origin', '*'); throw no(410, 'over'); }
       if ((p === '/' || p === '/index.html') && /^(GET|HEAD)$/.test(req.method)) { const small = /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), b = small ? packed : page; res.writeHead(200, { ...HEAD, 'content-type': 'text/html; charset=utf-8', 'content-length': b.length, vary: 'accept-encoding', ...(small ? { 'content-encoding': 'gzip' } : {}), 'x-frame-options': 'DENY' }); res.end(req.method === 'HEAD' ? undefined : b); return; }
       if (p === '/api/share' && req.method === 'GET') { sweep(); json(res, 200, { list, now: now(), until: end, orders: orders.size, collects: far.size > 0 && !(ahead && list2().every(here)) }); return; }
+      // For the page of a lasting link: whether the shop is open here. It says nothing else.
+      if (p === '/api/open' && req.method === 'GET') { const b = Buffer.from('{"open":true}'); res.writeHead(200, { ...HEAD, 'content-type': 'application/json', 'content-length': b.length, 'access-control-allow-origin': '*' }); res.end(b); return; }
       if ((m = /^\/p\/([a-z0-9]{27})\.bin$/.exec(p)) && /^(GET|HEAD)$/.test(req.method)) { await part(req, res, m[1], me); return; }
       // Everything that is kept about whoever asks, read from where it is kept. Only their own.
       if (p === '/api/me' && req.method === 'GET') { const l = [...orders.values()].filter((o) => o.by === me); json(res, 200, { ...grandma.knows(me), codes: [...new Set(l.map((o) => o.code).filter(Boolean))], numbers: l.map((o) => o.number), hot: grandma.hot || undefined, ends: end, now: now() }); return; }

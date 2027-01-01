@@ -7,17 +7,18 @@ import { isName } from '@material-storage/core/object';
 import { folderPlace } from '@material-storage/core/places/folder';
 import { createAccounts, No } from './accounts.js';
 import { pass } from './pass.js';
+import { createProxmox } from './proxmox.js';
 
 const MOST = 80 * 1024 * 1024, JSON_MOST = 512 * 1024;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
-const POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data: https:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data: https:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https: wss://*.web.telegram.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** `proxies`: how many programs of your own stand in front and add X-Forwarded-For. */
 export async function createHost({ dir, web, open, proxies = 0, version = process.env.STORAGE_VERSION ?? '0.1.0', now, far }) {
   const accounts = await createAccounts({ dir, open, ...(now ? { now } : {}) }), started = Date.now(), stores = new Map(), used = new Map();
   const store = (a) => { if (!stores.has(a.id)) stores.set(a.id, folderPlace(join(dir, 'files', a.id))); return stores.get(a.id); };
   const usage = async (a) => { if (!used.has(a.id)) { let n = 0; for (const s of (await store(a).list()).values()) n += s; used.set(a.id, n); } return used.get(a.id); };
-  const shared = folderPlace(join(dir, 'shared'));
+  const shared = folderPlace(join(dir, 'shared')), proxmox = await createProxmox({ dir });
   const from = (req) => { const l = String(req.headers['x-forwarded-for'] ?? '').split(',').map((s) => s.trim()).filter(Boolean); return (proxies > 0 && l.at(-proxies)) || req.socket.remoteAddress || ''; };
 
   async function body(req, most) {
@@ -44,6 +45,7 @@ export async function createHost({ dir, web, open, proxies = 0, version = proces
     const t = token(req), a = accounts.who(t);
     if (is('DELETE', 'sessions')) { await accounts.signOut(t); return {}; }
     if (what === 'pass' && path.length === 1) { await pass(req, res, new URL(req.url, 'http://x').searchParams.get('to') ?? '', { fetch: far ?? globalThis.fetch, most: MOST }); return undefined; }
+    if (what === 'proxmox') { await proxmox.api(req, res, path.slice(1), { account: a, json }); return undefined; }
     if (is('GET', 'account')) return { record: a.record, owner: a.owner, limit: a.limit, used: await usage(a) };
     if (is('PUT', 'account')) return accounts.put(a, await json(req));
     if (is('PUT', 'account', 2) && id === 'password') return accounts.password(a, await json(req));
@@ -97,6 +99,7 @@ export async function createHost({ dir, web, open, proxies = 0, version = proces
       res.end(JSON.stringify({ code: e instanceof No ? e.code : 'refused' }));
     }
   });
+  server.on('upgrade', (req, socket, head) => { proxmox.upgrade(req, socket, head).catch(() => socket.destroy()); });
   server.requestTimeout = 30 * 60_000; server.headersTimeout = 20_000;
-  return { server, accounts, listen: (port, address) => new Promise((ok, no) => { server.once('error', no); server.listen(port, address, () => ok(server.address())); }), close: () => new Promise((ok) => { server.close(() => ok()); server.closeAllConnections(); }) };
+  return { server, accounts, listen: (port, address) => new Promise((ok, no) => { server.once('error', no); server.listen(port, address, () => ok(server.address())); }), close: () => new Promise((ok) => { proxmox.close(); server.close(() => ok()); server.closeAllConnections(); }) };
 }

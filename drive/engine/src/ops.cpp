@@ -23,7 +23,8 @@ json Drive::dress(const S& s, const Item& i) {
   bool here = s->v->hereWhole(i.id, i.version); if (s->m && !i.folder) { auto r = s->n->byId(i.id); if (r) { try { auto e = s->d->look(s->m->pathOf(i.id)); if (e) { here = here || !e->online; x["disk"] = e->online ? "online" : e->pinned ? "always" : e->inSync ? "here" : "waiting"; } } catch (const std::exception&) {} } } if (!i.folder) x["here"] = here || !i.size; return x;
 }
 json Drive::state() {
-  auto s = have(); json u = s ? s->v->usage() : json::object(); L l(m_); json fb = pc_.config.value("firebase", json()), ready{{"firebase", fb.is_object()}, {"github", false}}; if (!me_) return {{"signedIn", false}, {"device", device_}, {"ready", ready}, {"can", pc_.can}}; if (hold_ || !s_) return {{"signedIn", true}, {"locked", hold_}, {"opening", !hold_}, {"email", me_->email}, {"device", device_}, {"can", pc_.can}, {"ready", json::object()}};
+  // A private vault that is hidden shows in no number either.
+  auto s = have(); bool own = false; { L l(m_); if (me_ && me_->data.is_object()) { auto n = me_->data.find("nook"); own = n != me_->data.end() && n->is_object() && n->value("hidden", false); } } json u = s ? s->v->usage(own) : json::object(); L l(m_); json fb = pc_.config.value("firebase", json()), ready{{"firebase", fb.is_object()}, {"github", false}}; if (!me_) return {{"signedIn", false}, {"device", device_}, {"ready", ready}, {"can", pc_.can}}; if (hold_ || !s_) return {{"signedIn", true}, {"locked", hold_}, {"opening", !hold_}, {"email", me_->email}, {"device", device_}, {"can", pc_.can}, {"ready", json::object()}};
   if (!u.contains("places")) u["places"] = json::object(); json off = me_->data.value("off", json::array()), ps = json::array(); for (auto& [p, x] : places_) { json q; for (auto k : {"id", "kind", "name", "repo", "owner", "user", "base", "dir", "added", "web"}) if (p.contains(k)) q[k] = p[k]; std::string id = p.at("id"); q["away"] = !x; q["off"] = std::find(off.begin(), off.end(), id) != off.end(); if (x && x->pausedUntil() > nowMs()) q["pausedUntil"] = x->pausedUntil(); if (trouble_.count(id)) q["trouble"] = trouble_[id]; json b = u["places"].value(id, json::object()); q["bytes"] = b.value("bytes", 0ull); q["parts"] = b.value("parts", 0ull); ps.push_back(q); }
   return {{"signedIn", true}, {"locked", false}, {"email", me_->email}, {"host", me_->host->facts()}, {"device", device_}, {"devices", me_->data.value("devices", json::array())}, {"copies", me_->data.value("copies", 2)}, {"settings", me_->data.value("settings", json())}, {"can", pc_.can}, {"ready", ready}, {"places", ps}, {"here", u.value("here", json::object())}, {"sync", sync_}, {"code", nullptr}, {"vpn", vpnState()}};
 }
@@ -47,6 +48,8 @@ json Drive::vpnOp(const std::string& op, const json& o) {
   }
   throw Fault("refused", "The drive cannot do that.");
 }
+/// The other drives of the account that use this place too.
+std::vector<HiddenNames> Drive::othersAt(const std::string& place) { json d; std::string mine; { L l(m_); d = outer_ ? outer_->data() : me_->data; mine = me_->vault; } std::vector<HiddenNames> r; json all = unpackDrives(d); for (auto& x : all["list"]) if (x.value("id", "") != mine) for (auto& p : x["data"].value("places", json::array())) if (p.value("id", "") == place) { r.emplace_back(view(unb64(x.at("vk").get<std::string>()))); break; } return r; }
 json Drive::addPlace(json p) { std::string id = p.at("id"); p["added"] = nowMs(); change([&](json d) { json l2 = json::array(), off = json::array(); for (auto& x : d.value("places", json::array())) if (x.at("id") != id) l2.push_back(x); l2.push_back(p); for (auto& x : d.value("off", json::array())) if (x != id) off.push_back(x); d["places"] = l2; d["off"] = off; return d; }); usePlaces(); say("state"); poke(100); return {{"id", id}}; }
 
 json Drive::placesOp(const std::string& op, const json& o) {
@@ -57,8 +60,13 @@ json Drive::placesOp(const std::string& op, const json& o) {
   if (op == "place.host") { std::string b = hostAddress(str(o, "base")); if (b.empty()) throw Fault("host", "That is not an address."); json c = pc_.config.value("cost", json()); Kdf k; if (c.is_object()) k = {c.at("ops"), c.at("mem"), ""}; auto in = [&] { return Account::signIn(ownHost(http_, b), str(o, "email"), str(o, "password"), c.is_object() ? &k : nullptr); }; auto a = vpn_.runTo(b, Way::any, 20000, nullptr, in); return addPlace({{"id", "host " + b}, {"kind", "host"}, {"base", b}, {"token", a.session.at("token")}}); }
   if (op == "place.off") { bool on = o.value("off", true); change([&](json d) { return offs(d, id, on); }); usePlaces(); poke(100); say("state"); return json::object(); }
   if (op == "place.remove") {
-    PlacePtr p; { L l(m_); for (auto& [i, x] : places_) if (i.at("id") == id) p = x; } if (!o.value("now", false)) { change([&](json d) { return offs(d, id, true); }); usePlaces(); auto r = s->v->sync(); if (!r.errors.empty()) throw Fault("place", "The copies at the other places are not finished, so this one stays for now."); if (!r.safe) throw Fault("only", "Some files are only there. Add another place first, or keep them on this device."); }
-    if (o.value("clear", false) && p) for (auto& [n, z] : p->list(nullptr)) p->remove(n, nullptr); change([&](json d) { json l = json::array(); for (auto& x : d.value("places", json::array())) if (x.at("id") != id) l.push_back(x); d["places"] = l; return offs(d, id, false); }); usePlaces(); say("state"); return json::object();
+    PlacePtr p; { L l(m_); for (auto& [i, x] : places_) if (i.at("id") == id) p = x; } if (!o.value("now", false)) {
+      // What is not on this computer any more is carried over while this place still gives it.
+      s->v->sync(); change([&](json d) { return offs(d, id, true); }); usePlaces(); auto r = s->v->sync(); if (!r.errors.empty()) throw Fault("place", "The copies at the other places are not finished, so this one stays for now."); if (!r.safe) throw Fault("only", "Some files are only there. Add another place first, or keep them on this device."); }
+    // What is not ours is carried on first, unless another drive keeps it there, and never erased.
+    bool clear = o.value("clear", false); if (p && !p->extra) { auto others = othersAt(id); std::vector<std::string> stay; try { std::vector<PlacePtr> on; { L l(m_); on = on_; } for (auto& x : on) if (!first_ && x->kind != "host" && !x->reads && !x->extra && x->id != id) copyTo(x, &s->stop);  /* with the key of every drive whose parts come there now */ stay = s->v->carryOn(p, [&](auto& n) { return std::any_of(others.begin(), others.end(), [&](auto& x) { return !x.read(n).empty(); }); }); } catch (const Stopped&) { throw; } catch (const std::exception&) { if (!o.value("now", false)) throw; clear = false; }
+      if (!stay.empty() && !o.value("now", false)) throw Fault("only", "Some files are only there. Add another place first, or keep them on this device."); }
+    if (clear && p) { std::vector<std::string> shared; { L l(m_); for (auto& x : me_->data.value("shares", json::array())) if (x.value("place", "") == id) shared.push_back(x.value("id", "")); } s->v->clearPlace(p, shared); } change([&](json d) { json l = json::array(); for (auto& x : d.value("places", json::array())) if (x.at("id") != id) l.push_back(x); d["places"] = l; return offs(d, id, false); }); usePlaces(); say("state"); return json::object();
   }
   if (op == "place.code") throw Fault("setup", "Signing in with a code is not ready in this version. Use a token instead."); if (op == "place.stop") return json::object(); if (op == "place.radicle") throw Fault("refused", "This device cannot write to Radicle. The Linux app can."); throw Fault("unknown", "Unknown request: " + op);
 }
@@ -152,7 +160,7 @@ json Drive::drive(const std::string& op, const json& o) {
 }
 /// The folder becomes an ordinary one: what is only online leaves it, everything else stays. The notebook begins
 /// again with it, or everything that left would look deleted the next time.
-void Drive::letGo(S& s) { auto root = s->root; s->n->clear(); s.reset(); if (pc_.leave) pc_.leave(root); }
+void Drive::letGo(S& s) { auto root = s->root; s->n->clear(); s.reset(); if (pc_.leave) pc_.leave(root, pc_); }
 static bool within(const fs::path& a, const fs::path& b) { auto r = a.lexically_relative(b); return !r.empty() && *r.begin() != ".."; }
 json Drive::moveTo(const std::string& where) {
   auto s = need(); std::error_code e; auto from = fs::weakly_canonical(s->root, e), to = fs::weakly_canonical(ms::pathOf(where), e); if (where.empty() || !to.is_absolute()) throw Fault("refused", "Choose a folder."); if (to == from) return {{"path", textOf(from)}};

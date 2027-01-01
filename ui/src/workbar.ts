@@ -9,11 +9,11 @@ import { redraw } from './load';
 import { workChanged } from './work-news';
 import { jobs } from './jobs';
 import { bytes } from './kit/format';
-import { copyPlaces, me, open as inside } from './files/state';
+import { copyPlaces, copyState, me, open as inside } from './files/state';
 import { theBuild } from './build';
 import { formatTime } from './ui';
 
-export interface Work { id: string; icon: string; title: string; detail?: string; share?: number; waiting?: boolean; held?: boolean; href?: string; pause?: () => void; resume?: () => void; stop?: () => void; facts?: () => Facts | undefined }
+export interface Work { id: string; icon: string; title: string; detail?: string; share?: number; waiting?: boolean; held?: boolean; href?: string; pause?: () => void; resume?: () => void; stop?: () => void; /** The title is the app's own wording and no name of something. */ own?: boolean; facts?: () => Facts | undefined }
 type Source = () => Work[];
 const sources = new Map<string, Source>();
 /** A part of the app says here what it has going. It is asked on every redraw. */
@@ -37,7 +37,7 @@ let open = false;
 export const meter = (w: Work): TemplateResult => html`<span class="work-meter ${w.share === undefined ? 'unsure' : ''}" role="progressbar" aria-label=${w.title} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${w.share === undefined ? nothing : Math.round(w.share * 100)} style=${w.share === undefined ? nothing : `--share:${Math.round(Math.min(1, w.share) * 100)}%`}><i style=${w.share === undefined ? '' : `width:${Math.max(2, Math.min(100, w.share * 100))}%`}></i></span>`;
 export const percent = (w: Work) => (w.share === undefined ? '' : `${Math.round(w.share * 100)}%`);
 const buttons = (w: Work): TemplateResult => html`${w.pause ? iconBtn('pause', `${tp('Pause', '暫停')}: ${w.title}`, w.pause) : nothing}${w.resume ? iconBtn('play_arrow', `${tp('Go on', '繼續')}: ${w.title}`, w.resume) : nothing}${w.stop ? iconBtn('stop', `${tp('Stop', '停')}: ${w.title}`, w.stop) : nothing}`;
-const name = (w: Work): TemplateResult => (w.href ? html`<a href=${w.href} data-user-text>${w.title}</a>` : html`<span data-user-text>${w.title}</span>`);
+const name = (w: Work): TemplateResult => (w.href ? html`<a href=${w.href} ?data-user-text=${!w.own}>${w.title}</a>` : html`<span ?data-user-text=${!w.own}>${w.title}</span>`);
 const row = (w: Work): TemplateResult => html`<li data-key=${w.id}>${plain() ? nothing : icon(w.icon)}<div class="work-text">${name(w)}<small>${w.waiting ? tp('Waits for its turn', '等緊輪到佢') : w.detail ?? tp('Working', '做緊')}</small>${w.waiting ? nothing : meter(w)}${curious(w.id, () => factsOf(w.id))}</div><b>${percent(w)}</b>${buttons(w)}</li>`;
 
 export function workBar(narrow: boolean): TemplateResult | typeof nothing {
@@ -62,6 +62,6 @@ export function statusLine(): TemplateResult {
   const s = me(), y = s.sync, on = copyPlaces();
   if (!inside()) return html`<footer class="status-line"><span>${tp('Locked on this device', '喺呢部機上鎖')}</span><i></i><a href="#/updates">${build()}</a></footer>`;
   return html`<footer class="status-line"><span class="on" data-user-text>${s.email}</span>
-    <a href="#/places">${!on.length ? tp('Only on this device', '淨係喺呢部機') : y?.state === 'working' ? (y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : tp('Looking for changes', '睇緊有冇改動')) : y?.state === 'trouble' ? tp('A place needs a look', '有個地方要睇下') : tp(`Copied to ${on.length} ${on.length === 1 ? 'place' : 'places'}`, `抄咗去 ${on.length} 個地方`)}</a>
+    <a href="#/places">${!on.length ? tp('Only on this device', '淨係喺呢部機') : y?.state === 'working' ? (y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : tp('Looking for changes', '睇緊有冇改動')) : copyState() === 'trouble' ? tp('A place needs a look', '有個地方要睇下') : copyState() === 'check' ? tp('Checking your places', '睇緊啲地方') : copyState() === 'open' ? tp('Not everything is copied yet', '仲未抄晒') : tp(`Copied to ${on.length} ${on.length === 1 ? 'place' : 'places'}`, `抄咗去 ${on.length} 個地方`)}</a>
     ${s.vpn?.use && (s.vpn.up || s.vpn.down) ? html`<a href="#/vpn" data-vpn=${s.vpn.now.state}>${s.vpn.now.state === 'connected' ? tp('Through a VPN', '經 VPN') : s.vpn.now.state === 'failed' ? tp('VPN not connected', 'VPN 接唔通') : tp('Waiting for the VPN', '等緊 VPN')}</a>` : nothing}${more()}<i></i><span>${tp(`${bytes(s.here?.bytes ?? 0)} on this device`, `呢部機有 ${bytes(s.here?.bytes ?? 0)}`)}</span><a href="#/updates">${build()}</a></footer>`;
 }

@@ -1,5 +1,6 @@
 // The chat with a model on this computer. Every chat is kept, locked with the key of the person's own files, on this
 // device alone. It can be searched, renamed, exported and deleted. Nothing of it goes anywhere else.
+import { askFiles } from '../../../files/picker';
 import { nothing, TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { html } from '../../../words';
@@ -61,7 +62,7 @@ async function takePictures(files: Iterable<File>): Promise<void> {
   }
   draw();
 }
-const pick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => void takePictures(i.files ?? []); i.click(); };
+const pick = () => { void askFiles({ many: true }).then((l) => (l.length ? takePictures(l) : undefined)); };
 function rename(c: Kept): void {
   let v = c.title; const save = async (m: { close(): void }) => { if (!v.trim()) return; await call('chat.keep', { id: c.id, title: v.trim(), model: c.model }); if (id === c.id) title = v.trim(); m.close(); void look(); };
   openModal((m) => html`<div class="sheet-head"><h2>${tp('Rename', '改名')}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${() => m.close()}>×</button></div><form class="f-form" @submit=${(e: Event) => { e.preventDefault(); void save(m); }}>${textField(tp('Name', '名'), v, (x) => { v = x; })}<div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(tp('Save', '儲存'), () => void save(m))}</div></form>`, { label: tp('Rename', '改名'), className: 'sheet f-small' });

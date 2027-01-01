@@ -10,6 +10,8 @@ import { bytes } from '../kit/format';
 import { onTop } from '../layers';
 import { call, Item } from './client';
 import { blobOf } from './thumb';
+import { canEdit } from '../docs/engine';
+import { hands, lookStyle, plainLook, turn as turnIt, zoomTo } from './zoom';
 import { extOf, iconFor, mimeOf, shows, Shows, toneFor } from './kinds';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { encodeBase64 } from '../tools/bytes';
@@ -26,6 +28,9 @@ const BLOB_MOST = 900 << 20, SVG_MOST = 8 << 20, MARKDOWN_MOST = 1 << 20, MARKDO
 type Shown = { url?: string; text?: string; preview?: Preview; how?: Shows; borrowed?: boolean; wrong?: string };
 const BORROW: Record<string, 'heic' | 'tiff' | 'mkv'> = { heic: 'heic', heif: 'heic', tif: 'tiff', tiff: 'tiff', mkv: 'mkv' };
 let host: HTMLElement | null = null;
+/** What is on screen, and how to end it without asking. With `keep`, text that was typed is saved first. */
+let now: { id: () => string; end: (keep: boolean) => Promise<void> } | undefined;
+export const endView = async (which: (id: string) => boolean, keep: boolean): Promise<void> => { if (host && now && which(now.id())) await now.end(keep); };
 // Saves still on their way, by file. A file is not read, and not saved again, until the one before has landed.
 const saving = new Map<string, Promise<void>>();
 // A drawing could hold a script, so its address is not served; as the source of a picture it stays harmless.
@@ -34,7 +39,7 @@ const direct = (x: Item, version?: string): string | undefined => (/svg/.test(mi
 export function view(first: Item, others?: Item[], writing = false, version?: string): void {
   if (host) return;
   if (!document.getElementById('preview-css')) document.head.append(Object.assign(document.createElement('style'), { id: 'preview-css', textContent: css }));
-  const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, zoom = 1, turned = 0, playing = false, timer: ReturnType<typeof setInterval> | undefined, turn = 0;
+  const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, look = plainLook(), playing = false, timer: ReturnType<typeof setInterval> | undefined, turn = 0;
   const box = (host = document.createElement('div')); box.className = 'f-viewer'; document.body.append(box); const app = document.getElementById('app'), before = document.activeElement as HTMLElement | null; app?.setAttribute('inert', '');
   // Asked twice at every key, so the text as the box holds it is worked out once.
   let held: { from: string; as: string } | undefined;
@@ -43,7 +48,8 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   // A dialog opened from here: it lies above and has the keys.
   const covered = () => document.querySelector('.f-viewer ~ div > .scrim, .f-viewer ~ div > md-dialog[open], .f-viewer ~ div > .plain-dialog');
   const free = () => { if (shown?.url?.startsWith('blob:')) URL.revokeObjectURL(shown.url); };
-  const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; clearInterval(timer); turn++; free(); down(); box.remove(); host = null; if (!covered()) app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
+  const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; end(); };
+  const end = () => { clearInterval(timer); turn++; free(); down(); box.remove(); host = null; now = undefined; if (!covered()) app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
   const down = onTop(box, () => void close());
   const say = (e: unknown) => zh((e as Error).message) ?? String((e as Error).message ?? e);
   async function open(how: Shows): Promise<Shown> {
@@ -68,7 +74,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   }
   async function load(): Promise<void> {
     const mine = ++turn, gone = () => mine !== turn || !box.isConnected;
-    free(); shown = null; draft = null; zoom = 1; turned = 0; draw();
+    free(); shown = null; draft = null; look = plainLook(); draw();
     let s: Shown;
     try {
       await saving.get(x.id); if (gone()) return;
@@ -102,7 +108,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
         toast(tp('Saved as a new version', '儲存做新版本'));
         if (at !== turn || !box.isConnected) return;
         shown = { text, preview: { as: 'text', text, editable: true, bom } }; if (draft === sent) draft = null; draw();
-      } catch (e) { toast(`${name}: ${say(e)}`, { tone: 'error' }); }
+      } catch (e) { toast(`${seen.in ? '' : `${name}: `}${say(e)}`, { tone: 'error' }); }
     }).finally(() => { if (saving.get(id) === job) saving.delete(id); });
     saving.set(id, job);
   };
@@ -112,7 +118,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     if (!shown) return html`<div class="f-wait" role="status">${progress()}<p>${tp('Opening the lock', '開緊鎖')}</p></div>`;
     if (shown.wrong) return none(shown.wrong);
     const how = shown.how ?? shows(x.name);
-    if (how === 'picture' && shown.url) return html`<div class="f-canvas" @wheel=${(e: WheelEvent) => { if (!e.ctrlKey && zoom === 1) return; e.preventDefault(); zoom = Math.max(0.2, Math.min(12, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); draw(); }} @dblclick=${() => { zoom = zoom === 1 ? 2.5 : 1; draw(); }}><img alt=${x.name} src=${shown.url} style=${`transform:rotate(${turned}deg) scale(${zoom})`} @error=${() => void failed(tp('This picture cannot be shown here: it is damaged, or of a kind this app does not know.', '呢張圖呢度開唔到：可能壞咗，或者呢度唔識呢種。'))}></div>`;
+    if (how === 'picture' && shown.url) return html`<div class="f-canvas" @wheel=${hand.wheel} @pointerdown=${hand.down} @pointermove=${hand.move} @pointerup=${hand.up} @pointercancel=${hand.up}><img draggable="false" alt=${x.name} src=${shown.url} style=${lookStyle(look)} @error=${() => void failed(tp('This picture cannot be shown here: it is damaged, or of a kind this app does not know.', '呢張圖呢度開唔到：可能壞咗，或者呢度唔識呢種。'))}></div>`;
     if (how === 'video' && shown.url) return html`<video controls autoplay src=${shown.url} @error=${() => void failed(tp('This video cannot be played here: it is damaged, or of a kind this app does not know.', '呢段影片呢度播唔到：可能壞咗，或者呢度唔識呢種。'))}></video>`;
     if (how === 'audio' && shown.url) return html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon('headphones')}</span><strong data-user-text>${x.name}</strong><audio controls autoplay src=${shown.url} @error=${() => void failed(tp('This sound cannot be played here.', '呢段聲呢度播唔到。'))}></audio></div>`;
     if (how === 'pdf' && shown.url) return html`<iframe title=${x.name} src=${shown.url}></iframe>`;
@@ -150,22 +156,31 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     return html`<div class="pv pv-fill">${said ? html`<p class="pv-note">${said}</p>` : nothing}${frame(x.name, set.html, drawing())}</div>`;
   }
   const none = (why: string) => html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong data-user-text>${x.name}</strong><p>${why}</p>${btn(tp('Download', '下載'), async () => (await import('./actions')).download([x]), { icon: 'download' })}</div>`;
+  const canvas = () => box.querySelector<HTMLElement>('.f-canvas');
+  const hand = hands(() => look, () => draw(), (by) => void step(by));
+  const closer = () => html`${iconBtn('zoom_out', tp('Smaller', '縮細'), () => { zoomTo(look, look.zoom / 1.4, canvas()); draw(); })}${iconBtn('zoom_in', tp('Larger', '放大'), () => { zoomTo(look, look.zoom * 1.4, canvas()); draw(); })}${iconBtn('rotate_right', tp('Turn', '轉'), () => { turnIt(look, canvas()); draw(); })}${list.length > 1 ? iconBtn(playing ? 'pause' : 'slideshow', playing ? tp('Stop the slides', '停止播放') : tp('Play as slides', '幻燈片播放'), slides) : nothing}`;
   const slides = () => { playing = !playing; clearInterval(timer); if (playing) timer = setInterval(() => void step(1), 5000); draw(); };
-  // The same list as everywhere, less “Open” (it is open) and with “Details” leading to the panel behind.
+  /** The editor is a page of the app, so this window makes way for it. */
+  const toEditor = () => { const { id } = x; void close().then(() => { if (!host) location.hash = `#/doc/${id}`; }); };
+  // The same list as everywhere, less what opens or shows it (it is open, and the editor has its button) and with
+  // “Details” leading to the panel behind.
   function menu(a: typeof import('./actions')) {
     const mine = x;
-    return a.menuFor([mine], 'list').filter((i) => i.icon !== 'open_in_full').map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true); }) }));
+    return a.menuFor([mine], 'list').filter((i) => !['open_in_full', 'preview', 'edit_document'].includes(i.icon!)).map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true, mine); }) }));
   }
+  /** On a phone the buttons of a picture stand under it, near the thumb, so that the ones at the top fit. */
+  const small = () => typeof matchMedia === 'function' && matchMedia('(max-width: 700px)').matches;
   function draw(): void {
     const how = shown?.how ?? shows(x.name), i = list.findIndex((y) => y.id === x.id), text = writable();
     render(html`<div class="f-view" role="dialog" aria-modal="true" aria-label=${x.name} tabindex="-1">
       <header>${iconBtn('arrow_back', tp('Close', '閂'), () => void close())}<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong class="f-name" data-user-text>${x.name}</strong><small>${bytes(x.size)}${list.length > 1 ? `, ${i + 1} / ${list.length}` : ''}</small><span class="f-gap"></span>
-        ${how === 'picture' ? html`${iconBtn('zoom_out', tp('Smaller', '縮細'), () => { zoom = Math.max(0.2, zoom / 1.4); draw(); })}${iconBtn('zoom_in', tp('Larger', '放大'), () => { zoom = Math.min(12, zoom * 1.4); draw(); })}${iconBtn('rotate_right', tp('Turn', '轉'), () => { turned += 90; draw(); })}` : nothing}
-        ${how === 'picture' && list.length > 1 ? iconBtn(playing ? 'pause' : 'slideshow', playing ? tp('Stop the slides', '停止播放') : tp('Play as slides', '幻燈片播放'), slides) : nothing}
+        ${how === 'picture' && !small() ? closer() : nothing}
         ${text ? (edit ? html`${dirty() ? btn(tp('Save', '儲存'), () => void save(), { icon: 'save' }) : nothing}${iconBtn('visibility', tp('Read', '閱讀'), () => { edit = false; draw(); })}` : iconBtn('edit', tp('Change the text', '改文字'), () => { edit = true; draw(); })) : nothing}
+        ${canEdit(x.name) && !version && !x.trash ? iconBtn('edit_document', tp('Open in Material Docs', '用 Material Docs 打開'), toEditor) : nothing}
         ${iconBtn('download', tp('Download', '下載'), async () => (await import('./actions')).download([x]))}${iconBtn('swap_horiz', tp('Download as…', '下載做…'), async () => (await import('./actions')).downloadAs([x]))}${iconBtn('more_vert', tp('More', '更多'), async (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), actions = await import('./actions'); contextMenu(r.left, r.bottom, menu(actions)); })}</header>
-      <div class="f-stage">${list.length > 1 && !edit ? html`<button class="f-turn left" aria-label=${tp('The one before', '上一個')} @click=${() => void step(-1)}>${plain() ? '<' : icon('chevron_left')}</button>` : nothing}${body()}${list.length > 1 && !edit ? html`<button class="f-turn right" aria-label=${tp('The next one', '下一個')} @click=${() => void step(1)}>${plain() ? '>' : icon('chevron_right')}</button>` : nothing}</div></div>`, box);
+      <div class="f-stage">${list.length > 1 && !edit ? html`<button class="f-turn left" aria-label=${tp('The one before', '上一個')} @click=${() => void step(-1)}>${plain() ? '<' : icon('chevron_left')}</button>` : nothing}${body()}${list.length > 1 && !edit ? html`<button class="f-turn right" aria-label=${tp('The next one', '下一個')} @click=${() => void step(1)}>${plain() ? '>' : icon('chevron_right')}</button>` : nothing}</div>${how === 'picture' && small() ? html`<div class="f-closer">${closer()}</div>` : nothing}</div>`, box);
   }
   const key = (e: KeyboardEvent) => { if (covered() || document.querySelector('.context-menu')) return; const typing = (e.target as HTMLElement).matches?.('textarea, input, [role="tab"], .pv-scroll, .f-code'); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void close(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } else if (!typing && e.key === 'ArrowRight') void step(1); else if (!typing && e.key === 'ArrowLeft') void step(-1); else if (!typing && e.key === ' ' && list.length > 1 && (shown?.how ?? shows(x.name)) === 'picture') { e.preventDefault(); slides(); } };
+  now = { id: () => x.id, end: async (keep) => { if (!box.isConnected) return; if (!keep) { end(); return; } if (dirty()) { save(); await saving.get(x.id); } } };
   addEventListener('keydown', key, true); void load(); box.querySelector<HTMLElement>('.f-view')?.focus();
 }

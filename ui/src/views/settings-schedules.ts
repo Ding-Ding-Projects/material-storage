@@ -2,6 +2,7 @@ import { nothing } from 'lit';
 import { html } from '../words';
 import { settings, Settings, ScheduleRule, RULE_KEYS } from '../settings';
 import { btn, toggle, select } from '../c';
+import { colourButton } from '../personal/picker';
 import { t, tf, tp } from '../i18n';
 import { record, sound, formatTime, toast } from '../ui';
 import { vault, vaultKind } from '../personal/vault';
@@ -37,7 +38,8 @@ export function schedules(s: Settings, update: () => void) {
       ${text(tp('Name', '名'), r.name ?? '', (v) => edit(r.id, { name: v.slice(0, 60) }))}
       ${select(t('set.schedules.setting'), r.key, RULE_KEYS.filter((k) => !(s.schoolMode && k === 'language')).map((k) => [k, keyName(k)] as [string, string]), (v) => edit(r.id, { key: v as Key, value: FIRST[v as Key] }))}
       ${VALUES[r.key] ? select(t('set.schedules.value'), r.value, VALUES[r.key]!.map((v) => [v, v] as [string, string]), (v) => edit(r.id, { value: v }))
-        : text(t('set.schedules.value'), r.value, (v) => edit(r.id, { value: v.slice(0, 60) }), r.key === 'seedColor' ? 'color' : r.key === 'fontScale' ? 'number' : 'text')}
+        : r.key === 'seedColor' ? html`<div class="plain-field"><span>${t('set.schedules.value')}</span>${colourButton({ title: t('set.colour'), value: r.value, onPick: (v) => edit(r.id, { value: v }), confirm: tp('Use this colour', '用呢隻色') })}</div>`
+        : text(t('set.schedules.value'), r.value, (v) => edit(r.id, { value: v.slice(0, 60) }), r.key === 'fontScale' ? 'number' : 'text')}
       ${text(t('set.schedules.from'), r.from, (v) => v && edit(r.id, { from: v }), 'time')}
       ${text(t('set.schedules.to'), r.to, (v) => v && edit(r.id, { to: v }), 'time')}
       <div class="time-bar" role="img" aria-label=${`${r.from} – ${r.to}`}>${bars(r.from, r.to).map(([left, width]) => html`<span style=${`left:${left}%;width:${width}%`}></span>`)}</div>

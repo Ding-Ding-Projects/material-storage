@@ -5,6 +5,11 @@ import SwiftUI
 class StorageViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(StoragePlugin())
+        bridge?.registerPluginInstance(ProxmoxPlugin())
+        bridge?.registerPluginInstance(VaultPlugin())
+        #if FILES_PLACE
+        bridge?.registerPluginInstance(FilesPlacePlugin())
+        #endif
     }
 }
 

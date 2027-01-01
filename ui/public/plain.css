@@ -176,3 +176,25 @@ body:has(.onboarding, dialog[open], md-dialog[open], [role="dialog"], [role="ale
 .f-view .f-stage { padding: 0 8px 8px; } .f-view textarea.f-edit { box-sizing: border-box; width: 100%; min-height: 60vh; }
 .f-viewer ~ div > .scrim { z-index: 65; }
 .f-viewer ~ div > .plain-dialog { position: fixed; top: 10vh; margin-block: 0; max-height: 80vh; overflow: auto; z-index: 65; }
+/* The document editor fills its panel. Its head, its tools and the Find box stay where they are, and only the page moves. */
+.dock-page > div:has(> .dx-host) { box-sizing: border-box; height: 100%; padding: 6px 8px; }
+.dx-host, .dx { display: flex; flex-direction: column; height: 100%; min-height: 0; } .dx > * { flex: none; }
+.dx-head, .dx-tool, .dx-group, .dx-tasks, .dx-under, .dx-foot, .dx-dock, .dx-findrow, .dx-ban { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; } .dx-tool { gap: 4px 12px; }
+.dx-head { padding-bottom: 4px; } .dx-head h1 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; } .dx-name { flex: 1 1 200px; min-width: 0; } .dx-head .dx-gap { display: none; }
+.dx-gap { flex: 1; } .dx-save { border: 0; padding: 0; background: none; text-align: start; } .dx-tool { max-height: 32%; overflow: auto; padding: 4px 0; border-block: 1px solid var(--line); }
+.dx-bans { max-height: 30%; overflow: auto; } .dx-ban { justify-content: space-between; padding: 4px 0; } .dx-ban span { display: block; }
+.dx > .dx-main { flex: 1; min-height: 0; display: flex; gap: 10px; } .dx-outline, .dx-side { flex: none; width: 220px; overflow: auto; } .dx-outline button { display: block; width: 100%; text-align: start; }
+.dx-desk { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; } .dx-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 4px; } .dx-scroll::before { content: ''; display: block; height: var(--dx-room, 0px); }
+.dx-find { flex: none; max-height: 60%; overflow: auto; padding: 6px 3px; border-bottom: 1px solid var(--line); } .dx-findrow + .dx-findrow { margin-top: 4px; } .dx-in { flex: 1 1 170px; min-width: 0; display: flex; align-items: center; gap: 6px; } .dx-in input { flex: 1; min-width: 0; }
+.dx-foot { padding-top: 4px; } .dx-dock { padding-top: 6px; border-top: 1px solid var(--line); }
+.dx.phone .dx-main { flex-direction: column; } .dx.phone .dx-side { width: auto; max-height: 50%; } .dx.phone button { min-height: 44px; } .dx.phone .dx-save { min-height: 24px; } .dx.phone .doc-text button, .dx.phone .dx-foot button { min-height: 0; }
+.dx.phone.finding :is(.dx-bans, .dx-foot) { display: none; } .dx-all { display: flex; flex-direction: column; max-height: 80vh; } .dx-tiles { overflow: auto; }
+/* Which tools are on. */
+.dx-i.on, .dx-task.on, .dx-rx[aria-pressed="true"] { background: var(--sel); font-weight: 600; }
+.swatch.is-rainbow, .colour-chip.is-rainbow { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); } .h-colour-now { background: var(--chip); } .colour-btn { display: inline-flex; align-items: center; gap: 6px; } .colour-checks > * { margin-right: 10px; } .colour-picker .swatches { display: flex; flex-wrap: wrap; gap: 4px; } .hue-line, .alpha-line { width: 100%; } .ext-card > header > h3 { margin-bottom: 0; }
+/* The private vault. */
+.v-kinds button, .v-card, .v-two section, .v-note, .v-bad { display: block; width: 100%; max-width: 640px; box-sizing: border-box; margin: 6px 0; padding: 8px; text-align: start; border: 1px solid var(--line); } .v-kinds button.on { outline: 2px solid currentColor; font-weight: bold; } .v-kinds small, .v-card small, .v-card strong { display: block; font-weight: normal; } .v-card strong { font-weight: bold; } .v-mid, .v-start { max-width: 640px; } .v-two ul { list-style: none; padding: 0; } .v-two li { display: flex; gap: 6px; } .v-two p { margin: 2px 0 8px; }
+.v-pad { display: grid; grid-template-columns: repeat(3, minmax(56px, 90px)); gap: 6px; margin: 8px 0; } .v-pad button { min-height: 44px; } .v-dots { display: flex; gap: 8px; margin: 8px 0; } .v-dots i { width: 12px; height: 12px; border: 1px solid currentColor; } .v-dots i.on { background: currentColor; } .v-open { margin-inline-start: auto; } .v-left { margin-inline-start: 6px; }
+.v-pair .f-in, .v-mid .f-in { display: block; margin: 8px 0; } .v-pair .f-in > span:first-child, .v-mid .f-in > span:first-child, .v-pair .f-in small, .v-mid .f-in small { display: block; } .v-open { white-space: nowrap; }
+.v-start .f-go, .v-mid .f-go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 8px; }
+@media (max-width: 600px) { .menu-bar { flex-wrap: wrap; } }

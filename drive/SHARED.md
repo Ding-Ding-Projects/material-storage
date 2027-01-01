@@ -8,7 +8,7 @@ This list is what the drive has to do itself: on its own pages, in Setup, in the
 | --- | --- | --- |
 | English, Cantonese, or both at once | Done | Every page, Setup and the small window |
 | Five levels of how playful the words are | Done | The headings of its pages and of Setup |
-| Your own words, and another name for the app | Done | |
+| Your own words, and another name for the app | Done | Every text of its pages, Setup, the small window, the icon beside the clock and the messages of Windows; a test swaps every word. The seven entries in the right-click menu keep theirs |
 | Reading a page aloud, and saying how Setup ended | Done | |
 | Sounds, with a switch | Done | |
 | Less movement, and quiet for the eyes | Done | The pieces that fly when Setup is ready stay away |
@@ -18,7 +18,7 @@ This list is what the drive has to do itself: on its own pages, in Setup, in the
 | Lock any part | Done | |
 | A plain look that keeps every feature | Done | |
 | Accessibility tools from the first window | Done | Text size, contrast, focus, larger targets, movement, reading aloud |
-| Nothing cut off or on top of something else | Done | 240 looks of Setup and the small window, and ten pages at three widths on a real Windows, before every release |
+| Nothing cut off or on top of something else | Done | 408 looks of Setup and the small window, and ten pages at three widths on a real Windows, before every release |
 | Every choice says what it does | Done | |
 | What cannot be pressed says why | Done | |
 | Lists and menus with a search and patterns | Done | |

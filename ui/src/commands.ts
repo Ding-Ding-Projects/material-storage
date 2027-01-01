@@ -1,6 +1,9 @@
 // Everything the command palette can do: every page, every setting and every action.
+import { tp } from './i18n';
+import { documentCommands, newDocument } from './docs/way-in';
 import { openInEditor } from './editor';
 import { PAGES } from './pages';
+import { isIn, isOpen as vaultOpen } from './files/nook';
 import { TOOLS } from './views/tools/registry';
 import { openAccess } from './a11y';
 import { settings } from './settings';
@@ -17,7 +20,7 @@ import { resetLayout, openTabSearch, openLayouts } from './dock';
 export interface Command { id: string; group: 'pages' | 'settings' | 'actions' | 'files'; label: string; detail?: string; words?: string; run: () => void }
 
 /** The folder on screen, or the top one. */
-export const hereFolder = (): string => { const l = parse(location.hash); return ['files', 'folder'].includes(l.name) && l.params[0] ? l.params[0] : 'root'; };
+export const hereFolder = (): string => { const l = parse(location.hash); if (l.name === 'vault' && vaultOpen()) return isIn(l.params[0] ?? '') ? l.params[0] : 'nook'; return ['files', 'folder'].includes(l.name) && l.params[0] ? l.params[0] : 'root'; };
 const go = (hash: string) => () => { location.hash = hash; };
 const both = (key: string) => `${tr(key, 'en')} ${tr(key, 'yue')}`;
 
@@ -54,6 +57,8 @@ export function buildCommands(extra: { newTab?: () => void } = {}): Command[] {
     action('layout-save', 'command.layout.save', openLayouts),
     ...([['add-files', 'files.do.add', 'files'], ['add-folder', 'files.do.addFolder', 'folder']] as const).map(([id, key, what]) => action(id, key, () => void import('./files/actions').then((m) => m.choose(hereFolder(), what)))),
     action('new-folder', 'files.do.newFolder', () => void import('./files/actions').then((m) => m.newFolder(hereFolder()))),
+    { id: 'action:new-document', group: 'actions', label: tp('New document', '新文件'), words: 'new document docx 新文件', run: () => void newDocument(hereFolder()) },
+    ...documentCommands().map((c): Command => ({ id: `action:doc-${c.id}`, group: 'actions', label: c.label, words: c.label, run: c.run })),
     action('send-now', 'files.do.send', () => void import('./files/state').then((m) => m.act('sync'))),
     action('lock-now', 'files.do.lock', () => void import('./files/state').then((m) => m.act('lock'))),
     action('mark-read', 'notices.markAll', () => notifications.markAllRead()),

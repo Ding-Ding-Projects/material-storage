@@ -1,5 +1,6 @@
 // Transfers through a VPN: the connection files a person added, which one is used, and how it goes.
 // The files and their passwords go straight to the part that locks them. This page never gets them back.
+import { askFiles } from './picker';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../words';
 import { btn, icon, iconBtn, plain, textField, toggle } from '../c';
@@ -53,7 +54,7 @@ export function addVpn(first: File[] = []): void {
     try { const r = await call<any[]>('vpn.read', { files: got }); const same = list.find((p) => p.who); list = [...list, ...r.map((x, i) => ({ ...x, bytes: got[i].bytes, as: x.name, who: x.user && same ? same.who : '', word: x.user && same ? same.word : '' }))]; } catch (e) { wrong = zh((e as Error).message); }
     m.redraw();
   };
-  const pick = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.onchange = () => void take(i.files ?? []); i.click(); };
+  const pick = () => { void askFiles({ many: true }).then((l) => (l.length ? take(l) : undefined)); };
   const good = () => list.filter((p) => p.ok), save = async () => {
     const missing = good().find((p) => p.user && (!p.who.trim() || !p.word)); if (missing) { wrong = tp(`${missing.as} needs its user name and password.`, `${missing.as} 要埋用戶名同密碼。`); m.redraw(); return; }
     busy = true; wrong = ''; m.redraw(); try { await call('vpn.add', { files: good().map((p) => ({ name: p.file, bytes: p.bytes, as: p.as.trim() || p.name, user: p.who.trim(), password: p.word })) }); toast(tp(good().length === 1 ? 'The file is added' : `${good().length} files are added`, `加咗 ${good().length} 個檔案`)); m.close(); } catch (e) { wrong = zh((e as Error).message); busy = false; m.redraw(); }

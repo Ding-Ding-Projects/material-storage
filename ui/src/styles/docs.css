@@ -1,0 +1,175 @@
+/* The document editor: the window of design/material-docs, in the app's own colours. */
+.dx-host, .dx { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.dock-page > div:has(> .dx-host) { height: 100%; }
+.dx { gap: 0; min-height: 480px; color: var(--md-sys-color-on-surface); }
+.dx h1, .dx h2, .dx h3 { margin: 0; }
+.dx-head { display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 4px 8px; flex: none; flex-wrap: wrap; }
+.dx-name { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; }
+:root .dx .dx-name h1, :root[data-style="google"] .dx .dx-name h1 { margin: 0; font-size: 1.125rem; font-weight: 550; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38ch; }
+.dx-save { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0; border: 0; background: none; font: inherit; font-size: .78rem; color: var(--md-sys-color-on-surface-variant); cursor: pointer; text-align: start; }
+.dx-save md-icon { font-size: 16px; color: var(--md-sys-color-primary); }
+.dx-save.off md-icon { color: var(--md-sys-color-tertiary); }
+.dx-save.bad, .dx-save.bad md-icon { color: var(--md-sys-color-error); }
+.dx-gap { flex: 1; }
+.dx-i { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 40px; height: 40px; padding: 0 8px; border: 0; border-radius: 12px; background: none; font: inherit; font-size: .82rem; font-weight: 520; color: var(--md-sys-color-on-surface-variant); cursor: pointer; white-space: nowrap; text-decoration: none; transition: background var(--m-hover-dur) var(--m-hover-ease, ease), border-radius var(--m-hover-dur) var(--m-hover-ease, ease); }
+.dx-i:hover { background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); }
+:root[data-m-off~="hover"] .dx-i { transition: none; }
+.dx-i.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); border-radius: 20px; }
+.dx-i[aria-disabled="true"] { opacity: .45; cursor: default; }
+.dx-i.named { padding: 0 12px 0 10px; }
+.dx-swatch { width: 12px; height: 12px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--md-sys-color-outline); }
+.dx-tasks { display: flex; gap: 2px; margin-inline: auto; padding: 4px; border-radius: 24px; background: var(--md-sys-color-surface-container); }
+.dx-task { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border: 0; border-radius: 19px; background: none; font: inherit; font-weight: 520; color: var(--md-sys-color-on-surface-variant); cursor: pointer; white-space: nowrap; }
+.dx-task.on { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.dx-task md-icon, .dx-i md-icon { font-size: 20px; }
+.dx-tool { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px; flex: none; }
+.dx-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; border-radius: 16px; background: var(--md-sys-color-surface-container); }
+.dx-bans { display: flex; flex-direction: column; gap: 6px; padding: 0 8px; flex: none; max-height: 40%; overflow: auto; }
+.dx-bans:not(:empty) { padding-bottom: 8px; }
+.dx-ban { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 6px 12px 6px 16px; border-radius: 16px; background: var(--md-sys-color-surface-container-high); }
+.dx-ban > div:first-of-type { flex: 1; min-width: 200px; display: flex; flex-direction: column; }
+.dx-ban span { font-size: .85rem; }
+.dx-ban.warn { background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); }
+.dx-ban.bad { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
+.dx-ban.good { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.dx-link { color: inherit; font-weight: 600; }
+.dx-main { display: flex; flex: 1; min-height: 0; gap: 10px; padding: 0 8px; }
+.dx-outline, .dx-side { flex: none; overflow: auto; border-radius: 20px; background: var(--md-sys-color-surface-container-low); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.dx-outline { width: 220px; gap: 2px; }
+.dx-outline h2, .dx-side h2 { font-size: 1rem; font-weight: 550; }
+.dx-outline button { flex: none; text-align: start; border: 0; background: none; font: inherit; color: var(--md-sys-color-on-surface-variant); min-height: 38px; padding: 4px 12px; border-radius: 12px; cursor: pointer; }
+.dx-outline button:hover { background: var(--md-sys-color-surface-container-highest); }
+.dx-outline .l2 { padding-inline-start: 22px; } .dx-outline .l3, .dx-outline .l4, .dx-outline .l5, .dx-outline .l6 { padding-inline-start: 32px; font-size: .85rem; }
+.dx-side { width: 300px; }
+.dx-side > * { flex: none; }
+.dx-panel-head { display: flex; align-items: center; justify-content: space-between; }
+.dx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dx-list button { display: flex; flex-direction: column; width: 100%; min-height: 48px; padding: 8px 12px; border: 0; border-radius: 14px; background: var(--md-sys-color-surface-container); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.dx-list li.on button, .dx-list button:hover { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.dx-list small { opacity: .8; overflow-wrap: anywhere; }
+.dx-lock { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; text-align: center; }
+.dx-lock md-icon { font-size: 40px; color: var(--md-sys-color-primary); }
+.dx-side dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; } .dx-side dt { color: var(--md-sys-color-on-surface-variant); } .dx-side dd { margin: 0; text-align: end; }
+.dx-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; border-radius: 20px; background: light-dark(var(--md-sys-color-surface-container-high), var(--md-sys-color-surface-container-lowest)); padding: 24px 16px 40px; }
+/* Room above the page while Find is open, so that words at its very start can be moved out from behind the box. */
+.dx-scroll::before { content: ''; display: block; height: var(--dx-room, 0px); }
+.dx-paper { width: 760px; max-width: 100%; margin: 0 auto; }
+.dx-page { background: light-dark(#fff, var(--md-sys-color-surface-container)); color: var(--md-sys-color-on-surface); border-radius: 6px; padding: 56px 68px 72px; min-height: 900px; box-sizing: border-box; font-size: 15.5px; line-height: 1.65; overflow-wrap: anywhere; box-shadow: 0 1px 3px rgba(0,0,0,.25), 0 10px 30px -18px rgba(0,0,0,.5); }
+.dx.white .dx-page { background: #fff; color: #1a1b21; color-scheme: light; }
+.dx-sheet[hidden] { display: none; }
+.dx-page .doc-text { min-height: 780px; caret-color: currentColor; }
+.dx-page .doc-text p { margin: 0 0 .6em; }
+.dx-page .doc-text h1 { font-size: 2.1em; font-weight: 600; line-height: 1.2; margin: 0 0 .4em; }
+.dx-page .doc-text h2 { font-size: 1.4em; font-weight: 600; line-height: 1.3; margin: .8em 0 .4em; }
+.dx-page .doc-text h3, .dx-page .doc-text h4, .dx-page .doc-text h5, .dx-page .doc-text h6 { font-size: 1.1em; margin: .8em 0 .3em; }
+.dx-page .doc-text [data-number]::before { display: inline-block; min-width: 24px; margin-inline-start: -24px; }
+.dx-page .doc-text table { margin-bottom: .8em; }
+.dx-page .doc-text td { border-color: var(--md-sys-color-outline-variant) !important; min-width: 2em; }
+.dx-page .doc-kept { border: 1.5px dashed var(--md-sys-color-outline); border-radius: 6px; padding: 0 4px; opacity: .85; }
+.dx-page .doc-link { cursor: text; }
+.dx-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; min-height: 40px; padding: 0 16px; font-size: .8rem; color: var(--md-sys-color-on-surface-variant); flex: none; }
+.dx-zoom { display: inline-flex; align-items: center; } .dx-zoom b { min-width: 44px; text-align: center; }
+.dx-board { flex: 1; display: grid; place-items: center; padding: 20px; overflow: auto; }
+.dx-card { width: min(620px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 28px; background: var(--md-sys-color-surface-container); box-sizing: border-box; overflow-wrap: anywhere; }
+.dx-card > md-icon { font-size: 44px; color: var(--md-sys-color-error); }
+.dx-card p, .dx-card ul { margin: 0; }
+.dx-card progress { width: 100%; }
+.dx-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dx-steps li { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 12px; border-radius: 12px; background: var(--md-sys-color-surface-container-high); }
+.dx-steps li.on { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+/* On a phone the page takes the window and the tools sit under it. */
+.dx.phone .dx-head { flex-wrap: nowrap; gap: 2px; padding: 2px 4px; }
+.dx.phone .dx-name { flex: 1; } .dx.phone .dx-gap { display: none; } .dx.phone .dx-head > * { flex-shrink: 0; } .dx.phone .dx-head > .dx-name { flex-shrink: 1; }
+.dx.phone .dx-i { min-width: 48px; height: 48px; }
+.dx.phone .dx-main { padding: 0; gap: 0; flex-direction: column; }
+.dx.phone .dx-scroll { padding: 0; border-radius: 0; }
+.dx.phone .dx-page { border-radius: 0; box-shadow: none; padding: 24px 20px 40px; min-height: 100%; }
+.dx.phone .dx-page .doc-text { min-height: 300px; }
+.dx.phone .dx-side { width: auto; max-height: 55%; border-radius: 28px 28px 0 0; }
+.dx.phone .dx-foot { display: none; }
+.dx-dock { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 8px calc(8px + var(--dx-keyboard, 0px)); border-radius: 24px 24px 0 0; background: var(--md-sys-color-surface-container); }
+.dx.phone .dx-dock { flex-wrap: wrap; }
+/* Two languages make a long name: it stands under its picture and wraps, and never lies over the button before it. */
+.dx.phone .dx-dock .dx-i.named { flex: 1 1 48px; max-width: 104px; margin-inline-start: auto; flex-direction: column; gap: 0; height: auto; min-height: 48px; padding: 3px 2px; border-radius: 24px; white-space: normal; text-align: center; font-size: .7rem; line-height: 1.15; overflow-wrap: anywhere; }
+/* The sheet with every tool. It is a dialog of its own, outside the editor. */
+.dx-all { display: flex; flex-direction: column; gap: 10px; max-height: 80dvh; }
+.dx-all h2 { margin: 0; font-size: 1.1rem; }
+.dx-all .dx-tasks { margin: 0; flex-wrap: wrap; background: none; padding: 0; }
+.dx-all .dx-task { min-height: 48px; }
+.dx-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 6px; overflow: auto; min-height: 0; }
+.dx-all .dx-i.big { flex-direction: column; height: auto; min-height: 78px; min-width: 0; padding: 10px 4px 6px; border-radius: 16px; white-space: normal; text-align: center; font-size: .75rem; line-height: 1.2; background: var(--md-sys-color-surface-container-highest); }
+.dx-all .dx-i.big.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+/* Find and replace floats over the page, so the words stay in view. A strip of the page is always left under it. */
+.dx-desk { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.dx-find { position: absolute; z-index: 3; inset-inline-end: 16px; top: 12px; width: min(500px, calc(100% - 32px)); max-height: calc(100% - 84px); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; box-sizing: border-box; border-radius: 24px; background: color-mix(in srgb, var(--md-sys-color-surface-container-high) 82%, transparent); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 8px 28px -10px rgba(0,0,0,.5); animation: dx-in calc(var(--m-sheets-dur) * var(--motion-scale, 1)) var(--m-sheets-ease); }
+:root[data-glass="solid"] .dx-find { background: var(--md-sys-color-surface-container-high); backdrop-filter: none; }
+.dx-find > * { flex: none; }
+.dx-find .dx-i.named { background: var(--md-sys-color-surface-container-highest); border-radius: 20px; padding: 0 14px; min-height: 36px; }
+.dx-find .dx-i.named.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.dx-findrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dx-in { flex: 1; min-width: 170px; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; box-sizing: border-box; border-radius: 22px; background: var(--md-sys-color-surface-container-lowest); border: 1px solid var(--md-sys-color-outline-variant); }
+.dx-in:focus-within { border-color: var(--md-sys-color-primary); outline: 2px solid var(--md-sys-color-primary); outline-offset: -1px; }
+.dx-in input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; height: 40px; }
+.dx-count { font-size: .78rem; color: var(--md-sys-color-on-surface-variant); white-space: nowrap; }
+.dx-rx { min-width: 36px; height: 36px; border: 0; border-radius: 12px; background: none; color: var(--md-sys-color-on-surface-variant); font: 600 .9rem 'Google Sans Code Variable', monospace; cursor: pointer; }
+.dx-rx[aria-pressed="true"] { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+.dx-find .regex-error { margin: 0; }
+.dx.phone .dx-desk { flex: 1; }
+.dx.phone .dx-find { position: static; width: auto; max-height: 60%; flex: none; margin: 0 4px 4px; padding: 8px; gap: 4px; animation: none; }
+.dx.phone .dx-rx { min-width: 48px; height: 48px; background: var(--md-sys-color-surface-container-highest); } .dx.phone .dx-rx[aria-pressed="true"] { background: var(--md-sys-color-primary); }
+/* The words looked for have the row to themselves, with the three buttons. The count and the choices stand below, and
+   names in two languages wrap in their place, so there are three rows and no more. */
+.dx.phone .dx-findrow { flex-wrap: nowrap; gap: 4px; }
+.dx.phone .dx-in { min-width: 0; min-height: 48px; padding-inline: 14px 8px; }
+.dx.phone .dx-findrow > .dx-i:not(.named), .dx.phone .dx-findrow > .dx-rx { flex: none; }
+.dx.phone .dx-findrow > .dx-i.named { flex: 0 1 auto; min-width: 48px; height: auto; min-height: 48px; padding: 2px 10px; border-radius: 24px; white-space: normal; text-align: center; font-size: .78rem; line-height: 1.15; }
+.dx.phone .dx-count { flex: 1 1 0; min-width: 64px; white-space: normal; line-height: 1.2; padding-inline-start: 6px; }
+/* Whether the words are safe is read in full: it wraps and is never cut. */
+.dx.phone .dx-save { line-height: 1.2; min-width: 0; }
+.dx.phone .dx-under { overflow: hidden; }
+.dx.phone .dx-ban:not(.warn):not(.bad) span { display: none; } /* The words take the whole line beside the icon, so the buttons go under them and do not squeeze them. */
+.dx.phone .dx-ban > div:first-of-type { min-width: 0; flex-basis: calc(100% - 44px); }
+/* In a window of middling width the tools go on in the next row, close together. None is out of sight behind an edge. */
+@media (max-width: 1100px) { .dx-tool { gap: 4px; } .dx-tool .dx-group { padding: 2px; } .dx-tool .dx-i { min-width: 36px; height: 36px; padding-inline: 6px; } .dx-tool .dx-i.named { padding-inline: 8px; } .dx-tool .dx-tasks { padding: 2px; } .dx-tool .dx-task { height: 36px; padding: 0 12px; } }
+.dx :is(button, a):focus-visible, .dx-all button:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 1px; }
+.dx-facts { display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; margin: 0; } .dx-facts dd { margin: 0; text-align: end; }
+.dx-facts kbd { font: .82rem 'Google Sans Code Variable', monospace; padding: 2px 8px; border-radius: 8px; background: var(--md-sys-color-surface-container-highest); }
+.dx-under { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dx-folder { font-size: .78rem; color: var(--md-sys-color-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 20ch; }
+.dx-side { animation: dx-in calc(var(--m-sheets-dur) * var(--motion-scale, 1)) var(--m-sheets-ease); }
+.dx-tool .dx-group { animation: dx-in calc(var(--m-sheets-dur) * var(--motion-scale, 1)) var(--m-sheets-ease) backwards; }
+@keyframes dx-in { from { opacity: 0; transform: translateY(8px); } }
+:root[data-m-off~="sheets"] .dx-find, :root[data-m-off~="sheets"] .dx-side, :root[data-m-off~="sheets"] .dx-tool .dx-group { animation: none; }
+:root[data-motion="reduced"] .dx, :root[data-motion="reduced"] .dx * { animation: none !important; transition: none !important; }
+@media (max-width: 1100px) { .dx-side { width: 260px; } }
+/* The name gives way before the header breaks, and no button is left alone on a row of its own. */
+.dx:not(.phone) .dx-head { flex-wrap: nowrap; }
+.dx:not(.phone) .dx-head > * { flex-shrink: 0; } .dx:not(.phone) .dx-head > .dx-name { flex-shrink: 1; }
+/* In a narrow panel the name has the first row with the buttons, and what is said about saving has the next one with the
+   tasks. All of it can be read, and nothing lies over anything else. */
+@container (max-width: 880px) {
+  .dx:not(.phone) .dx-head { flex-wrap: wrap; gap: 0 4px; }
+  .dx:not(.phone) .dx-head::after { content: ''; order: 1; flex: 0 0 100%; }
+  .dx:not(.phone) .dx-name { display: contents; }
+  :root .dx:not(.phone) .dx-name h1 { flex: 1 1 40px; min-width: 0; max-width: none; }
+  .dx:not(.phone) .dx-gap { display: none; }
+  .dx:not(.phone) .dx-foot .dx-gap { display: block; }
+  .dx:not(.phone) .dx-under { order: 2; flex: 1 1 0; padding-inline-start: 12px; }
+  .dx:not(.phone) .dx-head .dx-tasks { order: 3; margin: 0; }
+  .dx:not(.phone) .dx-folder { flex: 0 1 auto; }
+  .dx:not(.phone) .dx-save { flex: 1 1 0; min-width: 0; line-height: 1.25; }
+}
+/* A window of middling width or height keeps its height for the page: the tasks start the tool row, and a
+   note that is no warning is one line. */
+.dx-tool .dx-tasks { flex: none; margin: 0; border-radius: 16px; }
+@media (max-height: 820px) {
+  .dx:not(.phone) .dx-head { min-height: 48px; padding-block: 0; }
+  .dx:not(.phone) .dx-tool { padding-bottom: 4px; }
+  .dx:not(.phone) .dx-ban { padding-block: 0; }
+  .dx:not(.phone) .dx-ban:not(.warn):not(.bad) span { display: none; }
+  .dx:not(.phone) .dx-foot { min-height: 32px; }
+  .dx:not(.phone) .dx-scroll { padding-top: 12px; }
+}
+/* A low window whose tools need several rows has no room for them and for Find over the page: they are back when Find closes. */
+@media (max-width: 1100px) and (max-height: 760px) { .dx.finding:not(.phone) :is(.dx-tool, .dx-foot) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .dx *, .dx { transition: none !important; animation: none !important; } }

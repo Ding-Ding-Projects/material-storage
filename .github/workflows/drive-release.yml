@@ -23,11 +23,13 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libsodium-dev libcurl4-openssl-dev nlohmann-json3-dev libutf8proc-dev libsqlite3-dev zlib1g-dev tcpdump iproute2
       - run: cmake -S drive/engine -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && ninja -C build
       - name: It reads and writes the same storage as the other apps
-        run: ENGINE_TOOL=$PWD/build/engine-tool node --test drive/engine/test/interop.test.mjs
+        run: ENGINE_TOOL=$PWD/build/engine-tool node --test drive/engine/test/interop.test.mjs drive/engine/test/drives.test.mjs drive/engine/test/wording.test.mjs
       - name: Two computers, lost power, lost connections
         run: for i in 0 1 2 3; do build/mirror-test $((1 + i * 1000)) 1000 30 > out$i.txt & done; wait; tail -n 3 out?.txt; ! grep -lE 'FAILED|bad' out?.txt
       - name: Two computers, one storage place, and a new disk
         run: for i in 1 2 3; do timeout 120 build/drive-test & done; wait %1 && wait %2 && wait %3
+      - name: Several drives in one account
+        run: DRIVE_TEST=$PWD/build/drive-test node --test --test-reporter=spec drive/engine/test/many.test.mjs drive/engine/test/keys.test.mjs
       - name: What is asked for while it is busy
         run: DRIVE_TEST=$PWD/build/drive-test node --test --test-reporter=spec drive/engine/test/wake.test.mjs
       - name: Through a VPN file, with a made-up server that goes away and comes back
@@ -60,6 +62,7 @@ jobs:
       - run: node drive/test/menu-version.mjs
       - run: timeout 240 node drive/test/fits.mjs google-chrome
       - run: timeout 100 node drive/test/parity.mjs google-chrome
+      - run: timeout 150 node drive/test/words.mjs google-chrome
 
   windows:
     runs-on: windows-2025
@@ -91,6 +94,11 @@ jobs:
           $dbg = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
           $t = Start-Process .\build\Release\drive-test.exe -NoNewWindow -PassThru; $null = $t.Handle; if (-not $t.WaitForExit(150000)) { 'FAILED it hangs. Where every thread stands:'; & $dbg -p $t.Id -y build\Release -c '~*k 25;qd'; $t.Kill(); exit 1 }
           if ($t.ExitCode) { "FAILED with $($t.ExitCode). Once more, watched:"; & "$(Split-Path $dbg)\gflags.exe" /p /enable drive-test.exe /full; & $dbg -g -G -y build\Release -c 'sxi eh; sxi e06d7363; g; .lastevent; kn 40; !heap -p -a @rax; !heap -p -a @r8; kn 40; q' .\build\Release\drive-test.exe | Select-String -NotMatch 'ModLoad|NatVis' | Select-Object -Last 230; exit 1 }
+      - name: Several drives in one account, with real folders of Windows
+        if: always() && hashFiles('drive/out/setup.exe') != ''
+        timeout-minutes: 3
+        run: |
+          $env:MANY = '1'; .\build\Release\drive-test.exe; exit $LASTEXITCODE
       - name: A disk that gets full
         if: always()
         timeout-minutes: 5

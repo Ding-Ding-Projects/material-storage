@@ -50,12 +50,12 @@ function card(x: Extension): TemplateResult {
   if (x.error) return html`<li class="ext-card bad"><h3>${x.id}</h3><p role="alert">${zh(x.error)}</p>
     ${btn(t('ext.remove'), () => void remove(x), { kind: 'text', icon: 'delete' })}</li>`;
   return html`<li class="ext-card">
-    <h3>${x.builtin ? zh(x.name) : x.name} <small>${x.version}${x.builtin ? ` · ${t('ext.builtin')}` : ''}</small></h3>
+    <header><h3>${x.builtin ? zh(x.name) : x.name}</h3><small>${x.version}${x.builtin ? ` · ${t('ext.builtin')}` : ''}</small></header>
     <p>${x.builtin ? zh(x.description) : x.description}</p>
     <p class="help">${t('ext.adds')}: ${(x.hooks ?? []).map((h) => t(`ext.hook.${h}`)).join(', ')}</p>
     <p class="help">${t('ext.may')}: ${(x.permissions ?? []).map((p) => t(`ext.permission.${p}`)).join(', ') || t('ext.nothing')}</p>
     ${x.state === 'changed' ? html`<p class="ext-changed" role="status">${t('ext.changed')}</p>` : nothing}
-    <div class="row">${toggle(tf('ext.on', { name: (x.builtin ? zh(x.name) : x.name) ?? x.id }), x.state === 'on', (on) => void toggleExtension(x, on))}
+    <div class="row ext-foot">${toggle(tf('ext.on', { name: (x.builtin ? zh(x.name) : x.name) ?? x.id }), x.state === 'on', (on) => void toggleExtension(x, on))}
       ${btn(t('ext.remove'), () => void remove(x), { kind: 'text', icon: 'delete' })}</div></li>`;
 }
 

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { travel, step, Journey } from '../src/motion/travel';
 import { match, moving, glideMarks } from '../src/motion/list';
-import { changeScreen, carriedTitle } from '../src/motion/screens';
+import { changeScreen, renameScreen, carriedTitle } from '../src/motion/screens';
 import { reported } from '../src/motion/events';
 import { configure, play, toTiming } from '../src/motion/play';
 import { useAppMotion } from '../src/motion/setup';
@@ -118,7 +118,8 @@ describe('every movement has a kind', () => {
   const root = join(__dirname, '..', '..');
   const sheets = [...readdirSync(join(root, 'ui/src/styles')).filter((f) => f.endsWith('.css') && f !== 'dockview.css').map((f) => `ui/src/styles/${f}`)];
   // Holding a button to confirm is a two second timer the person watches, not a decoration.
-  const exempt = /background-size 2s linear/;
+  // A rainbow turns at the speed chosen beside its own switch, and stands still under reduced motion.
+  const exempt = /background-size 2s linear|^mr-rainbow var\(--rainbow-time, 12s\)/;
 
   it('takes every stylesheet duration from a kind in motion-model.ts', () => {
     const bad: string[] = [];
@@ -186,6 +187,14 @@ describe('one change of address overtaking another', () => {
     expect(drawn).toEqual(['#/a/one/two']);
     await new Promise((r) => setTimeout(r, 0));
     expect(document.documentElement.dataset.travel).toBeUndefined();
+  });
+  it('knows the way back to a page whose address has changed since', () => {
+    const page = document.createElement('div');
+    (document as any).startViewTransition = () => ({ finished: new Promise(() => {}), ready: Promise.resolve(), skipTransition: () => {} });
+    const go = (from: string, to: string) => changeScreen(from, to, { page: () => page, tabs: { from: 'a', to: 'a', order: ['a'] }, render: () => {} });
+    go('#/list', '#/list/one'); renameScreen('#/list/one', '#/other'); go('#/other', '#/help');
+    go('#/help', '#/other'); expect(document.documentElement.dataset.travel).toBe('back');
+    delete document.documentElement.dataset.travel;
   });
   it('carries the pressed words only to the page they were pressed for', () => {
     location.hash = '#/elsewhere';

@@ -78,6 +78,9 @@ filling the gaps the other side tells of (SACK, RFC 6675) and growing the window
 a made-up server with made-up keys and an option list like a large VPN service writes. No real VPN service is ever asked.
 On GitHub they also run on Windows as a user without administrator rights.
 
+The WireGuard program opens no port for others: its socket is connected to the VPN server and hears nobody else. So the
+Windows firewall has nothing to ask about, and no setting of it is touched.
+
 [`release.json`](release.json) names the published program with its SHA-256, for whoever puts it into an app. To publish a new
 one, raise the version in `package.json`; the workflow publishes `vpn-v<version>` once every test has passed.
 
