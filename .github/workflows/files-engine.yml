@@ -50,6 +50,13 @@ jobs:
           swift build -c release --product FilesProof
           mkdir -p "$RUNNER_TEMP/big" "$RUNNER_TEMP/out"
           node Tests/stand-in.mjs make "$RUNNER_TEMP/big"
+      - name: Trial of ways to download
+        timeout-minutes: 8
+        run: |
+          swift build -c release --product Try
+          for w in "data 16384" "hold 16384" "nowhere 16384" "high 16384" "download 16384" "stream 16384" "data 4096" "data 2048" "data 1024" "download 4096"; do
+            .build/release/Try "$RUNNER_TEMP/big" $w 2048
+          done
       - name: 300 MiB and 4 GiB open with little memory
         timeout-minutes: 10
         run: |
