@@ -68,7 +68,11 @@ jobs:
           done
           tail -40 "$RUNNER_TEMP/phone.log"; "$ANDROID_HOME/platform-tools/adb" devices; exit 1
       - name: Let the app try itself
-        run: sh phone/scripts/try-android.sh "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"
+        timeout-minutes: 25
+        # A pretend phone can stop answering, and then every command to it waits for ever. It gets a second chance.
+        run: |
+          go() { timeout -k 10 600 sh phone/scripts/try-android.sh "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"; }
+          go || { r=$?; [ "$r" = 124 ] || [ "$r" = 137 ] || exit "$r"; echo 'The pretend phone stopped answering. Once more.'; timeout 20 adb kill-server || true; timeout 60 adb reboot || true; timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; timeout 60 adb uninstall dev.dingding.materialstorage || true; go; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-try, path: '${{ runner.temp }}/try', if-no-files-found: ignore }
@@ -130,6 +134,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ipa/Payload" out; cp -R "$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/"*.app "$RUNNER_TEMP/ipa/Payload/"
           # What a signing tool will do with it: one program for a real iPhone, nothing inside that a personal account may not sign.
           one="$(ls -d "$RUNNER_TEMP/ipa/Payload/"*.app)"; if [ -e "$one/PlugIns" ] || [ -e "$one/embedded.mobileprovision" ]; then echo "Something inside needs a signature of its own."; exit 1; fi; [ "$(lipo -archs "$one/App")" = arm64 ]
+          node scripts/check-ios-targets.mjs free "$one"
           cp -R "$one" "$RUNNER_TEMP/signed.app"; /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.dingding.materialstorage.ABCDE12345' "$RUNNER_TEMP/signed.app/Info.plist"
           codesign --force --sign - --timestamp=none "$RUNNER_TEMP/signed.app"; codesign --verify --deep --strict "$RUNNER_TEMP/signed.app"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/Material-Storage-0.1.$BUILD_NUMBER-ios-unsigned.ipa" Payload)
