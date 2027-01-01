@@ -1,0 +1,103 @@
+// What may be called safe. A file is safe at a place only when the place has said yes to every part of it and to the lists that name it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { bytesSource, memoryPlace, newVaultKey, openVault, ROOT, utf8 } from '../src/index.js';
+import { PlaceError } from '../src/places/memory.js';
+import { nodePlatform } from '../src/platform/node.js';
+import { random } from '../src/sodium.js';
+import { createStorage } from '../src/storage.js';
+
+const vk = newVaultKey(), src = (s) => bytesSource(typeof s === 'string' ? utf8(s) : s), MB = 1 << 20;
+const make = (o = {}) => openVault({ vk, dev: 'aaa', local: memoryPlace('local'), copies: 1, ...o });
+/** A place that can be told to say no: `no(name)` gives the error, or nothing. */
+const picky = (id, no) => { const p = memoryPlace(id), put = p.put.bind(p); p.no = no; p.put = async (n, b, o) => { const e = p.no?.(n); if (e) throw e; return put(n, b, o); }; return p; };
+const refused = () => new PlaceError('GitHub did not accept that.', { status: 422 });
+
+test('all parts without the list that names them is not safe, and it says so', async () => {
+  const p = picky('p', (n) => (n[0] === 'l' ? new PlaceError('GitHub could not be reached. Check the connection.', { again: true }) : null)), v = await make({ places: [p] }), id = await v.add(ROOT, 'a.bin', src(random(3 * MB)));
+  assert.equal(v.stand(id).s, 'wait'); await v.sync();
+  const w = v.whereIs(id), e = v.standsAt(id).p; assert.equal(w.places.p, w.packs, 'every part is there'); assert.equal(e.parts, e.of); assert.equal(e.here, true); assert.equal(e.safe, false);
+  assert.equal(v.stand(id).s, 'list'); assert.equal(v.survey().safe, 0); assert.equal(v.survey().waiting, 1);
+  p.no = null; await v.sync(); assert.deepEqual([v.stand(id).s, v.stand(id).at], ['safe', ['p']]); assert.equal(v.survey().safe, 1); assert.ok(v.standsAt(id).p.since > 0);
+});
+
+test('an empty file needs its list too', async () => {
+  const p = memoryPlace('p'), v = await make({ places: [p] }), id = await v.add(ROOT, 'none.txt', src('')); assert.equal(v.stand(id).s === 'safe', false); await v.sync(); assert.equal(v.stand(id).s, 'safe');
+});
+
+test('a list that vanished from the place takes the word safe with it', async () => {
+  const p = memoryPlace('p'), v = await make({ places: [p] }), id = await v.add(ROOT, 'a.txt', src('hello')); await v.sync(); assert.equal(v.stand(id).s, 'safe');
+  for (const n of [...p.m.keys()]) if (n[0] === 'l') p.m.delete(n); p.no = null; const put = p.put; p.put = async () => { throw refused(); }; await v.sync(); assert.equal(v.stand(id).s, 'fail'); assert.equal(v.stand(id).why.place, 'p'); p.put = put; await v.sync(); assert.equal(v.stand(id).s, 'safe');
+});
+
+test('only what the place said yes to is counted as sent', async () => {
+  let n = 0; const p = picky('p', (x) => (x[0] === 'p' && ++n === 2 ? refused() : null)), v = await make({ places: [p] }), ids = []; for (const k of ['a', 'b', 'c']) { ids.push(await v.add(ROOT, k, src(random(2 * MB)))); }
+  const steps = [], r = await v.sync({ onPart: (o) => steps.push(o) }); assert.equal(r.errors.length >= 1, true);
+  assert.equal(r.sent, 1); assert.equal(Math.max(...steps.map((s) => s.done)), 1); assert.deepEqual(steps.filter((s) => s.sent).length, 1); assert.equal(steps[0].stage, 'checking');
+  assert.equal([...p.m.keys()].filter((x) => x[0] === 'p').length, 1);
+});
+
+test('while a part is on its way the file says so, with the share that is there', async () => {
+  const p = memoryPlace('p'), v = await make({ places: [p] }), id = await v.add(ROOT, 'big.bin', src(random(40 * MB))), seen = [];
+  const put = p.put.bind(p); p.put = async (n, b) => { seen.push([n[0], v.stand(id)]); return put(n, b); }; await v.sync();
+  const parts = seen.filter(([k]) => k === 'p').map(([, s]) => s); assert.ok(parts.length > 1); assert.ok(parts.every((s) => s.s === 'send' && s.place === 'p')); assert.equal(parts[0].share, 0); assert.ok(parts[1].share > 0 && parts[1].share < 1);
+  assert.equal(seen.find(([k]) => k === 'l')[1].s, 'list'); assert.equal(v.stand(id).s, 'safe');
+});
+
+test('after a start nobody knows yet, and nothing is called safe or waiting', async () => {
+  const p = memoryPlace('p'), local = memoryPlace('local'), a = await make({ places: [p], local }), id = await a.add(ROOT, 'a.txt', src('hello')); await a.sync();
+  const b = await make({ places: [p], local }); assert.equal(b.stand(id).s, 'check'); const s = b.survey(); assert.deepEqual([s.checked, s.unknown, s.safe, s.waiting], [false, 1, 0, 0]);
+  const two = await b.add(ROOT, 'b.txt', src('made now')); assert.equal(b.stand(two).s, 'wait', 'what was made since the start is surely not there');
+  await b.sync(); assert.equal(b.stand(id).s, 'safe'); assert.equal(b.survey().checked, true);
+});
+
+test('a snapshot counts as the list', async () => {
+  const p = memoryPlace('p'), v = await make({ places: [p] }), id = await v.add(ROOT, 'a.bin', src(random(MB))); await v.sync(); const before = [...p.m.keys()].filter((n) => n[0] === 'l');
+  assert.equal((await v.tidy({ force: true })).done, true); const after = [...p.m.keys()].filter((n) => n[0] === 'l'); assert.equal(after.length, 1); assert.ok(!before.includes(after[0])); assert.equal(v.stand(id).s, 'safe');
+  const q = memoryPlace('q'); v.setPlaces([p, q], 2); await v.sync(); assert.deepEqual(v.stand(id).at, ['p', 'q']);
+  p.m.delete(after[0]); await v.sync(); assert.deepEqual(v.stand(id).at, ['p', 'q'], 'it was put back');
+});
+
+test('parts spread over several places are safe only together', async () => {
+  const p = memoryPlace('p'), q = memoryPlace('q'), v = await make({ places: [p, q], copies: 2 }), id = await v.add(ROOT, 'big.bin', src(random(40 * MB))); await v.sync(); assert.deepEqual(v.stand(id).at, ['p', 'q']);
+  const packs = [...p.m.keys()].filter((n) => n[0] === 'p'); assert.ok(packs.length > 1); packs.forEach((n, i) => (i % 2 ? p : q).m.delete(n)); v.setPlaces([p, q], 1); await v.makeRoom(); await v.sync();
+  const s = v.stand(id); assert.equal(s.s, 'spread'); assert.deepEqual(s.at, ['p', 'q']); assert.equal(s.done, true, 'one copy was asked for and it is there'); assert.equal(v.survey().undone.length, 0);
+});
+
+test('a second copy is counted as waiting, and what is safe stays safe', async () => {
+  const p = memoryPlace('p'), q = picky('q', () => new PlaceError('The disk is full.', { full: true })), v = await make({ places: [p, q], copies: 2 }), id = await v.add(ROOT, 'a.bin', src(random(MB))); await v.sync();
+  const s = v.stand(id); assert.deepEqual([s.s, s.at, s.short, s.copies], ['safe', ['p'], true, 1]); assert.equal(v.survey().short, 1); assert.equal(v.standsAt(id).q.error.full, true);
+  q.no = null; await v.sync(); assert.deepEqual(v.stand(id).at, ['p', 'q']); assert.equal(v.survey().short, 0);
+});
+
+// ---- The same, as the screens hear it ----
+const cost = { ops: 2, mem: 64 << 20 }, tmp = () => mkdtempSync(join(tmpdir(), 'ms-safe-')), secret = { put: async (t) => Buffer.from(t).toString('base64'), get: async (t) => Buffer.from(t, 'base64').toString() };
+const open = []; test.afterEach(async () => { for (const x of open.splice(0)) await x.close(); });
+async function app(dir) { const ends = [], s = await createStorage(nodePlatform({ dir, secret, name: 'Test' }), { cost, emit: (n, v) => { if (n === 'state' && v.standing?.finished && !ends.some((x) => x.no === v.standing.finished.no)) ends.push(v.standing.finished); } }); open.push(s); return Object.assign(s, { ends, dir, now: async () => (await s.call('state')).standing }); }
+const begin = async () => { const a = await app(tmp()); await a.call('create', { email: 'a@b.co', password: 'purple otters dance 41', host: { kind: 'device' } }); return a; };
+
+test('the numbers for the screens: only here, on the way, safe with a time, and the end of a batch told once', async () => {
+  const a = await begin(), { id } = await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('write', { name: 'b.txt', text: 'more' });
+  let it = await a.call('item', { id }); assert.equal(it.stand.s, 'here'); assert.equal(it.safe, 0);
+  const to = tmp(); await a.call('place.folder', { dir: to }); await a.call('sync'); const s = await a.now(), place = s.places[0];
+  assert.deepEqual([s.files, s.waiting, s.open, s.everywhere, s.batch], [2, 0, 0, [place], null]); assert.ok(s.since > 0); assert.equal(s.finished.files, 2); assert.deepEqual(s.finished.places, [place]);
+  it = await a.call('item', { id }); assert.deepEqual([it.stand.s, it.stand.at, it.safe], ['safe', [place], 1]); assert.ok(it.where.each[place].safe && it.where.each[place].since > 0);
+  const l = await a.call('sync.files'); assert.deepEqual(l.finished.map((x) => x.name).sort(), ['a.txt', 'b.txt']); assert.equal(l.waiting.count + l.sending.count + l.failed.count, 0);
+  await a.call('sync'); await new Promise((ok) => setTimeout(ok, 80)); assert.equal(a.ends.length, 1);
+  const { id: third } = await a.call('write', { name: 'c.txt', text: 'third' }); const n = await a.now(); assert.equal(n.waiting, 1, 'counted at once, before a round begins'); assert.equal(n.batch.files, 1); assert.equal((await a.call('sync.files')).waiting.items[0].id, third);
+});
+
+test('the time at a place stays as it was after a round that went wrong there, also after a restart', async () => {
+  const a = await begin(), to = tmp(); await a.call('place.folder', { dir: to }); await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('sync');
+  const was = (await a.call('state')).places[0].safeAt; assert.ok(was > 0); await new Promise((ok) => setTimeout(ok, 15));
+  const place = a.vault.places[0], list = place.list; place.list = async () => { throw new PlaceError('GitHub could not be reached. Check the connection.', { again: true }); }; await a.call('sync'); assert.equal((await a.call('state')).places[0].safeAt, was); place.list = list;
+  await a.close(); const b = await app(a.dir), s = await b.call('state'); assert.equal(s.places[0].safeAt, was); assert.equal(s.standing.checked, false); assert.equal(s.standing.unknown, 1); await b.call('sync'); assert.ok((await b.call('state')).places[0].safeAt > was); assert.equal((await b.now()).finished, null, 'nothing was sent, so nothing is told');
+});
+
+test('a folder counts what is in it, also deeper down', async () => {
+  const a = await begin(), { id: out } = await a.call('folder', { name: 'Trip' }), { id: deep } = await a.call('folder', { parent: out, name: 'Day 1' }); await a.call('write', { parent: deep, name: 'a.txt', text: 'x' }); await a.call('place.folder', { dir: tmp() });
+  const one = async () => (await a.call('list')).items.find((x) => x.id === out).stand; assert.deepEqual([(await one()).files, (await one()).open], [1, 1]); await a.call('sync'); const s = await one(); assert.deepEqual([s.files, s.open, s.at.length], [1, 0, 1]);
+});

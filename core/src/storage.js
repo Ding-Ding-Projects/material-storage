@@ -31,7 +31,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   let device = await kv.get('device'); if (!device) { device = { id: newId(), name: platform.name ?? 'This device', kind: platform.kind ?? '' }; await kv.set('device', device); }
   let me = null; // { host, session, email, vk, vault, record, data }
   let vault = null, places = [], live = false, timer, code = null;
-  const sync = { state: 'idle', at: 0, done: 0, total: 0, errors: [], left: 0, holes: 0 }, trouble = new Map(); // place id -> error
+  const sync = { state: 'idle', at: 0, done: 0, total: 0, errors: [], holes: 0, stage: undefined }, trouble = new Map(); // place id -> error
 
   // ---- Through a VPN: everything about files goes this way when the person added a connection file. The sign-in at the account host does not. ----
   const vpn = createVpn({ run: platform.vpn, home: platform.home, kv, now, direct: fetcher, list: () => me?.data?.vpns ?? [], changed: () => tellState(), counts: (n) => emit('vpn', n), back: () => soon(50) });
@@ -107,7 +107,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   async function openIt() {
     vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, emit: (e) => { if (e.type === 'changed') { changed(); soon(FIRST); } } });
-    usePlaces(); live = true; vpn.start(); tellState(); changed();
+    forgetCopies(); safeAt = (await kv.get('safe-at')) ?? {}; usePlaces(); live = true; vpn.start(); tellState(); changed();
   }
   /** Changes the locked record at the host. Works again by itself when another device was first. */
   let writing = Promise.resolve();
@@ -123,6 +123,38 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- Telling the screens ----
   let filesTimer;
   function changed() { filesTimer ??= setTimeout(() => { filesTimer = undefined; emit('files', { stamp: vault?.tree.stamp ?? 0 }); }, 60); }
+  // ---- How far the copies are ----
+  // `batch` is everything that went out since nothing was waiting the last time. Its numbers stay true when files are added in the middle.
+  let safeAt = {}, batch = null, seen = null, seenAt = 0, seenCost = 0, signedOut = false, ends = 0, lastEnd = null; const finished = [];
+  const why = ({ place, error: e }) => ({ place, reason: e.signIn ? 'signin' : e.full ? 'full' : e.code === 'part' ? 'part' : e.only || e.missing ? 'gone' : 'refused' });
+  const plainStand = (s) => (s?.why ? { ...s, why: why(s.why) } : s);
+  function forgetCopies() { safeAt = {}; batch = seen = lastEnd = null; seenAt = 0; signedOut = false; finished.length = 0; }
+  /** What every file says together. With very many files this takes a moment, so it is not worked out for each small step. */
+  function look(force = false) {
+    const t = performance.now(); if (!force && seen && seen.known !== vault.known && t - seenAt < seenCost * 20) return seen.v;
+    const v = vault.survey(); seenCost = performance.now() - t; seenAt = performance.now(); if (seen?.v === v) return v; seen = { known: vault.known, v };
+    if (v.undone.length) { batch ??= { files: new Map(), done: 0, sent: 0, parts: 0, from: 0, good: [] }; for (const it of v.undone) batch.files.set(it.id, it.version); }
+    if (batch) {
+      const open = new Set(v.undone.map((x) => x.id)), ready = [];
+      for (const id of batch.files.keys()) { const s = v.by.get(id); if (open.has(id) || s?.s === 'check') continue; batch.files.delete(id); if (s?.s === 'safe' || s?.s === 'spread') { batch.done++; ready.push(id); } }
+      for (const id of ready) { const i = finished.findIndex((x) => x.id === id); if (i >= 0) finished.splice(i, 1); finished.unshift({ id, at: now(), places: v.by.get(id).at }); (batch.ready ??= new Set()).add(id); } finished.length = Math.min(finished.length, 20);
+      if (!batch.files.size) {
+        const ids = [...batch.ready ?? []].filter((id) => ['safe', 'spread'].includes(v.by.get(id)?.s)), all = ids.map((id) => v.by.get(id).at), common = all.length ? all[0].filter((p) => all.every((l) => l.includes(p))) : [];
+        if (ids.length) lastEnd = { no: ++ends, files: ids.length, name: ids.length === 1 ? vault.item(ids[0])?.name : undefined, places: common.length ? common : [...new Set(all.flat())], each: !common.length, at: now() }; batch = null;
+      }
+    }
+    return v;
+  }
+  function copiesNow() {
+    const v = look(), good = batch?.good ?? [], ms = good.reduce((n, x) => n + x.ms, 0), size = good.reduce((n, x) => n + x.size, 0), enough = batch && batch.parts >= 3 && now() - batch.from >= 20_000 && ms > 0;
+    const firm = vault.places.filter((p) => !p.extra), times = (v.everywhere.length ? v.everywhere : v.used).map((p) => safeAt[p]);
+    return {
+      files: v.files, waiting: v.waiting, short: v.short, failed: v.failed, fails: v.fails.slice(0, 5).map((f) => ({ ...why(f), n: f.n })), unknown: v.unknown, spread: v.spread, open: v.undone.length, least: Number.isFinite(v.least) ? v.least : 0, checked: v.checked, places: firm.map((p) => p.id),
+      everywhere: v.everywhere, used: v.used, spreadAt: v.spreadAt, since: times.length && times.every(Boolean) ? Math.min(...times) : 0,
+      batch: batch && { files: batch.files.size + batch.done, done: batch.done, bytes: batch.sent, total: batch.sent + v.left, parts: batch.parts, of: batch.parts + v.parts, rate: enough ? size / (ms / 1000) : undefined, last: batch.last ?? 0 },
+      finished: lastEnd, signedOut, mark: vault.known,
+    };
+  }
   let stateTimer; const tellState = () => { stateTimer ??= setTimeout(() => { stateTimer = undefined; emit('state', state()); }, 40); };
   /** Google sign-in needs the shared host, the names of this build and a device that Google's page can answer to. */
   const google = !!(config.firebase && config.google?.clientId && platform.loopback), ways = () => ({ password: !!me.record.slots.password, google: !!me.record.slots.drive, folder: me.google?.folder, linked: !!me.google });
@@ -133,8 +165,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     return {
       signedIn: true, locked: false, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
       can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google },
-      places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
-      here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5) }, code: code && { code: code.code, page: code.page, minutes: code.minutes },
+      places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), safeAt: safeAt[p.id], bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
+      here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5) }, standing: copiesNow(), code: code && { code: code.code, page: code.page, minutes: code.minutes },
     };
   }
 
@@ -145,18 +177,23 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     need(); if (going) { again = true; return going; }
     stop = new AbortController();
     going = (async () => {
-      Object.assign(sync, { state: 'working', done: 0, total: 0 }); tellState();
+      Object.assign(sync, { state: 'working', stage: 'checking', now: undefined, done: 0, total: 0 }); tellState();
       try {
-        await fresh().catch(async (e) => { if (e.code === 'open') await toHttps(); if (e.code === 'signed-out') trouble.set('account', plainError(e)); });
-        const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total }) => { Object.assign(sync, { done, total }); tellState(); } });
+        await fresh().then(() => { signedOut = false; }, async (e) => { if (e.code === 'open') await toHttps(); if (e.code === 'signed-out') signedOut = true; });
+        const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total, stage, place, now: at, sent }) => {
+          Object.assign(sync, { done, total, stage, place, now: at ?? undefined });
+          if (sent) { look(); if (batch) { batch.sent += sent.size; batch.parts++; batch.last = now(); batch.good = [...batch.good, sent].slice(-12); } } else if (at && batch) batch.from ||= at.at;
+          tellState();
+        } });
         trouble.clear(); for (const e of r.errors) if (!trouble.has(e.place)) trouble.set(e.place, plainError(e.error));
         Object.assign(sync, { at: now(), errors: r.errors.map((e) => ({ place: e.place, ...plainError(e.error) })), holes: r.holes.length, state: r.errors.length ? 'trouble' : 'idle' });
+        if (vault.places.some((p) => !trouble.has(p.id))) { for (const p of vault.places) if (!trouble.has(p.id)) safeAt[p.id] = now(); await kv.set('safe-at', safeAt); }
         for (const p of vault.places) if (!trouble.has(p.id)) await copyRecord(p).catch(() => {});
         if (!r.errors.length) await vault.tidy().catch(() => {});
         for (const p of vault.places) if (p.settle && !trouble.has(p.id)) try { await p.settle({ signal: stop.signal }); } catch (e) { stop.signal.throwIfAborted(); trouble.set(p.id, plainError(e)); sync.errors = [...sync.errors, { place: p.id, ...plainError(e) }]; sync.state = 'trouble'; }
         return { sent: r.sent, errors: sync.errors };
       } catch (e) { if (stop.signal.aborted) { sync.state = 'idle'; return { stopped: true }; } sync.state = 'trouble'; sync.errors = [plainError(e)]; throw e; }
-      finally { going = null; sync.total = 0; tellState(); const until = Math.max(0, ...vault?.places.map((p) => p.pausedUntil?.() ?? 0) ?? [0]); soon(again ? 50 : Math.max(REST, until - now())); again = false; }
+      finally { going = null; sync.total = 0; Object.assign(sync, { stage: undefined, place: undefined, now: undefined }); if (vault) look(true); tellState(); const until = Math.max(0, ...vault?.places.map((p) => p.pausedUntil?.() ?? 0) ?? [0]); soon(again ? 50 : Math.max(REST, until - now())); again = false; }
     })();
     return going;
   }
@@ -168,7 +205,30 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const copied = new Map();
 
   // ---- Files, as the screens want them ----
-  const dress = (it) => { if (!it) return null; const x = { ...it, kids: undefined }; if (it.kind === 'folder') x.count = vault.list(it.id).length; else if (it.size) { const w = vault.whereIs(it.id), n = Object.values(w.places); x.safe = n.filter((k) => k >= w.packs).length; x.here = w.here >= w.packs; } else { x.safe = vault.places.length; x.here = true; } return x; };
+  /** `safe`: at how many places the whole file is, with the lists that name it. `stand`: the one true word about it. A folder counts its files. */
+  const dress = (it) => {
+    if (!it) return null; const x = { ...it, kids: undefined };
+    if (it.kind === 'folder') { x.count = vault.list(it.id).length; x.stand = folderStand(it.id); return x; }
+    const s = vault.stand(it.id), w = it.size ? vault.whereIs(it.id) : null; x.stand = plainStand(s); x.safe = s.at.length && s.s === 'safe' ? s.at.length : 0; x.here = !w || w.here >= w.packs; return x;
+  };
+  /** For one file: what is at each place, and since when. Where that was not seen from here, the time of the last round in which everything was right there. */
+  const eachPlace = (id) => Object.fromEntries(Object.entries(vault.standsAt(id)).map(([p, { error, since, ...x }]) => [p, { ...x, since: x.safe ? since ?? safeAt[p] : undefined, ...(error && !x.safe ? { error: plainError(error), why: why({ place: p, error }).reason } : {}) }]));
+  let folderSums = { v: null, l: new Map() };
+  function folderStand(id) {
+    const v = look(); if (folderSums.v !== v) {
+      const l = new Map(), at = (k) => l.get(k) ?? l.set(k, { files: 0, open: 0, unknown: 0, spread: 0, at: null }).get(k);
+      for (const [f, s] of v.by) for (let k = vault.tree.parentOf(f), n = 0; k && k !== ROOT && n < 200; k = vault.tree.parentOf(k), n++) { const a = at(k); a.files++; if (s.s === 'check') a.unknown++; else if (s.s === 'spread') a.spread++; else if (s.s !== 'safe') a.open++; else a.at = a.at ? a.at.filter((p) => s.at.includes(p)) : s.at; }
+      folderSums = { v, l };
+    }
+    const a = folderSums.l.get(id); return a ? { ...a, at: a.at ?? [] } : { files: 0, open: 0, unknown: 0, spread: 0, at: [] };
+  }
+  /** For the screen with the copies of every file: at most `most` of each kind, and how many there are. */
+  function copiesList(most = 50) {
+    const v = look(true), sending = [], waiting = [], failed = [], show = (it) => ({ ...dress(vault.item(it.id)), path: path(it.parent) });
+    for (const it of v.undone) { const s = v.by.get(it.id); (s.s === 'fail' ? failed : s.s === 'send' || s.next ? sending : waiting).push(it); }
+    const some = (l) => ({ count: l.length, items: l.slice(0, most).map(show) });
+    return { sending: some(sending), waiting: some(waiting), failed: some(failed), finished: finished.filter((x) => vault.item(x.id) && v.by.has(x.id)).map((x) => ({ ...show(vault.item(x.id)), at: x.at })) };
+  }
   const path = (id) => { const out = []; for (let at = id; at && at !== ROOT; at = vault.tree.parentOf(at)) out.unshift({ id: at, name: vault.item(at)?.name ?? '' }); return out; };
   const all = () => vault.tree.all().filter((x) => !vault.tree.inTrash(x.id));
   const sizeOf = (id) => { const it = vault.item(id); return it.kind === 'file' ? { size: it.size, files: 1, folders: 0 } : vault.tree.under(id).map((k) => vault.item(k)).filter((k) => k && !vault.tree.inTrash(k.id)).reduce((s, k) => (k.kind === 'file' ? { ...s, size: s.size + k.size, files: s.files + 1 } : { ...s, folders: s.folders + 1 }), { size: 0, files: 0, folders: 0 }); };
@@ -306,7 +366,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async signOut({ wipe = true } = {}) {
       if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
       const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
-      await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
+      await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear(); forgetCopies(); await kv.delete('safe-at');
       vpn.stop(); await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
@@ -325,7 +385,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
     // ---- Looking ----
     list: ({ id = ROOT } = {}) => { need(); if (!vault.item(id)) throw new Error('That folder is not there any more.'); return { folder: dress(vault.item(id)), path: path(id), items: vault.list(id).map(dress) }; },
-    item: ({ id }) => { need(); const it = vault.item(id); if (!it) return null; return { ...dress(it), path: path(id), where: it.kind === 'file' ? vault.whereIs(id) : undefined, inside: sizeOf(id), history: it.kind === 'file' ? vault.versions(id).map((v) => ({ id: v.id, size: v.size, mtime: v.mtime, at: v.t[0], device: (me.data.devices ?? []).find((d) => d.id === v.t[2])?.name, now: v.id === it.version })) : undefined }; },
+    item: ({ id }) => { need(); const it = vault.item(id); if (!it) return null; return { ...dress(it), path: path(id), where: it.kind === 'file' ? { ...vault.whereIs(id), each: eachPlace(id) } : undefined, inside: sizeOf(id), history: it.kind === 'file' ? vault.versions(id).map((v) => ({ id: v.id, size: v.size, mtime: v.mtime, at: v.t[0], device: (me.data.devices ?? []).find((d) => d.id === v.t[2])?.name, now: v.id === it.version })) : undefined }; },
     recent: ({ limit = 200 } = {}) => { need(); return all().filter((x) => x.kind === 'file').sort((a, b) => b.mtime - a.mtime).slice(0, limit).map((x) => ({ ...dress(x), path: path(x.parent) })); },
     starred: () => { need(); return all().filter((x) => x.star).map((x) => ({ ...dress(x), path: path(x.parent) })); },
     bin: () => { need(); return vault.tree.all().filter((x) => x.trash && !vault.tree.inTrash(x.parent)).map((x) => ({ ...dress(x), path: path(x.parent) })); },
@@ -360,6 +420,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
     // ---- Storage places ----
     sync: () => syncNow(),
+    /** Every file that is on its way, waits, failed or was finished lately. */
+    'sync.files': ({ most } = {}) => { need(); return copiesList(most); },
     copies: async ({ n }) => { if (![1, 2, 3].includes(n)) throw new Error('One, two or three copies.'); await change((d) => ({ ...d, copies: n })); usePlaces(); soon(100); return {}; },
     'place.code': async ({ repo }) => {
       need(); const where = githubRepo(repo); if (!config.githubClient) throw new PlaceError('Signing in with a code is not ready in this version. Use a token instead.', { code: 'setup' }); code?.stop.abort(); const stopIt = new AbortController(), c = await githubCode({ clientId: config.githubClient, fetch: carried, ...(config.githubSite ?? {}) }); code = { ...c, stop: stopIt }; tellState();

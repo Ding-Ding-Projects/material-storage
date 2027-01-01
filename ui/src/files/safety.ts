@@ -1,0 +1,194 @@
+// The one line that says whether the files are safe. It stands on every page with files and never goes away: what is being
+// sent and how far, what it waits for, what needs the person, or where everything is safe and since when.
+//
+// `standing` is the whole decision, from what the engine knows to one true sentence. It takes everything it needs, so a
+// test can ask it about each case. The engine calls a file safe only when a place has its parts and the lists that name it.
+import { nothing, TemplateResult } from 'lit';
+import { html } from '../words';
+import { btn, icon, plain } from '../c';
+import { tp } from '../i18n';
+import { redraw } from '../load';
+import { inCantonese } from '../cantonese';
+import { redrawModals } from '../modal';
+import { formatTime, toast } from '../ui';
+import { bytes } from '../kit/format';
+import type { Item, Job, Place, Stand, State } from './client';
+import { act, jobsNow, me, onNews, open } from './state';
+
+export type Pair = readonly [en: string, yue: string];
+export type Tone = 'go' | 'wt' | 'no' | 'ok' | 'me';
+export type Device = 'ios' | 'android' | 'computer';
+export type Do = 'connect' | 'reconnect' | 'sheet' | 'places' | 'again' | 'use';
+export interface Line { kind: string; tone: Tone; icon: string; head: Pair; text: Pair; /** 0 to 1, or null for a bar that only says that something goes on. */ share?: number | null; button?: { do: Do; label: Pair; place?: Place } }
+export interface Around { jobs?: Job[]; online?: boolean; now?: number; device?: Device; /** When the person came back to the app. */ back?: number; time?: (ms: number) => Pair }
+
+// ---- Words ----
+const two = (en: string, yue: string): Pair => [en, yue];
+const last = (s = '') => s.split(/[\\/]/).filter(Boolean).pop() ?? s;
+/** A place in the middle of a sentence. */
+export const nameOf = (p?: Place): Pair => (!p ? two('a storage place', '一個儲存地方') : p.kind === 'github' ? two('GitHub', 'GitHub') : p.kind === 'dockerhub' ? two('Docker Hub', 'Docker Hub') : p.kind === 'radicle' ? two('Radicle', 'Radicle') : p.kind === 'host' ? two('your own host', '你自己部機') : two(`the folder ${last(p.dir)}`, `資料夾 ${last(p.dir)}`));
+const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const join = (l: Pair[]): Pair => two(l.length < 2 ? l[0]?.[0] ?? '' : `${l.slice(0, -1).map((x) => x[0]).join(', ')} and ${l.at(-1)![0]}`, l.length < 2 ? l[0]?.[1] ?? '' : `${l.slice(0, -1).map((x) => x[1]).join('、')} 同 ${l.at(-1)![1]}`);
+export const named = (ids: readonly string[], all: readonly Place[]): Pair => join(ids.map((id) => nameOf(all.find((p) => p.id === id))));
+const files = (n: number): Pair => two(n === 1 ? '1 file' : `${n} files`, `${n} 個檔案`);
+/** `14:05`, with today or yesterday before it, or the whole date. */
+export function when(ms: number): Pair {
+  const time = formatTime(ms, { date: false, zone: false }), day = (t: number) => formatTime(t, { zone: false }).slice(0, 10), d = day(ms);
+  return d === day(Date.now()) ? two(`today ${time}`, `今日 ${time}`) : d === day(Date.now() - 86_400_000) ? two(`yesterday ${time}`, `琴日 ${time}`) : two(`${d} ${time}`, `${d} ${time}`);
+}
+const clock = (ms: number) => formatTime(ms, { date: false, zone: false });
+/** Time left, from what really went out. Nothing when that is not known yet, or when the part on its way takes much longer than it should. */
+function left(s: State, now: number): Pair | undefined {
+  const b = s.standing?.batch, at = s.sync?.now; if (!b?.rate) return undefined;
+  if (at && now - at.at > (at.size / b.rate) * 3000 + 15_000) return undefined;
+  const sec = (b.total - b.bytes) / b.rate, min = Math.max(1, Math.round(sec / 60));
+  return sec < 60 ? two('less than a minute left', '唔使一分鐘') : min < 60 ? two(`about ${min} min left`, `大約仲要 ${min} 分鐘`) : two(`about ${Math.round(min / 60)} h left`, `大約仲要 ${Math.round(min / 60)} 個鐘`);
+}
+const firmOf = (l: readonly Place[]) => l.filter((p) => p.kind !== 'radicle');
+// This device, drawn as what it is.
+const HERE_ICON = (d: Device = device()): string => (d === 'computer' ? 'computer' : 'mobile');
+const needs = (p: Place) => !!p.trouble?.signIn || !!p.trouble?.full;
+
+// ---- The decision ----
+export function standing(s: State, o: Around = {}): Line {
+  const now = o.now ?? Date.now(), device = o.device ?? 'computer', time = o.time ?? when, all = s.places ?? [], firm = firmOf(all), c = s.standing, y = s.sync, CONNECT = { do: 'connect' as const, label: two('Connect a place', '接駁地方') };
+  if (!firm.length) return c && !c.files && !all.length ? { kind: 'empty', tone: 'me', icon: 'add_link', head: two('No storage place yet', '仲未有儲存地方'), text: two('Connect one to keep a second copy.', '接駁一個，就多一份副本。'), button: CONNECT } : { kind: 'here', tone: 'me', icon: HERE_ICON(), head: two('Only on this device', '淨係喺呢部機'), text: two('If you lose it, the files are gone.', '部機唔見咗，啲檔案就冇咗。'), button: CONNECT };
+  const use = firm.filter((p) => !p.off), on = use.filter((p) => !p.away);
+  if (!use.length) return { kind: 'off', tone: 'wt', icon: 'pause', head: two('Your places are resting', '啲地方暫停緊'), text: two('Nothing is sent until you use one again.', '再用返一個之前，唔會送嘢。'), button: { do: firm.length === 1 ? 'use' : 'places', label: firm.length === 1 ? two('Use again', '再用返') : two('See places', '睇吓啲地方'), place: firm[0] } };
+  // What another device keeps is out of reach from here, and files of this device get there over no other way.
+  if (!on.length) return { kind: 'away', tone: 'me', icon: HERE_ICON(), head: two('Only on this device', '淨係喺呢部機'), text: two(`Only another device reaches ${named(use.map((p) => p.id), all)[0]}.`, `淨係另一部機先去到 ${named(use.map((p) => p.id), all)[1]}。`), button: CONNECT };
+  if (!c) return { kind: 'check', tone: 'me', icon: 'search', head: two('Checking your places', '睇緊啲地方'), text: two('Looking at what is already there.', '睇吓嗰邊已經有啲乜。'), share: null };
+
+  const at = y?.stage === 'parts' ? on.find((p) => p.id === y.now?.place) : undefined, b = c.batch, share = b && b.of >= 2 && b.total > 0 ? Math.min(0.99, b.bytes / b.total) : null, percent = share === null ? '' : `, ${Math.floor(share * 100)}%`;
+  const P = (l: Place[]) => named(l.map((p) => p.id), all), safeAt = P(all.filter((p) => c.used.includes(p.id)));
+  const size = b ? Math.max(0, b.total - b.bytes) : 0, mb: Pair = size ? two(`, ${bytes(size)}`, `，${bytes(size)}`) : two('', '');
+  /** What waits, said only as far as it is known: right after a start nobody has looked at the places yet. */
+  const wait = (tail: Pair, count: (n: number) => Pair = (n) => two(`${files(n)[0]} ${n === 1 ? 'waits' : 'wait'}.`, `${files(n)[1]}等緊。`)): Pair => {
+    const first = c.waiting ? count(c.waiting) : c.unknown ? two('', '') : !c.files ? two('', '') : c.short && safeAt[0] ? two(`Your files are safe at ${safeAt[0]}. ${c.short} ${c.short === 1 ? 'waits' : 'wait'} for a further copy.`, `啲檔案喺 ${safeAt[1]} 穩陣，${c.short} 個等緊多一份。`) : safeAt[0] ? two(`Your files are safe at ${safeAt[0]}.`, `啲檔案喺 ${safeAt[1]} 穩陣。`) : two('', '');
+    return two([first[0], tail[0]].filter(Boolean).join(' '), `${first[1]}${tail[1]}`);
+  };
+  const still = (bad: Place[]): Pair => (at && !bad.includes(at) ? two(`Still sending to ${nameOf(at)[0]}${percent}.`, `仲送緊去 ${nameOf(at)[1]}${percent.replace(', ', '，')}。`) : two('', '')), plus = (...l: Pair[]): Pair => two(l.map((x) => x[0]).filter(Boolean).join(' '), l.map((x) => x[1]).join(''));
+
+  // First what only the person can do.
+  const bad = on.filter(needs);
+  if (bad.length > 1) return { kind: 'places', tone: 'no', icon: 'warning', head: two(`${bad.length} places need you`, `${bad.length} 個地方要你幫手`), text: wait(plus(two('What is safe stays safe.', '穩陣嘅照樣穩陣。'), still(bad))), button: { do: 'sheet', label: two('See', '睇吓') } };
+  if (bad[0]?.trouble?.signIn) { const n = nameOf(bad[0]); return { kind: 'signin', tone: 'no', icon: 'warning', head: two(`${big(n[0])} needs you`, `${n[1]} 要你幫手`), text: wait(plus(two('It does not accept the sign-in any more.', '佢唔再收呢個登入。'), still(bad))), button: { do: 'reconnect', label: two('Connect again', '再接駁'), place: bad[0] } }; }
+  if (bad[0]) { const n = nameOf(bad[0]); return { kind: 'full', tone: 'no', icon: 'warning', head: two(`${big(n[0])} is full`, `${n[1]} 滿咗`), text: wait(still(bad)), button: { do: 'places', label: two('See places', '睇吓啲地方') } }; }
+  const fails = c.fails.filter((f) => f.reason === 'refused' || f.reason === 'gone'), lost = fails.reduce((n, f) => n + f.n, 0), AGAIN = { do: 'again' as const, label: two('Try again', '再試') };
+  if (lost) { const f = fails[0], n = nameOf(all.find((p) => p.id === f.place)), gone = f.reason === 'gone'; return { kind: 'failed', tone: 'no', icon: 'warning', head: two(lost === 1 ? '1 file was not sent' : `${lost} files were not sent`, `${lost} 個檔案送唔到`), text: plus(gone ? two('A part is missing on this device and at the places.', '有一份呢部機同啲地方都冇。') : two(`${big(n[0])} did not accept ${lost === 1 ? 'it' : 'them'}.`, `${n[1]} 唔收。`), still(on.filter((p) => p.id === f.place))), button: AGAIN }; }
+  const odd = on.find((p) => p.trouble && !p.trouble.again && p.trouble.code !== 'vpn' && p.trouble.code !== 'part' && !at);
+  if (odd && (c.open || c.unknown || c.short)) { const n = nameOf(odd); return { kind: 'odd', tone: 'no', icon: 'warning', head: two(`${big(n[0])} has a problem`, `${n[1]} 有啲問題`), text: wait(two(odd.trouble!.message, inCantonese(odd.trouble!.message))), button: AGAIN }; }
+
+  // Then what it waits for. While something does go out, that is said instead.
+  const busy = !!at && !!b, due = c.open > 0 || c.unknown > 0 || c.short > 0, count = (n: number): Pair => two(`${files(n)[0]} left${mb[0]}.`, `仲有 ${files(n)[1]}${mb[1]}。`), plainCount = (n: number): Pair => two(`${files(n)[0]} left.`, `仲有 ${files(n)[1]}。`);
+  const far = (p: Place) => p.kind === 'github' || p.kind === 'dockerhub', quiet = (p: Place) => p.trouble?.code === 'reach', stuck = on.filter((p) => p.trouble || (p.pausedUntil ?? 0) > now);
+  if (due && !busy) {
+    if ((o.online === false && on.every((p) => far(p) || p.trouble)) || (on.every(quiet) && on.some(far))) return { kind: 'offline', tone: 'wt', icon: 'wifi_off', head: two('Waiting for the internet', '等緊網絡'), text: wait(two('It goes on by itself.', '有返網會自己繼續。'), count) };
+    const v = on.find((p) => p.trouble?.code === 'vpn'); if (v) return { kind: 'vpn', tone: 'wt', icon: 'shield', head: two('Waiting for the VPN', '等緊 VPN'), text: wait(two('Goes on when it is connected.', '接通咗就繼續。'), plainCount) };
+    const rest = on.find((p) => (p.pausedUntil ?? 0) > now); if (rest && stuck.length === on.length) { const n = nameOf(rest), t = clock(rest.pausedUntil!); return { kind: 'pause', tone: 'wt', icon: 'schedule', head: two(`${big(n[0])} asked for a break`, `${n[1]} 叫停一停`), text: wait(two(`Goes on at ${t}.`, `${t} 繼續。`), plainCount) }; }
+    const mute = on.find((p) => p.trouble?.again); if (mute && stuck.length === on.length) { const n = nameOf(mute), still = quiet(mute); return { kind: 'quiet', tone: 'wt', icon: 'schedule', head: still ? two(`${big(n[0])} does not answer`, `${n[1]} 冇回應`) : two(`${big(n[0])} has a problem right now`, `${n[1]} 而家有啲問題`), text: wait(two('Tries again by itself.', '會自己再試。'), plainCount), button: { do: 'again', label: two('Try now', '即刻試') } }; }
+    if (c.unknown && !c.checked) return { kind: 'check', tone: 'me', icon: 'search', head: two('Checking your places', '睇緊啲地方'), text: two('Looking at what is already there.', '睇吓嗰邊已經有啲乜。'), share: null };
+  }
+
+  // Then what goes on.
+  const going = (o.jobs ?? []).filter((w) => w.kind === 'in' && !w.ended && w.state !== 'paused');
+  if (going.length) { const n = going.reduce((x, w) => x + Math.max(1, w.items?.total ?? 1), 0), d = going.reduce((x, w) => x + (w.items?.done ?? 0), 0); return { kind: 'lock', tone: 'go', icon: 'lock', head: two(`Locking ${files(n)[0]}${n > 1 ? `, ${d} done` : ''}`, `鎖緊 ${files(n)[1]}${n > 1 ? `，${d} 個搞掂` : ''}`), text: two('On this device. Sending comes next.', '喺呢部機度做，跟住先送。'), share: null }; }
+  if (c.open && b) {
+    if (y?.stage === 'list') { const p = on.find((x) => x.id === y.place) ?? (on.length === 1 ? on[0] : undefined), n = nameOf(p); return { kind: 'list', tone: 'go', icon: 'upload', head: two('Almost done', '就快搞掂'), text: c.waiting ? two(`Writing the file list at ${n[0]}. Not safe yet.`, `寫緊檔案清單去 ${n[1]}，仲未算穩陣。`) : two(`Writing the file list at ${n[0]}.`, `寫緊檔案清單去 ${n[1]}。`), share: null }; }
+    if (at) {
+      if (device !== 'computer' && o.back && b.last < o.back && b.bytes > 0) return { kind: 'back', tone: 'go', icon: 'upload', head: two('Going on where it stopped', '由停低嗰度繼續'), text: device === 'ios' ? two('Sending stops when you leave the app.', '離開個 app 就會停送。') : two('Sending may stop when you leave the app.', '離開個 app 可能會停送。'), share: null };
+      const t = left(s, now), to = nameOf(at), stay: Pair = device === 'ios' ? two('Keep the app open.', '唔好離開個 app。') : device === 'android' ? two('Keep the app open if you can.', '可以嘅話唔好離開個 app。') : two('', ''), here = device === 'computer';
+      return { kind: 'send', tone: 'go', icon: 'upload', head: two(`Sending ${files(b.files)[0]}${b.files > 1 ? `, ${b.done} done` : ''}`, `送緊 ${files(b.files)[1]}${b.files > 1 ? `，${b.done} 個搞掂` : ''}`), text: plus(two(`${bytes(b.bytes)} of ${bytes(b.total)}${t ? `, ${t[0]}` : ''}${here ? `, to ${to[0]}` : ''}.`, `${bytes(b.total)} 送咗 ${bytes(b.bytes)}${t ? `，${t[1]}` : ''}${here ? `，送去 ${to[1]}` : ''}。`), stay), share };
+    }
+    return { kind: 'wait', tone: 'wt', icon: 'schedule', head: two(`${files(b.files)[0]} ${b.files === 1 ? 'waits' : 'wait'} to be sent`, `${files(b.files)[1]}等緊送`), text: two(`${size ? `${bytes(size)}. ` : ''}Starts in a moment.`, `${size ? `${bytes(size)}，` : ''}就快開始。`), share: null };
+  }
+
+  // And at last, what is there. The time is the one of the last round in which everything was right at every place named here.
+  const same = c.everywhere.length > 0, here = P(all.filter((p) => (same ? c.everywhere : c.used).includes(p.id))), t = c.since ? time(c.since) : undefined, stamp: Pair = t ? two(`, ${t[0]}`, `，${t[1]}`) : two('', ''), many = !same && c.used.length > 1;
+  const where = many ? two(`Each at one or more of ${here[0]}${stamp[0]}`, `每個都喺 ${here[1]} 其中一個或者多個${stamp[1]}`) : two(`At ${here[0]}${stamp[0]}`, `喺 ${here[1]}${stamp[1]}`);
+  if (!c.files) return { kind: 'ready', tone: 'me', icon: 'check', head: two('Ready for your files', '等你擺檔案'), text: two(`Copies go to ${P(on)[0]}.`, `副本會送去 ${P(on)[1]}。`) };
+  if (c.waiting || c.unknown) return { kind: 'wait', tone: 'wt', icon: 'schedule', head: c.waiting ? two(`${files(c.waiting)[0]} ${c.waiting === 1 ? 'waits' : 'wait'} to be sent`, `${files(c.waiting)[1]}等緊送`) : two('Checking your places', '睇緊啲地方'), text: two('Starts in a moment.', '就快開始。'), share: null };
+  if (c.spread) { const n = c.spreadAt.length, l = P(all.filter((p) => c.spreadAt.includes(p.id))); return { kind: 'spread', tone: 'ok', icon: 'check', head: two('Safe in parts', '分開放，穩陣'), text: two(`Spread over ${l[0]}. ${n === 2 ? 'Both are needed.' : n === 3 ? 'All three are needed.' : 'All of them are needed.'}`, `分咗喺 ${l[1]}，${n === 2 ? '兩個都要喺度' : n === 3 ? '三個都要喺度' : '全部都要喺度'}。`) }; }
+  const want = s.copies ?? 2;
+  if (c.least < want) return { kind: 'fewer', tone: 'ok', icon: 'check', head: c.least === 1 ? two('Safe, with one copy', '穩陣，不過得一份') : two(`Safe, with ${c.least} copies`, `穩陣，不過得 ${c.least} 份`), text: two(`${where[0]}. You asked for ${want} copies.`, `${where[1]}。你想要 ${want} 份。`), ...(firm.length < want ? { button: CONNECT } : {}) };
+  return { kind: 'safe', tone: 'ok', icon: 'check', head: c.files === 1 ? two('Your file is safe', '你個檔案穩陣') : two(`All ${c.files} files are safe`, `${c.files} 個檔案全部穩陣`), text: where };
+}
+
+// ---- One file, or one folder ----
+export interface Word { tone: Tone; icon: string; text: Pair }
+const WHY: Record<string, (n: Pair) => Pair> = {
+  signin: (n) => two(`sign in at ${n[0]}`, `要再登入 ${n[1]}`), full: (n) => two(`${n[0]} is full`, `${n[1]} 滿咗`), part: (n) => two(`${n[0]} kept only a part of it`, `${n[1]} 淨係收到一部分`), gone: () => two('a part of it is missing', '有一份唔見咗'), refused: (n) => two(`${n[0]} did not accept it`, `${n[1]} 唔收`),
+};
+export const reason = (why: string, p?: Place): Pair => (WHY[why] ?? WHY.refused)(nameOf(p));
+const pct = (x?: number) => (x === undefined ? '' : ` ${Math.floor(Math.min(0.99, x) * 100)}%`);
+export function wordFor(x: Item, all: readonly Place[] = me().places ?? []): Word | undefined {
+  const s = x.stand, firm = firmOf(all), use = firm.filter((p) => !p.off), HERE: Word = { tone: 'me', icon: HERE_ICON(), text: two('Only on this device', '淨係喺呢部機') }, CHECK: Word = { tone: 'me', icon: 'search', text: two('Checking', '睇緊') }, REST: Word = { tone: 'wt', icon: 'pause', text: two('Places are resting', '啲地方暫停緊') };
+  if (!s) return undefined;
+  if (x.kind === 'folder') {
+    const f = s as Exclude<Item['stand'], Stand | undefined>; if (!f.files) return undefined; if (!firm.length || (use.length && use.every((p) => p.away))) return HERE; if (!use.length) return REST;
+    if (f.open) return { tone: 'wt', icon: 'schedule', text: two(`${f.open} of ${f.files} not safe yet`, `${f.files} 個有 ${f.open} 個未穩陣`) };
+    if (f.unknown) return CHECK; if (f.spread) return { tone: 'ok', icon: 'check', text: two('Safe in parts', '分開放，穩陣') };
+    return { tone: 'ok', icon: 'check', text: f.at.length ? two(`Safe at ${named(f.at, all)[0]}`, `穩陣，喺 ${named(f.at, all)[1]}`) : two('Safe', '穩陣') };
+  }
+  const f = s as Stand, n = nameOf(all.find((p) => p.id === f.place));
+  switch (f.s) {
+    case 'here': return firm.length && !use.length ? REST : HERE;
+    case 'check': return CHECK;
+    case 'send': return { tone: 'go', icon: 'upload', text: two(`Sending${pct(f.share)}`, `送緊${pct(f.share)}`) };
+    case 'part': return { tone: 'wt', icon: 'schedule', text: f.share === undefined ? two('Waiting, a part is there', '等緊，有一部分到咗') : two(`Waiting,${pct(f.share)} is there`, `等緊，${pct(f.share).trim()} 已經到咗`) };
+    case 'list': return { tone: 'go', icon: 'upload', text: two('Almost done, not safe yet', '就快搞掂，仲未穩陣') };
+    case 'fail': { const w = reason(f.why!.reason, all.find((p) => p.id === f.why!.place)); return { tone: 'no', icon: 'warning', text: two(`Not sent: ${w[0]}`, `未送到：${w[1]}`) }; }
+    case 'spread': return { tone: 'ok', icon: 'check', text: two(`Safe in parts at ${named(f.at, all)[0]}`, `穩陣，分開放喺 ${named(f.at, all)[1]}`) };
+    case 'safe': { const at = named(f.at, all), nth = f.at.length === 1 ? two('second copy', '第二份') : two('next copy', '下一份'); return { tone: 'ok', icon: 'check', text: f.next ? two(`Safe at ${at[0]}, ${nth[0]}${pct(f.next.share) || ' on its way'}`, `喺 ${at[1]} 穩陣，${nth[1]}${pct(f.next.share) || '送緊'}`) : two(`Safe at ${at[0]}`, `穩陣，喺 ${at[1]}`) }; }
+    default: return { tone: 'wt', icon: 'schedule', text: two('Only on this device, waiting', '淨係喺呢部機，等緊送') };
+  }
+}
+/** The mark and the words of one file, for a row, a tile or a card. */
+export const standMark = (x: Item, extra?: unknown): TemplateResult | typeof nothing => { const w = wordFor(x); return w ? html`<span class="f-st ${w.tone}">${plain() ? nothing : icon(w.icon)}<span>${tp(...w.text)}</span>${extra ? html`<small>${extra}</small>` : nothing}</span>` : extra ? html`<span class="f-st"><span></span><small>${extra}</small></span>` : nothing; };
+
+// ---- On the page ----
+export const device = (): Device => { const k = me().device.kind; return k === 'ios' || k === 'android' ? k : 'computer'; };
+let back = 0;
+export const around = (): Around => ({ jobs: jobsNow(), online: typeof navigator === 'undefined' ? true : navigator.onLine !== false, device: device(), back });
+export const line = (): Line => standing(me(), around());
+export const bar = (v: number | null, label: string): TemplateResult => html`<span class="up-bar ${v === null ? 'unsure' : ''}" role="progressbar" aria-label=${label} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${v === null ? nothing : Math.floor(v * 100)}><i style=${v === null ? nothing : `width:${Math.max(1, v * 100)}%`}></i></span>`;
+export function press(l: Line, e?: Event): void {
+  const b = l.button; if (!b) return; const at = e?.currentTarget as Element | undefined;
+  if (b.do === 'sheet') openCopies(); else if (b.do === 'places') location.hash = '#/places'; else if (b.do === 'again') void act('sync'); else if (b.do === 'use') void act('place.off', { id: b.place!.id, off: false });
+  else void import('./places-page').then((m) => (b.do === 'reconnect' ? m.connect(b.place!.kind) : m.connectHere(at ?? document.body)));
+}
+export const openCopies = (): void => void import('./copies').then((m) => m.openCopies());
+/** The line itself. In the sheet it is a plain panel, because the sheet is what it opens. */
+export function safetyLine(o: { still?: boolean } = {}): TemplateResult | typeof nothing {
+  if (!open()) return nothing;
+  const l = line(), head = tp(...l.head), text = tp(...l.text), number = typeof l.share === 'number' ? `${Math.floor(l.share * 100)}%` : '';
+  const inner = html`${plain() ? nothing : icon(l.icon)}<span class="up-text"><b>${head}</b><span>${text}</span></span>${number ? html`<strong>${number}</strong>` : nothing}${o.still || l.button || plain() ? nothing : icon('chevron_right')}`;
+  return html`<div class="up ${l.tone}" data-kind=${l.kind} role="group" aria-label=${tp('Copies of your files', '檔案嘅副本')}>
+    ${o.still ? html`<div class="up-go">${inner}</div>` : html`<button class="up-go" aria-haspopup="dialog" aria-label=${`${head}. ${text}${number ? ` ${number}.` : ''} ${tp('Show every file', '睇晒每個檔案')}`} @click=${openCopies}>${inner}</button>`}
+    ${l.button ? btn(tp(...l.button.label), (e: Event) => press(l, e), { kind: 'outlined' }) : nothing}
+    ${l.share === undefined ? nothing : bar(l.share, head)}${o.still ? nothing : html`<span class="sr-only" role="status">${said(l, head)}</span>`}</div>`;
+}
+// A screen reader hears it when the kind of news changes, not at every step.
+let told = '', words = '';
+function said(l: Line, head: string): string { const k = `${l.kind} ${document.documentElement.lang}`; if (k !== told) { told = k; words = head; } return words; }
+
+// ---- News ----
+let ended: number | undefined, cause = '';
+/** Says once that a batch is done, and once for each cause that files were not sent. Only the engine decides what is done. */
+export function news(was: State, s: State): void {
+  const c = s.standing, all = s.places ?? [], see = { action: tp('See', '睇吓'), onAction: openCopies, timeout: 6000 }; if (!c || s.locked) { ended = undefined; cause = ''; return; }
+  const f = c.finished, first = ended === undefined || !was.standing; if (first) ended = f?.no ?? 0;
+  else if (f && f.no !== ended) {
+    ended = f.no; const at = named(f.places, all), one = f.files === 1 && f.name;
+    toast(f.each ? tp(`${f.files} files are safe.`, `${f.files} 個檔案穩陣喇。`) : one ? tp(`${f.name} is safe at ${at[0]}.`, `${f.name} 喺 ${at[1]} 穩陣喇。`) : tp(`${files(f.files)[0]} ${f.files === 1 ? 'is' : 'are'} safe at ${at[0]}.`, `${files(f.files)[1]}喺 ${at[1]} 穩陣喇。`), see);
+  }
+  const why = c.fails.map((x) => `${x.place} ${x.reason}`).sort().join(); if (why && why !== cause) toast(tp(c.failed === 1 ? '1 file was not sent.' : `${c.failed} files were not sent.`, `${c.failed} 個檔案送唔到。`), { ...see, tone: 'error' });
+  if (why || !c.open) cause = why;
+}
+export function start(): void {
+  onNews(news); const again = () => { if (open()) { redraw(); redrawModals(); } };
+  // Time left and a break that is over change without any news from the engine.
+  setInterval(() => { const k = line().kind; if (k === 'send' || k === 'pause') again(); }, 15_000);
+  addEventListener('online', again); addEventListener('offline', again);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { back = Date.now(); again(); } });
+}

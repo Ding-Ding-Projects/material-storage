@@ -7,7 +7,7 @@ import { zh } from '../cantonese';
 import { settings } from '../settings';
 import { tp } from '../i18n';
 import { sound, toast } from '../ui';
-import { call, Full, Item, Job, on, State, Place } from './client';
+import { call, Copies, Full, Item, Job, on, State, Place } from './client';
 
 const nobody: State = { signedIn: false, device: { id: '', name: '', kind: '' }, can: {}, ready: {} };
 let now: State = nobody, known = false, work: Job[] = [], stamp = 0;
@@ -39,8 +39,14 @@ export const list = (what: 'recent' | 'starred' | 'bin' | 'twins') => keep(what,
 export const full = (id: string) => keep(`item ${id}`, () => call<Full | null>('item', { id }));
 export const everything = () => keep('everything', () => call<{ items: Item[] }>('everything'));
 export const folders = () => keep('folders', () => call<{ id: string; name: string; parent: string; color: string }[]>('folders'));
+export const copiesNow = () => keep('copies', () => call<Copies>('sync.files'));
 export const shares = () => keep('shares', () => call<any[]>('shares'));
 export const again = (): void => { stamp += 1e-6; both(); };
+/** Told of every new state, with the one before it. */
+let news: (was: State, s: State) => void = () => {}; export const onNews = (f: typeof news): void => { news = f; };
+// What each file says about its copies changes with every part that arrives. The lists are asked again for that, not more than once in a while.
+let mark = -1, later: ReturnType<typeof setTimeout> | undefined;
+function moved(s: State): void { const m = s.standing?.mark ?? -1; if (m === mark) return; mark = m; later ??= setTimeout(() => { later = undefined; again(); }, s.sync?.state === 'working' ? 2000 : 150); }
 
 /** Runs a request and says what went wrong in words. Gives undefined then. */
 export async function act<T = any>(op: string, o?: unknown, done?: string): Promise<T | undefined> {
@@ -73,11 +79,11 @@ function takeSettings(s: any): void {
 }
 
 export function start(): void {
-  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) slots.clear(); workChanged(); both(); });
+  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) slots.clear(); moved(s); news(was, s); workChanged(); both(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);
   on('work', (l) => {
-    for (const w of l) { const old = work.find((x) => x.id === w.id); if (w.state === 'failed' && old?.state !== 'failed') { sound('error'); toast(`${w.title}: ${zh(w.error) ?? ''}`, { tone: 'error', timeout: 9000 }); } if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') toast(w.items?.total === 1 ? tp(`${w.title} is in your storage.`, `${w.title} 放咗入去。`) : tp(`${w.items?.done ?? ''} files are in your storage.`, `${w.items?.done ?? ''} 個檔案放咗入去。`)); }
+    for (const w of l) { const old = work.find((x) => x.id === w.id); if (w.state === 'failed' && old?.state !== 'failed') { sound('error'); toast(`${w.title}: ${zh(w.error) ?? ''}`, { tone: 'error', timeout: 9000 }); } if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') toast(w.items?.total === 1 ? tp(`${w.title} is locked on this device.`, `${w.title} 喺呢部機鎖好咗。`) : tp(`${w.items?.done ?? ''} files are locked on this device.`, `${w.items?.done ?? ''} 個檔案喺呢部機鎖好咗。`)); }
     work = l; workChanged();
   });
   on('place', (r) => { if (r.ok) { sound('tada'); toast(tp('Connected. Your files are on their way.', '接駁好，啲檔案送緊去。')); } else { sound('error'); toast(zh(r.error?.message) ?? '', { tone: 'error', timeout: 9000 }); } });

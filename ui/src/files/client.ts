@@ -4,12 +4,18 @@
 import { zh } from '../cantonese';
 
 export type Kind = 'file' | 'folder';
-export interface Item { id: string; kind: Kind; name: string; parent: string | null; trash: boolean; star: boolean; color: string; note: string; tags: string[]; size: number; mtime: number; version?: string; versions: number; count?: number; safe?: number; here?: boolean; path?: Crumb[] }
+export interface Item { id: string; kind: Kind; name: string; parent: string | null; trash: boolean; star: boolean; color: string; note: string; tags: string[]; size: number; mtime: number; version?: string; versions: number; count?: number; /** At how many places the whole file is, with the lists that name it. */ safe?: number; stand?: Stand | FolderStand; here?: boolean; path?: Crumb[] }
+/** Where one file stands. `share` is how much of it is at the place, by its finished parts. */
+export interface Stand { s: 'here' | 'check' | 'wait' | 'part' | 'send' | 'list' | 'fail' | 'spread' | 'safe'; at: string[]; place?: string; share?: number; parts?: number; of?: number; short?: boolean; done?: boolean; copies?: number; next?: { place: string; share?: number; parts: number; of: number }; why?: { place: string; reason: Why } }
+export type Why = 'signin' | 'full' | 'part' | 'gone' | 'refused';
+export interface FolderStand { files: number; open: number; unknown: number; spread: number; at: string[] }
+/** One file at one place. */
+export interface AtPlace { parts: number; of: number; bytes: number; size: number; here: boolean; safe: boolean; known: boolean; since?: number; error?: PlaceError; why?: Why }
 export interface Crumb { id: string; name: string }
 export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean }
-export interface Full extends Item { path: Crumb[]; where?: { packs: number; places: Record<string, number>; here: number }; inside: { size: number; files: number; folders: number }; history?: Version[] }
+export interface Full extends Item { path: Crumb[]; where?: { packs: number; places: Record<string, number>; here: number; each?: Record<string, AtPlace> }; inside: { size: number; files: number; folders: number }; history?: Version[] }
 export interface PlaceError { message: string; code?: string; signIn?: boolean; again?: boolean; until?: number; full?: boolean; empty?: boolean }
-export interface Place { id: string; kind: 'github' | 'dockerhub' | 'radicle' | 'host' | 'folder'; name?: string; repo?: string; owner?: string; user?: string; base?: string; dir?: string; web?: string; added?: number; away: boolean; off: boolean; pausedUntil?: number; trouble?: PlaceError; bytes: number; parts: number }
+export interface Place { id: string; kind: 'github' | 'dockerhub' | 'radicle' | 'host' | 'folder'; name?: string; repo?: string; owner?: string; user?: string; base?: string; dir?: string; web?: string; added?: number; away: boolean; off: boolean; pausedUntil?: number; trouble?: PlaceError; /** The last round in which everything was right here. */ safeAt?: number; bytes: number; parts: number }
 export type HostKind = { kind: 'firebase' } | { kind: 'device' } | { kind: 'own'; base: string };
 export interface VpnFile { id: string; name: string; kind: 'wireguard' | 'openvpn'; proto: string; server: string; user: boolean; added: number }
 export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stopped'; why: string; code: string; server: string; since: number; sent: number; got: number }
@@ -19,8 +25,16 @@ export interface State {
   signedIn: boolean; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number }[]; copies?: number; settings?: any;
   can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean }; ready: { firebase?: boolean; github?: boolean };
   places?: Place[]; here?: { bytes: number; parts: number }; code?: { code: string; page: string; minutes: number } | null;
-  sync?: { state: 'idle' | 'working' | 'trouble'; at: number; done: number; total: number; errors: (PlaceError & { place?: string })[]; holes: number };
+  sync?: { state: 'idle' | 'working' | 'trouble'; at: number; done: number; total: number; errors: (PlaceError & { place?: string })[]; holes: number; stage?: 'checking' | 'parts' | 'list'; place?: string; now?: { place: string; part: string; size: number; at: number } };
+  standing?: Standing;
 }
+/** What all files say together: counted by the engine, which calls a file safe only when a place has its parts and the lists that name it. */
+export interface Standing {
+  files: number; waiting: number; short: number; failed: number; fails: { place: string; reason: Why; n: number }[]; unknown: number; spread: number; open: number; least: number; checked: boolean; places: string[]; everywhere: string[]; used: string[]; spreadAt: string[]; since: number;
+  batch: { files: number; done: number; bytes: number; total: number; parts: number; of: number; rate?: number; last: number } | null; finished: { no: number; files: number; name?: string; places: string[]; each: boolean; at: number } | null; signedOut?: boolean; mark: number;
+}
+/** Every file that is on its way, waits, failed or was finished lately. */
+export interface Copies { sending: { count: number; items: Item[] }; waiting: { count: number; items: Item[] }; failed: { count: number; items: Item[] }; finished: (Item & { at: number })[] }
 export interface Job { id: string; kind: 'in' | 'out' | 'check' | 'keep' | 'share' | 'web'; title: string; detail?: string; state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'stopped'; done: number; total: number; unit: string; items?: { done: number; total?: number }; item?: string; error?: string; code?: string; started?: number; ended?: number; speed?: number; more?: Record<string, any> }
 export interface News { state: State; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
 /** A download from a website, as the list of this device keeps it. */

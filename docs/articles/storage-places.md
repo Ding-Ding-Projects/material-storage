@@ -12,4 +12,12 @@ A storage place keeps locked blocks with random names. It sees how many there ar
 
 Connect two, so that every file is in two places. Each place is your own account there and has its own rules and limits. The app slows down by itself when a place asks for it, and says so.
 
+## Is everything there yet?
+
+One line stands at the top of every page with files. It says what is true right now: how much is being sent, what waits and why, what needs you, or that all files are safe, at which places and since when. Press it to see every file by itself. Each file says it too.
+
+A file is called safe at a place only when the place has taken every part of it and the list that names it. Until then it says so.
+
+On an iPhone, sending stops when you leave the app or the screen locks, and goes on when you come back. On Android it may stop.
+
 When a place is taken off the list, choose whether its blocks stay there or are removed.

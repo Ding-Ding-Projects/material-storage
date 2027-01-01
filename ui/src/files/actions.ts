@@ -88,5 +88,9 @@ export const canShow = (x: Item): boolean => x.kind === 'file' && !!shows(x.name
 
 const KEY = 'material-storage.panel.v1'; let panel = typeof localStorage !== 'undefined' && localStorage.getItem(KEY) !== 'off';
 export const panelOpen = (): boolean => panel;
-export function details(on = !panel): void { panel = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* no storage */ } settings.set({}); }
+/** Where the panel has no room beside the files, as on a phone, the details come as a sheet over them. */
+const narrow = (): boolean => { const wide = document.querySelector<HTMLElement>('.f-page')?.clientWidth ?? 0; return (typeof matchMedia === 'function' && matchMedia('(max-width: 1080px)').matches) || (wide > 0 && wide <= 860); };
+export function details(on = !panel || narrow()): void {
+  if (on && narrow()) { const l = pick.items(), at = /^#\/files\/(.+)$/.exec(location.hash)?.[1]; if (l.length === 1 || (!l.length && at)) void import('./copies').then((m) => m.openDetails(l[0]?.id ?? at!)); else void import('./safety').then((m) => m.openCopies()); return; }
+  panel = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* no storage */ } settings.set({}); }
 export const ready = open; export { folder };
