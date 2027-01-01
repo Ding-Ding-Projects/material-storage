@@ -1,5 +1,6 @@
 // Reading OpenDocument spreadsheets. What was read from each row and column element is noted, so
 // that saving can tell what was edited and keep the rest of the file as it was (ods-write.ts).
+import { readHeld } from './ods-view';
 import { readOdsCharts } from './ods-charts';
 import { Cell, CellError, DefinedName, LIMITS, Line, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Value, Workbook, addStyled, colOf, keyOf, newSheet, rowOf, styleUnder } from '../model';
 import { XNode, find, kid, kids, textOf } from '../xml';
@@ -230,6 +231,7 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
   // A chart that cannot be read is kept all the same and is only not shown.
   try { readOdsCharts(files, body, wb); } catch { wb.charts = []; }
   meta.styleCount = wb.styles.length;
+  readHeld(files, wb);
   META.set(wb, meta);
   return wb;
 }

@@ -1,12 +1,14 @@
 // The sheet editor's engine: open a file, change it through the editor, save it again, and mount a
 // plain grid on it.
 import { Format, SheetError, Workbook, createWorkbook, LIMITS } from './model';
-import { readPackage } from './io/package';
+import { Entries, readPackage, writePackage } from './io/package';
+import { pack, slowly } from './io/slowly';
+import { sameCharts } from './io/xlsx-charts';
 import { readDelimited, writeDelimited } from './io/csv';
 import { readOds } from './io/ods';
-import { writeOds } from './io/ods-write';
+import { odsParts } from './io/ods-write';
 import { XlsxMeta, readXlsxPackage } from './io/xlsx-read';
-import { writeXlsxPackage } from './io/xlsx-write';
+import { xlsxParts } from './io/xlsx-write';
 
 const XLSX = new WeakMap<Workbook, XlsxMeta>();
 
@@ -49,12 +51,27 @@ export function open(bytes: Uint8Array, name: string): Workbook {
 export function save(wb: Workbook, format: Format = wb.format, sheet = 0): Uint8Array {
   if (format === wb.format && !wb.dirty && wb.source) return wb.source.bytes.slice();
   if (format === 'csv' || format === 'tsv') return writeDelimited(wb, format, sheet);
-  if (format === 'ods') return writeOds(wb);
-  return writeXlsxPackage(wb, XLSX.get(wb));
+  if (format === 'ods') return writePackage(odsParts(wb));
+  const work = xlsxParts(wb, XLSX.get(wb));
+  let step: IteratorResult<void, Entries>;
+  do step = work.next(); while (!step.done);
+  return writePackage(step.value);
+}
+
+/** The same file, written beside the work on the page. It is the workbook as it is now, whatever is changed meanwhile. */
+export function saveBeside(wb: Workbook): Promise<Uint8Array> {
+  const plain = wb.format === 'csv' || wb.format === 'tsv' || (!wb.dirty && wb.source);
+  // Cells and lines are put in the place of others, never changed themselves, so a copy of the lists is enough.
+  if (plain) return Promise.resolve(save(wb));
+  if (wb.format === 'ods') return Promise.resolve(pack(odsParts(wb)));
+  const now: Workbook = { ...wb, styles: [...wb.styles], sheets: wb.sheets.map((s) => ({ ...s, cells: new Map(s.cells) })) };
+  sameCharts(now, wb);
+  return slowly(xlsxParts(now, XLSX.get(wb)));
 }
 
 export * from './model';
-export { Editor, parseInput, checkFormula, checkSheetName } from './commands';
+export { Editor, checkSheetName } from './commands';
+export { parseInput, checkFormula } from './typed';
 export type { Clip, Input, SortKey, StylePatch } from './commands';
 export { Engine } from './formula/engine';
 export { staleCells, staleNotice } from './formula/stale';

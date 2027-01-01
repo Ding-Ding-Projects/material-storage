@@ -7,9 +7,10 @@ import { zh } from '../cantonese';
 import { confirm, contextMenu, MenuItem } from '../ui';
 import css from '../styles/sheets.css?inline';
 import type { DocAction, Editing, Engine, Hit, Judged, Kept, Piece } from './engine';
-import { Borders, CellError, Chart, Edge, Editor, FUNCTIONS, MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, colName, checkSheetName, createWorkbook, extent, formatValue, isDateFormat, keyOf, open, rangeName, save, staleCells } from './sheets';
+import { Borders, CellError, Chart, Edge, Editor, FUNCTIONS, MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, colName, checkSheetName, createWorkbook, extent, formatValue, isDateFormat, keyOf, open, rangeName, save, saveBeside, staleCells } from './sheets';
 import { general } from './sheets/format';
 import { areaOf } from './sheets/io/chart-xml';
+import { replaced } from './sheets/cell-text';
 import { keptParts } from './sheets/io/kept';
 import { Grid } from './sheets/screen/grid';
 import { block, joined, untotalled } from './sheets/screen/place';
@@ -221,7 +222,7 @@ export const sheetEngine: Engine = {
         ...([['left', 'format_align_left', tp('Align left', '靠左對齊')], ['center', 'format_align_center', tp('Align centre', '置中對齊')], ['right', 'format_align_right', tp('Align right', '靠右對齊')]] as const).map(([v, sign, label]) => a(`align-${v}`, 'cells', 'align', sign, label, () => give({ align: style.align === v ? undefined : v }), { on: style.align === v, ...noLooks })),
         a('wrap', 'cells', 'align', 'wrap_text', tp('Wrap the text', '自動換行'), () => give({ wrap: !style.wrap || undefined }), { on: !!style.wrap, ...noLooks }),
         joined(sheet, grid.active.r, grid.active.c) ? a('split', 'cells', 'align', 'cell_merge', tp('Split the cell', '拆開格仔'), () => { grid.attempt(() => editor.unmerge(sheet, g)); }, { on: true, ...noLooks })
-          : a('join', 'cells', 'align', 'cell_merge', tp('Join cells', '合併格仔'), () => { grid.attempt(() => editor.merge(sheet, g)); }, one ? { off: tp('Choose more than one cell first.', '先揀多過一格。') } : noLooks),
+          : a('join', 'cells', 'align', 'cell_merge', tp('Join cells', '合併格仔'), () => void join(sheet, g), one ? { off: tp('Choose more than one cell first.', '先揀多過一格。') } : noLooks),
         a('row-above', 'cells', 'rows', 'add_row_above', tp('Row above', '上面加一列'), () => move('above')), a('row-below', 'cells', 'rows', 'add_row_below', tp('Row below', '下面加一列'), () => move('below')),
         a('row-out', 'cells', 'rows', 'delete_sweep', g.r1 === g.r2 || w.cols ? tp('Take the row out', '攞走呢列') : tp('Take the rows out', '攞走呢啲列'), () => remove(true)),
         a('column-left', 'cells', 'columns', 'add_column_left', tp('Column to the left', '左邊加一欄'), () => move('left')), a('column-right', 'cells', 'columns', 'add_column_right', tp('Column to the right', '右邊加一欄'), () => move('right')),
@@ -246,6 +247,13 @@ export const sheetEngine: Engine = {
         ...view, ...sizes(true), ...sizes(false),
         ...(chart ? [a('chart-out', 'insert', 'chart', 'delete', tp('Take the chart out', '攞走個圖表'), () => { if (grid.attempt(() => editor.removeChart(chart.id))) { grid.cards.choose(undefined); grid.focus(); } }, chart.fixed ? { off: tp('This chart is kept as it is.', '呢個圖表原封保留。') } : {})] : []),
       ];
+    }
+
+    /** Joining empties every cell but the first, so it is asked about when there is something in them. */
+    async function join(sheet: Sheet, g: Range): Promise<void> {
+      const n = editor.joining(sheet, g);
+      if (!n || await confirm(tp('Join these cells?', '合併呢啲格仔？'), tp(`Only the first cell keeps what is in it. ${n === 1 ? '1 other cell is' : `${n.toLocaleString('en-CA')} other cells are`} emptied. Undo brings it back while the file is open.`, `淨係第一格嘅內容會留低，另外 ${n.toLocaleString('en-CA')} 格會清空。檔案未閂之前，復原可以攞返。`), tp('Join them', '合併'))) grid.attempt(() => editor.merge(sheet, g));
+      grid.focus();
     }
 
     // ---- Finding ----
@@ -279,20 +287,26 @@ export const sheetEngine: Engine = {
       const by = new Map<number, (Hit & { text: string })[]>();
       for (const e of edits) by.set(e.id, [...(by.get(e.id) ?? []), e]);
       const words = new Map(texts().map((p) => [p.id, p.text])), list = new Map<Sheet, { r: number; c: number; input?: string; value?: string }[]>();
-      let done = 0, left = 0;
+      let done = 0, left = 0, round = 0;
       for (const [id, all] of by) {
         const { sheet, r, c } = cellOf(id), cell = sheet?.cells.get(keyOf(r, c));
         if (!sheet || !cell) continue;
         // What a formula works out is not written anywhere, so it cannot be replaced.
         if (cell.f !== undefined || cell.v instanceof CellError) { left += all.length; continue; }
-        let text = words.get(id)!;
-        for (const e of [...all].sort((x, y) => y.from - x.from)) text = text.slice(0, e.from) + e.text + text.slice(e.to);
+        let text: string | undefined = words.get(id)!;
+        if (typeof cell.v === 'string') for (const e of [...all].sort((x, y) => y.from - x.from)) text = text.slice(0, e.from) + e.text + text.slice(e.to);
+        else text = replaced(wb, sheet, r, c, text, all);
+        if (text === undefined) { round += all.length; continue; }
         // Words stay words, so that "007" does not become 7.
         list.set(sheet, [...(list.get(sheet) ?? []), typeof cell.v === 'string' ? { r, c, value: text } : { r, c, input: text }]);
         done += all.length;
       }
       if (!grid.attempt(() => editor.setCellsIn([...list]))) return 0;
-      if (left) say(tp(left === 1 ? '1 place is worked out by a formula and was left as it is.' : `${left} places are worked out by formulas and were left as they are.`, `有 ${left} 個位係公式計出嚟，冇改到。`));
+      const why = [
+        left && tp(left === 1 ? '1 place is worked out by a formula and was left as it is.' : `${left} places are worked out by formulas and were left as they are.`, `有 ${left} 個位係公式計出嚟，冇改到。`),
+        round && tp(round === 1 ? '1 place shows a number in another way than it is kept, rounded for example, and was left as it is.' : `${round} places show a number in another way than it is kept, rounded for example, and were left as they are.`, `有 ${round} 個位顯示嘅數同入面儲嘅唔同，例如四捨五入咗，冇改到。`),
+      ].filter(Boolean);
+      if (why.length) say(why.join(' '));
       return done;
     }
 
@@ -312,13 +326,17 @@ export const sheetEngine: Engine = {
       }
       const stale = staleCells(wb, wb.sheets.indexOf(sheet)).length;
       if (stale) out.push(tp(stale === 1 ? '1 value may be out of date' : `${stale} values may be out of date`, `有 ${stale} 個數值可能過咗時`));
+      if (ods && sheet.filter) out.push(tp('An OpenDocument file keeps which rows are hidden, not the filter', 'OpenDocument 檔案會記住邊啲列收埋咗，但唔會記住個篩選'));
       if (csv) out.push(tp('CSV keeps what the cells say, not formulas or looks', 'CSV 淨係留低格仔嘅字，唔留公式同樣式'));
       return out;
     }
 
     tabs();
     funnels();
-    let kept: { bytes: Uint8Array; at: string } | undefined;
+    /** The file as it was last written, and how the workbook stood then. */
+    let kept: { at: string; bytes?: Uint8Array; later?: Promise<Uint8Array> } | undefined;
+    const stand = () => { const p = grid.pending; return `${grid.revision}|${p ? `${p.sheet.id}|${p.r}|${p.c}|${p.text}` : ''}`; };
+    const asTyped = <T,>(write: () => T): T => { const p = grid.pending; return p ? editor.pending(p.sheet, p.r, p.c, p.text, write) : write(); };
     return {
       desk: {
         quick: ['bold', 'money', 'sort', 'row-below', 'chart'],
@@ -348,10 +366,14 @@ export const sheetEngine: Engine = {
       settle: () => {},
       written: (run) => grid.written(run),
       hold: () => grid.hold(),
-      bytes: () => {
-        const p = grid.pending, at = `${grid.revision}|${p ? `${p.sheet.id}|${p.r}|${p.c}|${p.text}` : ''}`, write = () => save(wb, wb.format, 0);
-        if (kept?.at !== at) kept = { at, bytes: p ? editor.pending(p.sheet, p.r, p.c, p.text, write) : write() };
-        return kept.bytes;
+      bytes: () => (kept?.at === stand() && kept.bytes) || (kept = { at: stand(), bytes: asTyped(() => save(wb, wb.format, 0)) }).bytes!,
+      later: () => {
+        const at = stand();
+        if (kept?.at !== at) {
+          const mine: typeof kept = (kept = { at });
+          mine.later = asTyped(() => saveBeside(wb)).then((bytes) => (mine.bytes = bytes), (e) => { if (kept === mine) kept = undefined; throw e; });
+        }
+        return kept.bytes ? Promise.resolve(kept.bytes) : kept.later!;
       },
       tasks: () => (o.readOnly ? [] : [{ id: 'cells', label: tp('Cells', '格仔'), icon: 'edit' }, { id: 'numbers', label: tp('Numbers', '數字格式'), icon: 'numbers' }, { id: 'data', label: tp('Data', '資料'), icon: 'filter_alt' }, { id: 'insert', label: tp('Insert', '加入'), icon: 'add' }]),
       actions,

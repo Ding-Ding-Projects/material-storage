@@ -5,6 +5,7 @@ import { MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, parseRange, rangeName } fro
 import { XNode, Splice, escapeXml, find, kid, kids, parseXml, retag, splice, textOf } from '../xml';
 import { Ref, mapRefs, shiftRef, shiftSpan, translate } from '../formula/tokens';
 import { Entries, part, relations, utf8 } from './package';
+import { CELLS } from './common';
 import type { XlsxMeta } from './xlsx-read';
 
 type Shifts = Sheet['shifts'];
@@ -129,7 +130,7 @@ function sheetNode(edits: Splice[], node: XNode, shifts: Shifts, here: string, r
 }
 
 function change(files: Entries, name: string, edit: (root: XNode, edits: Splice[]) => void) {
-  const doc = part(files, name);
+  const doc = part(files, name, CELLS);
   const root = doc && kids(doc.root)[0];
   if (!doc || !root) return;
   const edits: Splice[] = [];

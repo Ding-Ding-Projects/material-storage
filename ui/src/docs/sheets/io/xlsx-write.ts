@@ -4,11 +4,11 @@ import { Cell, CellError, Sheet, Workbook, colOf, extent, keyOf, rangeName, refN
 import { XNode, Splice, append, attrs, escapeXml, find, kid, kids, parseXml, retag, setChild, splice, textOf } from '../xml';
 import { renameColumns, tokenize } from '../formula/tokens';
 import { moveReferences, movedXml } from './xlsx-refs';
-import { Entries, folderOf, part, relations, relsOf, utf8, writePackage } from './package';
+import { Entries, folderOf, part, relations, relsOf, utf8 } from './package';
 import { writeCharts } from './xlsx-charts';
 import { SKELETON_STYLES, extendStyles } from './styles';
 import { XlsxMeta, px } from './xlsx-read';
-import { NEWER } from './common';
+import { CELLS, NEWER } from './common';
 
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -39,7 +39,8 @@ function skeleton(wb: Workbook): { files: Entries; meta: XlsxMeta; parts: Map<nu
   return { files, meta, parts };
 }
 
-export function writeXlsxPackage(wb: Workbook, opened: XlsxMeta | undefined): Uint8Array {
+/** The parts of the package, with a stop wherever the work may be put down for a moment. */
+export function* xlsxParts(wb: Workbook, opened: XlsxMeta | undefined): Generator<void, Entries> {
   const own = !!opened && !!wb.source && wb.format === 'xlsx';
   const made = own ? { files: { ...wb.source!.files }, meta: opened!, parts: new Map(wb.sheets.flatMap((s) => (s.part ? [[s.id, s.part] as [number, string]] : []))) } : skeleton(wb);
   const { files, meta, parts } = made;
@@ -68,10 +69,11 @@ export function writeXlsxPackage(wb: Workbook, opened: XlsxMeta | undefined): Ui
   for (const sheet of wb.sheets) {
     if (own && !sheet.dirty) continue;
     const name = parts.get(sheet.id)!;
-    const doc = part(files, name) ?? { text: `${HEAD}<worksheet xmlns="${MAIN}" xmlns:r="${R}"><sheetData/></worksheet>`, root: null as never };
+    const doc = part(files, name, CELLS) ?? { text: `${HEAD}<worksheet xmlns="${MAIN}" xmlns:r="${R}"><sheetData/></worksheet>`, root: null as never };
     const root = kids(doc.root ?? parseXml(doc.text))[0];
     if (root.local !== 'worksheet') continue;
-    files[name] = utf8(sheetXml(doc.text, root, wb, sheet, meta, shared));
+    files[name] = utf8(yield* sheetXml(doc.text, root, wb, sheet, meta, shared));
+    yield;
     rewritten = true;
   }
 
@@ -84,7 +86,7 @@ export function writeXlsxPackage(wb: Workbook, opened: XlsxMeta | undefined): Ui
   }
   writeBook(files, wb, meta, parts, added, own, rewritten);
   writeCharts(files, wb, parts, SHEET_ORDER);
-  return writePackage(files);
+  return files;
 }
 
 /** A column name as its attribute holds it. */
@@ -133,7 +135,7 @@ function nameColumns(files: Entries, wb: Workbook) {
   }
 }
 
-function sheetXml(text: string, root: XNode, wb: Workbook, sheet: Sheet, meta: XlsxMeta, shared: (cell: Cell) => number): string {
+function* sheetXml(text: string, root: XNode, wb: Workbook, sheet: Sheet, meta: XlsxMeta, shared: (cell: Cell) => number): Generator<void, string> {
   const p = root.name.includes(':') ? `${root.name.split(':')[0]}:` : '';
   const edits: Splice[] = [];
   const put = (local: string, xml: string) => edits.push(...setChild(text, root, local, xml, SHEET_ORDER));
@@ -176,7 +178,9 @@ function sheetXml(text: string, root: XNode, wb: Workbook, sheet: Sheet, meta: X
   put('cols', colXml && `<${p}cols>${colXml}</${p}cols>`);
 
   const rows = new Map<number, number[]>();
+  let n = 0;
   for (const key of sheet.cells.keys()) {
+    if (++n % 20_000 === 0) yield;
     let list = rows.get(rowOf(key));
     if (!list) rows.set(rowOf(key), (list = []));
     list.push(key);
@@ -184,6 +188,7 @@ function sheetXml(text: string, root: XNode, wb: Workbook, sheet: Sheet, meta: X
   for (const r of sheet.rows.keys()) if (!rows.has(r)) rows.set(r, []);
   const data: string[] = [];
   for (const r of [...rows.keys()].sort((a, b) => a - b)) {
+    if (++n % 100 === 0) yield;
     const line = sheet.rows.get(r);
     const own: Record<string, string | undefined> = { r: String(r + 1), ...line?.attrs };
     // The file's own height stays as written until the row is given another one.
@@ -195,6 +200,7 @@ function sheetXml(text: string, root: XNode, wb: Workbook, sheet: Sheet, meta: X
     const cells = rows.get(r)!.sort((a, b) => a - b).map((key) => cellXml(p, sheet.cells.get(key)!, refName(r, colOf(key)), shared)).join('');
     data.push(`<${p}row${attrs(own)}>${cells}</${p}row>`);
   }
+  yield;
   put('sheetData', `<${p}sheetData>${data.join('')}</${p}sheetData>`);
 
   if (before?.filter !== sheet.filter) {

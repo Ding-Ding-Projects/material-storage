@@ -276,7 +276,7 @@ describe('every edit leaves the rest of an OpenDocument file as it was', () => {
   const file = odsFile();
   it.each(EDITS)('$name', (edit) => check(file.bytes, 'a.ods', edit, file.kept, edit.name === 'unmerge' || edit.name === 'column width' ? []
     // A name that points at cells which were cut away follows them.
-    : file.addressed.filter((x) => edit.name !== 'cut and paste' || !x.includes('table:name="Local"')), ['content.xml']));
+    : file.addressed.filter((x) => edit.name !== 'cut and paste' || !x.includes('table:name="Local"')), edit.name === 'freeze' ? ['content.xml', 'settings.xml', 'META-INF/manifest.xml'] : ['content.xml']));
 });
 
 describe('a name pointing at cells that are cut and pasted', () => {

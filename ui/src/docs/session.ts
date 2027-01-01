@@ -156,13 +156,19 @@ export class Session {
     this.saveTimer = setTimeout(() => void this.save(), Math.max(0, Math.min(SAVE_AFTER, this.since + SAVE_LATEST - Date.now())));
   }
 
+  /** The file as it stands now. A page that is out of sight may be closed at any time, so there nothing is put off. */
+  private whole(): Uint8Array | Promise<Uint8Array> {
+    const doc = this.doc!;
+    return doc.later && !document.hidden ? doc.later() : doc.bytes();
+  }
+
   /** Writes the locked safe copy. True when the words are safe, here or in the file. */
   keep(): Promise<boolean> {
     const r = this.keepLine.then(async () => {
       if (!this.doc || this.readOnly || !this.dirty || this.kept === this.edits) return true;
       if (!this.may()) return false;
       try {
-        const n = this.edits, t = Date.now(), bytes = this.doc.bytes(); this.cost = Date.now() - t;
+        const n = this.edits, t = Date.now(), bytes = await this.whole(); this.cost = Date.now() - t;
         await call('draft.keep', { key: this.key, id: this.id, parent: this.parent, name: this.name, base: this.base, bytes });
         this.drafted = true; this.kept = n; this.draw();
         this.keepError = '';
@@ -206,7 +212,7 @@ export class Session {
     this.saving = true; this.draw();
     await this.keep();
     try {
-      const n = this.edits, bytes = this.doc.bytes(), dot = this.name.lastIndexOf('.');
+      const n = this.edits, bytes = await this.whole(), dot = this.name.lastIndexOf('.');
       const stem = dot > 0 ? this.name.slice(0, dot) : this.name, end = dot > 0 ? this.name.slice(dot) : '';
       const other = `${stem.slice(0, 180)} (${tp('my changes', '我嘅改動')})${end}`;
       const r = await call<{ id: string; version: string; kept: boolean }>('write', { id: this.id, base: this.base, name: other, bytes });

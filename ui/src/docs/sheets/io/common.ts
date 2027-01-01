@@ -6,3 +6,6 @@ export const NEWER = new Set(('AVERAGEIF AVERAGEIFS BETA CEILING.MATH CEILING.PR
 for (const old of ['AVERAGEIF', 'AVERAGEIFS', 'COUNTIFS', 'IFERROR', 'SUMIFS']) NEWER.delete(old);
 
 export const colour = (text: string | undefined): string | undefined => (text && /^#[0-9a-fA-F]{6}$/.test(text) ? text.toLowerCase() : undefined);
+
+/** The part of a sheet with its cells. It is most of the file and is written anew as a whole, so writing never reads it. */
+export const CELLS = 'sheetData';

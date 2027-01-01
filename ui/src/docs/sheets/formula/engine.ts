@@ -205,8 +205,10 @@ export class Engine {
     const d = this.now();
     this.time = d.getTime() - d.getTimezoneOffset() * 60_000;
     const start = new Set<Formula>(), touched: [number, number][] = [];
-    for (const [sheet, key] of cells) {
-      const id = nodeId(sheet.id, key);
+    // A change may touch one cell many times, as when cells are moved onto themselves. It is read once, as it is now:
+    // reading it again would leave the formula read before among those to work out.
+    const once = new Map(cells.map((cell): [number, [Sheet, number]] => [nodeId(cell[0].id, cell[1]), cell]));
+    for (const [id, [sheet, key]] of once) {
       // Filling in values leaves the formulas as they were read.
       if (edited || !this.formulas.has(id)) {
         this.remove(id);

@@ -1,4 +1,5 @@
 // The charts of an xlsx file: where they stand, and putting new, changed and removed ones back into the package.
+import { CELLS } from './common';
 import { Chart, Sheet, Spot, Workbook } from '../model';
 import { Splice, XNode, append, attr, attrs, escapeXml, find, kid, kids, setChild, splice, textOf } from '../xml';
 import { chartXml, movedPlaces, ours, readChart } from './chart-xml';
@@ -9,6 +10,8 @@ const XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', EMU = 9525;
 /** The charts as they were read, by workbook. */
 const READ = new WeakMap<Workbook, Chart[]>();
+/** A copy of a workbook has the charts that were read for it. */
+export const sameCharts = (to: Workbook, from: Workbook) => { const read = READ.get(from); if (read) READ.set(to, read); };
 /** The most charts that are read from one file. What is beyond them is kept like any other part. */
 const MOST = 500;
 
@@ -50,7 +53,7 @@ export function readCharts(files: Entries, wb: Workbook): void {
 const anchorXml = (chart: Chart, rid: string, n: number) => `<xdr:oneCellAnchor${attrs({ 'xmlns:xdr': XDR, 'xmlns:a': A })}><xdr:from><xdr:col>${chart.at.c}</xdr:col><xdr:colOff>${chart.at.x * EMU}</xdr:colOff><xdr:row>${chart.at.r}</xdr:row><xdr:rowOff>${chart.at.y * EMU}</xdr:rowOff></xdr:from><xdr:ext cx="${(chart.size?.w ?? 440) * EMU}" cy="${(chart.size?.h ?? 280) * EMU}"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr${attrs({ id: n, name: `Chart ${n}`, descr: chart.alt || undefined })}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="${C}"><c:chart${attrs({ 'xmlns:c': C, 'xmlns:r': R, 'r:id': rid })}/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor>`;
 
 function change(files: Entries, name: string, edit: (root: XNode, text: string) => Splice[]) {
-  const doc = part(files, name), root = doc && kids(doc.root)[0];
+  const doc = part(files, name, CELLS), root = doc && kids(doc.root)[0];
   if (!doc || !root) return;
   const edits = edit(root, doc.text);
   if (edits.length) files[name] = utf8(splice(doc.text, edits));

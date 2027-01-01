@@ -1,8 +1,9 @@
 // What cells say in words: as a person types them, as they go to the clipboard and come back; and where rows and columns
 // lie on the screen. The grid is built on these.
-import { Editor, parseInput } from './commands';
+import type { Editor } from './commands';
+import { parseInput } from './typed';
 import { CellError, Range, Sheet, Workbook, extent, keyOf } from './model';
-import { formatValue, fromSerial, isDateFormat, parseDate } from './format';
+import { formatValue, fromSerial, isDateFormat, isPercentFormat, parseDate } from './format';
 
 /** The most characters taken from the clipboard at once. */
 export const PASTE = 5_000_000;
@@ -66,7 +67,7 @@ export const editable = (wb: Workbook, sheet: Sheet, r: number, c: number): stri
   if (cell.f !== undefined) return `=${cell.f}`;
   const fmt = wb.styles[cell.s]?.numFmt ?? 'General';
   // Text that would be read as something else when typed back gets the apostrophe that keeps it text.
-  if (typeof cell.v === 'string') return /^['=]/.test(cell.v) || (fmt !== '@' && readAsOther(cell.v, wb.date1904)) ? `'${cell.v}` : cell.v;
+  if (typeof cell.v === 'string') return /^['=\uff1d]/.test(cell.v) || (fmt !== '@' && readAsOther(cell.v, wb.date1904)) ? `'${cell.v}` : cell.v;
   if (typeof cell.v === 'number' && isDateFormat(fmt)) {
     // A value under one day is a time of day. Anything typing could not read back stays a number.
     const p = fromSerial(cell.v, wb.date1904);
@@ -78,9 +79,42 @@ export const editable = (wb: Workbook, sheet: Sheet, r: number, c: number): stri
   }
   if (typeof cell.v !== 'number') return formatValue(cell.v, 'General', wb.date1904).text;
   // The stored number to the 15 digits a spreadsheet keeps, not as the cell rounds it.
-  const full = Number(cell.v.toPrecision(15));
-  return /^-?\d{16}/.test(String(full)) ? full.toExponential() : String(full);
+  const percent = isPercentFormat(fmt), full = Number((percent ? cell.v * 100 : cell.v).toPrecision(15));
+  // Percents are typed as percents, so they are shown that way too.
+  return `${/^-?\d{16}/.test(String(full)) ? full.toExponential() : full}${percent ? '%' : ''}`;
 };
+
+/**
+ * What is typed for a number after parts of what it shows were replaced, or undefined when a part is not written in it:
+ * a digit that was rounded, or a sign that only its look puts there. The digits that are not shown stay as they are.
+ */
+export function replaced(wb: Workbook, sheet: Sheet, r: number, c: number, shown: string, edits: { from: number; to: number; text: string }[]): string | undefined {
+  const v = sheet.cells.get(keyOf(r, c))?.v;
+  const put = (text: string, place: (i: number) => number) => {
+    for (const e of [...edits].sort((x, y) => y.from - x.from)) text = text.slice(0, place(e.from)) + e.text + text.slice(place(e.to - 1) + 1);
+    return text;
+  };
+  const same = (x: unknown, y: number) => typeof x === 'number' && Number(x.toPrecision(15)) === Number(y.toPrecision(15));
+  // What is shown says all there is.
+  if (typeof v !== 'number' || same(parseInput(shown, wb.date1904).v, v)) return put(shown, (i) => i);
+  const full = editable(wb, sheet, r, c);
+  if (full.startsWith(shown)) return put(full, (i) => i);
+  const a = /^([^\d.]*)(\d[\d,]*(?:\.\d+)?|\.\d+)([^\d]*)$/.exec(shown), b = /^(-?)(\d+(?:\.\d+)?)(%?)$/.exec(full);
+  if (!a || !b) return undefined;
+  const digits = a[2].replace(/,/g, ''), places = digits.split('.')[1]?.length ?? 0;
+  // A look may also show thousands, or another number altogether.
+  if (Math.abs(Number(digits) - Number(b[2])) > .500001 * 10 ** -places) return undefined;
+  const at = new Map<number, number>();
+  if (b[1] && a[1].startsWith('-')) at.set(0, 0);
+  if (b[3] && a[3] === '%') at.set(shown.length - 1, full.length - 1);
+  for (let i = 0, n = 0; i < a[2].length; i++) {
+    if (a[2][i] === ',') continue;
+    if (b[2][n] !== a[2][i]) break;
+    at.set(a[1].length + i, b[1].length + n++);
+  }
+  for (const e of edits) for (let i = e.from; i < e.to; i++) if (!at.has(i) && !(shown[i] === ',' && at.has(i - 1) && at.has(i + 1) && e.from < i && e.to > i + 1)) return undefined;
+  return put(full, (i) => at.get(i)!);
+}
 
 /** The words of a selection as they go to other programs, without the lines that are not seen. */
 export function words(editor: Editor, sheet: Sheet, g: Range, row: (r: number) => boolean, col: (c: number) => boolean): string[][] {

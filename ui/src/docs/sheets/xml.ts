@@ -53,7 +53,7 @@ const NAME = /[^\s/>=<"']+/y;
 const ATTR = /\s*([^\s/>=<"']+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/y;
 const TAIL = /\s*(\/?)>/y;
 
-export function parseXml(text: string): XNode {
+export function parseXml(text: string, leave?: string): XNode {
   const root: XNode = { name: '', local: '', attrs: {}, kids: [], start: 0, inner: 0, close: text.length, end: text.length };
   const stack = [root];
   let at = 0, nodes = 0;
@@ -104,6 +104,7 @@ export function parseXml(text: string): XNode {
       if (!tail[1]) {
         if (stack.length >= MAX_DEPTH) throw new SheetError('The XML in this file is nested too deeply.', '呢個檔案嘅 XML 疊得太深。');
         stack.push(node);
+        if (node.local === leave) { at = text.lastIndexOf(`</${name}`); if (at < node.inner) throw broken(); }
       }
     }
   }

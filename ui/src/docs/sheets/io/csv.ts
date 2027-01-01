@@ -4,7 +4,7 @@ import { parseCsv, writeCsv } from '../../../tools/convert/data';
 import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Workbook, colOf, createWorkbook, keyOf, rowOf } from '../model';
 import { formatValue, isDateFormat, plainNumber } from '../format';
 import { Written, decode, encode } from './encoding';
-import { parseInput } from '../commands';
+import { parseInput } from '../typed';
 
 /** The width of every row as it was, so trailing empty cells come back. */
 const WIDTHS = new WeakMap<Workbook, number[]>();

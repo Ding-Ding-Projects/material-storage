@@ -76,6 +76,8 @@ export interface Editing {
   hold(): () => void;
   /** The whole file as it stands, in its own format. */
   bytes(): Uint8Array;
+  /** The same, as it stands now, but written without holding up the page. For engines whose files can be large. */
+  later?(): Promise<Uint8Array>;
   tasks(): Task[];
   actions(): DocAction[];
   undo(): void;

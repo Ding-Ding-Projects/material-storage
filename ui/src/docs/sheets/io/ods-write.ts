@@ -1,11 +1,12 @@
 // Saving OpenDocument. A table that did not change is left exactly as it was. In a changed one, every
 // row, cell, column, group and header that was not edited keeps its own XML, repeats included.
+import { writeHeld } from './ods-view';
 import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Line as SheetLine, Range, Sheet, SheetError, Value, Workbook, colOf, keyOf, rowOf, sameValue, styleUnder } from '../model';
 import { XNode, Splice, append, attrs, escapeXml, kid, kids, parseXml, retag, splice } from '../xml';
 import { formatValue, fromSerial, isDateFormat, isPercentFormat } from '../format';
 import { quoteSheet, renameRefs } from '../formula/tokens';
 import { styleXml } from './ods-style';
-import { Entries, part, utf8, writePackage } from './package';
+import { Entries, part, utf8 } from './package';
 import { fromOdf, toOdf } from './ods-formula';
 import { cellValue, isCell, lines, META, OdsMeta, RowRecord, saysMore, spanOf, TableRecord } from './ods';
 import { lower, pieces, repeated, repeatOf, segments, unmoved, walker } from './ods-axis';
@@ -435,7 +436,7 @@ function namesXml(wb: Workbook, meta: OdsMeta, text: string, container: XNode | 
   return inside && `<table:named-expressions>${inside}</table:named-expressions>`;
 }
 
-export function writeOds(wb: Workbook): Uint8Array {
+export function odsParts(wb: Workbook): Entries {
   const own = wb.format === 'ods' && !!wb.source && META.has(wb);
   const meta: OdsMeta = own ? META.get(wb)! : { styleNames: new Map(), styleCount: 1, named: new Map(), tables: new Map() };
   const files: Entries = own ? { ...wb.source!.files } : {
@@ -541,5 +542,6 @@ export function writeOds(wb: Workbook): Uint8Array {
   else edits.push(append(doc.text, body, xml));
   if (added.length) edits.push(automatic ? append(doc.text, automatic, added.join('')) : [root.inner, root.inner, `<office:automatic-styles>${added.join('')}</office:automatic-styles>`]);
   files['content.xml'] = utf8(splice(doc.text, edits));
-  return writePackage(files);
+  writeHeld(files, wb, own);
+  return files;
 }

@@ -31,6 +31,8 @@ function once(spent: Spent, name: string) {
 
 /** The most formula text that shared formulas may expand to. */
 const SHARED_TEXT = 20_000_000;
+/** The most columns with a width or a look in a workbook: those of some 120 sheets that set every one. */
+const COLUMNS = 2_000_000;
 
 export const px = (width: number) => Math.round(width * 7 + 5);
 
@@ -113,17 +115,19 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
   if (pane?.attrs.state?.startsWith('frozen')) sheet.frozen = { rows: Math.min(1000, Number(pane.attrs.ySplit) || 0), cols: Math.min(100, Number(pane.attrs.xSplit) || 0) };
 
   const columns: Sheet['styled'] = [];
+  let own = 0;
   for (const col of kids(kid(root, 'cols'), 'col')) {
     const { min, max, ...rest } = col.attrs;
     const to = Math.min(MAX_COLS, Number(max));
-    // Spans written over and over would keep the app busy from a very small file.
-    spent.columns += Math.max(0, to - Math.max(1, Number(min)) + 1) || 0;
-    if (spent.columns > 4 * MAX_COLS) throw new SheetError('This workbook describes its column widths too many times over.', '呢本活頁簿重複設定欄闊太多次，開唔到。');
+    // Every sheet may give a look to each of its columns. Spans written over and over would keep the app busy from a very
+    // small file, so a sheet may not go on about the same ones, nor a workbook say more than there is room for.
+    const wide = Math.max(0, to - Math.max(1, Number(min)) + 1) || 0;
+    if ((own += wide) > 4 * MAX_COLS || (spent.columns += wide) > COLUMNS) throw new SheetError('This workbook describes its column widths too many times over.', '呢本活頁簿重複設定欄闊太多次，開唔到。');
     const from = Math.max(1, Number(min)) - 1, s = Number(rest.style) || 0;
     if (s && wb.styles[s] && from < to) columns.push({ r1: 0, c1: from, r2: MAX_ROWS - 1, c2: to - 1, s });
-    for (let c = from; c < to; c++) {
-      sheet.cols.set(c, { size: rest.width === undefined ? undefined : px(Number(rest.width)), hidden: rest.hidden === '1' || rest.hidden === 'true', attrs: rest });
-    }
+    // A line is never changed in place, so those of one span are the same one.
+    const line = { size: rest.width === undefined ? undefined : px(Number(rest.width)), hidden: rest.hidden === '1' || rest.hidden === 'true', attrs: rest };
+    for (let c = from; c < to; c++) sheet.cols.set(c, line);
   }
 
   const shared = new Map<string, { f: string; r: number; c: number }>();

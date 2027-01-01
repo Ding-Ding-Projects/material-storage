@@ -2,7 +2,8 @@
 // held rows with the letters, the held columns with the numbers, and the corner where these meet. Everything from the
 // file is put on the screen as text, never as markup.
 import { tp } from '../../../i18n';
-import { Clip, Editor, checkFormula } from '../commands';
+import { Clip, Editor } from '../commands';
+import { checkFormula, isFormula } from '../typed';
 import { PASTE, editable, lineEnds, parseTsv, tsvCell, words } from '../cell-text';
 import { CellError, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Value, colName, extent, keyOf, normal, parseRange, rangeName, refName, styleUnder } from '../model';
 import { nodeId } from '../formula/stale';
@@ -10,6 +11,20 @@ import { formatValue } from '../format';
 import { escapeXml } from '../xml';
 import { At, Place, block, joined, leap, next, spread } from './place';
 import { Cards } from './cards';
+
+/** How large the letters are when nothing is made larger or smaller. */
+const SIZE = 13.5;
+/**
+ * The letters of a cell in a row of this height; `lines` is how many lines its words are wrapped over, 0 when they are
+ * not. Files have rows that are lower than these letters, made for smaller ones, so there the lines stand closer to the
+ * edge, and where that is not enough the letters are smaller: they are never cut.
+ */
+export function letters(h: number, zoom: number, lines: number): { size: number; line?: number; pad?: number } {
+  const size = SIZE * zoom, line = size * (lines ? 1.45 : 1.4), room = Math.max(1, h - 1);
+  if (room < line) return { size: Math.min(size, room / 1.25), line: room, pad: lines ? 0 : undefined };
+  if (!lines || room >= lines * line + 12) return { size };
+  return { size, pad: Math.min(6, (room - Math.min(lines, Math.floor(room / line)) * line) / 2) };
+}
 
 export interface GridHost {
   readOnly: boolean;
@@ -182,7 +197,7 @@ export class Grid {
     this.version++;
     this.space.style.width = `${this.place.head + this.place.cols.total}px`; this.space.style.height = `${this.place.top + this.place.rows.total}px`;
     this.scroll.setAttribute('aria-rowcount', String(this.place.rows.count)); this.scroll.setAttribute('aria-colcount', String(this.place.cols.count));
-    this.el.style.setProperty('--sx-size', `${13.5 * this.place.zoom}px`);
+    this.el.style.setProperty('--sx-size', `${SIZE * this.place.zoom}px`);
   }
   private later(): void { this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.draw(); }); }
   private get view() { const s = this.scroll; return { w: s.clientWidth || 1000, h: s.clientHeight || 600, x: s.scrollLeft, y: s.scrollTop }; }
@@ -276,9 +291,15 @@ export class Grid {
     for (const side of ['top', 'right', 'bottom', 'left'] as const) { const b = style.border?.[side]; if (b) s.setProperty(`border-${side}`, `${b.style === 'medium' ? 2 : b.style === 'thick' ? 3 : 1}px ${/dash/i.test(b.style) ? 'dashed' : b.style === 'dotted' ? 'dotted' : b.style === 'double' ? 'double' : 'solid'} ${b.color ?? 'currentColor'}`); }
     if (sheet.frozen.rows > r) e.classList.add('held');
     if (shown.text) {
-      const t = document.createElement('span'), font = `${style.bold ? 650 : 400} ${13.5 * zoom}px ${this.family}`;
+      const t = document.createElement('span'), wrap = style.wrap || (shown.text.includes('\n') && !number), weight = style.bold ? 650 : 400;
+      const over = wrap ? shown.text.slice(0, 2000).split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(wide(l, `${weight} ${SIZE * zoom}px ${this.family}`) / Math.max(20, w - 20))), 0) : 0, fit = letters(h, zoom, over), font = `${weight} ${fit.size}px ${this.family}`;
       t.textContent = shown.text;
-      if (style.wrap || (shown.text.includes('\n') && !number)) e.classList.add('wrap');
+      if (fit.size < SIZE * zoom) s.fontSize = `${fit.size}px`;
+      if (fit.line) s.lineHeight = `${fit.line}px`;
+      if (fit.pad !== undefined) s.paddingBlock = `${fit.pad}px`;
+      // A line that has no room is left out whole.
+      if (wrap && fit.pad !== undefined) { t.style.overflow = 'hidden'; t.style.maxHeight = `${fit.line ?? Math.floor((h - 1) / (fit.size * 1.45)) * fit.size * 1.45}px`; }
+      if (wrap) e.classList.add('wrap');
       else {
         const need = wide(shown.text, font), room = w - 20;
         // A number is shown whole or not at all: a part of one would be another number.
@@ -382,10 +403,10 @@ export class Grid {
     const m = joined(this.sheet, at.r, at.c) ?? { r1: at.r, c1: at.c, r2: at.r, c2: at.c }, b = this.boxOf(m), v = this.view;
     let w = b.w, h = b.h;
     if (t) {
-      const lines = this.pen.value.split('\n'), need = Math.max(...lines.map((l) => wide(l, `400 ${13.5 * this.place.zoom}px ${this.family}`))) + 28, most = Math.max(b.w, v.w - Math.max(0, b.x) - 8);
+      const lines = this.pen.value.split('\n'), need = Math.max(...lines.map((l) => wide(l, `400 ${SIZE * this.place.zoom}px ${this.family}`))) + 28, most = Math.max(b.w, v.w - Math.max(0, b.x) - 8);
       w = Math.min(most, Math.max(b.w, need)); h = Math.max(b.h, 12 + 20 * this.place.zoom * Math.min(10, lines.length + Math.floor(need / most)));
       // One line stands in the middle, where the cell shows it.
-      p.paddingTop = lines.length === 1 && need <= most ? `${Math.max(0, (h - 4 - 13.5 * 1.4 * this.place.zoom) / 2)}px` : '';
+      p.paddingTop = lines.length === 1 && need <= most ? `${Math.max(0, (h - 4 - SIZE * 1.4 * this.place.zoom) / 2)}px` : '';
     }
     // It stays inside the window, so that the browser never scrolls to reach it.
     const x = Math.max(0, Math.min(b.x, v.w - Math.min(w, v.w))), y = Math.max(0, Math.min(b.y, v.h - Math.min(h, v.h)));
@@ -398,9 +419,9 @@ export class Grid {
   private pointed(p: { a: At; b: At }): string { return rangeName(normal({ r1: p.a.r, c1: p.a.c, r2: p.b.r, c2: p.b.c })); }
   private canPoint(): boolean {
     const t = this.typing, f = this.field();
-    if (!t || t.sheet !== this.sheet || !f.value.startsWith('=')) return false;
+    if (!t || t.sheet !== this.sheet || !/^[=\uff1d]/.test(f.value)) return false;
     const at = f.selectionStart;
-    return at === f.selectionEnd && (t.point?.to === at || /[=(,;+\-*/^&<>:]\s*$/.test(f.value.slice(0, at)));
+    return at === f.selectionEnd && (t.point?.to === at || /[=(,;+\-*/^&<>:\uff1d\uff08\uff0c\uff1b\uff0b\uff0d\uff0a\uff0f\uff1c\uff1e\uff1a]\s*$/.test(f.value.slice(0, at)));
   }
   private point(a: At, b: At): void {
     const t = this.typing!, f = this.field(), from = t.point?.from ?? f.selectionStart, to = t.point?.to ?? from, text = this.pointed({ a, b });
@@ -451,7 +472,7 @@ export class Grid {
     const { rows, cols } = this.place, v = this.view, hold = this.holding, used = this.used;
     if (k === 'Enter') { done(); if (this.cards.chosen !== undefined) return; this.step(e.shiftKey ? -1 : 1, 0); }
     else if (k === 'Tab') { if (this.leaving) { this.leaving = false; return; } done(); this.step(0, e.shiftKey ? -1 : 1); }
-    else if (k === 'Home') { done(); const to = { r: c ? 0 : this.to.r, c: 0 }; if (e.shiftKey) this.select(this.from, to, this.active); else this.select({ r: c ? 0 : this.active.r, c: 0 }); }
+    else if (k === 'Home') { done(); const to = { r: c ? 0 : this.to.r, c: 0 }; if (e.shiftKey) this.select(this.from, to, this.active); else this.select({ r: c ? 0 : this.active.r, c: 0 }); this.scroll.scrollLeft = 0; if (c) this.scroll.scrollTop = 0; }
     else if (k === 'End') { done(); const r = c ? used.r : this.active.r; let x = c ? used.c : 0; if (!c) for (let i = used.c; i > 0; i--) if ((this.sheet.cells.get(keyOf(r, i))?.v ?? null) !== null) { x = i; break; } const to = { r, c: x }; if (e.shiftKey) this.select(this.from, to, this.active); else this.select(to); }
     else if (k === 'PageDown' || k === 'PageUp') {
       done();
@@ -485,7 +506,7 @@ export class Grid {
   /** F4: the place at the caret is held, in the four ways there are. */
   private hold4(): void {
     const f = this.field();
-    if (!f.value.startsWith('=')) return;
+    if (!isFormula(f.value)) return;
     for (const m of f.value.matchAll(/(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![\w(])/g)) {
       const from = m.index, to = from + m[0].length;
       if (f.selectionStart < from || f.selectionStart > to) continue;
@@ -533,7 +554,8 @@ export class Grid {
     e.preventDefault();
     const { rows, cols } = this.place, seen = { row: (r: number) => r >= rows.count || rows.size(r) > 0, col: (c: number) => c >= cols.count || cols.size(c) > 0 };
     try {
-      const clip = this.editor.copy(this.sheet, this.range, cut, seen), lines = words(this.editor, this.sheet, this.range, seen.row, seen.col), text = lines.map((l) => l.map(tsvCell).join('\t')).join('\n');
+      // One empty cell is a line with nothing in it. No words at all would say that nothing was copied.
+      const clip = this.editor.copy(this.sheet, this.range, cut, seen), lines = words(this.editor, this.sheet, this.range, seen.row, seen.col), text = lines.map((l) => l.map(tsvCell).join('\t')).join('\n') || '\n';
       e.clipboardData.setData('text/plain', text);
       e.clipboardData.setData('text/html', `<table>${lines.map((l) => `<tr>${l.map((x) => `<td>${escapeXml(x).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</table>`);
       this.held = { text, clip };

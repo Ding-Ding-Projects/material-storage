@@ -6,8 +6,9 @@ import { Engine, Report } from './formula/engine';
 import { Ref, mapRefs, renameColumns, renameRefs, shiftRefs, shiftSpan, translate } from './formula/tokens';
 import { compare } from './formula/values';
 import { broken } from './formula/parse';
+import { checkFormula, isFormula, parseInput } from './typed';
 import { renameOdf } from './io/ods-formula';
-import { formatValue, isDateFormat, parseDate } from './format';
+import { formatValue, isDateFormat, isPercentFormat } from './format';
 
 type Step = { o: any; k: string; v: any } | { m: Map<number, Cell>; k: number; v: Cell | undefined; sheet: Sheet };
 
@@ -29,61 +30,15 @@ const inside = (g: Range, a: Range) => g.r1 >= a.r1 && g.r2 <= a.r2 && g.c1 >= a
 const headerRow = (t: Table): Range => ({ ...t.range, r2: t.range.r1 });
 const heads = (sheet: Sheet, r: number, c: number) => sheet.tables.some((t) => t.header && r === t.range.r1 && c >= t.range.c1 && c <= t.range.c2);
 
-/** A number as people type it: a sign, "$" or "HK$", separators, a percent sign, or "($5)". */
-// Spaces belong to the sign or mark before them, so no two parts of the pattern can share them.
-const NUMBER = /^(?:(\()\s*)?(?:([+-])\s*)?(?:(HK\$|\$)\s*)?(?:([+-])\s*)?((?:(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d*)?)|\.\d+)([eE][+-]?\d+)?\s*(?:(%)\s*)?(\))?$/;
-/** No number, date or time that is typed is longer than this; anything longer is text. */
-const TYPED = 64;
-
-function parseNumber(t: string): { v: Value; fmt?: string } | null {
-  const m = NUMBER.exec(t);
-  if (!m) return null;
-  const [, open, before, money, after, digits, exp, percent, close] = m;
-  const grouped = digits.includes(',');
-  if (!!open !== !!close || (open && !money) || [before, after, open].filter(Boolean).length > 1 || (money && percent) || (exp && (money || percent || grouped))) return null;
-  // A long id would be rounded as a number, so it stays text.
-  if (digits.replace(/[.,]/g, '').replace(/^0+/, '').length > 15) return null;
-  const size = Number(digits.replace(/,/g, '') + (exp ?? ''));
-  if (!Number.isFinite(size)) return null;
-  const n = (open || before === '-' || after === '-' ? -size : size) / (percent ? 100 : 1);
-  const places = /\.\d/.test(digits) ? '.00' : '';
-  const fmt = money ? `${money === '$' ? '$' : '"HK$"'}#,##0${places}` : percent ? `0${places}%` : grouped ? `#,##0${places}` : undefined;
-  return { v: n, fmt };
-}
-
 const HISTORY = 200;
-
-/** Refuses typed text that is a formula with something missing, so that the typing goes on. */
-export function checkFormula(text: string) {
-  if (text.startsWith('=') && text.length > 1 && broken(text.slice(1))) throw new SheetError('This formula is not finished. Look at its brackets and quotes, or begin with \' to write words.', "呢條公式未完整。睇下啲括號同引號，或者開頭加 ' 當文字。");
-}
-
-/** What typed text means: a formula, a number, TRUE or FALSE, a date, or text. "007" stays text. */
-export function parseInput(text: string, date1904: boolean): { v: Value; f?: string; fmt?: string } {
-  if (text.length > LIMITS.text) throw new SheetError('A cell can hold at most 32,767 characters.', '一格最多放得 32,767 個字元。');
-  if (text === '') return { v: null };
-  if (text.startsWith("'")) return { v: text.slice(1) };
-  if (text.startsWith('=') && text.length > 1) {
-    if (text.length > LIMITS.formula) throw new SheetError('This formula is too long.', '呢條公式太長喇。');
-    // Shown until the engine works it out, and kept if it cannot.
-    return { v: new CellError('#NAME?'), f: text.slice(1) };
-  }
-  const t = text.trim();
-  if (t.length > TYPED) return { v: text };
-  if (/^(true|false)$/i.test(t)) return { v: t.toUpperCase() === 'TRUE' };
-  const number = parseNumber(t);
-  if (number) return number;
-  const time = /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d(?:\.\d+)?))?$/.exec(t);
-  if (time) return { v: (Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3] ?? 0)) / 86_400, fmt: time[3] === undefined ? 'h:mm' : 'h:mm:ss' };
-  const date = parseDate(t, date1904);
-  if (date) return { v: date.serial, fmt: date.time ? 'yyyy-mm-dd h:mm' : 'yyyy-mm-dd' };
-  return { v: text };
-}
 
 export function checkSheetName(wb: Workbook, name: string, self?: Sheet) {
   if (!name || name.length > 31 || /[\[\]:*?\/\\]/.test(name) || /^'|'$/.test(name)) throw new SheetError('A sheet name is 1 to 31 characters, without [ ] : * ? / \\ and not starting or ending with an apostrophe.', '工作表名要 1 至 31 個字元，唔可以有 [ ] : * ? / \\，開頭同結尾亦唔可以係撇號。');
   if (wb.sheets.some((s) => s !== self && s.name.toLowerCase() === name.toLowerCase())) throw new SheetError(`There is already a sheet called ${name}.`, `已經有張工作表叫 ${name}。`);
 }
+
+/** Whether a filter of the file tests a column in a way this editor cannot. */
+const untested = (columns: Map<number, string[]>, file?: Map<number, string>) => [...(file ?? [])].some(([c, xml]) => !columns.has(c) && !xml.endsWith('/>'));
 
 export class Editor {
   readonly engine: Engine;
@@ -170,18 +125,27 @@ export class Editor {
   private settle(steps: Step[]) {
     this.workbook.dirty = true;
     const moved = steps.some((s) => !('m' in s) && (s.k === 'cells' || s.k === 'sheets' || s.k === 'name' || s.k === 'names'));
-    if (moved) {
-      this.engine.reset();
-      const all: [Sheet, number][] = [];
-      for (const sheet of this.workbook.sheets) for (const [key, cell] of sheet.cells) if (cell.f !== undefined) all.push([sheet, key]);
-      this.report = this.engine.recalc(all);
-    } else {
-      const cells: [Sheet, number][] = [];
-      for (const s of steps) if ('m' in s) cells.push([s.sheet, s.k]);
-      if (cells.length) this.report = this.engine.recalc(cells);
+    try {
+      if (moved) this.anew();
+      else {
+        const cells: [Sheet, number][] = [];
+        for (const s of steps) if ('m' in s) cells.push([s.sheet, s.k]);
+        if (cells.length) this.report = this.engine.recalc(cells);
+      }
+    } catch {
+      // The change is made whatever becomes of the sums, so they are begun again and the change is always shown.
+      this.anew();
+    } finally {
+      this.changed = this.about(steps);
+      for (const listener of this.listeners) listener();
     }
-    this.changed = this.about(steps);
-    for (const listener of this.listeners) listener();
+  }
+  /** Reads every formula again and works it out. */
+  private anew() {
+    this.engine.reset();
+    const all: [Sheet, number][] = [];
+    for (const sheet of this.workbook.sheets) for (const [key, cell] of sheet.cells) if (cell.f !== undefined) all.push([sheet, key]);
+    this.report = this.engine.recalc(all);
   }
   private about(steps: Step[]): { sheet: Sheet; range: Range } | null {
     let sheet: Sheet | undefined, range: Range | undefined;
@@ -260,13 +224,15 @@ export class Editor {
         let v: Value = item.value ?? null, f = item.formula?.replace(/^=/, '');
         if (item.input !== undefined) {
           // A table header is a name, so "2026" and dates stay the words that were typed.
-          if (heads(sheet, item.r, item.c) && !(item.input.startsWith('=') && item.input.length > 1)) v = item.input.replace(/^'/, '') || null;
+          if (heads(sheet, item.r, item.c) && !isFormula(item.input)) v = item.input.replace(/^'/, '') || null;
           else if (this.workbook.styles[s].numFmt === '@') v = item.input;
           else {
             const read = parseInput(item.input, this.workbook.date1904);
             ({ v, f } = read);
             // A formula that is not finished stays the words it is.
             if (f !== undefined && broken(f)) { v = item.input; f = undefined; }
+            // In a cell of percents a number is so many percent, with or without the sign.
+            if (read.bare && isPercentFormat(this.workbook.styles[s].numFmt)) v = (v as number) / 100;
             if (read.fmt && this.workbook.styles[s].numFmt === 'General') s = this.restyle(s, { numFmt: read.fmt });
           }
         } else if (f !== undefined) v = new CellError('#NAME?');
@@ -545,15 +511,20 @@ export class Editor {
   freeze(sheet: Sheet, rows: number, cols: number) {
     this.command(() => this.put(sheet, 'frozen', { rows: Math.max(0, Math.min(1000, rows)), cols: Math.max(0, Math.min(100, cols)) }));
   }
+  /** The cells that joining this range would empty. */
+  joining(sheet: Sheet, range: Range): number {
+    const g = normal(range);
+    return this.within(sheet, g).filter(([key, cell]) => key !== keyOf(g.r1, g.c1) && ((cell.v !== null && cell.v !== '') || cell.f !== undefined)).length;
+  }
+  /** Joins cells into one. Only the first keeps its content, as in other spreadsheets; `joining` says what goes. */
   merge(sheet: Sheet, range: Range) {
     this.command(() => {
       const g = normal(range);
       if (g.r1 === g.r2 && g.c1 === g.c2) return;
       if (sheet.merges.some((m) => overlaps(m, g))) throw new SheetError('Those cells are already partly merged.', '嗰啲格有部分已經合併咗。');
       if (sheet.locked.some((m) => overlaps(m, g))) throw new SheetError('Cells of a table cannot be merged.', '表格入面嘅儲存格唔可以合併。');
-      // As in other spreadsheets, only the first cell keeps its content.
       for (const [key, cell] of this.within(sheet, g)) {
-        if (key !== keyOf(g.r1, g.c1) && (cell.v !== null || cell.f !== undefined)) this.putCell(sheet, key, cell.s || cell.orig ? { v: null, s: cell.s, orig: cell.orig } : undefined);
+        if (key !== keyOf(g.r1, g.c1) && (cell.v !== null || cell.f !== undefined)) this.putCell(sheet, key, cell.s || cell.note || cell.orig ? { v: null, s: cell.s, note: cell.note, orig: cell.orig } : undefined);
       }
       this.put(sheet, 'merges', [...sheet.merges, g]);
     });
@@ -775,7 +746,28 @@ export class Editor {
           this.putCell(sheet, keyOf(to, g.c1 + j), cell && { ...cell, f, raw: f === cell.f ? cell.raw : undefined });
         });
       });
+      this.hiddenRows(sheet, area, order);
     });
+  }
+  /**
+   * After a sort: a row that is out of sight stays so wherever it went, for it is what the row says that hid it. Its
+   * height belongs to the place and stays there.
+   */
+  private hiddenRows(sheet: Sheet, area: Range, order: number[]) {
+    const f = sheet.filter;
+    if (f && f.range.r1 < area.r2 && f.range.r2 >= area.r1) {
+      const tested = [...new Set([...f.columns.keys(), ...(f.file?.keys() ?? [])])], moved = tested.filter((c) => c >= area.c1 && c <= area.c2).length;
+      if (tested.length && !moved) return;
+      // Only some of what was tested has moved, or the heading too: then every row is tested again.
+      if (moved && (moved < tested.length || area.r1 <= f.range.r1 || area.r2 > f.range.r2)) { this.showRows(sheet, f.range, f.columns, untested(f.columns, f.file)); return; }
+    }
+    if (!order.some((from) => sheet.rows.get(from)?.hidden)) return;
+    const rows = new Map(sheet.rows);
+    order.forEach((from, i) => {
+      const was = sheet.rows.get(from), to = area.r1 + i, now = sheet.rows.get(to);
+      if (!!was?.hidden !== !!now?.hidden || !!was?.filtered !== !!now?.filtered) rows.set(to, { ...now, hidden: !!was?.hidden, filtered: !!was?.filtered });
+    });
+    this.put(sheet, 'rows', rows);
   }
 
   /** Shows only the rows whose text in `col` is one of `allowed`; null shows them all again. */
@@ -795,8 +787,7 @@ export class Editor {
       for (const map of [columns, file]) for (const c of [...map.keys()]) if (c < g.c1 || c > g.c2) map.delete(c);
       // A criterion that cannot be tested may be what hid a row, so then only the rows that a
       // filter chosen here hid are shown again.
-      const untested = [...file].some(([c, xml]) => !columns.has(c) && !xml.endsWith('/>'));
-      this.showRows(sheet, g, columns, untested);
+      this.showRows(sheet, g, columns, untested(columns, file));
       this.put(sheet, 'filter', { ...sheet.filter, range: g, columns, file });
     });
   }
