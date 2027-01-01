@@ -118,6 +118,8 @@ f-thumb { display: grid; place-items: center; height: 136px; border-radius: 10px
 
 .f-qr { display: block; width: min(260px, 70vw); margin: 4px auto 12px; background: #fff; border-radius: 16px; padding: 8px; box-sizing: border-box; }
 
+/* Two quick taps press twice. They do not enlarge the page. */
+html { touch-action: manipulation; }
 /* A phone draws its clock and its home line over the page. Android tells their size in a variable of the app, iPhone in env(). */
 :root { --edge-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); --edge-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
 .app.app { box-sizing: border-box; padding-top: var(--edge-top); } .f-viewer { box-sizing: border-box; padding: var(--edge-top) 0 var(--edge-bottom); background: light-dark(rgb(244 243 250 / .97), rgb(13 14 19 / .96)); }
