@@ -38,8 +38,8 @@ let s = fresh();
 /** Nothing typed stays when the page is left, the vault closes or the files are locked. */
 const wipe = (asked = false) => { s = { ...fresh(), asked }; };
 n.beforeClosing(async (own) => { await endView(own, true); });
-n.whenClosed(() => { void endView(n.isIn, false); wipe(true); inner.text = ''; clearFilters(); });
-if (typeof addEventListener === 'function') addEventListener('hashchange', () => { if (!n.atHash()) { wipe(); inner.text = ''; } });
+n.whenClosed(() => { void endView(n.isIn, false); wipe(true); Object.assign(inner, newSearch()); clearFilters(); });
+if (typeof addEventListener === 'function') addEventListener('hashchange', () => { if (!n.atHash()) { wipe(); Object.assign(inner, newSearch()); } });
 const run = async (f: () => Promise<unknown>, draw: () => void = redraw): Promise<boolean> => {
   if (s.busy) return false; s.busy = true; s.wrong = ''; draw(); let ok = true;
   try { await f(); } catch (e) { ok = false; s.wrong = say(e); sound('error'); } s.busy = false; draw(); return ok;
