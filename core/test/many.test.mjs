@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createStorage } from '../src/storage.js';
 import { nodePlatform } from '../src/platform/node.js';
 import { look } from '../src/platform/web.js';
+import { lookPicked } from '../src/platform/phone.js';
 import { createTree, ROOT } from '../src/tree.js';
 
 const tmp = (n) => mkdtempSync(join(tmpdir(), `ms-${n}-`)), PW = 'purple otters dance 41', cost = { ops: 2, mem: 64 << 20 };
@@ -85,4 +86,14 @@ test('nothing is called copied before a place has said so, and the marks follow 
   await a.call('sync'); s = await a.call('state'); assert.equal(s.sync.told, true); assert.equal(s.sync.open, 0); assert.equal((await a.call('list')).items[0].safe, 1);
   // A new file is open until it was sent, and the screens hear of it once it was.
   await a.call('write', { parent: 'root', name: 'y.txt', bytes: new Uint8Array([3, 4]) }); assert.equal((await a.call('state')).sync.open, 1); news.length = 0; await a.call('sync'); await until(() => news.includes('files')); assert.equal((await a.call('list')).items.find((x) => x.name === 'y.txt').safe, 1);
+});
+
+test('photos picked on a phone come one by one, two are made ready ahead, and one that fails is only named', async () => {
+  const asked = [], photos = { a: 'first', b: 'second', c: null, d: 'first' }; let open = 0, most = 0;
+  const ask = async (op, o) => { asked.push(`${op} ${o.id ?? o.ids}`); if (op === 'pick.open') { if (!photos[o.id]) throw new Error('This photo is only in iCloud, and there is no internet.'); most = Math.max(most, ++open); return { size: photos[o.id].length, mtime: 5 }; } if (op === 'pick.read') return new TextEncoder().encode(photos[o.id]).slice(o.from, o.to).buffer; if (op === 'pick.close') open--; return {}; };
+  const picked = lookPicked(ask), a = await begin(undefined, { look: (from) => picked(from.picked) }), list = [['a', 'IMG_1.HEIC'], ['b', 'IMG_1.HEIC'], ['c', 'IMG_3.HEIC'], ['d', 'IMG_4.HEIC']].map(([id, name]) => ({ id, name, path: [] }));
+  const r = await a.call('bring', { clash: 'apart', from: { picked: list } }), w = await a.ended(r.work); assert.equal(r.count, 4); assert.equal(w.state, 'done'); assert.deepEqual(w.more.names, [{ name: 'IMG_3.HEIC', why: 'This photo is only in iCloud, and there is no internet.' }]);
+  assert.deepEqual((await a.call('list')).items.map((x) => [x.name, x.versions, x.mtime]), [['IMG_1.HEIC', 1, 5], ['IMG_1 (2).HEIC', 1, 5], ['IMG_4.HEIC', 1, 5]]); assert.ok(most <= 3); assert.equal(open, 0); await until(() => asked.at(-1) === 'pick.done a,b,c,d');
+  // The same ones again: nothing new, also for the two that share a name.
+  const s = await a.ended((await a.call('bring', { clash: 'apart', from: { picked: list.slice(0, 2) } })).work); assert.equal(s.more.same, 2); assert.equal((await a.call('list')).items.length, 3);
 });
