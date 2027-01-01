@@ -20,6 +20,15 @@ export function idsIn(e: El, out = new Set<string>()): Set<string> {
   return out;
 }
 
+/** Move an element's own ids to the one that now stands for it. */
+export function handOn(from: El, to: El): void {
+  for (const a of own(from)) {
+    setAttr(from, a.c, undefined);
+    to.attrs.push(a);
+    to.open = null;
+  }
+}
+
 /** An id is written once: of several copies of one element only the first keeps it. */
 export function unshared(e: El, seen: Set<string>): El {
   each(e, (x) => {

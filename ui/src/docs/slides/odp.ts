@@ -4,7 +4,7 @@ import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
 import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf, weigh, weighTag } from './xml';
 import { Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, clamp, fail, group, hex, length, number, restyle, retext, touched, unchanged } from './model';
 import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf, pageText, masterText, points } from './odp-read';
-import { forget, idsIn, rename, unshared } from './odp-ids';
+import { forget, handOn, idsIn, rename, unshared } from './odp-ids';
 
 const cm = (pt: number) => `${Math.round(length(pt) * 25400 / 72) / 10000}cm`;
 const MANIFEST = 'META-INF/manifest.xml';
@@ -89,25 +89,34 @@ function setLines(holder: El, text: string): void {
   // follow the one before them.
   const read = reader();
   const old = new Set(lines.map((l) => l.p));
-  const planned = new Map<El, { fresh: El; more: El[] }>();
-  let after: { more: El[] } | undefined;
-  for (const m of made) {
-    const fresh = writeParagraph(m, read);
-    if (!planned.has(m.para)) {
-      const plan = { fresh, more: [] };
-      planned.set(m.para, plan);
-      after = plan;
-    } else after!.more.push(fresh);
-  }
+  const planned = new Map<El, Plan>();
+  let after: Plan | undefined;
+  // An id stays with the first that is written: so the lines that carry old ones on are written
+  // first, then those with something kept, and the typed ones last, wherever they stand.
+  const rank = (m: (typeof made)[number]) => (m.heir !== undefined ? 0 : m.kept ? 1 : 2);
+  const written: El[] = [];
+  for (const i of made.map((_, i) => i).sort((a, z) => rank(made[a]) - rank(made[z]))) written[i] = writeParagraph(made[i], read);
+  made.forEach((m, i) => {
+    let plan = planned.get(m.para);
+    if (!plan) {
+      planned.set(m.para, (after = plan = { fresh: written[i], more: [], heir: 0 }));
+    } else {
+      after!.more.push(written[i]);
+      if (m.heir !== undefined) after!.heir = after!.more.length;
+    }
+  });
   rebuild(holder, old, planned);
 }
+
+/** What takes the place of one old line, and which of those carries it on: 0 is `fresh`. */
+interface Plan { fresh: El; more: El[]; heir: number }
 
 /**
  * Put the planned lines in, and take out the old ones that nothing was made from, in one pass. A
  * paragraph in a list is moved and copied together with its list item: a new line after it gets an
  * item of its own, and what hung under the line above, such as its sub-list, comes after the new one.
  */
-function rebuild(parent: El, old: Set<El>, planned: Map<El, { fresh: El; more: El[] }>): void {
+function rebuild(parent: El, old: Set<El>, planned: Map<El, Plan>): void {
   const out: XNode[] = [];
   for (const kid of parent.kids) {
     if (!isEl(kid)) { out.push(kid); continue; }
@@ -121,12 +130,17 @@ function rebuild(parent: El, old: Set<El>, planned: Map<El, { fresh: El; more: E
           const plan = planned.get(k);
           if (!plan) { lost = true; continue; }
           kids.push(plan.fresh);
-          for (const p of plan.more) {
+          const first = item;
+          let heir = item;
+          plan.more.forEach((p, i) => {
             item.kids = kids;
             out.push(item);
             item = { ...kid, attrs: [], kids: [], open: null, close: null };
             kids = [p];
-          }
+            if (i + 1 === plan.heir) heir = item;
+          });
+          // The names of an item stay with the line that was in it.
+          if (first === kid && heir !== first) handOn(kid, heir);
         } else { if (isEl(k)) rebuild(k, old, planned); kids.push(k); }
       }
       item.kids = kids;

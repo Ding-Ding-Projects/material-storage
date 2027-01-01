@@ -121,7 +121,14 @@ export const plainText = (paras: Para[] | undefined): string => (paras ?? []).ma
  * it takes no place in the text and is written back where it was.
  */
 export interface Unit<T> { ch: string; from: T }
-export interface ParaUnits<P, T> { para: P; units: Unit<T>[] }
+export interface ParaUnits<P, T> {
+  para: P;
+  units: Unit<T>[];
+  /** For a new line: the old one it carries on, which only one new line does. */
+  heir?: number;
+  /** For a new line: whether anything in it was kept. */
+  kept?: boolean;
+}
 
 /** The longest work worth doing to find what two texts, or two lists of lines, have in common. */
 const MOST = 4_000_000;
@@ -254,7 +261,8 @@ function compare(old: string[], next: string[], a = rows(old)): { same: number[]
 
 /**
  * The paragraphs after the text became `next`: what stayed keeps its own look, and what is new
- * takes the look of what it replaced, or else of the place where it was typed.
+ * takes the look of what it replaced, or else of the place where it was typed. A whole line added
+ * follows the one above it, as Enter does; at the top it follows the one below.
  */
 export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): ParaUnits<P, T>[] {
   type U = { ch: string; from: T; para: number; was?: Unit<T> };
@@ -282,27 +290,22 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): Pa
       const right = ownLine && j < chars.length && chars[j] !== '\n' ? flat[until] : undefined;
       // Typed into a line that stayed, only what that line lost was replaced, not a line taken out beside it.
       const replaced = flat.slice(used, until).find((u) => u.ch !== '\n' && (!left && !right || u.para === left?.para || u.para === right?.para));
-      look = replaced?.from ?? left?.from ?? right?.from ?? (after && after.ch !== '\n' ? after.from : before && flat[used - 2]?.from) ?? empty;
+      if (!replaced && before?.ch === '\n' && chars[j - 1] === '\n' && flat[used - 2]) {
+        // Whole lines typed between two: as the one above, which an empty line has nothing to give.
+        const above = flat[used - 2];
+        look = above.ch === '\n' ? empty : above.from;
+      } else look = replaced?.from ?? left?.from ?? right?.from ?? (after && after.ch !== '\n' ? after.from : before && flat[used - 2]?.from) ?? empty;
     }
     made.push({ ch, from: look, para });
   });
-  const out: ParaUnits<P, T>[] = [];
-  const owners: number[] = [];
   /** Where each old character went. */
   const kept = new Map<Unit<T>, Unit<T>>();
+  // The new lines: what each holds, how many of its characters came from which old paragraph, and
+  // where it was typed.
+  const typed: { units: Unit<T>[]; from: Map<number, number>; place: number }[] = [];
   let line: Unit<T>[] = [];
-  // A paragraph takes its own look from the old one it stayed as, else from the one most of its kept
-  // characters came from (the one its end came from when they are even), else from where it was typed.
-  const from = new Map<number, number>();
+  let from = new Map<number, number>();
   let place = old.length ? made[0]?.para ?? 0 : 0;
-  const push = () => {
-    let own = lines.get(out.length), most = 0;
-    if (own === undefined) for (const [para, n] of from) if (n >= most) { own = para; most = n; }
-    // Never before the paragraph above it, so lines keep their order.
-    own = Math.max(owners[owners.length - 1] ?? 0, Math.min(own ?? place, Math.max(0, old.length - 1)));
-    owners.push(own);
-    out.push({ para: old[own]?.para as P, units: line });
-  };
   for (let i = 0; i < made.length; i++) {
     if (made[i].ch !== '\n') {
       const { ch, from: look, para: source, was } = made[i];
@@ -311,13 +314,47 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): Pa
       if (was) { kept.set(was, unit); from.set(source, (from.get(source) ?? 0) + 1); }
       continue;
     }
-    push();
+    typed.push({ units: line, from, place });
     line = [];
-    from.clear();
+    from = new Map();
     const after = made[i + 1];
     place = after && after.ch !== '\n' ? after.para : made[i].para + 1;
   }
-  push();
+  typed.push({ units: line, from, place });
+  // A paragraph takes its own look from the old one it stayed as, else from the one most of its kept
+  // characters came from (the one its end came from when they are even).
+  const natural = typed.map((l, n) => {
+    let own = lines.get(n), most = 0;
+    if (own === undefined) for (const [para, count] of l.from) if (count >= most) { own = para; most = count; }
+    return own;
+  });
+  const claimed = new Set(natural);
+  const out: ParaUnits<P, T>[] = [];
+  const owners: number[] = [];
+  typed.forEach((l, n) => {
+    const above = owners[owners.length - 1];
+    let own = natural[n];
+    if (own === undefined) {
+      // Typed over a paragraph that nothing else carries on, it is that one still. A line added
+      // beside the others follows the one above it.
+      const at = Math.min(l.place, Math.max(0, old.length - 1));
+      own = above !== undefined && (claimed.has(at) || at < above) ? above : at;
+      claimed.add(own);
+    }
+    // Never before the paragraph above it, so lines keep their order.
+    own = Math.max(above ?? 0, Math.min(own, Math.max(0, old.length - 1)));
+    owners.push(own);
+    out.push({ para: old[own]?.para as P, units: l.units, kept: l.from.size > 0 });
+  });
+  // Of the lines that took one paragraph, the one that is it: the one that stayed as it was, else
+  // the one that holds most of its words.
+  const heirs = new Map<number, { n: number; score: number }>();
+  owners.forEach((own, n) => {
+    const score = lines.get(n) === own ? Infinity : typed[n].from.get(own) ?? 0;
+    const best = heirs.get(own);
+    if (old[own] && (!best || score > best.score)) heirs.set(own, { n, score });
+  });
+  for (const [own, { n }] of heirs) out[n].heir = own;
   putBack(old, out, owners, kept);
   return out;
 }

@@ -225,9 +225,10 @@ describe('work for each edit', () => {
     const deck = open(file);
     quickly(() => { deck.run({ type: 'text', slide: 1, id: 'l', text: `a\n${'n\n'.repeat(60_000)}under` }); }, 8000);
     const xml = t(readZip(save(deck))['content.xml']);
-    expect(xml.match(/<text:list-item><text:p>n<\/text:p><\/text:list-item>/g)!.length).toBe(60_000);
-    // The sublist the new lines were typed into holds them all.
-    expect(xml).toContain('<text:p>under</text:p></text:list-item></text:list></text:list-item></text:list>');
+    expect(xml.match(/<text:list-item><text:p>n<\/text:p><\/text:list-item>/g)!.length).toBe(59_999);
+    // The new lines stand beside the one they were typed after, and the last takes the sublist along.
+    expect(xml).toContain('<text:list-item><text:p>a</text:p></text:list-item>');
+    expect(xml).toContain('<text:p>n</text:p><text:list><text:list-item><text:p>under</text:p></text:list-item></text:list></text:list-item></text:list>');
   });
 
   it('formats an .odp box of very many pieces', () => {
@@ -305,12 +306,12 @@ describe('the limit on a box', () => {
 });
 
 describe('lines typed into a list', () => {
-  it('land where they did before the work was done in one pass', () => {
+  it('follow the line above, also among lists inside lists', () => {
     const li = (s: string) => `<text:list-item>${s}</text:list-item>`;
     const holder = `<text:p>top</text:p><text:list>${li(`<text:p>a</text:p><text:list>${li('<text:p>under</text:p>')}</text:list>`)}${li('<text:p>b</text:p><text:p>c</text:p>')}</text:list><text:p>end</text:p>`;
     const cases: [string, string][] = [
-      ['top\na\nn\nm\nunder\nb\nc\nend', '<text:p>top</text:p><text:list><text:list-item><text:p>a</text:p><text:list><text:list-item><text:p>n</text:p></text:list-item><text:list-item><text:p>m</text:p></text:list-item><text:list-item><text:p>under</text:p></text:list-item></text:list></text:list-item><text:list-item><text:p>b</text:p><text:p>c</text:p></text:list-item></text:list><text:p>end</text:p>'],
-      ['top\nx\ny\na\nunder\nb\nz\nc\nw\nend\nv', '<text:p>top</text:p><text:list><text:list-item><text:p>x</text:p></text:list-item><text:list-item><text:p>y</text:p></text:list-item><text:list-item><text:p>a</text:p><text:list><text:list-item><text:p>under</text:p></text:list-item></text:list></text:list-item><text:list-item><text:p>b</text:p><text:p>z</text:p></text:list-item><text:list-item><text:p>c</text:p></text:list-item></text:list><text:p>w</text:p><text:p>end</text:p><text:p>v</text:p>'],
+      ['top\na\nn\nm\nunder\nb\nc\nend', '<text:p>top</text:p><text:list><text:list-item><text:p>a</text:p></text:list-item><text:list-item><text:p>n</text:p></text:list-item><text:list-item><text:p>m</text:p><text:list><text:list-item><text:p>under</text:p></text:list-item></text:list></text:list-item><text:list-item><text:p>b</text:p><text:p>c</text:p></text:list-item></text:list><text:p>end</text:p>'],
+      ['top\nx\ny\na\nunder\nb\nz\nc\nw\nend\nv', '<text:p>top</text:p><text:p>x</text:p><text:p>y</text:p><text:list><text:list-item><text:p>a</text:p><text:list><text:list-item><text:p>under</text:p></text:list-item></text:list></text:list-item><text:list-item><text:p>b</text:p></text:list-item><text:list-item><text:p>z</text:p><text:p>c</text:p></text:list-item><text:list-item><text:p>w</text:p></text:list-item></text:list><text:p>end</text:p><text:p>v</text:p>'],
       ['top\nunder\nc', '<text:p>top</text:p><text:list><text:list-item><text:list><text:list-item><text:p>under</text:p></text:list-item></text:list></text:list-item><text:list-item><text:p>c</text:p></text:list-item></text:list>'],
       ['a\nb', '<text:list><text:list-item><text:p>a</text:p><text:list></text:list></text:list-item><text:list-item><text:p>b</text:p></text:list-item></text:list>'],
       ['top\na\nunder\nb\nend', '<text:p>top</text:p><text:list><text:list-item><text:p>a</text:p><text:list><text:list-item><text:p>under</text:p></text:list-item></text:list></text:list-item><text:list-item><text:p>b</text:p></text:list-item></text:list><text:p>end</text:p>'],

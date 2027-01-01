@@ -118,3 +118,90 @@ describe('any lines taken out', () => {
     }
   });
 });
+
+describe('an .odp line typed above another', () => {
+  const ns = 'xmlns:anim="urn:oasis:names:tc:opendocument:xmlns:animation:1.0" xmlns:smil="urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" ';
+  const p = (id: string, inner: string) => `<text:p xml:id="${id}" text:id="${id}">${inner}</text:p>`;
+  /** The saved box, after its words are made `next`. */
+  const retyped = (holder: string, next: string, aim = 'b') => {
+    const deck = open(odp((parts) => {
+      const xml = t(parts['content.xml']).replace('<office:document-content ', `<office:document-content ${ns}`);
+      expect(xml).toContain('<text:p>Untouched</text:p>');
+      parts['content.xml'] = b(xml.replace('<text:p>Untouched</text:p></draw:text-box></draw:frame>', `${holder}</draw:text-box></draw:frame><anim:par><anim:set smil:targetElement="${aim}"/></anim:par>`));
+    }));
+    deck.run({ type: 'text', slide: 1, id: 'keep', text: next });
+    const saved = t(readZip(save(deck))['content.xml']);
+    expect(saved).toContain(`smil:targetElement="${aim}"`);
+    return /draw:id="keep"[^>]*><draw:text-box>(.*?)<\/draw:text-box>/.exec(saved)![1];
+  };
+  const list = (...items: string[]) => `<text:list>${items.map((i) => `<text:list-item>${i}</text:list-item>`).join('')}</text:list>`;
+
+  it('leaves a line in the middle of a list its own name', () => {
+    expect(retyped(list('<text:p>Agenda</text:p>', p('b', 'Budget')), 'Agenda\nWelcome\nBudget'))
+      .toBe(list('<text:p>Agenda</text:p>', '<text:p>Welcome</text:p>', p('b', 'Budget')));
+  });
+
+  it('leaves the top line of a box its own name', () => {
+    expect(retyped(p('p1', 'Budget'), 'Welcome\nBudget', 'p1')).toBe(`<text:p>Welcome</text:p>${p('p1', 'Budget')}`);
+    expect(retyped(p('p1', 'Budget'), 'Welcome\n\nBudget', 'p1')).toBe(`<text:p>Welcome</text:p><text:p/>${p('p1', 'Budget')}`);
+  });
+
+  it('leaves a list item and a span their own names', () => {
+    const holder = '<text:list><text:list-item xml:id="li" text:start-value="4"><text:p><text:span xml:id="s" text:style-name="T1">Budget</text:span></text:p></text:list-item></text:list>';
+    expect(retyped(holder, 'Welcome\nBudget', 's')).toBe('<text:list><text:list-item text:start-value="4"><text:p><text:span text:style-name="T1">Welcome</text:span></text:p></text:list-item><text:list-item xml:id="li"><text:p><text:span xml:id="s" text:style-name="T1">Budget</text:span></text:p></text:list-item></text:list>');
+  });
+
+  it('gives the name to the part of a split line that holds most of it', () => {
+    expect(retyped(p('b', 'an old budget'), 'an \nold budget')).toBe(`<text:p>an </text:p>${p('b', 'old budget')}`);
+  });
+});
+
+describe('a .pptx line typed between others', () => {
+  const levels = (next: string, lines: Line[] = [['Agenda'], ['Details here', 1], ['Budget']]) => typed(lines, next).map((l) => l.level);
+
+  it('takes the level of the line above', () => {
+    expect(levels('Agenda\nDetails here\nMore info\nBudget')).toEqual([0, 1, 1, 0]);
+    expect(levels('Agenda\nWelcome\nDetails here\nBudget')).toEqual([0, 0, 1, 0]);
+    expect(levels('Agenda\nDetails here\n\nBudget')).toEqual([0, 1, 1, 0]);
+    expect(levels('A top\nA sub\nanother', [['A top'], ['A sub', 1]])).toEqual([0, 1, 1]);
+    expect(levels('new\nA sub', [['A sub', 1]])).toEqual([1, 1]);
+  });
+
+  it('takes the look of the line above too', () => {
+    expect(read(typed([['Agenda', 0, true], ['Budget']], 'Agenda\nWelcome\nBudget'))).toEqual(as([['Agenda', 0, true], ['Welcome', 0, true], ['Budget']]));
+    expect(read(typed([['Agenda'], ['Budget', 0, true]], 'Agenda\nWelcome\nBudget'))).toEqual(as([['Agenda'], ['Welcome'], ['Budget', 0, true]]));
+  });
+
+  it('keeps the level of a line that is typed over', () => {
+    expect(levels('Agenda\nSomething else\nBudget')).toEqual([0, 1, 0]);
+  });
+});
+
+describe('the animations of lines of a .pptx box', () => {
+  const effect = (st: number, end = st) => `<p:par><p:cTn presetClass="entr"><p:childTnLst><p:set><p:cBhvr><p:tgtEl><p:spTgt spid="3"><p:txEl><p:pRg st="${st}" end="${end}"/></p:txEl></p:spTgt></p:tgtEl></p:cBhvr></p:set></p:childTnLst></p:cTn></p:par>`;
+  /** Which lines the effects aim at once the words of the box are `next`. */
+  const aimed = (next: string, effects: string, count = 3) => {
+    const deck = open(pptx((p) => {
+      const xml = t(p['ppt/slides/slide1.xml']).replace(BOX, ['Agenda', 'Budget', 'Close'].slice(0, count).map((s) => `<a:p><a:r><a:t>${s}</a:t></a:r></a:p>`).join(''));
+      p['ppt/slides/slide1.xml'] = b(xml.replace('</p:sld>', `<p:timing><p:tnLst><p:par><p:cTn><p:childTnLst><p:seq><p:cTn nodeType="mainSeq"><p:childTnLst>${effects}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst><p:bldLst><p:bldP spid="3" grpId="0" build="p"/></p:bldLst></p:timing></p:sld>`));
+    }));
+    deck.run({ type: 'text', slide: 0, id: '3', text: next });
+    const saved = t(readZip(save(deck))['ppt/slides/slide1.xml']);
+    const at = [...saved.matchAll(/<p:pRg st="(\d+)" end="(\d+)"\/>/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    expect(saved.includes('p:bldP')).toBe(at.length > 0);
+    return at;
+  };
+
+  it('stay with their lines when one is typed above or taken out', () => {
+    const each = effect(0) + effect(1) + effect(2);
+    expect(aimed('Welcome\nAgenda\nBudget\nClose', each)).toEqual([[1, 1], [2, 2], [3, 3]]);
+    expect(aimed('Agenda\nWelcome\nBudget\nClose', each)).toEqual([[0, 0], [2, 2], [3, 3]]);
+    expect(aimed('Agenda\nClose', each)).toEqual([[0, 0], [1, 1]]);
+    expect(aimed('Agenda\nBudgets\nClose', each)).toEqual([[0, 0], [1, 1], [2, 2]]);
+  });
+
+  it('keep a range over what is left of it, and go with the last of it', () => {
+    expect(aimed('Agenda\nClose', effect(1, 2))).toEqual([[1, 1]]);
+    expect(aimed('Agenda', effect(1, 2))).toEqual([]);
+  });
+});

@@ -126,11 +126,15 @@ function setParagraphs(body: El, paras: El[]): void {
   // Not spread into a call: a box can hold more lines than a call takes arguments.
   body.kids = [...rest.slice(0, at), ...paras, ...rest.slice(at)];
 }
-export function setText(body: El, text: string): void {
+/** Gives where each old line went, by its number, when any of them is no longer where it was. */
+export function setText(body: El, text: string): Map<number, number> | undefined {
   if (text.length > LIMITS.boxText) throw tooMuchText();
   const old = children(body, 'a:p').map(unitsOf);
   const read = reader();
-  setParagraphs(body, retext<El, El | null>(old, text.replace(/\u2028/g, BREAK), null).map((p) => writeParagraph(p, read)));
+  const made = retext<El, El | null>(old, text.replace(/\u2028/g, BREAK), null);
+  setParagraphs(body, made.map((p) => writeParagraph(p, read)));
+  const now = new Map(made.flatMap((p, i) => (p.heir === undefined ? [] : [[p.heir, i] as const])));
+  return old.every((_, i) => now.get(i) === i) ? undefined : now;
 }
 
 /* Boxes */
@@ -186,10 +190,13 @@ function place(node: El, now: Xfrm, change: Partial<Xfrm>): void {
 function forget(root: El, ids: Set<string>): void {
   const unhook = (e: El) => { e.kids = e.kids.filter((k) => !isEl(k) || (k.tag !== 'a:stCxn' && k.tag !== 'a:endCxn') || !ids.has(attrOf(k, 'id') ?? '')); for (const k of elements(e)) unhook(k); };
   unhook(root);
+  unanimate(root, (e) => ids.has(attrOf(e, 'spid') ?? '') && (e.tag === 'p:spTgt' || e.tag.startsWith('p:bld')));
+}
+
+/** Take out the animations aimed at what `aims` names. */
+function unanimate(root: El, aims: (e: El) => boolean): void {
   const timing = child(root, 'p:timing');
-  if (!timing) return;
-  const aims = (e: El) => ids.has(attrOf(e, 'spid') ?? '') && (e.tag === 'p:spTgt' || e.tag.startsWith('p:bld'));
-  if (!find(timing, aims)) return;
+  if (!timing || !find(timing, aims)) return;
   // The smallest step that holds one animation: a p:par whose own timing node names an effect, or a media node.
   const step = (e: El) => (e.tag === 'p:par' && attrOf(child(e, 'p:cTn'), 'presetClass') !== undefined) || e.tag === 'p:video' || e.tag === 'p:audio';
   const clicked = (e: El) => e.tag === 'p:seq' && attrOf(child(e, 'p:cTn'), 'nodeType') === 'interactiveSeq';
@@ -208,6 +215,37 @@ function forget(root: El, ids: Set<string>): void {
   };
   prune(timing);
   if (find(timing, aims) || !find(timing, (e) => e.tag === 'p:spTgt')) remove(root, timing);
+}
+
+/**
+ * An animation names the lines of a box by their numbers, so it follows them when lines are added
+ * or taken out above. One whose lines are all gone goes too.
+ */
+function retime(root: El, id: string, now: Map<number, number>): void {
+  const timing = child(root, 'p:timing');
+  if (!timing) return;
+  const targets: El[] = [];
+  const walk = (e: El) => { if (e.tag === 'p:spTgt' && attrOf(e, 'spid') === id) targets.push(e); for (const k of elements(e)) walk(k); };
+  walk(timing);
+  const ranges = targets.flatMap((target) => { const range = path(target, 'p:txEl', 'p:pRg'); return range ? [{ target, range }] : []; });
+  if (!ranges.length) return;
+  // The first line that is left from each old number on, and the last one up to it, each found once.
+  const count = [...now.keys()].reduce((n, i) => Math.max(n, i + 1), 0);
+  const from: (number | undefined)[] = [], upTo: (number | undefined)[] = [];
+  for (let i = count - 1; i >= 0; i--) from[i] = now.get(i) ?? from[i + 1];
+  for (let i = 0; i < count; i++) upTo[i] = now.get(i) ?? upTo[i - 1];
+  const dead = new Set<El>();
+  for (const { target, range } of ranges) {
+    const st = Number(attrOf(range, 'st')), end = Number(attrOf(range, 'end'));
+    if (!Number.isInteger(st) || !Number.isInteger(end) || st < 0 || end < st) continue;
+    const first = from[st], last = upTo[Math.min(end, count - 1)];
+    if (first === undefined || last === undefined || first > last) dead.add(target);
+    else { setAttr(range, 'st', String(first)); setAttr(range, 'end', String(last)); }
+  }
+  if (!dead.size) return;
+  unanimate(root, (e) => dead.has(e));
+  // A box with nothing left to build has no entry in the list of what is built.
+  if (!find(root, (e) => e.tag === 'p:spTgt' && attrOf(e, 'spid') === id)) unanimate(root, (e) => e.tag.startsWith('p:bld') && attrOf(e, 'spid') === id);
 }
 
 /* The deck */
@@ -264,7 +302,8 @@ export class Pptx implements Format {
     declare(doc, 'a', 'p', 'r');
     const { node, parent, top } = locate(doc, command.id);
     if (command.type === 'text' || command.type === 'format' || command.type === 'paragraph') {
-      this.editText(node, command);
+      const moved = this.editText(node, command);
+      if (moved) retime(doc.root, command.id, moved);
     } else if (!top) {
       throw fail('A box inside a group is moved and sized with its group.', '群組入面嘅框，要成個群組一齊移動同改大細。');
     } else if (command.type === 'delete') {
@@ -324,7 +363,7 @@ export class Pptx implements Format {
       for (const e of list) setAttr(e, name, String(Math.round((Number(attrOf(e, name)) || 0) * by)));
   }
 
-  private editText(node: El, command: Extract<Command, { type: 'text' | 'format' | 'paragraph' }>): void {
+  private editText(node: El, command: Extract<Command, { type: 'text' | 'format' | 'paragraph' }>): Map<number, number> | undefined {
     let body: El | undefined;
     if (command.cell) {
       const rows = children(path(node, 'a:graphic', 'a:graphicData', 'a:tbl'), 'a:tr');
@@ -341,7 +380,7 @@ export class Pptx implements Format {
         node.kids.splice(after ? node.kids.indexOf(after) + 1 : node.kids.length, 0, body);
       }
     }
-    if (command.type === 'text') { setText(body, command.text); return; }
+    if (command.type === 'text') { const moved = setText(body, command.text); return command.cell ? undefined : moved; }
     const paras = children(body, 'a:p').map(unitsOf);
     if (command.type === 'format') {
       const range = command.range;
