@@ -5,7 +5,7 @@ phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(req
 xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" > /dev/null; codesign --force --sign - --timestamp=none --deep "$app"; xcrun simctl install "$phone" "$app"
 lines() { grep -hoE "TRY .*|StorageWork.*" "$log" "$log.err" 2>/dev/null; }
 xcrun simctl launch --stdout="$log" --stderr="$log.err" "$phone" "$id"; i=0; until lines | grep -q "TRY GOING"; do sleep 2; i=$((i+2)); [ $i -lt 700 ] || { lines | tail; tail -40 "$log"; exit 1; }; done
-sleep 10; lines | tail -3
+sleep 10; lines | grep -v AWAY | tail -5; lines | tail -3
 echo "--- another app"; xcrun simctl launch "$phone" com.apple.Preferences; for s in 15 15 15 15 30 30; do sleep $s; date -u +%T; lines | tail -1; done
 echo "--- back"; xcrun simctl launch "$phone" "$id"; sleep 12; lines | tail -5; lines | grep -E "TOAST|SHOWN|HIDDEN|StorageWork"
 echo "--- gaps of more than 4 seconds"; lines | grep "AWAY" | grep -oE "[0-9]{2}:[0-9]{2}:[0-9]{2} (going|waiting|paused|trouble|done)" | awk '{split($1,t,":");s=t[1]*3600+t[2]*60+t[3]; if(p && s-p>4) print "gap",s-p,"before",$1; p=s}'

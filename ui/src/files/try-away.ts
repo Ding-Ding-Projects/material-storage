@@ -11,8 +11,8 @@ export async function start(): Promise<void> {
   await call('create', { email: 'check@example.org', password: 'a throwaway pass 5', host: { kind: 'device' } });
   for (let i = 0; i < 100 && (await call('state')).opening; i++) await wait(200);
   const block = crypto.getRandomValues(new Uint8Array(65536)), N = 4000, files = Array.from({ length: N }, (_, i) => ({ file: new File([...Array.from({ length: 16 }, () => block), String(i)], `p${i}.bin`), path: `p${i}.bin` }));
-  say('GOING'); void call('bring', { from: { files } });
+  say('GOING'); void call('bring', { from: { files } }).then((r) => say(`BROUGHT ${JSON.stringify(r)}`), (e) => say(`FAILED ${(e as Error).message}`));
   let net = 'not asked'; const ask = async () => { for (;;) { try { const r = await (globalThis as any).Capacitor.nativePromise('Storage', 'request', { url: 'https://registry-1.docker.io/v2/', method: 'GET', headers: {} }); net = `${r.status} at ${clock()}`; } catch (e) { net = `${(e as Error).message} at ${clock()}`; } await wait(5000); } }; void ask();
   document.addEventListener('visibilitychange', () => say(`AWAY ${clock()} ${document.hidden ? 'HIDDEN' : 'SHOWN'}`));
-  for (;;) { const s = standing(); say(`AWAY ${clock()} ${s.state} in ${s.in} left ${s.left} hidden ${document.hidden} net ${net}`); await wait(1000); }
+  for (;;) { const s = standing(); say(`AWAY ${clock()} ${s.state} in ${s.in} left ${s.left} hidden ${document.hidden} net ${net}`); if (s.state === 'done' || s.state === 'trouble') say(`WORK ${JSON.stringify(await call('work')).slice(0, 600)} ${JSON.stringify((await call('state')).sync)}`); await wait(1000); }
 }
