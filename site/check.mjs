@@ -65,7 +65,7 @@ const parts = {
   async layout() {
     await Promise.all(['', 'yue/', 'both/', 'guides/places.html', 'guides/plan.html', 'yue/guides/start.html', 'both/guides/accounts.html'].flatMap((path) => [null, 'plain'].flatMap((look) => [false, true].filter((out) => !out || path === '').map(async (out) => {
       const { p, close, noise } = await open({ path, set: { look }, calm: true, out }), what = `${path || 'en/'} ${look || 'modern'}${out ? ' with a release' : ''}`; if (out) await p.locator('[data-row=setup] a').waitFor();
-      for (const w of [320, 390, 600, 820, 1024, 1280, 1680]) { await p.setViewportSize({ width: w, height: 844 }); await p.waitForTimeout(120); const b = await p.evaluate(layout); ok(!b.length, `layout ${what} ${w}`, b.slice(0, 6)); if (shots && [390, 1280].includes(w)) { const tall = await p.evaluate(() => document.documentElement.scrollHeight); await p.screenshot({ path: `${shots}/${name}-${what.replace(/[^a-z]+/gi, '-')}-${w}.png`, fullPage: true, ...(tall > 30000 && { clip: { x: 0, y: 0, width: w, height: 30000 } }) }); } // no browser draws a taller picture }
+      for (const w of [320, 390, 600, 820, 1024, 1280, 1680]) { await p.setViewportSize({ width: w, height: 844 }); await p.waitForTimeout(120); const b = await p.evaluate(layout); ok(!b.length, `layout ${what} ${w}`, b.slice(0, 6)); if (shots && [390, 1280].includes(w)) { const tall = await p.evaluate(() => document.documentElement.scrollHeight); await p.screenshot({ path: `${shots}/${name}-${what.replace(/[^a-z]+/gi, '-')}-${w}.png`, fullPage: true, ...(tall > 30000 && { clip: { x: 0, y: 0, width: w, height: 30000 } }) }); } /* no browser draws a taller picture */ }
       quiet(noise, what); await close();
     }))));
   },
