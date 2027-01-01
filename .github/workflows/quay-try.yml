@@ -1,0 +1,14 @@
+name: Quay try
+on: { push: { branches: [try/quay] } }
+permissions: { contents: read }
+jobs:
+  quay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node core/test/try-telegram.mjs
+      - run: node share/test/box/quay.mjs
