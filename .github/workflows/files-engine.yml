@@ -53,9 +53,9 @@ jobs:
       - name: Trial of ways to download
         timeout-minutes: 8
         run: |
-          swift build -c release --product Try
+          swift build -c release --product Ways
           for w in "data 16384" "hold 16384" "nowhere 16384" "high 16384" "download 16384" "stream 16384" "data 4096" "data 2048" "data 1024" "download 4096"; do
-            .build/release/Try "$RUNNER_TEMP/big" $w 2048
+            .build/release/Ways "$RUNNER_TEMP/big" $w 2048
           done
       - name: 300 MiB and 4 GiB open with little memory
         timeout-minutes: 10
