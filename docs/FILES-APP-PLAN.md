@@ -108,7 +108,7 @@ No account, vault, real key or moved file is involved. A hidden switch adds "Mat
 
 **Built before the iPhone:** all of the above, with tests that call the extension's classes in the simulator: 5,000 entries in 26 pages, both large files at once with the right SHA-256, the range from GitHub, no key, a wrong or missing list, a stop, and refused changes. Memory in the simulator rose by 2 MB with both files open. That says nothing about the limit on a phone.
 
-**The location in the simulator** (runs 53126285978 and 53127183428): iOS takes it but leaves it switched off, so the menu says how to switch it on and the report says whether it is. With Apple's right for trials, `com.apple.developer.fileprovider.testing-mode`, given to that one build only, iOS starts the extension as a program of its own. There it reads the group and the key, lists the first folder, and has 10.6 MB at the start and 11.7 MB after the list, as a debug build. iOS puts the names in its search index at once. The files did not appear on the disk of the simulator, so opening through iOS itself is still unproved.
+**The location in the simulator** (runs 53126285978, 53127183428 and 53129921508): iOS takes it. Twice it was switched off at first and once on, so the menu says how to switch it on and the report says whether it is. With Apple's right for trials, `com.apple.developer.fileprovider.testing-mode`, given to that one build only, iOS starts the extension as a program of its own. There it reads the group and the key, lists the first folder, and has about 11 MB at the start and 11.7 MB after the list, as a debug build. That is close to the 14 MB below, so the first thing to read in the report from the phone is the memory at the start. iOS puts the names in its search index at once. Then it tries to put empty stand-ins for all six on the disk, and each one ends with "POSIX 1", not permitted, the folder too. That looks like a limit of the simulator, but nothing here proves it, so opening through iOS itself is left for the phone.
 
 **Pass:** everything opens, the hash is right, the peak is at most 14 MB (proposed margin) also with two files opening at once, removing the key stops new files, and removing the location removes its copies.
 
@@ -148,7 +148,7 @@ No account, vault, real key or moved file is involved. A hidden switch adds "Mat
 ## 4. What only a real iPhone can prove
 
 - That signing keeps the App Group and the shared key works.
-- That the location appears and behaves in Files, and that a person has to switch it on first.
+- That the location appears and behaves in Files, and whether a person has to switch it on first.
 - The real memory limit. Mac numbers do not prove it.
 - Which answer iOS shows for "phone locked", "time is over" and "cannot be opened yet".
 - Whether the extension may evict copies after the end time.

@@ -92,11 +92,11 @@ jobs:
       - name: The two projects are the same app
         timeout-minutes: 1
         run: node --test core/test/ios-targets.test.mjs core/test/files-example.test.mjs
-      - name: Start a pretend iPhone, which takes a while
-        timeout-minutes: 6
+      - name: Choose a pretend iPhone
+        timeout-minutes: 3
         run: |
           id=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.entries(d).filter(([k])=>/iOS/.test(k)).sort().reverse().flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name));console.log(l[0].udid)')
-          echo "PHONE=$id" >> "$GITHUB_ENV"; xcrun simctl boot "$id"
+          echo "PHONE=$id" >> "$GITHUB_ENV"
       # The tests use FilesKit from inside the app, so the app must be one program and not two.
       - name: Build it for a pretend iPhone
         timeout-minutes: 12
@@ -119,7 +119,7 @@ jobs:
         if: matrix.app == 'paid'
         timeout-minutes: 15
         run: |
-          xcrun simctl bootstatus "$PHONE" > /dev/null
+          xcrun simctl bootstatus "$PHONE" -b > /dev/null
           # The app stays quiet meanwhile: without its page it needs no memory and no network that would be counted here.
           page="$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app/public"; mv "$page" "$RUNNER_TEMP/page"; mkdir "$page"; echo '<p>Quiet' > "$page/index.html"
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -destination "id=$PHONE" -derivedDataPath "$RUNNER_TEMP/sim" test-without-building > "$RUNNER_TEMP/tests.txt" 2>&1 || bad=1
@@ -141,16 +141,15 @@ jobs:
           for i in $(seq 1 90); do grep -qE '^PLACE (DONE|FAILED)' try/place.txt && break; sleep 2; done; grep '^PLACE' try/place.txt || echo 'Nothing was heard.'
           data="$HOME/Library/Developer/CoreSimulator/Devices/$PHONE/data"; echo 'What the extension wrote, and what the system put on the disk:'
           cat "$data"/Containers/Shared/AppGroup/*/Files/*.txt || true; find "$data/Library/CloudStorage" -maxdepth 2 | sed "s|$data||" | head -20
-          xcrun simctl spawn "$PHONE" log show --last 4m --style compact --predicate 'process == "Files" OR process == "fileproviderd" OR (process == "pkd" AND eventMessage CONTAINS "materialstorage") OR (process == "runningboardd" AND eventMessage CONTAINS "materialstorage.files")' > try/system.txt 2>&1 || true
-          wc -l try/system.txt; grep -E ' (E|F)  (Files|fileproviderd)|ERROR|WARNING' try/system.txt | cut -c12-400 | head -40
-          find ~/Library/Logs/DiagnosticReports -name '*Files*' 2> /dev/null | head
+          # Why a file did not get there, in the words of the system. Without the right to make empty stand-ins it says "POSIX 1".
+          xcrun simctl spawn "$PHONE" log show --last 3m --style compact --predicate 'process == "fileproviderd" AND eventMessage CONTAINS "create-item" AND eventMessage CONTAINS "error:"' 2> /dev/null | cut -c12-460 | head -8 || true
           SIMCTL_CHILD_FILES_PLACE=menu xcrun simctl launch --terminate-running-process "$PHONE" "$id"; sleep 12
           xcrun simctl io "$PHONE" screenshot try/menu.png; sips -Z 420 -s format jpeg -s formatOptions 45 try/menu.png --out try/menu.jpg > /dev/null; echo "PICTURE menu $(base64 -i try/menu.jpg | tr -d '\n')"
           xcrun simctl uninstall "$PHONE" "$id"
       - name: Let the app try itself, signed like a person would sign it
         timeout-minutes: 20
         run: |
-          xcrun simctl shutdown "$PHONE"
+          xcrun simctl shutdown "$PHONE" 2> /dev/null || true
           sh phone/scripts/try-ios.sh "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app" try
       - uses: actions/upload-artifact@v4
         if: always()
