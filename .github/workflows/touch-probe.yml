@@ -5,8 +5,12 @@ jobs:
   probe:
     runs-on: macos-latest
     timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { v: [
+      { name: before, sha: b89aa5003579c4460162cbd8fbfcc6c5b2e89d30 }, { name: after, sha: be2d3b8d48a389b873428ef3f2555f3ca6f25173 } ] } }
     steps:
       - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.v.sha }}', fetch-depth: 0 }
+      - run: git checkout "$GITHUB_SHA" -- probe ui/src/files/try-phone.ts
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: |
@@ -23,4 +27,4 @@ jobs:
           xcodebuild test -project Probe.xcodeproj -scheme Probe -destination "id=$id" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "PROBE|Test Case|error:|\*\* "; r=${PIPESTATUS[0]}; cut -c1-700 /tmp/shots/log.txt; exit $r
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: touches, path: /tmp/shots }
+        with: { name: 'touches-${{ matrix.v.name }}', path: /tmp/shots }

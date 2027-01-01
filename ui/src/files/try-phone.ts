@@ -46,7 +46,9 @@ async function touches(): Promise<void> {
   const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d')!; for (let i = 0; i < 12; i++) { g.fillStyle = 'hsl(' + i * 30 + ' 80% 50%)'; g.fillRect((i % 4) * 300, Math.floor(i / 4) * 300, 300, 300); }
   const png = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'));
   const b = await call('bring', { from: { files: [{ file: new File([png], 'squares.png'), path: 'squares.png' }, { file: new File([png], 'other.png'), path: 'other.png' }] } }); await done(b.work);
-  location.hash = '#/files'; await wait(3000);
+  // The windows for a new person are closed, so that they do not lie over what is tried.
+  for (let i = 0; i < 12; i++) { await wait(1500); const d = [...document.querySelectorAll<HTMLElement>('.scrim > div, md-dialog[open]')].pop(); if (!d) { if (i > 2) break; continue; } const b = [...d.querySelectorAll<HTMLElement>('button, md-text-button, md-filled-button')].filter((e) => e.checkVisibility() && /skip|close|not now|later|done|go to/i.test(e.innerText + (e.getAttribute('aria-label') ?? ''))).pop(); tell('closes ' + d.innerText.slice(0, 50).replace(/\n/g, ' ')); b?.click(); }
+  (document.activeElement as HTMLElement | null)?.blur(); location.hash = '#/files'; await wait(3000);
   setInterval(() => { const at = (q: string) => { const e = [...document.querySelectorAll<HTMLElement>(q)].find((x) => x.offsetWidth); if (!e) return ''; const r = e.getBoundingClientRect(), m = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return q + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(',') + ' hit ' + what(m) + ' | '; }; tell('WHERE ' + ['#find', '.bell', '.f-view > header', '.f-view > header > :first-child', '.f-canvas img'].map(at).join('') + ' inert ' + document.getElementById('app')?.hasAttribute('inert') + ' dialogs ' + document.querySelectorAll('[role=dialog],[role=alertdialog]').length + ' wide ' + document.documentElement.scrollWidth + '/' + innerWidth + 'x' + innerHeight + ' edge ' + getComputedStyle(document.documentElement).getPropertyValue('--edge-top')); }, 4000);
   tell('READY');
 }
