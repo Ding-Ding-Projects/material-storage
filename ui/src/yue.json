@@ -2661,5 +2661,17 @@
   "Move them in two steps, please.": "麻煩分兩次搬。",
   "Links you made may still show this: {}.": "你整過嘅連結可能仲見到呢樣嘢：{}。",
   "One of these has changes that are not saved. Open it and save it first.": "其中一樣有改動未儲存。打開佢儲存咗先。",
-  "The private vault": "私人夾萬"
+  "The private vault": "私人夾萬",
+  "That answer is too large to show.": "個回覆太大，顯示唔到。",
+  "The server sent something that is not a console.": "伺服器送過嚟嘅唔係控制台。",
+  "Write the address like 192.168.1.10 or proxmox.example.com.": "地址要好似 192.168.1.10 或者 proxmox.example.com 咁寫。",
+  "This way of using the app cannot reach a server of your own.": "用緊嘅呢個版本連唔到你自己嘅伺服器。",
+  "That server is no longer on your list.": "嗰部伺服器已經唔喺你張清單。",
+  "This needs your password.": "呢樣嘢要你嘅密碼。",
+  "That is not something a Proxmox server can be asked.": "呢樣嘢問唔到 Proxmox 伺服器。",
+  "That sign-in is over. Please start again.": "嗰次登入過咗期，請由頭嚟過。",
+  "A key looks like name@pam!phone=12345678-1234-1234-1234-123456789abc.": "條鎖匙似 name@pam!phone=12345678-1234-1234-1234-123456789abc 咁。",
+  "This server does not show its list of commands.": "呢部伺服器唔畀人睇佢張指令清單。",
+  "That is not a console.": "呢個唔係控制台。",
+  "The list of commands of this server is cut short.": "呢部伺服器張指令清單唔齊。"
 }
