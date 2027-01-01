@@ -477,6 +477,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
     // ---- Storage places ----
     // A run already going may have started before the last change, so the one answered here begins after it.
+    /** The app is on the screen again. What was cut off or had trouble meanwhile is tried at once, not in a while. */
+    wake() { if (live && !going && (sync.state === 'trouble' || vault.alone())) soon(200); return {}; },
     sync: async () => { await going?.catch(() => {}); return syncNow(); },
     copies: async ({ n }) => { if (![1, 2, 3].includes(n)) throw new Error('One, two or three copies.'); await change((d) => ({ ...d, copies: n })); usePlaces(); soon(100); return {}; },
     'place.code': async ({ repo }) => {
