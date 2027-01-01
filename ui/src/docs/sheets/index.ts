@@ -61,5 +61,3 @@ export { staleCells, staleNotice } from './formula/stale';
 export type { Report } from './formula/engine';
 export { FUNCTIONS } from './formula/functions';
 export { formatValue, toSerial, fromSerial, isDateFormat } from './format';
-export { mount } from './grid';
-export type { GridHandle, GridOptions } from './grid';

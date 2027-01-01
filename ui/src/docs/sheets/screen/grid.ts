@@ -114,6 +114,8 @@ export class Grid {
   }
   /** What is chosen, no further than the sheet is filled. */
   get filled(): Range { const g = this.range, u = this.used; return { ...g, r2: Math.max(g.r1, Math.min(g.r2, u.r)), c2: Math.max(g.c1, Math.min(g.c2, u.c)) }; }
+  /** Where a change goes: all that is chosen, empty cells too, and of whole lines only what is in use. */
+  private get aim(): Range { return this.whole.rows || this.whole.cols ? this.filled : this.range; }
   select(from: At, to: At = from, active: At = from, show = true): void {
     const far = this.active.r !== active.r || this.active.c !== active.c;
     this.from = from; this.to = to; this.active = active; this.on = this.whole.rows ? 'rows' : this.whole.cols ? 'cols' : 'cells';
@@ -496,7 +498,8 @@ export class Grid {
   all(): void { this.select({ r: 0, c: 0 }, { r: MAX_ROWS - 1, c: MAX_COLS - 1 }, this.active, false); }
   /** Puts what was typed into every chosen cell. */
   private everywhere(): void {
-    const t = this.typing!, text = this.text, g = this.filled, list: At[] = [];
+    const t = this.typing!, text = this.text, g = this.aim, list: At[] = [];
+    if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 1_000_000) { this.o.say(tp('That selection is too large for one change.', '揀得太大，一次改唔晒。')); return; }
     for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) { const m = joined(this.sheet, r, c); if (!m || (m.r1 === r && m.c1 === c)) list.push({ r, c }); }
     const was = this.typing; this.typing = undefined;
     try { checkFormula(text); this.editor.setCells(t.sheet, list.map((x) => ({ ...x, input: text }))); } catch (e) { this.typing = was; this.o.say((e as Error).message); return; }
@@ -514,7 +517,7 @@ export class Grid {
   private back(): void { const was = this.editor.changed; if (!was) return; if (was.sheet !== this.sheet) this.show(was.sheet); this.choose(was.range); }
   /** Copies the first row down, or the first column to the right, over what is chosen. */
   copyOn(down: boolean): void {
-    const g = this.filled, alone = down ? g.r1 === g.r2 : g.c1 === g.c2;
+    const g = this.aim, alone = down ? g.r1 === g.r2 : g.c1 === g.c2;
     // With one line chosen, it is the line before that is copied.
     const from = down ? { ...g, r1: alone ? g.r1 - 1 : g.r1, r2: alone ? g.r1 - 1 : g.r1 } : { ...g, c1: alone ? g.c1 - 1 : g.c1, c2: alone ? g.c1 - 1 : g.c1 };
     if (from.r1 < 0 || from.c1 < 0) return;
@@ -546,7 +549,7 @@ export class Grid {
   }
   /** Puts words, or the cells they came from, at what is chosen. What is larger than they are is filled with them. */
   paste(text: string | undefined, plain = false): void {
-    const g = this.filled, full = this.range, at = { r: g.r1, c: g.c1 }, own = this.held && (text === undefined || lineEnds(text) === lineEnds(this.held.text)) ? this.held : undefined;
+    const g = this.aim, full = this.range, at = { r: g.r1, c: g.c1 }, own = this.held && (text === undefined || lineEnds(text) === lineEnds(this.held.text)) ? this.held : undefined;
     const times = (have: number, want: number) => (want > have && want % have === 0 ? want / have : 1);
     const again = <T>(list: T[], n: number): T[] => Array.from({ length: n }, () => list).flat();
     this.attempt(() => {
@@ -578,7 +581,7 @@ export class Grid {
     s.addEventListener('pointerdown', (e) => this.down(e));
     s.addEventListener('dblclick', (e) => this.double(e));
     s.addEventListener('click', (e) => { const f = (e.target as Element).closest<HTMLElement>('.sx-funnel'); if (f) { this.o.funnel(Number(f.dataset.funnel)); e.stopPropagation(); } });
-    desk.addEventListener('contextmenu', (e) => this.context(e));
+    desk.addEventListener('contextmenu', (e) => this.beforeMenu(e));
     for (const f of [pen, bar]) {
       f.addEventListener('keydown', (e) => this.key(e));
       f.addEventListener('compositionstart', () => { this.composing = true; if (!this.typing) this.edit(f === bar); });
@@ -604,7 +607,8 @@ export class Grid {
       this.show(sheet); this.focus(); this.choose(g);
     });
   }
-  private context(e: MouseEvent): void {
+  /** Chooses what the press is on. The menu itself is the one of the app: the frame opens it with contextMenu() right after. */
+  private beforeMenu(e: MouseEvent): void {
     if (this.typing && e.target === this.pen) { e.stopPropagation(); return; }
     if ((e.target as Element).closest?.('.sx-chart')) { this.on = 'chart'; return; }
     // From the keyboard it is about what is chosen already.

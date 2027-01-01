@@ -20,11 +20,12 @@ const escape = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { 
 afterEach(async () => { if (shown()) { escape(); await gone(); } setDocOpen('here'); location.hash = ''; document.body.innerHTML = ''; });
 
 describe('a document opens in the editor, and every other file in the viewer', () => {
-  it('a double click: documents to the editor, sheets and binned documents to the preview', async () => {
+  it('a double click: documents to the editor, sheets to theirs, and other and binned files to the preview', async () => {
     openItem(item('a.docx'));
     expect([location.hash, shown()]).toEqual(['#/doc/a.docx', null]);
     location.hash = '';
-    openItem(item('a.xlsx'));
+    for (const name of ['a.xlsx', 'a.ods', 'a.csv']) { openItem(item(name)); expect([location.hash, shown()]).toEqual([`#/doc/${name}`, null]); location.hash = ''; }
+    openItem(item('a.zip'));
     expect([location.hash, !!shown(), toEditor()]).toEqual(['', true, null]);
     escape(); await gone();
     openItem(item('b.docx', { trash: true }));
@@ -33,7 +34,8 @@ describe('a document opens in the editor, and every other file in the viewer', (
   it('the menu offers the preview of a document, and only where a double click does something else', () => {
     const labels = (name: string) => menuFor([item(name)]).map((i) => i.label);
     expect(labels('a.docx')).toContain('Preview');
-    expect(labels('a.xlsx')).not.toContain('Preview');
+    expect(labels('a.xlsx')).toContain('Preview');
+    expect(labels('a.zip')).not.toContain('Preview');
     setDocOpen('show');
     expect(labels('a.docx')).not.toContain('Preview');
     expect(labels('a.docx')).toContain('Open in Material Docs');

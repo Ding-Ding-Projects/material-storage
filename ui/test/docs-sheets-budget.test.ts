@@ -2,7 +2,8 @@
 // workbook. Every file here is made up.
 import { describe, it, expect } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
-import { Editor, colName, keyOf, mount, open, parseInput, parseRef, save, staleCells, type Sheet, type Workbook } from '../src/docs/sheets';
+import { Editor, colName, keyOf, open, parseInput, parseRef, save, staleCells, type Sheet, type Workbook } from '../src/docs/sheets';
+import { desk } from './docs-sheets-desk';
 
 const b = (s: string) => new TextEncoder().encode(s);
 const zip = (parts: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, b(v)])));
@@ -58,12 +59,12 @@ function run(bytes: Uint8Array, edit: string, f2: string, paste: string) {
   const p = parseRef(edit)!;
   const [, edited] = timed(() => editor.setInput(wb.sheets[0], p.r, p.c, '7'));
   const host = document.body.appendChild(document.createElement('div'));
-  const grid = mount(host, editor);
-  const scroller = host.querySelector<HTMLElement>('.sheet-grid')!;
+  const grid = desk(host, editor);
+  const scroller = grid.pen;
   const q = parseRef(f2)!;
   grid.select({ r1: q.r, c1: q.c, r2: q.r, c2: q.c });
   const [, f2ed] = timed(() => scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })));
-  host.querySelector<HTMLElement>('input, textarea')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  grid.pen.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   const event = new Event('paste', { cancelable: true, bubbles: true });
   Object.defineProperty(event, 'clipboardData', { value: { getData: () => paste } });
   grid.select({ r1: 0, c1: 20, r2: 0, c2: 20 });

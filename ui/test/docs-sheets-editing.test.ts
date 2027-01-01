@@ -1,7 +1,8 @@
 // What typing, cutting, copying, pasting and renaming a header do to a sheet. Every file here is made up.
 import { describe, it, expect } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
-import { Editor, formatValue, keyOf, mount, open, parseInput, parseRef, save, createWorkbook, type Sheet } from '../src/docs/sheets';
+import { Editor, formatValue, keyOf, open, parseInput, parseRef, save, createWorkbook, type Sheet } from '../src/docs/sheets';
+import { desk } from './docs-sheets-desk';
 
 const b = (s: string) => new TextEncoder().encode(s);
 const zip = (parts: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, b(v)])));
@@ -29,12 +30,12 @@ const n = (ref: string, v: number, s = '') => `<c r="${ref}"${s}><v>${v}</v></c>
 
 function grid(wb = createWorkbook()) {
   const host = document.body.appendChild(document.createElement('div'));
-  const g = mount(host, wb);
-  const scroller = host.querySelector<HTMLElement>('.sheet-grid')!;
+  const g = desk(host, wb);
+  const scroller = g.pen;
   let held = '';
   const clip = (type: 'copy' | 'cut' | 'paste', text = held) => {
     const e = new Event(type, { cancelable: true, bubbles: true });
-    Object.defineProperty(e, 'clipboardData', { value: { getData: () => text, setData: (_: string, v: string) => { held = v; } } });
+    Object.defineProperty(e, 'clipboardData', { value: { getData: () => text, setData: (kind: string, v: string) => { if (kind === 'text/plain') held = v; } } });
     scroller.dispatchEvent(e);
   };
   const press = (k: string, target: Element = scroller) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
@@ -122,7 +123,7 @@ describe('the field for editing a cell holds the stored number', () => {
     const shown = values.map((_, r) => {
       x.g.select({ r1: r, c1: 0, r2: r, c2: 0 });
       x.press('F2');
-      const field = x.host.querySelector('input')!;
+      const field = x.g.pen;
       const text = field.value;
       x.press('Escape', field);
       return text;
@@ -213,7 +214,7 @@ describe('a formula this engine cannot work out', () => {
     const x = grid(wb);
     x.g.editor.setInput(x.sheet, 0, 0, '99');
     const marked = (ref: string) => x.host.querySelector<HTMLElement>(`[data-cell="${ref}"]`)!;
-    expect(['A1', 'B1', 'C1', 'D1'].map((r) => marked(r).classList.contains('sheet-stale'))).toEqual([false, true, true, false]);
+    expect(['A1', 'B1', 'C1', 'D1'].map((r) => marked(r).classList.contains('stale'))).toEqual([false, true, true, false]);
     expect(marked('B1').title).not.toBe('');
     x.g.destroy();
   });
@@ -233,7 +234,7 @@ describe('the same faults elsewhere', () => {
     const x = grid();
     x.g.editor.setCells(x.sheet, [{ r: 0, c: 0, value: 'one\ntwo' }]);
     x.press('F2');
-    const field = x.host.querySelector<HTMLTextAreaElement>('textarea, input[aria-label]')!;
+    const field = x.g.pen;
     expect(field.value).toBe('one\ntwo');
     x.press('Enter', field);
     expect(at(x.sheet, 'A1')!.v).toBe('one\ntwo');

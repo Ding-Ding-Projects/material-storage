@@ -1,7 +1,8 @@
 // Faults a later check found, each with the case that showed it. Every file here is made up.
 import { describe, it, expect } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
-import { CellError, Editor, createWorkbook, formatValue, keyOf, mount, open, parseRef, save, type Sheet } from '../src/docs/sheets';
+import { CellError, Editor, createWorkbook, formatValue, keyOf, open, parseRef, save, type Sheet } from '../src/docs/sheets';
+import { desk } from './docs-sheets-desk';
 import { translate, renameRefs, shiftRefs } from '../src/docs/sheets/formula/tokens';
 import { fromOdf, toOdf } from '../src/docs/sheets/io/ods-formula';
 
@@ -63,10 +64,10 @@ describe('the edit field', () => {
     wb.styles.push({ numFmt });
     sheet.cells.set(keyOf(0, 0), { v, s: 1 });
     const host = document.body.appendChild(document.createElement('div'));
-    const grid = mount(host, wb);
+    const grid = desk(host, wb);
     const key = (k: string, target: Element) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
-    key('F2', host.querySelector('.sheet-grid')!);
-    const input = host.querySelector('input')!;
+    key('F2', grid.pen);
+    const input = grid.pen;
     const out = { text: input.value, commit: (text = input.value) => { input.value = text; key('Enter', input); return sheet.cells.get(keyOf(0, 0))!.v; } };
     return out;
   }

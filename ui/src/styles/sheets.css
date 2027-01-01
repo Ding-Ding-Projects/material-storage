@@ -95,9 +95,9 @@
 .sx-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .sx-under { fill-opacity: .22; } .sx-ring { fill: none; }
 .sx-dot, .sx-slice { stroke: var(--md-sys-color-surface-container-low, Canvas); stroke-width: 2; }
 .sx-mark:hover, .sx-slice:hover, .sx-dot:hover { filter: brightness(1.15); }
-.sx-chart.fresh .sx-mark.x { animation: sx-x calc(.6s * var(--motion-scale, 1)) var(--m-sheets-ease, ease) backwards; } .sx-chart.fresh .sx-mark.y { animation: sx-y calc(.6s * var(--motion-scale, 1)) var(--m-sheets-ease, ease) backwards; }
+.sx-chart.fresh .sx-mark.x { animation: sx-x calc(var(--m-charts-dur) * var(--motion-scale, 1)) var(--m-charts-ease) backwards; } .sx-chart.fresh .sx-mark.y { animation: sx-y calc(var(--m-charts-dur) * var(--motion-scale, 1)) var(--m-charts-ease) backwards; }
 @keyframes sx-x { from { transform: scaleX(0); } } @keyframes sx-y { from { transform: scaleY(0); } }
-:root[data-m-off~="sheets"] .sx-chart *, :root[data-look="plain"] .sx-chart * { animation: none !important; }
+:root[data-m-off~="charts"] .sx-chart.fresh .sx-mark.x, :root[data-m-off~="charts"] .sx-chart.fresh .sx-mark.y, :root[data-look="plain"] .sx-chart * { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .sx-chart * { animation: none !important; } }
 .sx-size { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; display: none; } .sx-size::after { content: ''; position: absolute; right: 7px; bottom: 7px; width: 8px; height: 8px; border: 2px solid var(--sx-p); border-width: 0 2px 2px 0; border-radius: 0 0 4px 0; }
 .sx-chart.on .sx-size { display: block; } .sx.touch .sx-size { width: 44px; height: 44px; }
