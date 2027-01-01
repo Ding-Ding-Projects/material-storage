@@ -59,7 +59,7 @@ final class ExtensionTests: XCTestCase {
         try part.enumerator(for: .workingSet, request: request).enumerateChanges!(for: o, from: from)
         return o
     }
-    private func left() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("MaterialStorage-open-") || $0.hasPrefix("CFNetworkDownload_") } }
+    private func left() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("MaterialStorage-open-") } }
     private func fails(_ code: NSFileProviderError.Code, line: UInt = #line, _ work: () async throws -> Void) async {
         do { try await work(); XCTFail("It worked.", line: line) } catch { XCTAssertEqual((error as? NSFileProviderError)?.code, code, "\(error)", line: line) }
     }

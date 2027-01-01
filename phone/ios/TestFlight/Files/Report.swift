@@ -73,8 +73,9 @@ final class Journal: @unchecked Sendable {
         }
     }
     var text: String { (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
-    /// It gets longer with every line, so its length says which one it is.
-    var version: String { String((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+    /// It gets longer with every line, so its length says which one it is. Asked of the system itself, because a URL remembers
+    /// the first length it heard.
+    var version: String { var s = stat(); return stat(file.path, &s) == 0 ? String(s.st_size) : "0" }
 }
 
 /// The text that the owner sends back.
