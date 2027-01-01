@@ -1,0 +1,21 @@
+name: Drive ask
+on: { push: { branches: [work/drive-try-ask] } }
+permissions: { contents: read }
+jobs:
+  ask:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - run: |
+          $Who = 'asker'; $at = "C:\$Who"; New-Item -ItemType Directory $at -Force | Out-Null; icacls $at /grant 'Users:(OI)(CI)M' | Out-Null
+          foreach ($n in 'udp', 'udp2', 'tcp') { Copy-Item (Get-Command node).Source "$at\$n.exe" }
+          @"
+          `$env:TEMP = '$at'; Set-Location $at
+          .\udp.exe -e "require('dgram').createSocket('udp4').bind(0, '0.0.0.0'); setTimeout(() => process.exit(), 2500)"
+          .\udp2.exe -e "require('dgram').createSocket('udp4').bind(0, '0.0.0.0'); setTimeout(() => process.exit(), 9000)"
+          .\tcp.exe -e "require('net').createServer().listen(0, '0.0.0.0'); setTimeout(() => process.exit(), 2500)"
+          "@ | Set-Content $at\go.ps1
+          $s = ConvertTo-SecureString ([guid]::NewGuid().ToString('N') + 'aA1!') -AsPlainText -Force; New-LocalUser $Who -Password $s | Out-Null; Add-LocalGroupMember Users $Who -ErrorAction SilentlyContinue
+          Set-NetFirewallProfile -All -Enabled True -NotifyOnListen True; $begun = Get-Date
+          $p = Start-Process C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe "-NoProfile -ExecutionPolicy Bypass -File $at\go.ps1" -Credential (New-Object PSCredential $Who, $s) -WorkingDirectory $at -LoadUserProfile -PassThru; $null = $p.Handle; $p.WaitForExit(60000) | Out-Null
+          foreach ($i in 1..4) { "== $(Get-Date -Format T)"; Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Firewall With Advanced Security/Firewall'; StartTime = $begun } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'asker' } | ForEach-Object { "$($_.TimeCreated.ToString('T')) $($_.Id) " + ($_.Properties.Value | Where-Object { "$_" -like '*asker*' } | Select-Object -First 1) }; Start-Sleep 5 }
