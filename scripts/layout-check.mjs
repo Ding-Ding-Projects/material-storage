@@ -54,7 +54,7 @@ const WORDS = `(() => {
   const theirs = (el) => { for (let e = el; e;) { const c = e.closest(THEIRS); if (c) return c; const r = e.getRootNode(); e = r instanceof ShadowRoot ? r.host : null; } return null; };
   const look = (what, text, e) => { const t = text.replace(/\\s+/g, ' ').trim(); if (!t || t.includes('A folder with quite a long name') || t.includes('A very long file name')) return; const c = theirs(e); if (!c) { if (plain.test(t)) out.add(what + ' "' + t.slice(0, 110) + '"'); } else if (/⟦/.test(t)) out.add('changed in what a person wrote "' + t.slice(0, 110) + '"'); else if (c.matches('[data-user-text]') && app.has(t) && plain.test(t)) out.add('marked as written by a person, but it is the app that says "' + t.slice(0, 110) + '"'); };
   const walk = (root) => { for (const e of root.querySelectorAll('*')) { if (e.shadowRoot) walk(e.shadowRoot); if (e.matches('script, style, md-icon')) continue;
-    for (const a of ['aria-label', 'title', 'placeholder', 'label', 'supporting-text', 'alt', 'aria-valuetext']) if (!(a === 'aria-label' && e.localName.startsWith('md-')) && e.hasAttribute(a)) look(a, e.getAttribute(a), e);
+    for (const a of ['aria-label', 'title', 'placeholder', 'label', 'supporting-text', 'alt', 'aria-valuetext']) if (e.getAttribute(a)) look(a, e.getAttribute(a), e);
     for (const n of e.childNodes) if (n.nodeType === 3) look('text', n.data, e); } };
   walk(document.body); if (!/⟦/.test(document.body.textContent)) out.add('none of the words are in the page at all'); return [...out].slice(0, 12);
 })()`;
