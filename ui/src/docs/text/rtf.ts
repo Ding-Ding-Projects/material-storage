@@ -1,18 +1,26 @@
 // Rich text. The file is a stream of groups and control words, so it is cut at its paragraph ends: a paragraph that was
 // not changed is copied byte for byte. Formatting carries on from one paragraph into the next, so a changed or removed
 // paragraph leaves behind the same control words it had, and what follows looks as it did.
-import { Align, Block, DocModel, Inline, List, Look, Paragraph, Picture, Table, safeLink, sealed, unchanged } from './model';
+import { Align, Block, DocModel, Inline, List, ListMark, Look, Paragraph, Picture, Table, listMarks, safeLink, sealed, unchanged } from './model';
 import { damaged, DocError, LIMITS, tooBig } from './limits';
 import { sniff } from './picture';
 
 interface Tok { t: 'group' | 'word' | 'sym' | 'text'; start: number; end: number; name: string; arg?: number; kids: Tok[] }
 type Words = Record<string, string>;
-/** `snap` is a copy of `c` shared by every piece written with it, until a word changes it. */
-interface State { c: Words; p: Words; uc: number; snap?: Words; size?: number }
+/** The `{\\*\\pn ...}` group in force. It is given on a list's first item and holds for the ones after, until `\\pard`. */
+interface Pn { raw: string; level: number; mark: ListMark }
+/**
+ * `snap` is a copy of `c` shared by every piece written with it, until a word changes it. `tab` holds the words waiting
+ * for their tab stop and `side` the border the next border words belong to.
+ */
+interface State { c: Words; p: Words; uc: number; snap?: Words; size?: number; tab?: string; side?: string; pn?: Pn }
 interface Source { raw: string; head: string; tail: string; restores: string[]; colors: (string | null)[]; fonts: Map<number, { name: string; page: number }>; page: number; headings: Map<number, number>; bullets: Map<number, string[]> }
 
 const DEST = new Set('fonttbl colortbl stylesheet info listtable listoverridetable header headerl headerr headerf footer footerl footerr footerf footnote pict object field pntext pn bkmkstart bkmkend shp fldinst generator rsidtbl themedata datastore latentstyles xmlnstbl filetbl revtbl nonshppict listtext template shppict annotation atnid atnauthor xe tc'.split(' '));
-const PARA = new Set('q li ri fi lin rin sb sa sl slmult sbauto saauto keep keepn intbl itap tx tqr tqc tqdec tldot tlhyph tlul ls ilvl outlinelevel s pagebb widctlpar nowidctlpar rtlpar ltrpar hyphpar noline contextualspace brdrt brdrb brdrl brdrr'.split(' '));
+const PARA = new Set('q li ri fi lin rin sb sa sl slmult sbauto saauto keep keepn intbl itap tx tqr tqc tqdec tldot tlhyph tlul ls ilvl outlinelevel s pagebb widctlpar nowidctlpar rtlpar ltrpar hyphpar noline contextualspace brdrt brdrb brdrl brdrr box brdrbtw brdrbar cbpat cfpat shading bghoriz bgvert bgfdiag bgbdiag bgcross bgdcross wrapdefault wrapalpha aspalpha aspnum faauto fahang facenter faroman favar fafixed adjustright nowwrap collapsed'.split(' '));
+const SIDES = new Set('brdrt brdrb brdrl brdrr box brdrbtw brdrbar'.split(' '));
+// Settings of the whole document. They stay in the header and are not said again for a run of words.
+const DOCUMENT = /^(rtf|ansi|mac|pca?|ansicpg|a?deff|a?deflang|deflangfe|uc|viewkind|viewscale|viewzk|deftab|paperw|paperh|marg[lrtb]|gutter|landscape|widowctrl|nouicompat|fromtext|fromhtml|themelang(fe|cs)?|stshf(dbch|loch|hich|bi))$/;
 const CHARS: Record<string, string> = { emdash: '—', endash: '–', bullet: '•', lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', emspace: ' ', enspace: ' ', qmspace: ' ' };
 const PAGES: Record<number, string> = { 874: 'windows-874', 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 65001: 'utf-8' };
 const SETS: Record<number, number> = { 128: 932, 129: 949, 134: 936, 136: 950, 161: 1253, 162: 1254, 163: 1258, 177: 1255, 178: 1256, 186: 1257, 204: 1251, 222: 874, 238: 1250 };
@@ -63,14 +71,30 @@ function parse(s: string): Tok {
 
 const destination = (g: Tok) => g.name === '*' || DEST.has(g.name);
 const has = (g: Tok, names: string[]): boolean => g.kids.some((k) => (k.t === 'word' && names.includes(k.name)) || (k.t === 'group' && !destination(k) && has(k, names)));
-const inside = (g: Tok, name: string): Tok | undefined => (g.kids.some((k) => k.t === 'word' && k.name === name) ? g : g.kids.filter((k) => k.t === 'group').map((k) => inside(k, name)).find(Boolean));
 const every = (g: Tok, name: string, out: Tok[] = []): Tok[] => { for (const k of g.kids) { if (k.t === 'word' && k.name === name) out.push(k); if (k.t === 'group') every(k, name, out); } return out; };
 
 function apply(state: State, name: string, raw: string) {
-  if (name === 'pard') { state.p = {}; return; }
-  if (name === 'plain') { state.c = {}; state.snap = undefined; state.size = 0; return; }
+  if (name === 'pard') { state.p = {}; state.tab = state.side = undefined; state.pn = undefined; return; }
+  if (name === 'plain') { state.c = {}; state.snap = undefined; state.size = 0; state.side = undefined; return; }
   const key = /^q[lcrjd]$/.test(name) ? 'q' : name === 'ulnone' ? 'ul' : name;
   const word = raw.trimEnd();
+  // Tab stops and borders come as several words, and one name many times over, so they are kept in their order.
+  if (/^(tq|tl)/.test(name)) { if ((state.tab?.length ?? 0) < LIMITS.font) state.tab = (state.tab ?? '') + word; return; }
+  if (name === 'tx' || name === 'tb') {
+    state.p[word] = (state.tab ?? '') + word;
+    state.tab = undefined;
+    if (Object.keys(state.p).length > LIMITS.words) throw tooBig('the number of settings in force at once', '同一時間生效嘅設定數目');
+    return;
+  }
+  if (SIDES.has(name)) { state.side = name; state.p[name] = word; return; }
+  if (/^(cl|tr)brdr/.test(name)) state.side = undefined;
+  else if (name === 'chbrdr') state.side = name;
+  else if (/^(brdr|brsp)/.test(name) && state.side) {
+    const held = state.side === 'chbrdr' ? state.c : state.p;
+    if ((held[state.side]?.length ?? 0) < LIMITS.link) held[state.side] = (held[state.side] ?? '') + word;
+    state.snap = undefined;
+    return;
+  }
   if (PARA.has(key)) { state.p[key] = word; return; }
   // Rich text names have at most 32 letters, and a real document sets a few dozen of them at once.
   if (key.length > 32) return;
@@ -79,7 +103,33 @@ function apply(state: State, name: string, raw: string) {
   state.snap = undefined;
 }
 const numberOf = (w: string | undefined) => (w === undefined ? undefined : Number(/-?\d+$/.exec(w)?.[0] ?? 1));
-const copy = (s: State): State => ({ c: { ...s.c }, p: { ...s.p }, uc: s.uc, snap: s.snap, size: s.size });
+const copy = (s: State): State => ({ ...s, c: { ...s.c }, p: { ...s.p } });
+const destinationName = (k: Tok) => (k.t !== 'group' ? '' : k.name === '*' ? k.kids[1]?.name ?? '' : k.name);
+
+/** The words inside a small group, such as what stands before a list's number. */
+function wordsIn(src: Source, g: Tok | undefined): string {
+  let out = '';
+  let bytes: number[] = [];
+  const flush = () => { if (!bytes.length) return; try { out += new TextDecoder(PAGES[src.page] ?? `windows-${src.page}`).decode(new Uint8Array(bytes)); } catch { out += String.fromCharCode(...bytes); } bytes = []; };
+  for (const k of g?.kids ?? []) {
+    if (bytes.length + out.length > 32) break;
+    if (k.t === 'text') for (let i = k.start; i < k.end && bytes.length <= 32; i++) bytes.push(src.raw.charCodeAt(i));
+    else if (k.t === 'sym' && k.name === "'") bytes.push(k.arg!);
+    else if (k.t === 'word' && k.name === 'u') { flush(); out += String.fromCharCode((k.arg ?? 0) & 0xffff); break; }
+  }
+  flush();
+  return out.slice(0, 32);
+}
+
+function pnOf(src: Source, g: Tok): Pn {
+  const word = (re: RegExp) => g.kids.find((k) => k.t === 'word' && re.test(k.name));
+  const part = (name: string) => wordsIn(src, g.kids.find((k) => k.t === 'group' && k.name === name));
+  const as: ListMark['as'] = word(/^pnlvlblt$/) ? 'blt' : word(/^pnlvlcont$/) ? 'none' : (word(/^pn(lcltr|ucltr|lcrm|ucrm)$/)?.name.slice(2) as 'lcltr') ?? 'dec';
+  const level = Math.min(8, Math.max(0, (word(/^pnlvl$/)?.arg ?? 1) - 1));
+  const start = Math.min(32767, Math.max(1, word(/^pnstart$/)?.arg ?? 1));
+  // One too long to be real is not written again on each item.
+  return { raw: g.end - g.start <= LIMITS.link ? src.raw.slice(g.start, g.end) : '', level, mark: { as, before: part('pntxtb'), after: part('pntxta'), start } };
+}
 const snap = (s: State) => (s.snap ??= { ...s.c });
 
 function lookOf(src: Source, c: Words): Look {
@@ -102,16 +152,16 @@ export function openRtf(bytes: Uint8Array, name: string): DocModel {
   const source: Source = { raw, head: '', tail: '', restores: [], colors: [], fonts: new Map(), page: 1252, headings: new Map(), bullets: new Map() };
   tables(source, root);
   const model: DocModel = { kind: 'rtf', name, blocks: [], notes: notes(raw), nextId: 1, source };
-  const starts = root.kids.findIndex((k) => (k.t === 'text') || (k.t === 'sym' && k.name !== '*') || (k.t === 'word' && ['pard', 'par', 'trowd'].includes(k.name)) || (k.t === 'group' && !destination(k)));
+  const starts = root.kids.findIndex((k) => (k.t === 'text') || ['pn', 'pntext', 'listtext'].includes(destinationName(k)) || (k.t === 'sym' && k.name !== '*') || (k.t === 'word' && ['pard', 'par', 'trowd'].includes(k.name)) || (k.t === 'group' && !destination(k)));
   const body = starts < 0 ? root.kids.length : starts;
   const state: State = { c: {}, p: {}, uc: 1 };
-  for (const k of root.kids.slice(0, body)) if (k.t === 'word') { if (k.name === 'uc') state.uc = k.arg ?? 1; else apply(state, k.name, raw.slice(k.start, k.end)); }
+  for (const k of root.kids.slice(0, body)) if (k.t === 'word') { if (k.name === 'uc') state.uc = k.arg ?? 1; else if (!DOCUMENT.test(k.name)) apply(state, k.name, raw.slice(k.start, k.end)); }
   const bodyStart = body < root.kids.length ? root.kids[body].start : root.end - 1;
   source.head = raw.slice(0, bodyStart);
   let from = bodyStart, segment: Tok[] = [], opaque = false;
   const close = (end: number, ended: boolean) => {
     const src = raw.slice(from, end);
-    const found: Inline[] = [], props: { list?: List } = {};
+    const found: Inline[] = [], props: Numbering = {};
     let group: State | undefined;
     walk(source, segment, state, found, props, (s) => { group = s; });
     const at = group ?? state;
@@ -121,8 +171,8 @@ export function openRtf(bytes: Uint8Array, name: string): DocModel {
     const words = found.map((i) => (i.type === 'text' ? i.text : i.type === 'tab' ? '\t' : '')).join('');
     if (table) model.blocks.push(sealed({ type: 'kept', id: model.nextId++, label: segment.some((k) => has({ ...k, kids: [k] }, ['cell', 'row'])) ? 'Table' : words.trim() ? 'Kept part' : '', text: words, keep: { src, index, restore } }));
     else {
-      const shown = paraProps(source, at.p, props.list);
-      model.blocks.push(sealed({ type: 'paragraph', id: model.nextId++, ...shown, inlines: found, keep: { src, index, restore, p: at.p, was: { ...shown }, noPar: !ended } }));
+      const shown = paraProps(source, at.p, at.pn);
+      model.blocks.push(sealed({ type: 'paragraph', id: model.nextId++, ...shown, inlines: found, keep: { src, index, restore, p: at.p, marker: props.marker, pn: at.pn?.raw, was: { ...shown }, noPar: !ended } }));
     }
     from = end; segment = []; opaque = false;
   };
@@ -143,9 +193,9 @@ export function openRtf(bytes: Uint8Array, name: string): DocModel {
   return model;
 }
 
-/** The control words a stretch leaves in force, without any of its words. */
+/** The control words (and the list numbering) a stretch leaves in force, without any of its words. */
 function restoreOf(raw: string, segment: Tok[]): string {
-  return segment.filter((k) => k.t === 'word' && !['par', 'row', 'sect', 'line', 'tab', 'page', 'u', 'bin', 'cell', 'chpgn', 'chdate', 'chtime', 'chftn', 'sectnum'].includes(k.name) && !CHARS[k.name]).map((k) => raw.slice(k.start, k.end).trimEnd()).join('');
+  return segment.filter((k) => destinationName(k) === 'pn' || (k.t === 'word' && !['par', 'row', 'sect', 'line', 'tab', 'page', 'u', 'bin', 'cell', 'chpgn', 'chdate', 'chtime', 'chftn', 'sectnum'].includes(k.name) && !CHARS[k.name])).map((k) => raw.slice(k.start, k.end).trimEnd()).join('');
 }
 
 function tables(src: Source, root: Tok) {
@@ -180,17 +230,20 @@ function notes(raw: string): string[] {
   return out;
 }
 
-function paraProps(src: Source, p: Words, pn?: List) {
+function paraProps(src: Source, p: Words, pn?: Pn) {
   const q = p.q?.slice(2) ?? '';
   const align = ({ l: 'left', c: 'center', r: 'right', j: 'justify' } as const)[q as 'l'] ?? '';
   const outline = numberOf(p.outlinelevel);
   const heading = outline !== undefined && outline < 6 ? outline + 1 : src.headings.get(numberOf(p.s) ?? -1) ?? 0;
-  const level = Math.min(8, Math.max(0, numberOf(p.ilvl) ?? 0)), ls = numberOf(p.ls);
-  const list: List | null = ls ? { kind: src.bullets.get(ls)?.[level] === 'bullet' ? 'bullet' : 'number', level } : pn ? { ...pn, level } : null;
+  const level = Math.min(8, Math.max(0, numberOf(p.ilvl) ?? pn?.level ?? 0)), ls = numberOf(p.ls), li = numberOf(p.li);
+  const list: List | null = ls ? { kind: src.bullets.get(ls)?.[level] === 'bullet' ? 'bullet' : 'number', level } : pn ? { kind: pn.mark.as === 'blt' ? 'bullet' : 'number', level, mark: pn.mark, ...(li !== undefined && { indent: Math.min(20_000, Math.max(0, li)) }) } : null;
   return { heading, list, align: align as Align, pageBreakBefore: 'pagebb' in p };
 }
 
-function walk(src: Source, list: Tok[], state: State, out: Inline[], props: { list?: List }, ended: (s: State) => void, skip = { n: 0 }) {
+/** The old style number words in front of a list item, for programs that do not number lists themselves. */
+interface Numbering { marker?: string }
+
+function walk(src: Source, list: Tok[], state: State, out: Inline[], props: Numbering, ended: (s: State) => void, skip = { n: 0 }) {
   const s = src.raw;
   let bytes: number[] = [];
   const add = (text: string) => {
@@ -243,15 +296,15 @@ function walk(src: Source, list: Tok[], state: State, out: Inline[], props: { li
     const name = k.name === '*' ? k.kids[1]?.name ?? '' : k.name;
     if (name === 'pict' || name === 'shppict') { const found = picture(s, name === 'pict' ? k : k.kids.find((x) => x.name === 'pict')); if (found) push({ ...found, keep: { xml: s.slice(k.start, k.end), was: { width: found.width, height: found.height } } }); else kept(k, 'Drawing'); }
     else if (name === 'field') { if (!link(src, k, state, out, props)) kept(k, 'Field'); }
-    else if (name === 'pn') { props.list = { kind: inside(k, 'pnlvlblt') ? 'bullet' : 'number', level: 0 }; }
-    else if (name === 'pntext' || name === 'listtext') continue;
+    else if (name === 'pn') state.pn = pnOf(src, k);
+    else if (name === 'pntext' || name === 'listtext') { if (k.end - k.start <= LIMITS.link) props.marker = s.slice(k.start, k.end); }
     else kept(k, name === 'footnote' ? 'Footnote' : name === 'object' ? 'Embedded object' : name.startsWith('atn') || name === 'annotation' ? 'Comment' : name === 'shp' ? 'Drawing' : '');
   }
   flush();
 }
 
 /** A web link with nothing but words inside becomes ordinary text with a link. */
-function link(src: Source, field: Tok, state: State, out: Inline[], props: { list?: List }): boolean {
+function link(src: Source, field: Tok, state: State, out: Inline[], props: Numbering): boolean {
   const s = src.raw;
   const textIn = (g: Tok): string => g.kids.map((k) => (k.t === 'text' ? s.slice(k.start, k.end) : k.t === 'group' ? textIn(k) : k.t === 'sym' && '\\{}'.includes(k.name) ? k.name : '')).join('');
   const inst = field.kids.find((k) => k.name === '*' && k.kids[1]?.name === 'fldinst'), result = field.kids.find((k) => k.name === 'fldrslt');
@@ -261,7 +314,9 @@ function link(src: Source, field: Tok, state: State, out: Inline[], props: { lis
   walk(src, result.kids, copy(state), found, props, () => {});
   if (!found.length || found.some((i) => i.type !== 'text')) return false;
   const href = m[1] ? `#${m[2]}` : m[2];
-  for (const i of found) out.push({ ...i, link: href, keep: { ...i.keep, href } });
+  // The field as it was written, cut around its instruction and its result.
+  const held = { key: field.start, before: s.slice(field.start, inst.start), inst: s.slice(inst.start, inst.end), between: s.slice(inst.end, result.start), after: s.slice(result.end, field.end) };
+  for (const i of found) out.push({ ...i, link: href, keep: { ...i.keep, href, field: held } });
   return true;
 }
 
@@ -351,7 +406,16 @@ class Writer {
     if (i.type === 'kept') return i.keep!.xml;
     if (i.type === 'image') {
       const was = i.keep?.was;
-      if (was && was.width === i.width && was.height === i.height) return i.keep!.xml;
+      if (was) {
+        // Only the size wanted is written anew; cropping and the rest of the picture stay.
+        let xml: string = i.keep!.xml;
+        for (const [word, now, old] of [['picwgoal', i.width, was.width], ['pichgoal', i.height, was.height]] as const) {
+          if (now === old) continue;
+          const set = `\\${word}${Math.round(now * 15)}`, re = new RegExp(`\\\\${word}-?\\d+`);
+          xml = re.test(xml) ? xml.replace(re, () => set) : xml.replace(/\\(png|jpeg)blip/, (m) => m + set);
+        }
+        return xml;
+      }
       const info = i.data && sniff(i.data);
       if (!info || !['image/png', 'image/jpeg'].includes(info.mime)) throw new DocError('Only PNG and JPEG pictures can be put into rich text.', '富文字檔淨係放到 PNG 同 JPEG 圖片。');
       let hex = '';
@@ -365,19 +429,30 @@ class Writer {
     let out = '';
     for (let i = 0; i < list.length;) {
       const href = list[i].link || '';
-      let j = i + 1;
-      while (j < list.length && (list[j].link || '') === href) j++;
+      let j = i + 1, field = list[i].keep?.field;
+      // Two links to one place that stand side by side stay two.
+      while (j < list.length && (list[j].link || '') === href) {
+        const other = list[j].keep?.field;
+        if (field && other && field.key !== other.key) break;
+        field ??= other;
+        j++;
+      }
       const inner = list.slice(i, j).map((x) => this.inline(x)).join('');
       if (!href) out += inner;
       else {
         if (!safeLink(href) && !list.slice(i, j).every((x) => x.keep?.href === href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
-        out += `{\\field{\\*\\fldinst{HYPERLINK ${href.startsWith('#') ? `\\\\l "${text(href.slice(1))}"` : `"${text(href)}"`}}}{\\fldrslt ${inner}}}`;
+        const inst = `{\\*\\fldinst{HYPERLINK ${href.startsWith('#') ? `\\\\l "${text(href.slice(1))}"` : `"${text(href)}"`}}}`;
+        const result = `{\\fldrslt ${inner}}`;
+        // A field that was there keeps its other words; the instruction is written anew only for a new address.
+        const same = field && list.slice(i, j).some((x) => x.keep?.field && x.keep.href === href);
+        out += field ? `${field.before}${same ? field.inst : inst}${field.between}${result}${field.after}` : `{\\field${inst}${result}}`;
       }
       i = j;
     }
     return out;
   }
-  para(p: Paragraph): string {
+  /** `number` is what stands in front of the paragraph, worked out for one that did not bring its own. */
+  para(p: Paragraph, number = ''): string {
     const k = p.keep, was = k?.was ?? { heading: 0, list: null, align: '', pageBreakBefore: false };
     const w: Words = { ...k?.p };
     let inlines = p.inlines, marker = '';
@@ -394,8 +469,18 @@ class Writer {
     }
     if (p.list) {
       const level = Math.min(8, Math.max(0, p.list.level));
-      const fromTable = 'ls' in w && JSON.stringify(p.list) === JSON.stringify(was.list);
-      if (!fromTable) {
+      // A list that stays of its kind keeps the numbering it came with.
+      const own = was.list && was.list.kind === p.list.kind && JSON.stringify(was.list.mark) === JSON.stringify(p.list.mark) && (k?.pn || 'ls' in w);
+      if (own) {
+        const moved = level - was.list.level;
+        if (moved) {
+          if (level) w.ilvl = `\\ilvl${level}`; else delete w.ilvl;
+          if (w.li) w.li = `\\li${Math.max(0, numberOf(w.li)! + 720 * moved)}`;
+        }
+        // The second half of a split paragraph is given its own number.
+        const stale = !!k?.copy && !!k.pn && p.list.kind === 'number';
+        marker = (stale ? `{\\pntext ${text(number.trim())}\\tab}` : k?.marker ?? '') + (k?.pn ?? '');
+      } else {
         delete w.ls;
         if (level) w.ilvl = `\\ilvl${level}`; else delete w.ilvl;
         w.fi = '\\fi-360'; w.li = `\\li${720 * (level + 1)}`;
@@ -430,6 +515,7 @@ export function saveRtf(model: DocModel): Uint8Array {
   let next = 0, open = false;
   const put = (x: string) => { if (x) body.push(glue(body[body.length - 1] ?? '', x), x); };
   const skipped = (to: number) => { for (; next < to; next++) put(s.restores[next]); };
+  const marks = listMarks(model.blocks);
   for (const b of model.blocks) {
     const k = b.keep, index: number | undefined = k && !k.copy ? k.index : undefined;
     // Paragraphs that were taken out still leave their formatting words behind.
@@ -438,7 +524,7 @@ export function saveRtf(model: DocModel): Uint8Array {
     open = false;
     if (k?.src && unchanged(b)) { put(k.src); open = !!k.noPar; continue; }
     if (b.type === 'kept') put(k!.src);
-    else put((b.type === 'table' ? w.table(b) : w.para(b)) + (k?.restore ?? ''));
+    else put((b.type === 'table' ? w.table(b) : w.para(b, marks.get(b.id))) + (k?.restore ?? ''));
   }
   skipped(s.restores.length);
   const written = w.head() + body.join('');

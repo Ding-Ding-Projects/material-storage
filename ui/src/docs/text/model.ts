@@ -1,3 +1,4 @@
+import { carry } from './wraps';
 // What an open document looks like to the editor, and the changes that can be made to it. Whatever a format reader
 // does not turn into one of these stays in the `keep` of a block or in the package, and goes back as it was.
 export type Kind = 'docx' | 'odt' | 'rtf';
@@ -14,7 +15,10 @@ export type Picture = Part & { type: 'image'; data: Uint8Array | null; mime: str
 /** Something the editor keeps but does not edit: a comment mark, a tracked change, a field, an object. */
 export type KeptInline = Part & { type: 'kept'; label: string; text: string };
 export type Inline = Text | Break | Tab | Picture | KeptInline;
-export interface List { kind: 'bullet' | 'number'; level: number }
+/** How the file writes a list's numbers: the kind, the words before and after, and the first number. */
+export interface ListMark { as: 'dec' | 'lcltr' | 'ucltr' | 'lcrm' | 'ucrm' | 'blt' | 'none'; before: string; after: string; start: number }
+/** `mark` and `indent` (twips) are read from lists that say them on the paragraph, and are kept with it. */
+export interface List { kind: 'bullet' | 'number'; level: number; mark?: ListMark; indent?: number }
 export interface Paragraph { type: 'paragraph'; id: number; heading: number; list: List | null; align: Align; pageBreakBefore: boolean; inlines: Inline[]; keep?: Keep }
 /** `span` columns wide and `down` rows tall; `skip` is the grid columns in front that no cell of this row holds. */
 export interface Cell { blocks: Block[]; span?: number; down?: number; skip?: number; keep?: Keep }
@@ -60,6 +64,27 @@ export const newTable = (model: DocModel, rows: number, cols: number): Table => 
   type: 'table', id: model.nextId++,
   rows: Array.from({ length: Math.max(1, Math.min(200, rows)) }, () => ({ cells: Array.from({ length: Math.max(1, Math.min(60, cols)) }, () => ({ blocks: [paragraph(model)] as Block[] })) })),
 });
+
+const ROMAN: [number, string][] = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+function numeral(as: ListMark['as'], n: number): string {
+  let out = String(n);
+  if (as === 'lcltr' || as === 'ucltr') out = String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.min(5, Math.floor((n - 1) / 26) + 1));
+  else if ((as === 'lcrm' || as === 'ucrm') && n < 4000) { let left = n; out = ''; for (const [v, t] of ROMAN) while (left >= v) { out += t; left -= v; } }
+  return as === 'ucltr' || as === 'ucrm' ? out.toUpperCase() : out;
+}
+/** The number or bullet in front of each list paragraph among some blocks. */
+export function listMarks(blocks: Block[]): Map<number, string> {
+  const out = new Map<number, string>(), numbers: number[] = [];
+  for (const b of blocks) {
+    if (b.type !== 'paragraph' || !b.list) { numbers.length = 0; continue; }
+    const { level, kind, mark } = b.list;
+    numbers.length = level + 1;
+    const n = (numbers[level] = (numbers[level] ?? (mark?.start ?? 1) - 1) + 1);
+    // The middle dot is how a symbol font's bullet is read.
+    out.set(b.id, mark?.as === 'none' ? '' : kind === 'bullet' ? `${!mark?.before || mark.before === '\u00b7' ? '•' : mark.before} ` : mark ? `${mark.before}${numeral(mark.as, n)}${mark.after} ` : `${n}. `);
+  }
+  return out;
+}
 
 export interface Found { block: Block; list: Block[]; index: number; table?: Table; row: number; cell: number }
 export function find(model: DocModel, id: number, list: Block[] = model.blocks, at: Partial<Found> = {}): Found | undefined {
@@ -145,10 +170,11 @@ const lead = (b: Block, text: string) => { if (text) b.keep = { ...b.keep, befor
 const trail = (b: Block, text: string) => { if (text) b.keep = { ...b.keep, after: (b.keep?.after ?? '') + text }; };
 const between = (b: Block) => `${b.keep?.before ?? ''}${b.keep?.after ?? ''}`;
 
-/** Takes a block out of its list. */
-export function drop(list: Block[], index: number) {
+/** Takes a block out of its list. A list left empty gets a paragraph, which holds what stood beside the block. */
+export function drop(model: DocModel, list: Block[], index: number) {
   const [gone] = list.splice(index, 1);
   if (list[index]) lead(list[index], between(gone)); else if (list[index - 1]) trail(list[index - 1], between(gone));
+  else { const held = paragraph(model); lead(held, between(gone)); list.push(held); }
 }
 
 /**
@@ -277,11 +303,7 @@ export function removeRow(table: Table, at: number) {
     if (down > 1 && table.rows[at + 1]) fill(table.rows[at + 1], c.start, { blocks: c.cell.blocks.map((b) => ({ ...b, inlines: [] }) as Paragraph).slice(0, 1), span: c.cell.span, down: down - 1, keep: c.cell.keep && { ...c.cell.keep, copy: true } });
   }
   const [gone] = table.rows.splice(at, 1);
-  // What stood between the rows stays.
-  const text = gone.keep && !gone.keep.copy ? gone.keep.before : '';
-  if (!text) return;
-  const next = table.rows[at];
-  if (next) next.keep = { ...next.keep, before: text + (next.keep?.before ?? '') }; else table.keep = { ...table.keep, after: text + (table.keep?.after ?? '') };
+  carry(table.rows, at, gone, table);
 }
 
 export function removeColumn(table: Table, at: number) {
@@ -292,11 +314,10 @@ export function removeColumn(table: Table, at: number) {
     if ((hit.cell.span ?? 1) > 1) { hit.cell.span!--; continue; }
     const i = row.cells.indexOf(hit.cell), skip = hit.cell.skip ?? 0;
     row.cells.splice(i, 1);
-    const text = hit.cell.keep && !hit.cell.keep.copy ? hit.cell.keep.before : '';
-    if (text) {
-      const next = row.cells[i];
-      if (next) next.keep = { ...next.keep, before: text + (next.keep?.before ?? '') }; else row.keep = { ...row.keep, after: text + (row.keep?.after ?? '') };
-    }
+    carry(row.cells, i, hit.cell, row);
+    // Covered cells in front of it may hold words of their own.
+    const lead: string[] | undefined = hit.cell.keep?.copy ? undefined : hit.cell.keep?.lead;
+    if (lead?.length) { const to: Cell | Row = row.cells[i] ?? row; to.keep = { ...to.keep, lead: [...lead, ...(to.keep?.lead ?? [])] }; }
     if (skip && row.cells[i]) row.cells[i].skip = (row.cells[i].skip ?? 0) + skip; else if (skip) row.skip = (row.skip ?? 0) + skip;
   }
 }

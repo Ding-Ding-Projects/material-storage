@@ -19,7 +19,7 @@ const PPR = order('pStyle keepNext keepLines pageBreakBefore framePr widowContro
 
 interface Rel { type: string; target: string; external: boolean }
 interface Style { heading: number; numId?: string; level: number }
-interface Source { zip: Zip; main: string; dir: string; text: string; head: string; tail: string; rels: Map<string, Rel>; styles: Map<string, Style>; nums: Map<string, string[]> }
+interface Source { zip: Zip; main: string; dir: string; text: string; head: string; tail: string; rels: Map<string, Rel>; styles: Map<string, Style>; nums: Map<string, string[]>; slots: number }
 
 const val = (e: El | undefined) => e?.at['w:val'];
 const on = (e: El | undefined) => (e ? !['0', 'false', 'off', 'none'].includes(val(e) ?? '') : undefined);
@@ -48,7 +48,7 @@ export function openDocx(bytes: Uint8Array, name: string, zip = readZip(bytes)):
   if (!data || !part(zip, '[Content_Types].xml')) throw damaged('it has no main text', '冇正文');
   const text = xmlText(data, main), root = parseXml(text, main), body = kid(root, 'w:body');
   if (!body || ![W, 'http://purl.oclc.org/ooxml/wordprocessingml/main'].includes(root.at['xmlns:w'])) throw new DocError('This Word document is written in a way this editor cannot change safely.', '呢份 Word 文件嘅寫法，呢個編輯器冇辦法安全咁改。');
-  const source: Source = { zip, main, dir, text, head: '', tail: '', rels: readRels(zip, relsOf(main)), styles: new Map(), nums: new Map() };
+  const source: Source = { zip, main, dir, text, head: '', tail: '', rels: readRels(zip, relsOf(main)), styles: new Map(), nums: new Map(), slots: 0 };
   const side = (type: string, usual: string) => { const r = [...source.rels.values()].find((x) => x.type === type); const n = near(dir, r?.target ?? usual); const d = part(zip, n); return d ? { text: xmlText(d, n), name: n } : null; };
   const styles = side('styles', 'styles.xml');
   if (styles) for (const s of parseXml(styles.text, styles.name).kids) if (s.name === 'w:style') {
@@ -102,7 +102,7 @@ function blocksOf(model: DocModel, s: string, kids: El[], from: number, depth: n
 
 function block(model: DocModel, s: string, e: El, before: string, depth: number): Block {
   if (e.name === 'w:p') return paragraphOf(model, s, e, before);
-  if (e.name === 'w:tbl' && fits(e, depth)) return tableOf(model, s, e, before, depth + 1);
+  if (e.name === 'w:tbl' && fits(model.source, e, depth)) return tableOf(model, s, e, before, depth + 1);
   const words = every(e, 'w:t').map((t) => textOf(s, t)).join('');
   return sealed({ type: 'kept', id: model.nextId++, label: e.name === 'w:tbl' ? 'Table' : words || e.name === 'w:sdt' ? 'Content control' : '', text: words, keep: { src: slice(s, e), before } });
 }
@@ -176,7 +176,7 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
       const href = rel ? rel.target + (c.at['w:anchor'] ? `#${c.at['w:anchor']}` : '') : c.at['w:anchor'] ? `#${c.at['w:anchor']}` : '';
       // A link too long to be a real one is kept whole.
       if (href.length > LIMITS.link) { inlines.push(kept(s, slice(s, c), '', c)); continue; }
-      const link = { open: tag(s, c), href };
+      const link = { open: tag(s, c), href, key: c.start };
       const from = inlines.length;
       for (const r of c.kids) run(model, s, r, inlines);
       for (const piece of inlines.slice(from)) { piece.link = href; piece.keep = { ...piece.keep, link, ...(piece.type === 'kept' && { wrapped: true }) }; }
@@ -191,7 +191,8 @@ function run(model: DocModel, s: string, r: El, out: Inline[]) {
   const rPr = kid(r, 'w:rPr'), raw = rPr ? slice(s, rPr) : '', look = lookOf(rPr);
   let words: (Inline & { type: 'text' }) | null = null;
   // What came from one run goes back into one run, so its properties are written once.
-  const keep = { r: raw, run: r.start };
+  const open = tag(s, r);
+  const keep = { r: raw, run: r.start, ...(open !== '<w:r>' && { open }) };
   for (const c of r.kids) {
     if (c === rPr) continue;
     if (c.name === 'w:t') {
@@ -201,8 +202,8 @@ function run(model: DocModel, s: string, r: El, out: Inline[]) {
     words = null;
     const type = c.at['w:type'];
     if (c.name === 'w:tab') out.push({ type: 'tab', ...look, keep });
-    else if (c.name === 'w:br' && (type === 'page' || !type || type === 'textWrapping')) out.push({ type: 'break', page: type === 'page', ...look, keep });
-    else if (c.name === 'w:drawing' && deep(c, 'a:blip')) { const found = picture(model.source, s, c, raw); found.keep!.run = r.start; out.push(found); }
+    else if (c.name === 'w:br' && (type === 'page' || !type || type === 'textWrapping')) out.push({ type: 'break', page: type === 'page', ...look, keep: { ...keep, br: slice(s, c) } });
+    else if (c.name === 'w:drawing' && deep(c, 'a:blip')) { const found = picture(model.source, s, c, raw); Object.assign(found.keep!, { run: r.start, open: keep.open }); out.push(found); }
     else { const other = kept(s, slice(s, c), LABEL[c.name] ?? '', c); other.keep = { ...other.keep, ...keep }; out.push(other); }
   }
 }
@@ -248,7 +249,7 @@ function within(s: string, parent: El, name: string) {
 
 const whole = (v: string | undefined, least: number) => Math.min(LIMITS.columns + 1, Math.max(least, Math.floor(Number(v ?? least)) || least));
 /** Whether a table is small enough to be edited. One that is not is kept as it is. */
-function fits(t: El, depth: number): boolean {
+function fits(source: Source, t: El, depth: number): boolean {
   if (depth >= LIMITS.nested) return false;
   const rows = within('', t, 'w:tr').items;
   let widest = 0;
@@ -258,7 +259,10 @@ function fits(t: El, depth: number): boolean {
     for (const { el: tc } of within('', el, 'w:tc').items) width += whole(val(kid(kid(tc, 'w:tcPr'), 'w:gridSpan')), 1);
     widest = Math.max(widest, width);
   }
-  return widest <= LIMITS.columns && widest * rows.length <= LIMITS.slots;
+  const size = widest * rows.length;
+  if (widest > LIMITS.columns || source.slots + size > LIMITS.slots) return false;
+  source.slots += size;
+  return true;
 }
 
 function tableOf(model: DocModel, s: string, t: El, before: string, depth: number): Table {
@@ -439,28 +443,31 @@ function reshaped(xml: string, i: Picture, was: { width: number; height: number;
 }
 
 /** One inline: the run it came from, that run's properties, and what goes inside. With no properties it stands alone. */
-type Piece = [run: number | undefined, rPr: string | null, xml: string];
+type Piece = [run: number | undefined, rPr: string | null, xml: string, open?: string];
 function inlineOf(i: Inline, extra: Extra): Piece {
   const raw: string = i.keep?.r ?? '', run: number | undefined = i.keep?.run;
-  if (i.type === 'kept') return run === undefined ? [undefined, null, i.keep!.xml] : [run, raw, i.keep!.xml];
+  const open: string | undefined = i.keep?.open;
+  if (i.type === 'kept') return run === undefined ? [undefined, null, i.keep!.xml] : [run, raw, i.keep!.xml, open];
   if (i.type === 'image') {
     let xml: string = i.keep?.xml ?? '';
     if (!xml) return [undefined, raw, extra.picture(i)];
     const was = i.keep!.was;
     if (i.width !== was.width || i.height !== was.height || i.alt !== was.alt) xml = reshaped(xml, i, was);
-    return [run, raw, xml];
+    return [run, raw, xml, open];
   }
   const { type, keep, link, ...rest } = i as Inline & { text?: string; page?: boolean };
   const { text, page, ...look } = rest as Look & { text?: string; page?: boolean };
-  return [run, runProps(extra, raw, look), i.type === 'text' ? words(i.text) : i.type === 'tab' ? '<w:tab/>' : i.page ? '<w:br w:type="page"/>' : '<w:br/>'];
+  // A break keeps what else it says (which side it clears), while it is still the same kind of break.
+  const br: string | undefined = i.type === 'break' && keep?.br && /w:type="page"/.test(keep.br) === i.page ? keep.br : undefined;
+  return [run, runProps(extra, raw, look), i.type === 'text' ? words(i.text) : i.type === 'tab' ? '<w:tab/>' : br ?? (i.page ? '<w:br w:type="page"/>' : '<w:br/>'), open];
 }
 function runsOf(list: Inline[], extra: Extra): string {
   const pieces = list.map((x) => inlineOf(x, extra));
   let out = '';
-  pieces.forEach(([run, rPr, xml], n) => {
+  pieces.forEach(([run, rPr, xml, open], n) => {
     if (rPr === null) { out += xml; return; }
     const joins = (other: Piece | undefined) => run !== undefined && other?.[0] === run && other[1] === rPr;
-    out += `${joins(pieces[n - 1]) ? '' : `<w:r>${rPr}`}${xml}${joins(pieces[n + 1]) ? '' : '</w:r>'}`;
+    out += `${joins(pieces[n - 1]) ? '' : `${open ?? '<w:r>'}${rPr}`}${xml}${joins(pieces[n + 1]) ? '' : '</w:r>'}`;
   });
   return out;
 }
@@ -471,16 +478,25 @@ function paragraphXml(p: Paragraph, extra: Extra): string {
   let out = open + pPrOf(p, extra);
   for (let i = 0; i < p.inlines.length;) {
     const href = p.inlines[i].link || '';
-    let j = i + 1;
-    while (j < p.inlines.length && (p.inlines[j].link || '') === href) j++;
-    const group = p.inlines.slice(i, j), link = group.find((x) => x.keep?.link)?.keep?.link;
+    let j = i + 1, link = p.inlines[i].keep?.link;
+    // Two links to one place that stand side by side stay two.
+    while (j < p.inlines.length && (p.inlines[j].link || '') === href) {
+      const other = p.inlines[j].keep?.link;
+      if (link && other && link.key !== other.key) break;
+      link ??= other;
+      j++;
+    }
+    const group = p.inlines.slice(i, j);
     const inner = runsOf(group, extra);
     i = j;
     if (!href) out += inner;
     else if (link && link.href === href) out += `${link.open}${inner}</w:hyperlink>`;
     else {
       if (!safeLink(href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
-      out += href.startsWith('#') ? `<w:hyperlink w:anchor="${esc(href.slice(1))}">${inner}</w:hyperlink>` : `<w:hyperlink xmlns:r="${R}" r:id="${extra.rel('hyperlink', href, true)}">${inner}</w:hyperlink>`;
+      const to = href.startsWith('#') ? `w:anchor="${esc(href.slice(1))}"` : `r:id="${extra.rel('hyperlink', href, true)}"`;
+      // A link that was there keeps its tip and the rest; only where it leads is written anew.
+      const rest = (link?.open ?? '<w:hyperlink>').slice('<w:hyperlink'.length, -1).replace(/\s(r:id|w:anchor)="[^"]*"/g, '');
+      out += `<w:hyperlink${href.startsWith('#') || rest.includes('xmlns:r=') ? '' : ` xmlns:r="${R}"`} ${to}${rest}>${inner}</w:hyperlink>`;
     }
   }
   return `${out}</w:p>`;
@@ -519,7 +535,11 @@ function tableXml(t: Table, extra: Extra): string {
     }
     return found.has(at);
   };
-  const rows = filled.map((r, n) => {
+  let n = -1;
+  const rows = t.rows.map((r) => {
+    // A row that lost its last cell goes; what stood beside its cells stays where the row was.
+    if (!r.cells.length && !(r.keep?.bare && !r.keep.copy)) return { xml: r.keep && !r.keep.copy ? `${r.keep.before}${r.keep.after}` : '', wraps: r.keep?.wraps, copy: r.keep?.copy };
+    n++;
     const own = r.keep && !r.keep.copy, merged = new Set<number>();
     let x = 0;
     const cells = r.cells.map((c) => {

@@ -17,7 +17,11 @@ type Props = Record<string, string>;
 interface Style { el: El; master?: string; parent: string; text: Props; para: Props }
 interface Common { master?: string; parent: string }
 interface Unit { src: string; before: string; ids: number[]; style: string }
-interface Source { zip: Zip; text: string; head: string; tail: string; auto: Map<string, Style>; common: Map<string, Common>; masters: Map<string, string | undefined>; lists: Map<string, string[]>; units: Unit[]; hrefs: Set<string>; spaces: number }
+interface Source { zip: Zip; text: string; head: string; tail: string; auto: Map<string, Style>; common: Map<string, Common>; masters: Map<string, string | undefined>; lists: Map<string, string[]>; units: Unit[]; hrefs: Set<string>; spaces: number; slots: number; repeated: number }
+
+/** A span or link around a piece of text. `under` is how many spans stood outside a link. */
+interface Span { key: number; name: string; open: string }
+interface LinkTag { key: number; href: string; open: string; at: Record<string, string>; under: number }
 
 /** A paragraph style and a text style may share a name. */
 const autoOf = (s: Source, family: 'paragraph' | 'text', name: string) => s.auto.get(`${family}:${name}`);
@@ -47,7 +51,7 @@ export function openOdt(bytes: Uint8Array, name: string, zip = readZip(bytes)): 
   const text = xmlText(data, 'content.xml'), root = parseXml(text, 'content.xml');
   const body = kid(kid(root, 'office:body'), 'office:text');
   if (!body) throw new DocError('This OpenDocument file is not a text document.', '呢個 OpenDocument 檔唔係文字文件。');
-  const source: Source = { zip, text, head: '', tail: '', auto: new Map(), common: new Map(), masters: new Map(), lists: new Map(), units: [], hrefs: new Set(), spaces: 0 };
+  const source: Source = { zip, text, head: '', tail: '', auto: new Map(), common: new Map(), masters: new Map(), lists: new Map(), units: [], hrefs: new Set(), spaces: 0, slots: 0, repeated: 0 };
   const lists = (e: El | undefined) => { for (const l of e?.kids ?? []) if (l.name === 'text:list-style') source.lists.set(l.at['style:name'], l.kids.map((v) => (v.name === 'text:list-level-style-number' ? 'number' : 'bullet'))); };
   const sheet = part(zip, 'styles.xml');
   if (sheet) {
@@ -114,7 +118,7 @@ const source = (m: DocModel) => m.source as Source;
 
 function block(model: DocModel, s: string, e: El, before: string, depth = 0): Block {
   if (e.name === 'text:p' || e.name === 'text:h') return paragraphOf(model, s, e, before);
-  if (e.name === 'table:table' && fits(s, e, depth)) return tableOf(model, s, e, before, depth + 1);
+  if (e.name === 'table:table' && fits(source(model), s, e, depth)) return tableOf(model, s, e, before, depth + 1);
   const words = e.name === 'text:tracked-changes' ? '' : textOf(s, e);
   return sealed({ type: 'kept', id: model.nextId++, label: e.name === 'table:table' ? 'Table' : words ? 'Kept part' : '', text: words, keep: { src: slice(s, e), before } });
 }
@@ -145,8 +149,11 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
   };
   const inlines: Inline[] = [];
   let spaced = true;
-  const walk = (e: El, look: Look, span: string, link: string | undefined, depth: number) => {
-    const with_ = () => ({ ...look, keep: { r: span }, ...(link !== undefined && { link }) });
+  const walk = (e: El, look: Look, spans: Span[], link: LinkTag | undefined, depth: number) => {
+    // What the writer needs to put a piece back: the spans and the link around it, as they were opened.
+    const held = { r: spans[spans.length - 1]?.name ?? '', ...(spans.length && { spans, was: look }), ...(link && { link }) };
+    const linked = link && { link: link.href };
+    const with_ = () => ({ ...look, keep: held, ...linked });
     for (const piece of pieces(s, e)) {
       if (typeof piece === 'string') {
         let t = piece.replace(/[ \t\r\n]+/g, ' ');
@@ -155,26 +162,26 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
         continue;
       }
       const c = piece, frameImage = c.name === 'draw:frame' && kid(c, 'draw:image');
-      if (c.name === 'text:span') { const name = c.at['text:style-name'] ?? ''; walk(c, { ...look, ...lookOf(autoOf(source(model), 'text', name)?.text) }, name, link, depth + 1); }
-      else if (c.name === 'text:a' && link === undefined && (c.at['xlink:href'] ?? '').length <= LIMITS.link) { source(model).hrefs.add(c.at['xlink:href'] ?? ''); walk(c, look, span, c.at['xlink:href'] ?? '', depth + 1); }
+      if (c.name === 'text:span' && spans.length < LIMITS.spans) { const name = c.at['text:style-name'] ?? ''; walk(c, { ...look, ...lookOf(autoOf(source(model), 'text', name)?.text) }, [...spans, { key: c.start, name, open: openTag(s, c) }], link, depth + 1); }
+      else if (c.name === 'text:a' && link === undefined && (c.at['xlink:href'] ?? '').length <= LIMITS.link) { const href = c.at['xlink:href'] ?? ''; source(model).hrefs.add(href); walk(c, look, spans, { key: c.start, href, open: openTag(s, c), at: { ...c.at }, under: spans.length }, depth + 1); }
       else if (c.name === 'text:s') {
         const n = Math.min(1000, Math.max(1, Math.floor(Number(c.at['text:c'] ?? 1)) || 1));
         if ((source(model).spaces += n) > LIMITS.spaces) throw tooBig('the number of spaces asked for', '要求嘅空格數目');
         inlines.push({ type: 'text', text: ' '.repeat(n), ...with_() });
         spaced = false;
       }
-      else if (c.name === 'text:tab') { inlines.push({ type: 'tab', ...with_() }); spaced = false; }
-      else if (c.name === 'text:line-break') { inlines.push({ type: 'break', page: false, ...with_() }); spaced = false; }
-      else if (frameImage) { inlines.push({ ...pictureOf(source(model), s, c, frameImage), keep: { r: span, xml: slice(s, c) }, ...(link !== undefined && { link }) }); spaced = false; }
+      else if (c.name === 'text:tab') { inlines.push({ type: 'tab', ...with_(), keep: { ...held, xml: slice(s, c) } }); spaced = false; }
+      else if (c.name === 'text:line-break') { inlines.push({ type: 'break', page: false, ...with_(), keep: { ...held, xml: slice(s, c) } }); spaced = false; }
+      else if (frameImage) { inlines.push({ ...pictureOf(source(model), s, c, frameImage), keep: { ...held, xml: slice(s, c) }, ...linked }); spaced = false; }
       else {
         const label = c.name.startsWith('office:annotation') ? 'Comment' : c.name === 'text:note' ? 'Footnote' : /change/.test(c.name) ? 'Tracked change' : c.name.startsWith('draw:') ? 'Drawing' : '';
         const words = c.name === 'office:annotation' ? '' : textOf(s, c);
-        inlines.push({ type: 'kept', label: label || (words ? 'Field' : ''), text: words, keep: { r: span, xml: slice(s, c) }, ...(link !== undefined && { link }) });
+        inlines.push({ type: 'kept', label: label || (words ? 'Field' : ''), text: words, keep: { ...held, xml: slice(s, c) }, ...linked });
         if (words) spaced = false;
       }
     }
   };
-  walk(p, {}, '', undefined, 0);
+  walk(p, {}, [], undefined, 0);
   const attrs = Object.entries(p.at).filter(([k]) => !['text:style-name', 'text:outline-level', 'xml:id'].includes(k)).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
   return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, style, was: { ...props }, id: p.at['xml:id'], attrs, ...(masterOf(source(model), style) && { starts: true }) } });
 }
@@ -216,7 +223,7 @@ function rowsOf(s: string, t: El) {
 }
 
 /** Whether a table is small enough to be edited, with its repeated rows and cells written out. */
-function fits(s: string, t: El, depth: number): boolean {
+function fits(src: Source, s: string, t: El, depth: number): boolean {
   if (depth >= LIMITS.nested) return false;
   let widest = 0, rows = 0, added = 0;
   for (const { tr } of rowsOf('', t).items) {
@@ -234,9 +241,13 @@ function fits(s: string, t: El, depth: number): boolean {
     widest = Math.max(widest, width, spanned);
     rows += times;
     added += (times - 1) * (tr.end - tr.start);
-    if (added > LIMITS.repeated) return false;
+    if (src.repeated + added > LIMITS.repeated) return false;
   }
-  return widest <= LIMITS.columns && widest * rows <= LIMITS.slots && rows <= LIMITS.slots;
+  const size = Math.max(1, widest) * rows;
+  if (widest > LIMITS.columns || src.slots + size > LIMITS.slots) return false;
+  src.slots += size;
+  src.repeated += added;
+  return true;
 }
 
 const unrepeated = (open: string) => open.replace(/\stable:number-(columns|rows)-repeated="[^"]*"/g, '');
@@ -367,11 +378,12 @@ class Extra {
   }
 }
 
-function textProps(extra: Extra, name: string, look: Look): string {
-  const old = autoOf(extra.s, 'text', name), was = lookOf(old?.text);
+function textProps(extra: Extra, name: string, look: Look, read?: Look): string {
+  // `read` is the look as it came, which may owe something to spans further out.
+  const old = autoOf(extra.s, 'text', name), was = read ?? lookOf(old?.text);
   const same = (['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size'] as const).every((k) => look[k] === was[k]);
   if (same) return name;
-  const key = `${JSON.stringify(look)}${name}`, made = extra.asked.get(key);
+  const key = `${JSON.stringify(look)}${JSON.stringify(was)}${name}`, made = extra.asked.get(key);
   if (made !== undefined) return made;
   const t: Record<string, string> = { ...old?.text };
   const put = (changed: boolean, keys: string[], value: string | undefined) => { if (!changed) return; for (const k of keys) delete t[k]; if (value !== undefined) t[keys[0]] = value; };
@@ -423,8 +435,9 @@ function inlineOf(i: Inline, extra: Extra, state: { spaced: boolean }): string {
     return (plain ? ' ' : '') + (x.length > plain ? `<text:s text:c="${x.length - plain}"/>` : '');
   }).join('');
   state.spaced = false;
-  if (i.type === 'tab') return '<text:tab/>';
-  if (i.type === 'break') return '<text:line-break/>';
+  // A tab or line break keeps what else it says.
+  if (i.type === 'tab') return i.keep?.xml ?? '<text:tab/>';
+  if (i.type === 'break') return i.keep?.xml ?? '<text:line-break/>';
   const xml: string = i.keep?.xml ?? '';
   if (!xml) return extra.picture(i);
   const root = parseXml(xml, ['a picture', '一張圖片']), now = { width: i.width, height: i.height, alt: i.alt };
@@ -441,30 +454,35 @@ function inlineOf(i: Inline, extra: Extra, state: { spaced: boolean }): string {
 }
 
 function inlines(list: Inline[], extra: Extra): string {
-  const state = { spaced: true };
-  let out = '';
-  for (let i = 0; i < list.length;) {
-    const href = list[i].link || '';
-    let j = i + 1;
-    while (j < list.length && (list[j].link || '') === href) j++;
-    let inner = '';
-    for (let a = i; a < j;) {
-      const nameOf = (x: Inline) => { const r: string = x.keep?.r ?? ''; if (x.type === 'kept' || x.type === 'image') return r; const { type, keep, link, text, page, ...look } = x as any; return textProps(extra, r, look); };
-      const name = nameOf(list[a]);
-      let part_ = inlineOf(list[a], extra, state), b = a + 1;
-      while (b < j && nameOf(list[b]) === name) part_ += inlineOf(list[b++], extra, state);
-      inner += name ? `<text:span text:style-name="${esc(name)}">${part_}</text:span>` : part_;
-      a = b;
-    }
-    if (!href) out += inner;
-    else {
-      const kept = list.slice(i, j).every((x) => x.keep) && extra.s.hrefs.has(href);
+  const state = { spaced: true }, used = new Set<string>();
+  const wrap = (key: string, open: string, tag: string): Wrap => {
+    // Opened again elsewhere, it must not claim the same identity twice.
+    const again = extra.opened.has(open);
+    used.add(open);
+    return { key, open: again ? unnamed(open) : open, close: `</${tag}>`, before: '', tail: '' };
+  };
+  const items = list.map((x) => {
+    const spans: Span[] = x.keep?.spans ?? [], last = spans[spans.length - 1], old: string = x.keep?.r ?? '';
+    let name = old;
+    if (x.type !== 'kept' && x.type !== 'image') { const { type, keep, link, text, page, ...look } = x as any; name = textProps(extra, old, look, keep?.was); }
+    const chain = spans.slice(0, -1).map((s) => wrap(`${s.key}|${s.name}`, s.open, 'text:span'));
+    if (last) {
+      let open = last.open;
+      // Only the name of the style is written anew.
+      if (name !== last.name) open = `${open.replace(/\stext:style-name="[^"]*"/, '').slice(0, -1)} text:style-name="${esc(name)}">`;
+      chain.push(wrap(`${last.key}|${name}`, open, 'text:span'));
+    } else if (name) chain.push(wrap(`new|${name}`, `<text:span text:style-name="${esc(name)}">`, 'text:span'));
+    const href = x.link || '', was: LinkTag | undefined = x.keep?.link;
+    if (href) {
+      const kept = !!x.keep && extra.s.hrefs.has(href);
       if (!kept && !safeLink(href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
-      out += `<text:a xlink:type="simple" xlink:href="${esc(href)}">${inner}</text:a>`;
+      const open = !was ? `<text:a xlink:type="simple" xlink:href="${esc(href)}">` : was.href === href ? was.open : openTagOf('text:a', { ...was.at, 'xlink:href': href }, false);
+      chain.splice(was ? Math.min(was.under, chain.length) : 0, 0, wrap(`a|${was?.key ?? 'new'}|${href}`, open, 'text:a'));
     }
-    i = j;
-  }
-  return out;
+    return { xml: inlineOf(x, extra, state), wraps: chain };
+  });
+  for (const open of used) extra.opened.add(open);
+  return wrapped(items);
 }
 
 function paragraphXml(p: Paragraph, extra: Extra): string {

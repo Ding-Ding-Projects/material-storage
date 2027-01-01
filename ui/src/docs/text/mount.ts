@@ -4,7 +4,7 @@
 // method are typed by the browser itself, and read back when they are done.
 import { tp } from '../../i18n';
 import { encodeBase64 } from '../../tools/bytes';
-import { Block, DocModel, Inline, Look, Paragraph, Table, Text, addColumn, addRow, drop, find, format, gridColumn, insert, insertAfter, join, joinAll, length, newTable, paragraph, paragraphsOf, remove, removeColumn, removeRow, safeLink, split } from './model';
+import { Block, DocModel, Inline, Look, Paragraph, Table, Text, addColumn, addRow, drop, find, format, gridColumn, insert, insertAfter, join, joinAll, length, listMarks, newTable, paragraph, paragraphsOf, remove, removeColumn, removeRow, safeLink, split } from './model';
 import { sniff } from './picture';
 import { DocError } from './limits';
 
@@ -39,7 +39,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 /** A copy for undo. Picture bytes are never changed, so they are shared. */
 const clone = <T>(v: T): T => (Array.isArray(v) ? v.map(clone) : v && typeof v === 'object' && !(v instanceof Uint8Array) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)])) : v) as T;
 // The kept properties of a run can be large and are shared, so they are told apart by being the same ones.
-const alike = (a: Inline, b: Inline) => a.type === 'text' && b.type === 'text' && a.keep?.r === b.keep?.r && a.keep?.run === b.keep?.run && JSON.stringify({ ...a, text: '', keep: 0 }) === JSON.stringify({ ...b, text: '', keep: 0 });
+const alike = (a: Inline, b: Inline) => a.type === 'text' && b.type === 'text' && a.keep?.r === b.keep?.r && a.keep?.run === b.keep?.run && a.keep?.link?.key === b.keep?.link?.key && a.keep?.spans?.at(-1)?.key === b.keep?.spans?.at(-1)?.key && JSON.stringify({ ...a, text: '', keep: 0 }) === JSON.stringify({ ...b, text: '', keep: 0 });
 const based = new WeakMap<Uint8Array, string>();
 const base64 = (data: Uint8Array) => { let s = based.get(data); if (s === undefined) based.set(data, (s = encodeBase64(data))); return s; };
 /** Whether a table holds something that is kept and cannot be edited, so it is emptied and never taken away. */
@@ -101,7 +101,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     if (p.align) node.style.textAlign = p.align;
     if (p.pageBreakBefore) node.style.borderTop = '2px dashed';
     if (p.list) {
-      node.style.marginInlineStart = `${(p.list.level + 1) * 24}px`;
+      node.style.marginInlineStart = `${p.list.indent === undefined ? (p.list.level + 1) * 24 : Math.round(p.list.indent / 15)}px`;
       node.setAttribute('data-number', mark);
     }
     p.inlines.forEach((i, n) => node.append(inlineNode(i, n)));
@@ -112,15 +112,9 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   }
 
   function blockNodes(blocks: Block[]): Node[] {
-    const numbers: number[] = [];
+    const marks = listMarks(blocks);
     return blocks.map((b) => {
-      if (b.type === 'paragraph') {
-        if (!b.list) { numbers.length = 0; return paragraphNode(b, ''); }
-        numbers.length = b.list.level + 1;
-        numbers[b.list.level] = (numbers[b.list.level] ?? 0) + 1;
-        return paragraphNode(b, b.list.kind === 'bullet' ? '• ' : `${numbers[b.list.level]}. `);
-      }
-      numbers.length = 0;
+      if (b.type === 'paragraph') return paragraphNode(b, marks.get(b.id) ?? '');
       if (b.type === 'kept') {
         const node = el('div', { 'data-id': String(b.id), class: 'doc-kept', contenteditable: 'false' });
         const label = labels()[b.label] ?? '';
@@ -251,7 +245,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       const own = holds(b) ? [] : inside(b), hasA = own.includes(a.id), hasB = own.includes(z.id);
       const covered = own.length && own.every((id) => ids.has(id)) && !(hasA && hasB)
         && (!hasA || (own[0] === a.id && a.from === 0)) && (!hasB || (own[own.length - 1] === z.id && z.to === whole));
-      if (covered) drop(list, i); else for (const r of b.rows) for (const c of r.cells) dropTables(c.blocks, all, whole);
+      if (covered) drop(model, list, i); else for (const r of b.rows) for (const c of r.cells) dropTables(c.blocks, all, whole);
     }
   }
 
@@ -378,7 +372,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       if (total(p) || p.keep?.sect || p.keep?.starts) return false;
       const ids = order(), at = ids.indexOf(id), near = ids[at + (back ? -1 : 1)];
       if (near === undefined) return false;
-      drop(hit.list, hit.index);
+      drop(model, hit.list, hit.index);
       return { id: near, offset: back ? total(paragraphAt(near)) : 0 };
     });
   }
@@ -490,7 +484,13 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       });
       editor.format({ [what]: !on });
     },
-    paragraph: (props) => run(() => { const all = touched(); if (!all.length) return false; const paras = paragraphsOf(model); for (const t of all) Object.assign(paras.get(t.id)!, props); return selection()?.a; }),
+    paragraph: (props) => run(() => { const all = touched(); if (!all.length) return false; const paras = paragraphsOf(model); for (const t of all) {
+      const p = paras.get(t.id)!;
+      // A list that stays of its kind keeps the way the file writes it.
+      const list = props.list && p.list && props.list.kind === p.list.kind ? { ...p.list, ...props.list } : undefined;
+      if (list && list.level !== p.list!.level) delete list.indent;
+      Object.assign(p, props, list && { list });
+    } return selection()?.a; }),
     link: (href) => {
       if (href && !safeLink(href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
       editor.format({ link: href });
