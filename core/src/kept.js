@@ -1,5 +1,6 @@
 // Accounts that were signed out on a phone that opens with a face, a finger or its code. Nothing of them lies open:
-// their files and what was not sent yet stay locked where they are, and the key stays behind the question of the phone.
+// their files and what was not sent yet stay locked where they are, and the key stays behind the question of the phone. Where
+// a phone cannot tie a key to its owner, the key stays in the phone's own box for this app and the phone is asked first.
 import { b64, concat, unb64, utf8 } from './bytes.js';
 import { cleanEmail, WrongPassword } from './keys.js';
 import { openWithPassword, openWithRecovery, readData } from './record.js';

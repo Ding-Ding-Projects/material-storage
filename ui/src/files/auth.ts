@@ -13,7 +13,7 @@ import { logoSrc } from '../personal/logo';
 import { call, HostKind, Kept } from './client';
 import { act, me } from './state';
 import { askLink } from './link';
-import { faceOn, isPhone, keptNow, named, offering, pick, useOther } from './face';
+import { byCode, faceOn, isPhone, keptNow, named, offering, pick, useOther } from './face';
 import { facePage, keptPage, phoneLock } from './face-pages';
 import { veil } from './veil';
 import { readInvite } from './invite';
@@ -108,7 +108,7 @@ export async function signOut(): Promise<void> {
   // With a face the account stays here, locked. Forgetting it is a choice of its own, and then it goes on as without a face.
   const stays = isPhone() && faceOn(); let forget = false;
   if (stays) {
-    const key = me().face === 'bound' ? named('Only {name}, {code} or your password opens them again.', '淨係 {name}、{code} 或者你嘅密碼先開得返。') : named('This device cannot tie the key to {name}. It asks before it opens them again, and your password works too.', '呢部機冇辦法將鎖匙綁住 {name}，佢會問過先再打開，用密碼都得。');
+    const key = me().face === 'bound' ? byCode() ? named('Only {code} or your password opens them again.', '淨係 {code} 或者你嘅密碼先開得返。') : named('Only {name}, {code} or your password opens them again.', '淨係 {name}、{code} 或者你嘅密碼先開得返。') : named('This device cannot tie the key to {name}. It asks before it opens them again, and your password works too.', '呢部機冇辦法將鎖匙綁住 {name}，佢會問過先再打開，用密碼都得。');
     const a = await dialog(tp('Sign out?', '登出？'), html`<p>${tp('Your files close. This device keeps your account, your files and their key, all locked.', '啲檔案會閂埋。呢部機會留低你個戶口、啲檔案同條鎖匙，全部鎖住。')} ${key}</p><p>${tp('What was not sent yet waits here and goes on after that.', '未送嘅會喺度等，開返之後先繼續送。')}</p>`, [{ label: tp('Cancel', '取消'), value: 'cancel' }, { label: tp('Sign out and forget this phone', '登出兼忘記呢部電話'), value: 'forget' }, { label: tp('Sign out', '登出'), value: 'ok', primary: true }], 'confirm');
     if (a === 'ok') { await act('signOut', {}); f.way = 'in'; redraw(); return; } if (a !== 'forget') return; forget = true;
   }
