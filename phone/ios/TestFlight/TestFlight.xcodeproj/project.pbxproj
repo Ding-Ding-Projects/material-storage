@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		F11E5A000000000000000020 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000001 /* App.swift */; };
 		F11E5A000000000000000021 /* StoragePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000002 /* StoragePlugin.swift */; };
+		9575E8C1302683A8004C1ED7 /* ProxmoxPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E8D1302683A6004C1ED7 /* ProxmoxPlugin.swift */; };
+		9575E8C0302683A8004C1ED7 /* PinnedLines.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E8D0302683A6004C1ED7 /* PinnedLines.swift */; };
 		F0A17E000000000000000002 /* VaultPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A17E000000000000000001 /* VaultPlugin.swift */; };
 		F11E5A000000000000000022 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000003 /* AppDelegate.swift */; };
 		F11E5A000000000000000023 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000004 /* CapacitorView.swift */; };
@@ -81,6 +83,8 @@
 /* Begin PBXFileReference section */
 		F11E5A000000000000000001 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = App.swift; path = ../App/App/App.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000002 /* StoragePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoragePlugin.swift; path = ../App/App/StoragePlugin.swift; sourceTree = "<group>"; };
+		9575E8D1302683A6004C1ED7 /* ProxmoxPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProxmoxPlugin.swift; path = ../App/App/ProxmoxPlugin.swift; sourceTree = "<group>"; };
+		9575E8D0302683A6004C1ED7 /* PinnedLines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PinnedLines.swift; path = ../App/App/PinnedLines.swift; sourceTree = "<group>"; };
 		F0A17E000000000000000001 /* VaultPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VaultPlugin.swift; path = ../App/App/VaultPlugin.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000003 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = ../App/App/AppDelegate.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000004 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CapacitorView.swift; path = ../App/App/CapacitorView.swift; sourceTree = "<group>"; };
@@ -156,6 +160,8 @@
 			children = (
 				F11E5A000000000000000001 /* App.swift */,
 				F11E5A000000000000000002 /* StoragePlugin.swift */,
+				9575E8D1302683A6004C1ED7 /* ProxmoxPlugin.swift */,
+				9575E8D0302683A6004C1ED7 /* PinnedLines.swift */,
 				F0A17E000000000000000001 /* VaultPlugin.swift */,
 				F11E5A000000000000000003 /* AppDelegate.swift */,
 				F11E5A000000000000000004 /* CapacitorView.swift */,
@@ -367,6 +373,8 @@
 			files = (
 				F11E5A000000000000000020 /* App.swift in Sources */,
 				F11E5A000000000000000021 /* StoragePlugin.swift in Sources */,
+				9575E8C1302683A8004C1ED7 /* ProxmoxPlugin.swift in Sources */,
+				9575E8C0302683A8004C1ED7 /* PinnedLines.swift in Sources */,
 				F0A17E000000000000000002 /* VaultPlugin.swift in Sources */,
 				F11E5A000000000000000022 /* AppDelegate.swift in Sources */,
 				F11E5A000000000000000023 /* CapacitorView.swift in Sources */,
