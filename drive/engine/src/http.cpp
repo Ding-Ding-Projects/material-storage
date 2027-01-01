@@ -27,19 +27,21 @@ Http::~Http() { for (auto* l : {&free_, &freeHome_}) for (auto h : *l) curl_easy
 void* Http::take(bool home) { std::lock_guard l(m_); auto& f = home ? freeHome_ : free_; if (!f.empty()) { auto h = f.back(); f.pop_back(); return h; } return curl_easy_init(); }
 void Http::give(void* h, bool home) { curl_easy_reset(h); std::lock_guard l(m_); auto& f = home ? freeHome_ : free_; if (f.size() < 8) f.push_back(h); else curl_easy_cleanup(h); }
 
-struct Transfer { const Request& r; Response& out; const Stop* stop; Http& http; size_t at = 0; curl_off_t up = 0, down = 0; bool outside = false; };
+struct Transfer { const Request& r; Response& out; const Stop* stop; Http& http; size_t at = 0; curl_off_t up = 0, down = 0; bool home = false, outside = false; void* h = nullptr; };
+static Fault readable() { return Fault("open", "That address has no https, so the sign-in could be read on the way. Nothing was sent. Use its https address, or its address in your own network."); }
+static bool isPlain(const char* url) { return url && lower(std::string(url).substr(0, 5)) == "http:"; }
 Response Http::send(const Request& r, const Stop* stop) {
-  if (stop) stop->check(); Response out; Transfer t{r, out, stop, *this}; const bool home = lane && lane->home; auto h = static_cast<CURL*>(take(home)); if (!h) throw std::bad_alloc(); curl_slist* list = nullptr;
+  if (stop) stop->check(); Response out; Transfer t{r, out, stop, *this}; const bool plain = isPlain(r.url.c_str()) && !r.open, home = (lane && lane->home) || (plain && !lane); if (plain && !home) throw readable(); t.home = lane && lane->home; auto h = static_cast<CURL*>(take(home)); if (!h) throw std::bad_alloc(); curl_slist* list = nullptr;
   for (auto& [k, v] : r.headers) list = curl_slist_append(list, (k + ": " + v).c_str()); list = curl_slist_append(list, "Expect:");
   curl_easy_setopt(h, CURLOPT_URL, r.url.c_str()); curl_easy_setopt(h, CURLOPT_HTTPHEADER, list); curl_easy_setopt(h, CURLOPT_SHARE, share_); curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L); curl_easy_setopt(h, CURLOPT_USERAGENT, "Material-Storage-Drive");
-  curl_easy_setopt(h, CURLOPT_PROTOCOLS_STR, "http,https"); curl_easy_setopt(h, CURLOPT_REDIR_PROTOCOLS_STR, r.url.rfind("https:", 0) == 0 ? "https" : "http,https"); curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, r.method == "GET" ? 1L : 0L); curl_easy_setopt(h, CURLOPT_MAXREDIRS, 5L);
+  t.h = h; curl_easy_setopt(h, CURLOPT_SSLVERSION, long(CURL_SSLVERSION_TLSv1_2)); curl_easy_setopt(h, CURLOPT_PROTOCOLS_STR, "http,https"); curl_easy_setopt(h, CURLOPT_REDIR_PROTOCOLS_STR, r.url.rfind("https:", 0) == 0 ? "https" : "http,https"); curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, r.method == "GET" ? 1L : 0L); curl_easy_setopt(h, CURLOPT_MAXREDIRS, 5L);
 #ifdef _WIN32
   // Windows asks the makers of certificates by itself whether one was taken back, and that would go out beside a VPN.
   curl_easy_setopt(h, CURLOPT_SSL_OPTIONS, long(lane ? CURLSSLOPT_NO_REVOKE : CURLSSLOPT_REVOKE_BEST_EFFORT));
 #endif
   if (home) {
     // Asked at the moment of connecting, for every address and after every redirect. A proxy would hide where it leads, so there is none.
-    curl_easy_setopt(h, CURLOPT_PROXY, ""); curl_easy_setopt(h, CURLOPT_OPENSOCKETDATA, &t); curl_easy_setopt(h, CURLOPT_OPENSOCKETFUNCTION, +[](void* u, curlsocktype, curl_sockaddr* a) -> curl_socket_t { if (!privateAt(&a->addr)) { static_cast<Transfer*>(u)->outside = true; return CURL_SOCKET_BAD; } return ::socket(a->family, a->socktype, a->protocol); });
+    curl_easy_setopt(h, CURLOPT_PROXY, ""); curl_easy_setopt(h, CURLOPT_OPENSOCKETDATA, &t); curl_easy_setopt(h, CURLOPT_OPENSOCKETFUNCTION, +[](void* u, curlsocktype, curl_sockaddr* a) -> curl_socket_t { auto& t = *static_cast<Transfer*>(u); char* now = nullptr; if (!privateAt(&a->addr) && (t.home || curl_easy_getinfo(static_cast<CURL*>(t.h), CURLINFO_EFFECTIVE_URL, &now) || isPlain(now))) { t.outside = true; return CURL_SOCKET_BAD; } return ::socket(a->family, a->socktype, a->protocol); });
   } else if (lane) { std::string who = "storage:" + lane->word; curl_easy_setopt(h, CURLOPT_PROXY, lane->proxy.c_str()); curl_easy_setopt(h, CURLOPT_NOPROXY, ""); curl_easy_setopt(h, CURLOPT_HTTPPROXYTUNNEL, 1L); curl_easy_setopt(h, CURLOPT_PROXYAUTH, long(CURLAUTH_BASIC)); curl_easy_setopt(h, CURLOPT_PROXYUSERPWD, who.c_str()); curl_easy_setopt(h, CURLOPT_SUPPRESS_CONNECT_HEADERS, 1L); }
   else { std::lock_guard l(m_); if (!proxy_.empty()) curl_easy_setopt(h, CURLOPT_PROXY, proxy_.c_str()); }
   curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT, 20L); curl_easy_setopt(h, CURLOPT_TIMEOUT, long(r.seconds)); curl_easy_setopt(h, CURLOPT_LOW_SPEED_LIMIT, 1L); curl_easy_setopt(h, CURLOPT_LOW_SPEED_TIME, 60L); curl_easy_setopt(h, CURLOPT_UPLOAD_BUFFERSIZE, 524288L); curl_easy_setopt(h, CURLOPT_BUFFERSIZE, 262144L);
@@ -51,7 +53,7 @@ Response Http::send(const Request& r, const Stop* stop) {
   curl_easy_setopt(h, CURLOPT_NOPROGRESS, 0L); curl_easy_setopt(h, CURLOPT_XFERINFODATA, &t);
   curl_easy_setopt(h, CURLOPT_XFERINFOFUNCTION, +[](void* u, curl_off_t, curl_off_t down, curl_off_t, curl_off_t up) -> int { auto& t = *static_cast<Transfer*>(u); if (up > t.up) t.http.sent_ += uint64_t(up - t.up); if (down > t.down) t.http.received_ += uint64_t(down - t.down); t.up = up; t.down = down; return t.stop && t.stop->on ? 1 : 0; });
   CURLcode c = curl_easy_perform(h); long status = 0; curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &status); curl_slist_free_all(list); std::string why = curl_easy_strerror(c); give(h, home);
-  if (stop) stop->check(); if (c != CURLE_OK && t.outside) throw Fault("outside", "That address is not in your own network, so nothing was sent there beside the VPN."); if (c != CURLE_OK) throw Unreached(why); out.status = int(status); return out;
+  if (stop) stop->check(); if (c != CURLE_OK && t.outside && !t.home) throw readable(); if (c != CURLE_OK && t.outside) throw Fault("outside", "That address is not in your own network, so nothing was sent there beside the VPN."); if (c != CURLE_OK) throw Unreached(why); out.status = int(status); return out;
 }
 
 void rest(int64_t ms, const Stop* stop) { for (int64_t end = nowMs() + ms; nowMs() < end;) { if (stop) stop->check(); std::this_thread::sleep_for(std::chrono::milliseconds(std::min<int64_t>(100, std::max<int64_t>(1, end - nowMs())))); } }

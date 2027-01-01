@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: vpn/wireguard/go.mod, cache-dependency-path: vpn/wireguard/go.sum }
       - run: npm ci
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libsodium-dev libcurl4-openssl-dev nlohmann-json3-dev libutf8proc-dev libsqlite3-dev zlib1g-dev
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libsodium-dev libcurl4-openssl-dev nlohmann-json3-dev libutf8proc-dev libsqlite3-dev zlib1g-dev tcpdump iproute2
       - run: cmake -S drive/engine -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && ninja -C build
       - name: It reads and writes the same storage as the other apps
         run: ENGINE_TOOL=$PWD/build/engine-tool node --test drive/engine/test/interop.test.mjs
@@ -35,7 +35,13 @@ jobs:
         run: |
           mkdir vpn-bin; (cd vpn/wireguard && CGO_ENABLED=0 go build -o "$OLDPWD/vpn-bin/material-storage-wireguard" . && go test -c -o "$OLDPWD/vpn-server" .)
           printf '203.0.113.7 printer.local\n127.0.0.1 shelf.local\n' | sudo tee -a /etc/hosts
-          HOSTS=1 ENGINE_TOOL=$PWD/build/engine-tool DRIVE_TEST=$PWD/build/drive-test VPN_PROGRAMS=$PWD/vpn-bin VPN_SERVER=$PWD/vpn-server node --test --test-reporter=spec drive/engine/test/vpn.test.mjs
+          node drive/engine/test/tls.mjs "$PWD/made-up-ca"; sudo cp made-up-ca/ca.crt /usr/local/share/ca-certificates/made-up-test.crt; sudo update-ca-certificates
+          HOSTS=1 CA=$PWD/made-up-ca ENGINE_TOOL=$PWD/build/engine-tool DRIVE_TEST=$PWD/build/drive-test VPN_PROGRAMS=$PWD/vpn-bin VPN_SERVER=$PWD/vpn-server node --test --test-reporter=spec drive/engine/test/vpn.test.mjs
+      - name: What someone who watches the network can read
+        timeout-minutes: 7
+        run: |
+          go install github.com/distribution/distribution/v3/cmd/registry@v3.0.0
+          sudo env CA=$PWD/made-up-ca DRIVE_TEST=$PWD/build/drive-test VPN_PROGRAMS=$PWD/vpn-bin VPN_SERVER=$PWD/vpn-server REGISTRY_BIN=$(go env GOPATH)/bin/registry $(which node) --test --test-reporter=spec drive/engine/test/watch.test.mjs
       - name: The same with an own host and its password, and with the shared sign-in
         run: |
           STORAGE_DIR=$(mktemp -d) PORT=8791 OPEN_ACCOUNTS=1 ADDRESS=127.0.0.1 node host/src/main.js > /dev/null & sleep 3; HOST=http://127.0.0.1:8791 timeout 120 build/drive-test

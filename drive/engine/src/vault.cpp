@@ -146,7 +146,7 @@ void Vault::heal() {
 }
 SyncResult Vault::sync(const Told& told, const Stop* stop) {
   std::lock_guard one(talk_); { Lock l(m_); commit(); } SyncResult r; auto all = places(); std::vector<PlacePtr> up; std::mutex rm;
-  auto wrong = [&](const PlacePtr& p, const std::exception& e) { std::lock_guard l(rm); auto f = dynamic_cast<const Fault*>(&e); r.errors.emplace_back(p->id, e.what()); if (r.firstCode.empty()) r.firstCode = f ? f->code : "refused"; if (f) r.until = std::max(r.until, f->until); };
+  auto wrong = [&](const PlacePtr& p, const std::exception& e) { std::lock_guard l(rm); auto f = dynamic_cast<const Fault*>(&e); r.errors.emplace_back(p->id, e.what()); r.codes.emplace(p->id, f ? f->code : "refused"); if (r.firstCode.empty()) r.firstCode = f ? f->code : "refused"; if (f) r.until = std::max(r.until, f->until); };
   { std::vector<std::thread> t; for (auto& p : all) t.emplace_back([&, p] { try { auto l = p->list(stop); Lock k(m_); for (auto& [n, z] : l) sizes_.emplace(n, z); at_[p->id] = std::move(l); asked_.insert(p->id); std::lock_guard g(rm); up.push_back(p); } catch (const std::exception& e) { wrong(p, e); } }); for (auto& x : t) x.join(); } if (stop) stop->check();
   std::sort(up.begin(), up.end(), [&](auto& a, auto& b) { return std::find(all.begin(), all.end(), a) < std::find(all.begin(), all.end(), b); });
   std::map<std::string, std::vector<PlacePtr>> news; { Lock l(m_); for (auto& p : up) for (auto& [n, s] : at_[p->id]) { sizes_.emplace(n, s); if (n[0] == 'l' && !seen_.count(n)) news[n].push_back(p); } }

@@ -9,7 +9,7 @@ namespace ms {
 struct Stop { std::atomic<bool> on{false}; void check() const { if (on) throw Stopped(); } };
 using StopPtr = std::shared_ptr<Stop>;
 
-struct Request { std::string method = "GET", url; std::vector<std::pair<std::string, std::string>> headers; Bytes body; bool hasBody = false; int seconds = 60; };
+struct Request { std::string method = "GET", url; std::vector<std::pair<std::string, std::string>> headers; Bytes body; bool hasBody = false; int seconds = 60; bool open = false;  /* nothing in it is a secret, so http will do */ };
 struct Response { int status = 0; std::map<std::string, std::string> headers; Bytes body; bool ok() const { return status >= 200 && status < 300; } std::string header(const std::string& n) const { auto i = headers.find(n); return i == headers.end() ? "" : i->second; } json parsed() const { return parse(str(view(body))); } };
 struct Unreached : std::runtime_error { using std::runtime_error::runtime_error; };
 
@@ -25,6 +25,8 @@ std::vector<std::string> addressesOf(const std::string& name);
 struct Lane { std::string proxy, word; bool home = false; };
 struct InLane { explicit InLane(const Lane& l); ~InLane(); InLane(const InLane&) = delete; private: const Lane* was_; };
 
+/// What is sent over http:// can be read by whoever is on the way, so that only goes to an address of the own network, and
+/// never through a VPN, which ends at a stranger's computer.
 class Http {
  public:
   Http(); ~Http();

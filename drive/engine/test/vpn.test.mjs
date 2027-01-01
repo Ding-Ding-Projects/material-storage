@@ -1,34 +1,19 @@
 // The drive through a VPN file: the C++ reader against the one of the other apps, and a whole drive whose storage
 // place only exists behind a real WireGuard tunnel to a made-up server.
 //   HOSTS: this computer knows printer.local as 203.0.113.7, an address of the outside, and shelf.local as 127.0.0.1.
+//   CA: the folder of an authority that this computer trusts (tls.mjs).
 //   ENGINE_TOOL, DRIVE_TEST: the built programs. VPN_PROGRAMS: a folder with material-storage-wireguard. VPN_SERVER: vpn/wireguard's own test program.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as web } from 'node:http';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { atHome, privateIp, readVpnFile } from '../../../core/src/vpn.js';
 import { createHost } from '../../../host/src/server.js';
 import { githubStandIn } from '../../../core/test/github-stand-in.mjs';
-const temp = (t) => { const d = mkdtempSync(join(tmpdir(), 'ms-')); t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 9 })); return d; }, wait = (ms) => new Promise((r) => setTimeout(r, ms)), sha = (b) => createHash('sha256').update(b).digest('hex');
-const until = async (what, f, s = 40) => { for (let i = 0; i < s * 20; i++) { const v = await f(); if (v) { console.log(`good: ${what}`); return v; } await wait(50); } throw new Error(`never came: ${what}`); };
-/** Answers come back by their number, so one request may wait while others go on. */
-function talk(t, program, env = {}) {
-  const c = spawn(program, [], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ...env } }), open = new Map(); let n = 0; createInterface({ input: c.stdout }).on('line', (l) => { let r; try { r = JSON.parse(l); } catch { console.log(l); return; } const w = open.get(r.n ?? [...open.keys()][0]); open.delete(r.n ?? [...open.keys()][0]); if ('ok' in r) w?.ok(r.ok); else w?.no(Object.assign(new Error(r.error), { code: r.code })); });
-  c.on('exit', () => { for (const w of open.values()) w.no(new Error('The program stopped.')); }); t.after(() => c.kill()); const send = (o) => new Promise((ok, no) => { open.set(++n, { ok, no }); c.stdin.write(`${JSON.stringify({ n, ...o })}\n`); }); return { c, call: (op, o = {}) => send({ op, o }), flat: (op, o = {}) => send({ op, ...o }) };
-}
-/** The made-up server. What is asked for behind it goes to that port of this computer. */
-async function tunnel(t, port, file) {
-  const server = spawn(process.env.VPN_SERVER, ['-test.run', 'Serve', '-test.timeout', '0'], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, FORWARD: `127.0.0.1:${port}`, FILE: file } }); let said = ''; server.stdout.on('data', (d) => { said += d; }); t.after(() => { server.stdin.end(); server.kill(); }); await until('the made-up server', () => said.includes('ready'));
-  return { steer: async (w) => { said = ''; server.stdin.write(`${w}\n`); await until(`the server hears ${w}`, () => said.includes(`did ${w}`)); } };
-}
-/** Whatever would go out beside the tunnel comes to this proxy, and is counted. */
-async function trap(t) { let n = 0; const s = createServer((c) => { n++; c.destroy(); }); await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => s.close()); const at = `http://127.0.0.1:${s.address().port}`; return { count: () => n, env: { http_proxy: at, HTTP_PROXY: at, https_proxy: at, all_proxy: at } }; }
+import { sha, talk, temp, trap, tunnel, until, wait } from './help.mjs';
+import { authority, certificate, front } from './tls.mjs';
 const KEY = randomBytes(32).toString('base64'), WG = `[Interface]\r\n# made up\r\nPrivateKey = ${KEY}\r\nAddress = 10.5.0.2/32\r\nDNS = 103.86.96.100, 103.86.99.100\r\n\r\n[Peer]\r\nPublicKey=${KEY}\r\nAllowedIPs = 0.0.0.0/0, ::/0\r\nEndpoint = 198.51.100.24:51820\r\nPersistentKeepalive = 25\r\n`;
 const OVPN = `client\ndev tun\nproto udp\nremote 198.51.100.9 1194\nresolv-retry infinite\nremote-random\nnobind\nmssfix 1450\nping 15\nreneg-sec 0\ncomp-lzo no\nverify-x509-name CN=made-up.test\n\nremote-cert-tls server\n\nauth-user-pass\nverb 3\npull\ncipher AES-256-CBC\nauth SHA512\n<ca>\n-----BEGIN CERTIFICATE-----\nAAAA  \n-----END CERTIFICATE-----\n</ca>\nkey-direction 1\n<tls-auth>\n#\n# 2048 bit\n#\nabcd\n</tls-auth>\n`;
 
@@ -53,15 +38,26 @@ test('only what really leads into the own network counts as home, as in the othe
   for (const address of ['10.0.0.1', 'fe80::1%eth0', '::ffff:10.0.0.1', '::1', 'FD00::1', '10.example.com', '10.0.0', '10.0.0.256', '010.0.0.1x', 'fd', 'fdisk', '', '::', '1::', '8.8.8.8']) assert.equal(await flat('privateIp', { address }), privateIp(address), address);
 });
 test('the way home connects to private addresses only, also after a redirect', { skip: !process.env.ENGINE_TOOL }, async (t) => {
-  let lines = 0, to = ''; const s = web((q, r) => { if (q.url === '/away') { r.writeHead(302, { location: to }); return r.end(); } r.end('here'); }); s.on('connection', () => { lines++; }); await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); s.close(); }); const port = s.address().port, at = `http://127.0.0.1:${port}`, { flat } = talk(t, process.env.ENGINE_TOOL, { http_proxy: 'http://127.0.0.1:9', all_proxy: 'http://127.0.0.1:9', no_proxy: '127.0.0.1' }), home = (url) => flat('fetch', { url, home: true }), out = { code: 'outside' };
-  assert.equal((await flat('fetch', { url: `${at}/x` })).text, 'here'); assert.equal(lines, 1); assert.equal((await home(`${at}/x`)).text, 'here'); assert.equal(lines, 2, 'a line that was opened before the rule is not used'); assert.equal((await home(`${at}/x`)).text, 'here'); assert.equal(lines, 2); assert.equal((await home(`http://localhost:${port}/x`)).text, 'here');
+  let to = ''; const s = web((q, r) => { if (q.url === '/away') { r.writeHead(302, { location: to }); return r.end(); } r.end('here'); }); await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); s.close(); }); const port = s.address().port, at = `http://127.0.0.1:${port}`, { flat } = talk(t, process.env.ENGINE_TOOL, { http_proxy: 'http://127.0.0.1:9', all_proxy: 'http://127.0.0.1:9', no_proxy: '127.0.0.1' }), home = (url) => flat('fetch', { url, home: true }), out = { code: 'outside' };
+  assert.equal((await home(`${at}/x`)).text, 'here'); assert.equal((await home(`http://localhost:${port}/x`)).text, 'here');
+  if (process.env.CA) { const f = await front(port, certificate(process.env.CA, ['localhost'])), u = `https://localhost:${f.port}/x`, safe = talk(t, process.env.ENGINE_TOOL, { no_proxy: 'localhost' }); t.after(f.close); for (const [o, n] of [[false, 1], [true, 2], [true, 2], [false, 2]]) { assert.equal((await safe.flat('fetch', { url: u, home: o })).text, 'here'); assert.equal(f.lines, n, 'a line that was opened before the rule is not used'); } }
   const away = ['http://203.0.113.7/', 'http://[2001:db8::7]/', ...(process.env.HOSTS ? [`http://printer.local:${port}/`] : [])]; for (const u of away) await assert.rejects(home(u), out, u); for (to of away) await assert.rejects(home(`${at}/away`), out, `to ${to}`); if (process.env.HOSTS) assert.equal((await home(`http://shelf.local:${port}/x`)).text, 'here');
 });
 
-test('files go up and come down through a real tunnel, and wait while it is away', { skip: !process.env.VPN_SERVER, timeout: 300_000 }, async (t) => {
+test('nothing that could be read on the way leaves the own network, and a false certificate gets nothing', { skip: !process.env.ENGINE_TOOL }, async (t) => {
+  let to = '', asked = 0; const s = web((q, r) => { asked++; if (q.url === '/away') { r.writeHead(302, { location: to }); return r.end(); } r.end('here'); }); await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); s.close(); }); const { port } = s.address(), at = `http://127.0.0.1:${port}`, plain = { code: 'open' };
+  // A proxy from the settings would be on the way too, so what is readable doesn't go there either.
+  const side = await trap(t), { flat } = talk(t, process.env.ENGINE_TOOL, { ...side.env, no_proxy: '' }), get = (url, o = {}) => flat('fetch', { url, ...o }); assert.equal((await get(`${at}/x`)).text, 'here');
+  const away = ['http://203.0.113.7/', 'HTTP://203.0.113.7/', 'http://[2001:db8::7]/', ...(process.env.HOSTS ? [`http://printer.local:${port}/`] : [])]; for (const u of away) await assert.rejects(get(u), plain, u); for (to of away) await assert.rejects(get(`${at}/away`), plain, `to ${to}`); assert.equal(side.count(), 0); if (process.env.HOSTS) assert.equal((await get(`http://shelf.local:${port}/x`)).text, 'here');
+  await assert.rejects(get(`${at}/x`, { lane: side.env.http_proxy }), plain, 'a VPN ends at a stranger'); assert.equal(side.count(), 0); assert.ok((await get('http://203.0.113.7/', { open: true })).unreached, 'a shared file is locked, so http will do'); assert.equal(side.count(), 1);
+  const dir = temp(t), direct = talk(t, process.env.ENGINE_TOOL, { no_proxy: '*' }), sees = async (pair, good) => { const f = await front(port, pair), n = asked; t.after(f.close); for (const home of [false, true]) { const r = await direct.flat('fetch', { url: `https://localhost:${f.port}/x`, home }); if (good) assert.equal(r.text, 'here'); else assert.ok(r.unreached, JSON.stringify(r)); } assert.equal(f.asked, good ? 2 : 0); assert.equal(asked - n, good ? 2 : 0); };
+  await sees(certificate(authority(join(dir, 'false')), ['localhost'])); if (process.env.CA) { await sees(certificate(process.env.CA, ['localhost']), true); await sees(certificate(process.env.CA, ['files.example.com'])); }
+});
+
+test('files go up and come down through a real tunnel, and wait while it is away', { skip: !process.env.VPN_SERVER || !process.env.CA, timeout: 300_000 }, async (t) => {
   const dir = temp(t), hub = await githubStandIn(), file = join(dir, 'made-up.conf'), assets = () => [...hub.s.repos.values()].flatMap((r) => r.releases).flatMap((r) => r.assets).length; t.after(() => hub.close());
-  const { steer } = await tunnel(t, new URL(hub.base).port, file);
-  const side = await trap(t), base = 'http://files.made-up.test:8080';
+  const f = await front(Number(new URL(hub.base).port), certificate(process.env.CA, ['files.made-up.test', 'parts.made-up.test'])); t.after(f.close); const { steer } = await tunnel(t, f.port, file);
+  const side = await trap(t), base = 'https://files.made-up.test:8080';
   const home = join(dir, 'home'), d = talk(t, process.env.DRIVE_TEST, { TALK: home, VPN_PROGRAMS: process.env.VPN_PROGRAMS, ...side.env, DRIVE_FAST: '1', CONFIG: JSON.stringify({ github: { api: base, uploads: base, gap: 0 } }) }), { call } = d, now = () => call('drive.now'), vpn = async () => (await now()).vpn;
   await call('create', { email: 'sam@example.com', password: 'purple otters dance 41', host: { kind: 'device' }, invite: '' });
   const b64 = readFileSync(file).toString('base64url'), seen = await call('vpn.read', { files: [{ name: 'made-up.conf', b64 }, { name: 'c.der', b64: '' }] }); assert.deepEqual(seen.map((x) => x.ok), [true, false]); assert.ok(!JSON.stringify(seen).includes('PrivateKey'));
@@ -86,12 +82,12 @@ test('files go up and come down through a real tunnel, and wait while it is away
   await call('vpn.remove', { id: (await vpn()).use }); const v = await vpn(); assert.deepEqual([v.use, v.now.state, v.list.length], [null, 'off', 0]); d.c.stdin.end(); await new Promise((r) => d.c.on('exit', r));
 });
 
-test('a host whose name only reads like home goes through the tunnel, and a real one at home does not wait', { skip: !process.env.VPN_SERVER || !process.env.HOSTS, timeout: 200_000 }, async (t) => {
+test('a host whose name only reads like home goes through the tunnel, and a real one at home does not wait', { skip: !process.env.VPN_SERVER || !process.env.HOSTS || !process.env.CA, timeout: 200_000 }, async (t) => {
   const dir = temp(t), data = join(dir, 'host'), host = await createHost({ dir: data, open: true }), who = { email: 'sam@example.com', password: 'purple otters dance 41' }, { port } = await host.listen(0, '127.0.0.1'); t.after(() => host.close()); const file = join(dir, 'made-up.conf'), arrived = () => readdirSync(data, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).reduce((n, e) => n + statSync(join(e.parentPath ?? e.path, e.name)).size, 0);
   const first = talk(t, process.env.DRIVE_TEST, { TALK: join(dir, 'first'), DRIVE_FAST: '1' }); await first.call('create', { ...who, host: { kind: 'own', base: `http://127.0.0.1:${port}` }, invite: '' }); first.c.stdin.end(); await new Promise((r) => first.c.on('exit', r));
-  const { steer } = await tunnel(t, port, file), side = await trap(t), d = talk(t, process.env.DRIVE_TEST, { TALK: join(dir, 'home'), VPN_PROGRAMS: process.env.VPN_PROGRAMS, DRIVE_FAST: '1', ...side.env }), { call } = d, now = () => call('drive.now');
+  const f = await front(port, certificate(process.env.CA, ['printer.local'])); t.after(f.close); const { steer } = await tunnel(t, f.port, file), side = await trap(t), d = talk(t, process.env.DRIVE_TEST, { TALK: join(dir, 'home'), VPN_PROGRAMS: process.env.VPN_PROGRAMS, DRIVE_FAST: '1', ...side.env }), { call } = d, now = () => call('drive.now');
   await call('create', { ...who, host: { kind: 'device' }, invite: '' }); await call('vpn.add', { files: [{ name: 'made-up.conf', b64: readFileSync(file).toString('base64url') }] }); await until('it is connected', async () => (await now()).vpn.now.state === 'connected');
-  await call('place.host', { ...who, base: 'http://printer.local:8080' }); console.log('good: the sign-in at printer.local went through the tunnel'); const one = randomBytes(5 << 20); writeFileSync(join(dir, 'one'), one); await call('@write', { path: 'one.bin', file: join(dir, 'one') }); const up = (path) => async () => { const n = await now(), f = await call('drive.id', { path }); return !!f?.id && !n.uploads.length && n.sync.state === 'idle' && n.safety.onlyHere === 0; }; await until('and so did a file', up('one.bin'), 60); assert.ok(arrived() > one.length); assert.equal(side.count(), 0);
+  await assert.rejects(call('place.host', { ...who, base: 'http://printer.local:8080' }), { code: 'open' }); assert.equal(f.asked + side.count(), 0); await call('place.host', { ...who, base: 'https://printer.local:8080' }); console.log('good: the sign-in at printer.local went through the tunnel'); const one = randomBytes(5 << 20); writeFileSync(join(dir, 'one'), one); await call('@write', { path: 'one.bin', file: join(dir, 'one') }); const up = (path) => async () => { const n = await now(), f = await call('drive.id', { path }); return !!f?.id && !n.uploads.length && n.sync.state === 'idle' && n.safety.onlyHere === 0; }; await until('and so did a file', up('one.bin'), 60); assert.ok(arrived() > one.length); assert.equal(side.count(), 0);
   // The tunnel is away. The host that only reads like home waits. One that is at home goes on.
   await steer('stop'); await until('it waits', async () => (await now()).paused?.why === 'vpn', 80); await call('place.host', { ...who, base: `http://shelf.local:${port}` }); const had = arrived(); await call('@write', { path: 'two.bin', file: join(dir, 'one') }); await until('a real host at home takes files meanwhile', async () => arrived() > had, 60); const n = await now(); assert.equal(n.paused, null); assert.equal(n.vpn.now.state === 'connected', false); assert.equal(side.count(), 0); await steer('start'); await until('both are there again', up('two.bin'), 60); assert.equal(side.count(), 0);
 });
