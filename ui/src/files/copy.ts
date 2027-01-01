@@ -10,6 +10,8 @@ export const FILES_COPY: Record<string, [string, string]> = {
   'files.set.password': ['Password', '密碼'], 'files.set.password.help': ['It locks everything and is never sent anywhere.', '佢鎖住所有嘢，永遠唔會送出去。'],
   'x.files-idle': ['Your files stay open until you lock them or close the app. With a time here, the password is asked again after that long without a touch, or when you come back to the app. On a phone your face or finger opens them too.', '你啲檔案會一直開住，直到你鎖或者閂咗個程式。揀咗時間，咁耐冇掂過或者返嚟嗰陣就會再問密碼。喺電話用個樣或者手指都開到。'],
   'files.set.idle': ['Lock by itself', '自己鎖'], 'files.set.idle.help': ['Asks for your password again after a while without a touch. Work that still runs is finished first.', '一段時間冇掂過就會再問密碼。做緊嘅嘢會做埋先。'],
+  'files.set.office': ['A double click on a document', '喺文件上面撳兩下'], 'files.set.office.help': ['What opens a docx, odt or rtf file in your files.', '你啲檔案入面嘅 docx、odt 同 rtf 用咩打開。'],
+  'x.files-office': ['Material Docs edits the file here, and it stays locked. Another program (in the desktop app) gets a plain copy to work on. Showing it only reads it. Whatever is chosen, the menu of the file can still open it in Material Docs.', 'Material Docs 喺呢度改個檔案，佢一直鎖住。第二個程式（桌面版）會攞到一份冇鎖嘅副本嚟做嘢。淨係睇就只係讀。無論揀邊樣，檔案個選單都仲可以用 Material Docs 打開。'],
   'files.set.room': ['Room on this device', '呢部機嘅位'], 'files.set.room.help': ['Lets go of contents that have enough copies elsewhere. They come back when you open them.', '其他地方有夠副本嘅內容就放手，打開嗰陣再攞返嚟。'],
   'files.do.add': ['Add files', '加檔案'], 'files.do.addFolder': ['Add a folder', '加成個資料夾'], 'files.do.newFolder': ['New folder', '新資料夾'], 'files.do.send': ['Send changes to the storage places now', '即刻將改動送去儲存地方'], 'files.do.lock': ['Lock now', '即刻鎖'],
   'command.group.files': ['Files', '檔案'],

@@ -1,5 +1,6 @@
 // What the app needs from a computer: a place for its own data, files coming in and files going out.
 import { createReadStream } from 'node:fs';
+import { createRequire } from 'node:module';
 import { lstat, mkdir, open, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { constants, createBrotliCompress, createZstdCompress } from 'node:zlib';
@@ -57,10 +58,14 @@ export async function load(what) {
 export async function tryFolder(dir) { const t = join(dir, `.try-${process.pid}`); try { await mkdir(dir, { recursive: true }); await writeFile(t, 'x'); await rm(t); } catch (e) { throw new PlaceError('That folder cannot be written to.', { cause: e }); } }
 
 /** Everything for a computer, with its data in `dir`. */
+/** The fast part of the Telegram library. In the packaged app it lies beside the program, otherwise in its own package. */
+export async function telegramWasm() {
+  const name = 'mtcute-simd.wasm', beside = new URL(`./${name}`, import.meta.url); let b; try { b = await readFile(beside); } catch { b = await readFile(createRequire(import.meta.url).resolve(`@mtcute/wasm/${name}`)); } return WebAssembly.compile(b);
+}
 export function nodePlatform({ dir, secret, name, kind = process.platform === 'win32' ? 'windows' : 'linux', config, ...more }) {
   const parts = (v) => join(dir, 'files', v);
   return {
-    kv: folderKv(join(dir, 'app')), secret, name, kind, config, look, load, tryFolder,
+    kv: folderKv(join(dir, 'app')), secret, name, kind, config, look, load, tryFolder, telegramWasm,
     parts: (v) => folderPlace(parts(v), 'here'), wipe: (v) => rm(parts(v), { recursive: true, force: true }), target: folderTarget,
     can: { folder: true, drive: !!more.drive, radicle: !!more.radicle && !more.radicle.lacks?.(), disk: true, web: true }, ...more,
     makePlace(p, o) { if (p.kind === 'folder') return p.device === o.device.id ? folderPlace(p.dir, p.id) : null; return more.makePlace?.(p, o); },

@@ -1,4 +1,5 @@
 // The app frame: title bar, navigation rail or bottom bar, tabs, content and keyboard shortcuts.
+import { keepsFocus } from './focus-owner';
 import { extensionsView } from './views/extensions';
 import { toolsView } from './views/tools';
 import { TOOLS } from './views/tools/registry';
@@ -12,7 +13,7 @@ import { setRerender } from './load';
 import { jobs } from './jobs';
 import { contextMenu, copy, toast, sound, formatTime, MenuItem } from './ui';
 import { PAGES, BOTTOM_BAR, RAIL, Page } from './pages';
-import { tabKey, tabTitle, ensureTab, closeTab, reopenTab, openEveryTab } from './tabs';
+import { tabHref, tabKey, tabTitle, onRename, ensureTab, closeTab, reopenTab, openEveryTab } from './tabs';
 import { drawView } from './views/draw';
 import { syncDock, dockMenu, openLayouts, openTabSearch, resetLayout, scrollTop } from './dock';
 import { openCatalog } from './catalog';
@@ -51,6 +52,7 @@ import { accountPage } from './files/account';
 import { cover } from './files/auth';
 import { copyPlaces, me, open as inside, places, ready } from './files/state';
 import { choose, newFolder, newText } from './files/actions';
+import { docPage, newDocument } from './docs/way-in';
 import { placeIcon, placeName } from './files/details';
 import { bytes } from './kit/format';
 import { hereFolder } from './commands';
@@ -58,7 +60,7 @@ import { html } from './words';
 import { statusLine, workBar } from './workbar';
 import { onWork } from './work-news';
 import { glideMarks, moving } from './motion/list';
-import { changeScreen, scrollFor, watchPresses } from './motion/screens';
+import { changeScreen, renameScreen, scrollFor, watchPresses } from './motion/screens';
 import { useAppMotion } from './motion/setup';
 import { appearanceView, locksView } from './personal/pages';
 import { ticketsView } from './personal/tickets';
@@ -98,6 +100,7 @@ export function viewFor(l: Location): TemplateResult {
     case 'settings': return settingsView(l.params, draw);
     case 'home': return homePage();
     case 'files': case 'folder': return folderPage(l.params[0] || 'root');
+    case 'doc': return docPage(l.params[0] ?? '');
     case 'recent': case 'starred': return listPage(l.name);
     case 'bin': return binPage();
     case 'photos': return photosPage();
@@ -153,7 +156,7 @@ function titleBar(): TemplateResult {
   return html`<header class="title-bar" style="-webkit-app-region: drag">
     <span class="brand">${plain() ? nothing : html`<img src=${logoSrc()} alt="" width="24" height="24">`}<strong>${plain() ? `${tabTitle(tabKey(current))} - ` : nothing}${s.displayName || SHIPPED_NAME}</strong></span>
     ${s.adhd.timeAwareness ? html`<span class="clock">${formatTime(Date.now(), { date: false })}</span>` : nothing}
-    ${inside() && !cover() ? html`<label class="f-find" style="-webkit-app-region: no-drag">${icon('search')}<input id="find" type="search" autocomplete="off" data-no-draft placeholder=${tp('Search your files', '搵你啲檔案')} aria-label=${tp('Search your files', '搵你啲檔案')} .value=${find.text} @focus=${() => { if (find.text) location.hash = '#/search'; }} @input=${(e: Event) => { find.text = (e.target as HTMLInputElement).value; if (find.text && current.name !== 'search') location.hash = '#/search'; else draw(); }}><button type="button" class="rx" aria-pressed=${String(find.regex)} aria-label=${t('regex.switch')} title=${t('regex.switch')} @click=${() => { find.regex = !find.regex; location.hash = '#/search'; draw(); }}>.*</button><button type="button" class="f-all" aria-label=${t('palette.placeholder')} title="${t('palette.placeholder')} (Ctrl+Shift+F)" @click=${openPalette}>${plain() ? '...' : icon('tune')}</button></label>` : html`<span class="f-gap"></span>`}
+    ${inside() && !cover() ? html`<label class="f-find" style="-webkit-app-region: no-drag">${icon('search')}<input id="find" type="search" autocomplete="off" data-no-draft placeholder=${tp('Search your files', '搵你啲檔案')} aria-label=${tp('Search your files', '搵你啲檔案')} .value=${find.text} @focus=${() => { if (find.text || narrowQuery?.matches) location.hash = '#/search'; }} @click=${() => { if (narrowQuery?.matches && current.name !== 'search') location.hash = '#/search'; }} @input=${(e: Event) => { find.text = (e.target as HTMLInputElement).value; if (find.text && current.name !== 'search') location.hash = '#/search'; else draw(); }}><button type="button" class="rx" aria-pressed=${String(find.regex)} aria-label=${t('regex.switch')} title=${t('regex.switch')} @click=${() => { find.regex = !find.regex; location.hash = '#/search'; draw(); }}>.*</button><button type="button" class="f-all" aria-label=${t('palette.placeholder')} title="${t('palette.placeholder')} (Ctrl+Shift+F)" @click=${openPalette}>${plain() ? '...' : icon('tune')}</button></label>` : html`<span class="f-gap"></span>`}
     <span class="busy" aria-live="polite"></span>
     ${inside() && !cover() && !plain() ? html`<span class="f-locked">${icon('lock')}<span>${tp('Locked with your key', '用你條鎖匙鎖住')}</span></span>` : nothing}
     ${inside() && !cover() ? html`<a class="bell f-duck" style="-webkit-app-region: no-drag" href="#/confusion" aria-label=${t('confusion.title')} title=${t('confusion.title')}>🐤</a>` : nothing}
@@ -171,7 +174,7 @@ function titleBar(): TemplateResult {
 function menuBar(): TemplateResult {
   const to = (id: string, hash = id) => ({ label: t(byId(id).key), run: () => { location.hash = `#/${hash}`; } }), key = () => tabKey(current);
   const menus: [string, MenuItem[]][] = [
-    [tp('File', '檔案'), [{ label: tp('New folder', '新資料夾'), run: () => void newFolder(hereFolder()) }, { label: tp('New text file', '新文字檔'), run: () => void newText(hereFolder()) }, { label: tp('Add files', '加檔案'), run: () => choose(hereFolder(), 'files') }, { label: tp('Add a folder', '加成個資料夾'), run: () => choose(hereFolder(), 'folder') }, to('places'), { label: t('tabs.new'), run: openCatalog }, { label: t('tabs.close'), shortcut: shortcut('closeTab'), run: () => closeTab(key()) }, { label: tp('Open the closed tab again', '開返啱啱閂咗嗰個分頁'), shortcut: shortcut('reopenTab'), run: reopenTab }, ...(desktop ? [{ label: tp('Exit', '離開'), run: () => desktop!.close() }] : [])]],
+    [tp('File', '檔案'), [{ label: tp('New folder', '新資料夾'), run: () => void newFolder(hereFolder()) }, { label: tp('New text file', '新文字檔'), run: () => void newText(hereFolder()) }, { label: tp('New document', '新文件'), run: () => void newDocument(hereFolder()) }, { label: tp('Add files', '加檔案'), run: () => choose(hereFolder(), 'files') }, { label: tp('Add a folder', '加成個資料夾'), run: () => choose(hereFolder(), 'folder') }, to('places'), { label: t('tabs.new'), run: openCatalog }, { label: t('tabs.close'), shortcut: shortcut('closeTab'), run: () => closeTab(key()) }, { label: tp('Open the closed tab again', '開返啱啱閂咗嗰個分頁'), shortcut: shortcut('reopenTab'), run: reopenTab }, ...(desktop ? [{ label: tp('Exit', '離開'), run: () => desktop!.close() }] : [])]],
     [tp('Edit', '編輯'), [{ label: tp('Find anything', '搵嘢'), shortcut: shortcut('palette'), run: openPalette }, { label: t('dock.find'), run: openTabSearch }, to('history'), to('settings')]],
     [tp('View', '檢視'), [{ label: t('command.reload'), shortcut: 'F5', run: () => location.reload() }, { label: t('dock.layouts'), run: openLayouts }, { label: t('dock.reset'), run: resetLayout }, { label: t('a11y.button'), run: openAccess }, { label: tp('Light', '光'), run: () => settings.set({ theme: 'light' }) }, { label: tp('Dark', '暗'), run: () => settings.set({ theme: 'dark' }) }, { label: tp('Go back to the modern look', '用返現代外觀'), run: () => settings.set({ look: 'modern' }) }]],
     [tp('Go', '去'), PAGES.map((p) => to(p.id))],
@@ -197,7 +200,7 @@ const placeOf = (name: string) => [...name].reduce((n, c) => (n * 7 + c.charCode
 function newButton(more = ''): TemplateResult {
   const items = (): MenuItem[] => { const at = hereFolder(); return [
     { label: tp('New folder', '新資料夾'), icon: 'create_new_folder', shortcut: 'Shift+F', run: () => void newFolder(at) }, { label: tp('Add files', '加檔案'), icon: 'upload_file', shortcut: 'Shift+U', run: () => choose(at, 'files') }, ...(matchMedia('(pointer: coarse)').matches ? [{ label: tp('Take a photo', '影張相'), icon: 'photo_camera', run: () => choose(at, 'photo') }] : []), { label: tp('Add a folder', '加成個資料夾'), icon: 'drive_folder_upload', shortcut: 'Shift+I', run: () => choose(at, 'folder') },
-    { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(at) }, { label: tp('Connect a storage place', '接駁儲存地方'), icon: 'cloud', run: () => { location.hash = '#/places'; } }, { label: tp('Open a tool', '開個工具'), icon: 'handyman', run: () => { location.hash = '#/tools'; } },
+    { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(at) }, { label: tp('New document', '新文件'), icon: 'description', run: () => void newDocument(at) }, { label: tp('Connect a storage place', '接駁儲存地方'), icon: 'cloud', run: () => { location.hash = '#/places'; } }, { label: tp('Open a tool', '開個工具'), icon: 'handyman', run: () => { location.hash = '#/tools'; } },
   ]; };
   const label = tp('New', '新增');
   return html`<button class="fab${more}" aria-label=${label} title=${label} aria-haspopup="menu" @click=${(e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom + 6, items(), 'starts'); }}>${icon('add')}<span>${label}</span></button>`;
@@ -268,9 +271,13 @@ export function startShell(el: HTMLElement): void {
   settings.subscribe(() => draw());
   narrowQuery?.addEventListener('change', draw);
   watchPresses();
+  // Not a change of page: what is on screen stays, with its focus.
+  onRename((from, to) => { renameScreen(tabHref(from), tabHref(to)); current = parse(); drawnAt = location.hash; });
   addEventListener('hashchange', () => {
     const left = current.raw;
     const from = drawnAt || `#/${left}`;
+    // Another panel that was on screen already, and not another page in the same one.
+    const beside = frontPage();
     changeScreen(from, location.hash || '#/home', {
       page: frontPage,
       tabs: { from: tabKey(current), to: tabKey(parse()), order: settings.get().openTabs },
@@ -278,17 +285,20 @@ export function startShell(el: HTMLElement): void {
         arrive();
         draw();
         if (!authenticatorOnScreen()) stopCamera();
-        settle(left, way, from);
+        settle(left, way, from, beside);
       },
     });
   });
-  function settle(left: string, way: 'back' | 'other', from: string): void {
+  function settle(left: string, way: 'back' | 'other', from: string, beside?: HTMLElement): void {
     // Nothing to say while the page with the unsent text is still on screen in another panel.
     const onScreen = [...root.querySelectorAll<HTMLElement>('.dock-page')].some((p) => p.dataset.route === left);
     if (left !== current.raw && !onScreen && drafts.has(`${left}::`)) toast(t('draft.kept'));
+    // Who has the keyboard now is one rule, in focus-owner.ts.
+    const keeps = keepsFocus(beside === frontPage() ? beside : undefined);
+    if (keeps === 'place') return;
     // Going back puts the page where it was left, with the keyboard on the row that was opened.
     const opened = way === 'back' ? [...(frontPage()?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])].find((a) => a.getAttribute('href') === from) : undefined;
-    (opened ?? document.getElementById('content'))?.focus({ preventScroll: true });
+    if (!keeps) (opened ?? document.getElementById('content'))?.focus({ preventScroll: true });
     if (way === 'back') frontPage()?.scrollTo?.(0, scrollFor(location.hash));
     else scrollTop();
   }

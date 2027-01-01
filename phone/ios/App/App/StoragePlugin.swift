@@ -209,10 +209,37 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
 
     // MARK: The network
 
+    /// Without https only the own network is asked, and a name counts when every address behind it is there.
+    private static func ownNetwork(_ host: String) -> Bool {
+        var hints = addrinfo(), list: UnsafeMutablePointer<addrinfo>?
+        hints.ai_socktype = SOCK_STREAM
+        guard getaddrinfo(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")), nil, &hints, &list) == 0 else { return false }
+        defer { freeaddrinfo(list) }
+        var found = false, next = list
+        while let a = next?.pointee {
+            next = a.ai_next
+            guard let to = a.ai_addr else { continue }
+            let own: Bool
+            switch a.ai_family {
+            case AF_INET:
+                let n = to.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+                own = n >> 24 == 10 || n >> 24 == 127 || n >> 16 == 0xC0A8 || n >> 16 == 0xA9FE || n >> 20 == 0xAC1
+            case AF_INET6:
+                let b = to.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { withUnsafeBytes(of: $0.pointee.sin6_addr) { Array($0) } }
+                own = b[0] & 0xFE == 0xFC || (b[0] == 0xFE && b[1] & 0xC0 == 0x80) || (b[15] == 1 && b[..<15].allSatisfy { $0 == 0 })
+            default: own = false
+            }
+            if !own { return false }
+            found = true
+        }
+        return found
+    }
+
     /// Sends a request, with its body from a file, and puts the answer into a file.
     @objc func request(_ call: CAPPluginCall) {
         away(call) {
             guard let url = URL(string: call.getString("url") ?? ""), ["https", "http"].contains(url.scheme ?? "") else { throw Trouble("Unknown address.") }
+            if url.scheme == "http", !Self.ownNetwork(url.host ?? "") { throw Trouble("The address leads somewhere unsafe.") }
             var r = URLRequest(url: url)
             r.httpMethod = call.getString("method") ?? "GET"
             for (name, value) in call.getObject("headers") ?? [:] { if let value = value as? String { r.setValue(value, forHTTPHeaderField: name) } }

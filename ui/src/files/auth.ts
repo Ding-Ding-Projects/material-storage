@@ -10,13 +10,13 @@ import { copy, dialog, sound, toast } from '../ui';
 import { download } from '../exports';
 import { openModal, Modal } from '../modal';
 import { logoSrc } from '../personal/logo';
-import { call, HostKind } from './client';
+import { call, HostKind, signOutAfter } from './client';
 import { act, me } from './state';
 import { askLink } from './link';
 import { readInvite } from './invite';
 
 type Way = 'new' | 'in' | 'lost' | 'place';
-const f = { way: 'new' as Way, place: 'github' as 'github' | 'dockerhub' | 'folder', token: '', user: '', dir: '', before: '' as '' | 'firebase' | 'own' | 'device', email: '', password: '', host: '' as '' | 'firebase' | 'own' | 'device', base: '', invite: '', sheet: '', link: '', show: false, busy: false, wrong: '', sheetToKeep: '' };
+const f = { way: 'new' as Way, place: 'github' as 'github' | 'dockerhub' | 'quay' | 'folder', token: '', user: '', dir: '', before: '' as '' | 'firebase' | 'own' | 'device', email: '', password: '', host: '' as '' | 'firebase' | 'own' | 'device', base: '', invite: '', sheet: '', link: '', show: false, busy: false, wrong: '', sheetToKeep: '' };
 const LAST = 'material-storage.host.v1';
 try { const l = JSON.parse(localStorage.getItem(LAST) ?? '{}'); if (l.host) { f.host = l.host; f.base = l.base ?? ''; f.way = 'in'; } } catch { /* first time */ }
 /** Scanned from another device: the email is known, only the password is missing. */
@@ -51,9 +51,9 @@ const back = () => { if (f.way === 'place') { f.host = f.before; f.way = 'lost';
 const page = (label: string, url: string) => btn(label, () => { window.open(url, '_blank', 'noopener'); }, { kind: 'text', icon: 'open_in_new' });
 function placeFields(): TemplateResult {
   const folder = !!me().can.folder;
-  return html`${select(tp('Where your files are', '你啲檔案喺邊'), f.place, [['github', 'GitHub'], ['dockerhub', 'Docker Hub'], ...(folder ? [['folder', tp('A folder or a USB disk', '資料夾或者 USB 碟')] as [string, string]] : [])], (v) => { f.place = v as typeof f.place; f.token = ''; f.wrong = ''; redraw(); })}
+  return html`${select(tp('Where your files are', '你啲檔案喺邊'), f.place, [['github', 'GitHub'], ['dockerhub', 'Docker Hub'], ['quay', 'Quay.io'], ...(folder ? [['folder', tp('A folder or a USB disk', '資料夾或者 USB 碟')] as [string, string]] : [])], (v) => { f.place = v as typeof f.place; f.token = ''; f.wrong = ''; redraw(); })}
     ${f.place === 'folder' ? html`<div class="f-go"><span data-user-text>${f.dir || tp('No folder yet', '仲未揀')}</span>${btn(tp('Choose the folder', '揀資料夾'), async () => { const d = await (globalThis as any).materialStorage?.storage?.pickFolder?.(); if (d) { f.dir = d; f.wrong = ''; redraw(); } }, { kind: 'tonal', icon: 'folder_open' })}</div>`
-      : html`${f.place === 'dockerhub' ? input('gate-user', tp('Docker Hub name', 'Docker Hub 個名'), f.user, (v) => { f.user = v; }) : nothing}${input('gate-token', 'Token', f.token, (v) => { f.token = v; }, { type: 'password', help: f.place === 'github' ? tp('Open the page, press Generate token, and paste it here.', '打開個頁面，撳 Generate token，再貼喺度。') : tp('Open the page, choose Read, Write, Delete, press Generate, and paste it here.', '打開個頁面，揀 Read, Write, Delete，撳 Generate，再貼喺度。'), end: page(tp('Get one', '攞一個'), f.place === 'github' ? 'https://github.com/settings/tokens/new?scopes=public_repo&description=Material%20Storage' : 'https://app.docker.com/settings/personal-access-tokens/create') })}`}`;
+      : html`${f.place === 'dockerhub' || f.place === 'quay' ? input('gate-user', f.place === 'quay' ? tp('Name of the robot account', 'Robot 戶口個名') : tp('Docker Hub name', 'Docker Hub 個名'), f.user, (v) => { f.user = v; }) : nothing}${input('gate-token', 'Token', f.token, (v) => { f.token = v; }, { type: 'password', help: f.place === 'github' ? tp('Open the page, press Generate token, and paste it here.', '打開個頁面，撳 Generate token，再貼喺度。') : f.place === 'quay' ? tp('Open the page, press your name, then Robot Accounts, and copy the token of the robot.', '打開個頁面，撳你個名，再撳 Robot Accounts，抄個 robot 嘅 token。') : tp('Open the page, choose Read, Write, Delete, press Generate, and paste it here.', '打開個頁面，揀 Read, Write, Delete，撳 Generate，再貼喺度。'), end: page(tp('Get one', '攞一個'), f.place === 'github' ? 'https://github.com/settings/tokens/new?scopes=public_repo&description=Material%20Storage' : f.place === 'quay' ? 'https://quay.io/repository/' : 'https://app.docker.com/settings/personal-access-tokens/create') })}`}`;
 }
 const input = (id: string, label: string, value: string, set: (v: string) => void, o: { type?: string; auto?: string; help?: unknown; end?: unknown; below?: unknown; focus?: boolean } = {}) => html`<label class="f-in"><span>${label}</span><span class="f-in-row"><input id=${id} type=${o.type ?? 'text'} autocomplete=${o.auto ?? 'off'} data-no-draft autocapitalize="none" spellcheck="false" ?autofocus=${o.focus} .value=${value} @input=${(e: Event) => { set((e.target as HTMLInputElement).value); f.wrong = ''; }}>${o.end ?? nothing}</span>${o.help || o.below ? html`<span class="f-in-help"><small>${o.help ?? nothing}</small>${o.below ?? nothing}</span>` : nothing}</label>`;
 
@@ -99,9 +99,20 @@ export function lockPage(): TemplateResult {
 }
 export async function signOut(): Promise<void> {
   const only = me().host?.kind === 'device', left = !me().places?.some((p) => !p.off && !p.away);
-  const ok = (await dialog(tp('Sign out?', '登出？'), only ? tp('This account lives on this device. The files stay here, locked, and open again with your password.', '呢個戶口擺喺呢部機。啲檔案會鎖住留喺度，用密碼就開返。') : left ? tp('Your files are not at any storage place yet. Signing out removes them from this device for good.', '你啲檔案仲未去到任何儲存地方。登出會永久喺呢部機刪除。') : tp('The files leave this device and stay at your storage places. What was not sent yet is sent first.', '啲檔案會離開呢部機，留喺你嘅儲存地方。未送嘅會先送出去。'), [{ label: tp('Cancel', '取消'), value: 'cancel' }, { label: tp('Sign out', '登出'), value: 'ok', primary: true }], only || !left ? 'confirm' : 'danger')) === 'ok';
-  if (!ok) return; if (!only && !left && !me().locked) { const r = await act('sync'); if (r?.errors?.length && (await dialog(tp('Not everything was sent', '仲未送晒'), tp('Sign out anyway? What is only here is lost.', '照登出？淨係喺度嘅嘢會冇咗。'), [{ label: tp('Stay', '留低'), value: 'cancel', primary: true }, { label: tp('Sign out', '登出'), value: 'ok' }], 'danger')) !== 'ok') return; }
-  await act('signOut'); f.way = 'in'; redraw();
+  const ok = (await dialog(tp('Sign out?', '登出？'), me().locked && !only ? tp('It is locked, so nothing can be sent first. Anything not sent to your storage places yet would be lost. Open it first to keep it.', '鎖住咗，冇得先送出去。未送到儲存地方嘅嘢會冇咗。想留低就先打開佢。') : only ? tp('This account lives on this device. The files stay here, locked, and open again with your password.', '呢個戶口擺喺呢部機。啲檔案會鎖住留喺度，用密碼就開返。') : left ? tp('Your files are not at any storage place yet. Signing out removes them from this device for good.', '你啲檔案仲未去到任何儲存地方。登出會永久喺呢部機刪除。') : tp('The files leave this device and stay at your storage places. What was not sent yet is sent first.', '啲檔案會離開呢部機，留喺你嘅儲存地方。未送嘅會先送出去。'), [{ label: tp('Cancel', '取消'), value: 'cancel' }, { label: tp('Sign out', '登出'), value: 'ok', primary: true }], only || (!left && !me().locked) ? 'confirm' : 'danger')) === 'ok';
+  if (!ok) return;
+  try {
+    const gone = await signOutAfter(async () => {
+      if (only) return 'sent';
+      // Nothing can be sent while locked, and there may be nowhere to send it.
+      if (left || me().locked) return 'unsent';
+      const r = await act<{ errors?: unknown[]; stopped?: boolean }>('sync');
+      if (r && !r.stopped && !r.errors?.length) return 'sent';
+      return (await dialog(tp('Not everything was sent', '仲未送晒'), tp('Sign out anyway? What is only here is lost.', '照登出？淨係喺度嘅嘢會冇咗。'), [{ label: tp('Stay', '留低'), value: 'cancel', primary: true }, { label: tp('Sign out', '登出'), value: 'ok' }], 'danger')) === 'ok' ? 'unsent' : 'stay';
+    });
+    if (!gone) return;
+  } catch (e) { toast(zh((e as Error).message) ?? String(e), { tone: 'error' }); return; }
+  f.way = 'in'; redraw();
 }
 function form(title: string, view: (m: Modal, s: { busy: boolean; wrong: string; v: Record<string, string> }) => TemplateResult, run: (v: Record<string, string>) => Promise<unknown>, yes: string): void {
   const s = { busy: false, wrong: '', v: {} as Record<string, string> };

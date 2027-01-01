@@ -1,7 +1,9 @@
 // Shared feedback: snackbars, dialogs, sounds, narration, clipboard and context menus.
 import { onTop } from './layers';
+import { menuStays, openedOn } from './focus-owner';
 import { zh } from './cantonese';
 import { growFrom, opener, shrinkTo } from './motion/grow';
+import { focusBack } from './focus-back';
 import { timing } from './motion/play';
 import { breakWhenGone, pressedRow } from './motion/drama';
 import { render, nothing, TemplateResult } from 'lit';
@@ -47,7 +49,9 @@ export function dialog(title: string, body: TemplateResult | string, actions: { 
     const host = document.createElement('div');
     document.body.append(host);
     const emoji = settings.effective().dialogEmoji && !settings.effective().schoolMode ? html`<span class="dialog-emoji" aria-hidden="true">${EMOJI[kind]}</span>` : nothing;
-    const close = (v: string) => { resolve(v); if (plain()) shrinkTo(host.querySelector('dialog'), 'dialogs', from); host.remove(); };
+    // It is the top layer: Escape is its own, not that of what lies under it.
+    const down = onTop(host, () => close('cancel'));
+    const close = (v: string) => { down(); resolve(v); if (plain()) shrinkTo(host.querySelector('dialog'), 'dialogs', from); host.remove(); };
     if (plain()) {
       render(html`<dialog open class="plain-dialog" @cancel=${() => close('cancel')}><h2>${emoji}${title}</h2><div>${body}</div><div class="actions">${actions.map((a) => html`<button class="plain-btn" @click=${() => close(a.value)}>${a.label}</button>`)}</div></dialog>`, host);
       (host.querySelector('dialog') as HTMLDialogElement)?.focus();
@@ -190,16 +194,18 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
   const before = document.activeElement as HTMLElement | null;
   const host = (menuHost = document.createElement('div'));
   host.className = `context-menu ${look}`.trim();
+  const back = focusBack(openedOn(host, before));
   const state = newSearch();
   // The menu grows from what opened it and goes back there.
   const from = opener() ?? new DOMRect(x, y, 1, 1);
   let off: ((e: Event) => void) | null = null;
   const close = (restore = true) => {
     if (host.isConnected) shrinkTo(host, 'menus', from);
-    host.remove(); down(); menuOff = null;
+    host.remove(); down(); menuOff = null; removeEventListener('hashchange', moved);
     if (off) document.removeEventListener('pointerdown', off, true);
-    if (restore && before?.isConnected) before.focus();
+    if (restore) back();
   };
+  const moved = () => { if (!menuStays(host)) close(false); };
   let unfolded = '';
   const entry = (i: MenuItem, inside = false) => html`<button role="menuitem" class=${inside ? 'inside' : ''} ?disabled=${!!i.disabled} title=${i.disabled ?? nothing} aria-keyshortcuts=${i.shortcut ? i.shortcut.replace('Ctrl', 'Control') : nothing} @click=${() => { close(); i.run(); }}>${i.icon && !plain() ? icon(i.icon) : nothing}<span>${i.label}</span>${i.shortcut ? html`<kbd>${i.shortcut}</kbd>` : nothing}</button>`;
   const fold = (name: string) => { unfolded = unfolded === name ? '' : name; draw(); place(); };
@@ -227,8 +233,8 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
   const edge = parseFloat(getComputedStyle(document.querySelector('.app') ?? document.body).paddingTop) || 0; // the clock of a phone
   const place = () => { host.style.left = `${Math.max(8, Math.min(x, innerWidth - host.offsetWidth - 8))}px`; host.style.top = `${Math.max(8 + edge, Math.min(y, innerHeight - host.offsetHeight - 8 - edge / 2))}px`; };
   place();
-  // It belongs to the page it was opened on.
-  addEventListener('hashchange', () => { if (host.isConnected) close(false); }, { once: true });
+  // It belongs to the page it was opened on. A press that brings that page to the front changes the address as well.
+  addEventListener('hashchange', moved);
   growFrom(host, 'menus', from);
   // The filter can only take the focus once it has drawn itself.
   const field = host.querySelector('input, md-outlined-text-field') as (HTMLElement & { updateComplete?: Promise<unknown> }) | null;

@@ -2,6 +2,7 @@
 // and focus returns to where it was. The page behind is inert while it is open.
 import { onTop } from './layers';
 import { growFrom, opener, shrinkTo } from './motion/grow';
+import { focusBack } from './focus-back';
 import { moving } from './motion/list';
 import { render, TemplateResult } from 'lit';
 import { html } from './words';
@@ -15,7 +16,7 @@ const shown = new Set<Modal>();
 export const redrawModals = (): void => { for (const m of [...shown]) m.redraw(); };
 
 export function openModal(view: (m: Modal) => TemplateResult, o: { label: string; className?: string; alert?: boolean; onClose?: () => void; leave?: () => Promise<boolean> }): Modal {
-  const before = document.activeElement as HTMLElement | null;
+  const back = focusBack();
   const from = opener();
   const host = document.createElement('div');
   document.body.append(host);
@@ -36,8 +37,9 @@ export function openModal(view: (m: Modal) => TemplateResult, o: { label: string
       open = false; down(); shown.delete(modal);
       shrinkTo(host.querySelector<HTMLElement>('.scrim > div'), 'dialogs', from);
       host.remove();
-      if (--openCount === 0) behind?.removeAttribute('inert');
-      if (before?.isConnected) before.focus();
+      // The file viewer keeps the page out of reach for as long as it is there.
+      if (--openCount === 0 && !document.querySelector('.f-viewer')) behind?.removeAttribute('inert');
+      back();
       o.onClose?.();
     },
   };

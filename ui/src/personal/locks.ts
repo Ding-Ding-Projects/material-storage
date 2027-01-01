@@ -12,6 +12,7 @@ import { createLadder } from '../../../desktop/src/local/ladder.mjs';
 import { settings } from '../settings';
 import { tp } from '../i18n';
 import { record, toast, confirm, sound } from '../ui';
+import { onRename } from '../tabs';
 
 export type Policy = 'pin' | 'password' | 'pin+password' | 'password+totp' | 'pin+totp' | 'password+pin+totp';
 export const POLICIES: Policy[] = ['pin', 'password', 'pin+password', 'password+totp', 'pin+totp', 'password+pin+totp'];
@@ -168,11 +169,12 @@ function guardRoute() {
 export function installLockGuard(): () => void {
   for (const type of EVENTS) addEventListener(type, guard, true);
   addEventListener('hashchange', guardRoute);
+  const deaf = onRename(guardRoute);
   const watch = new MutationObserver(() => mark());
   watch.observe(document.body, { childList: true, subtree: true });
   guardRoute();
   mark();
-  return () => { for (const type of EVENTS) removeEventListener(type, guard, true); removeEventListener('hashchange', guardRoute); watch.disconnect(); };
+  return () => { for (const type of EVENTS) removeEventListener(type, guard, true); removeEventListener('hashchange', guardRoute); deaf(); watch.disconnect(); };
 }
 
 // ---- Screens ----

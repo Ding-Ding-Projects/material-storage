@@ -5,6 +5,9 @@ name: Phone release
 # by hand to try the phone apps without publishing.
 on:
   workflow_call:
+    secrets:
+      TELEGRAM_API_ID: { required: false }
+      TELEGRAM_API_HASH: { required: false }
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +19,8 @@ env:
   FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
   FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
   GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+  TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+  TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
 jobs:
   android:
     runs-on: ubuntu-24.04
@@ -63,7 +68,11 @@ jobs:
           done
           tail -40 "$RUNNER_TEMP/phone.log"; "$ANDROID_HOME/platform-tools/adb" devices; exit 1
       - name: Let the app try itself
-        run: sh phone/scripts/try-android.sh "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"
+        timeout-minutes: 25
+        # A pretend phone can stop answering, and then every command to it waits for ever. It gets a second chance.
+        run: |
+          go() { timeout -k 10 600 sh phone/scripts/try-android.sh "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"; }
+          go || { r=$?; [ "$r" = 124 ] || [ "$r" = 137 ] || exit "$r"; echo 'The pretend phone stopped answering. Once more.'; timeout 20 adb kill-server || true; timeout 60 adb reboot || true; timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; timeout 60 adb uninstall dev.dingding.materialstorage || true; go; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-try, path: '${{ runner.temp }}/try', if-no-files-found: ignore }
@@ -76,7 +85,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: android, path: '${{ runner.temp }}/out', if-no-files-found: error, retention-days: 3 }
 
-  ios:
+  ios-try:
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -100,14 +109,32 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: ios-try, path: try, if-no-files-found: ignore }
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - name: Fetch what the build needs
+        run: |
+          npm ci --no-audit --no-fund
+          (cd phone && npm ci --no-audit --no-fund)
+          node scripts/config.mjs
+          xcodebuild -version
       - name: Build the app
         run: |
           npm run build --workspace ui
           (cd phone && npm run sync -- ios)
-          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" MARKETING_VERSION="0.1.$BUILD_NUMBER" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          # This build hung for good now and then beside a pretend iPhone, so it has a machine of its own, and one that hangs all the same is stopped and begun once more.
+          limit() { perl -e 'my $s = shift; my $p = fork; if (!$p) { setpgrp(0, 0); exec @ARGV } $SIG{ALRM} = sub { print "It hangs, so it is stopped.\n"; kill(-9, $p) }; alarm $s; waitpid($p, 0); exit($? ? 1 : 0)' "$@"; }
+          build() { limit 900 xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" MARKETING_VERSION="0.1.$BUILD_NUMBER" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build; }
+          build || { killall -9 xcodebuild XCBBuildService SWBBuildService 2>/dev/null || true; build; }
           mkdir -p "$RUNNER_TEMP/ipa/Payload" out; cp -R "$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/"*.app "$RUNNER_TEMP/ipa/Payload/"
           # What a signing tool will do with it: one program for a real iPhone, nothing inside that a personal account may not sign.
           one="$(ls -d "$RUNNER_TEMP/ipa/Payload/"*.app)"; if [ -e "$one/PlugIns" ] || [ -e "$one/embedded.mobileprovision" ]; then echo "Something inside needs a signature of its own."; exit 1; fi; [ "$(lipo -archs "$one/App")" = arm64 ]
+          node scripts/check-ios-targets.mjs free "$one"
           cp -R "$one" "$RUNNER_TEMP/signed.app"; /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.dingding.materialstorage.ABCDE12345' "$RUNNER_TEMP/signed.app/Info.plist"
           codesign --force --sign - --timestamp=none "$RUNNER_TEMP/signed.app"; codesign --verify --deep --strict "$RUNNER_TEMP/signed.app"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/Material-Storage-0.1.$BUILD_NUMBER-ios-unsigned.ipa" Payload)

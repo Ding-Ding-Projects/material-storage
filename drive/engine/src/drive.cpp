@@ -31,6 +31,19 @@ HostPtr Drive::hostOf(const json& h) {
   json f = pc_.config.value("firebase", json()); if (!f.is_object()) throw Fault("setup", "The shared account host is not ready yet. Use this device or your own host for now."); return firebaseHost(http_, {f.value("apiKey", ""), f.value("projectId", ""), f.value("auth", ""), f.value("firestore", "")});
 }
 
+/// The same account host under another address, such as the one with https. The host says who it is, so the sign-in never goes to another one.
+void Drive::moveHost(const std::string& text) {
+  auto b = hostAddress(text); if (b.empty()) throw Fault("host", "That is not an address."); auto h = ownHost(http_, b); json x = h->about(); std::string id = x.is_object() ? x.value("id", "") : "", was;
+  { L l(m_); if (!me_ || id.empty() || id != hostId_) throw Fault("refused", "That is another host. Your account is not there."); was = me_->host->facts().value("base", ""); me_->host = h; me_->session["base"] = b; } remember();
+  try { change([&](json d) { for (auto& p : d["places"]) if (p.value("kind", "") == "host" && (p.value("base", "") == was || p.value("host", "") == id)) { p["base"] = b; p["host"] = id; } return d; }); } catch (const std::exception&) {} usePlaces(); { L l(m_); trouble_.clear(); } say("state"); poke(50);
+}
+/// A host that was added without https outside of the own network gets nothing any more. When it has https at the same name, the drive goes over to that by itself.
+void Drive::toHttps() {
+  std::string b; { L l(m_); if (!me_ || hostId_.empty()) return; json f = me_->host->facts(); b = f.value("kind", "") == "own" ? f.value("base", "") : ""; } if (b.rfind("http:", 0) != 0 || tried_ == b) return; tried_ = b;
+  std::string to = "https:" + b.substr(5); auto slash = to.find('/', 8), colon = to.rfind(':', slash == std::string::npos ? std::string::npos : slash); std::string bare = colon != std::string::npos && colon > 8 && to.find(']', colon) == std::string::npos ? to.substr(0, colon) + (slash == std::string::npos ? "" : to.substr(slash)) : to;
+  for (auto& x : {to, bare}) try { moveHost(x); return; } catch (const std::exception&) {}
+}
+
 // ---- Storage places ----
 PlacePtr Drive::make(const json& p) {
   std::string at_; std::string k = p.value("kind", ""), id = p.at("id"); PlacePtr r; auto s = [&](const char* n) { return p.value(n, std::string()); }; json at = pc_.config.value("github", json());
@@ -111,12 +124,12 @@ void Drive::talkLoop() {
 void Drive::talk(const S& s) {
   { L l(m_); sync_["state"] = "working"; sync_["done"] = sync_["total"] = 0; } say("state");
   try {
-    bool fresh = false; try { std::lock_guard w(writing_); Account a; { L l(m_); a = *me_; } fresh = a.refresh(); if (fresh) { L l(m_); me_->record = a.record; me_->data = a.data; me_->session = a.session; } } catch (const Fault& f) { if (f.code == "signed-out") { L l(m_); trouble_["account"] = plain(f); } } catch (const std::exception&) {} if (fresh) { usePlaces(); useVpn(); remember(); json x; { L l(m_); x = me_->data.value("settings", json()); } emit_("settings", x); }
+    bool fresh = false, open = false; try { std::lock_guard w(writing_); Account a; { L l(m_); a = *me_; } fresh = a.refresh(); if (fresh) { L l(m_); me_->record = a.record; me_->data = a.data; me_->session = a.session; } } catch (const Fault& f) { open = f.code == "open"; if (f.code == "signed-out") { L l(m_); trouble_["account"] = plain(f); } } catch (const std::exception&) {} if (open) toHttps(); if (fresh) { usePlaces(); useVpn(); remember(); json x; { L l(m_); x = me_->data.value("settings", json()); } emit_("settings", x); }
     auto told = [&](uint64_t d, uint64_t t) { { L l(m_); sync_["done"] = d; sync_["total"] = t; } emit_("drive", json::object()); }; SyncResult r; auto send = [&] { r = s->v->sync(told, &s->stop); if (s->out) s->out->sent(r.fresh); return r.errors.empty(); };
     // Large files go in pieces, so little of them is on the disk twice.
     bool ok = true; std::vector<Sending*> outs; if (s->out) outs.push_back(s->out.get()); std::vector<std::shared_ptr<Unit>> us; { L l(m_); us = s->units; } for (auto& u : us) outs.push_back(u->out.get()); bool any = false; for (auto* o : outs) while (ok && o->step(&s->stop)) { any = true; ok = send(); s->v->makeRoom(0); say("files"); if (!pausedWhy().empty()) break; }
     if (!any || ok) ok = send(); bool whole = s->out && s->out->whole(), backs = false; for (auto& u : us) backs = backs || u->out->whole();
-    { L l(m_); auto acc = trouble_.find("account"); json keep = acc == trouble_.end() || fresh ? json() : acc->second; trouble_.clear(); for (auto& [p, w] : r.errors) trouble_.emplace(p, json{{"message", w}}); json e = json::array(); for (auto& [p, w] : r.errors) e.push_back({{"place", p}, {"message", w}}); sync_["errors"] = e; sync_["holes"] = r.holes; sync_["at"] = nowMs(); sync_["state"] = e.empty() ? "idle" : "trouble"; looked_ = nowMs(); }
+    { L l(m_); auto acc = trouble_.find("account"); json keep = acc == trouble_.end() || fresh ? json() : acc->second; trouble_.clear(); json e = json::array(); for (auto& [p, w] : r.errors) { auto c = r.codes.find(p); json t{{"message", w}}; if (c != r.codes.end()) { t["code"] = c->second; if (c->second == "sign-in") t["signIn"] = true; } trouble_.emplace(p, t); t["place"] = p; e.push_back(t); } sync_["errors"] = e; sync_["holes"] = r.holes; sync_["at"] = nowMs(); sync_["state"] = e.empty() ? "idle" : "trouble"; looked_ = nowMs(); }
     // Every place also gets the copy that opens with the recovery key.
     std::vector<std::pair<json, PlacePtr>> ps; json rec; Bytes vk; { L l(m_); ps = places_; rec = me_->record; vk = me_->vk; } for (auto& [i, p] : ps) if (p && p->kind != "host" && !p->reads && !trouble_.count(p->id) && i.value("kind", "") != "host" && copied_[p->id] != rec.at("rev").get<int64_t>()) try { p->writeRecord(publicCopy(rec, view(vk)), &s->stop); copied_[p->id] = rec["rev"]; } catch (const Stopped&) { throw; } catch (const std::exception&) {}
     if (r.errors.empty()) try { s->v->tidy(); } catch (const Stopped&) { throw; } catch (const std::exception&) {} s->v->makeRoom(0);
