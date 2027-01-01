@@ -2,12 +2,14 @@ package dev.dingding.materialstorage;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.BindException;
 import java.net.ConnectException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.NoRouteToHostException;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
@@ -37,7 +39,8 @@ import javax.net.ssl.X509TrustManager;
 /**
  * Connections to a server of a person's own, whose certificate nobody official vouches for. Checking is never switched
  * off: a certificate is either one the phone trusts for that name, or exactly the one the person looked at and agreed to.
- * It is compared while the connection is being set up, so not one byte of the app reaches anything else. Nothing here
+ * It is compared while the connection is being set up, so not one byte of the app reaches anything else. Plain
+ * connections are only for SSH, which locks itself and compares the key of the server on its own. Nothing here
  * belongs to Android, so the same code is tried on a computer.
  */
 final class PinnedLines {
@@ -47,9 +50,11 @@ final class PinnedLines {
         String line, trouble, why, pin;
         byte[] der;
         boolean trusted;
+        int port;
     }
 
-    private final Map<String, SSLSocket> lines = new ConcurrentHashMap<>();
+    private final Map<String, Socket> lines = new ConcurrentHashMap<>();
+    private final Map<String, ServerSocket> doors = new ConcurrentHashMap<>();
     private final AtomicInteger next = new AtomicInteger();
 
     /** Takes note of the certificate. Without a pin only what the phone trusts goes on; `looking` ends before anything is said. */
@@ -113,6 +118,7 @@ final class PinnedLines {
         if (e instanceof UnknownHostException) return "name";
         if (e instanceof SocketTimeoutException) return "timeout";
         if (e instanceof NoRouteToHostException) return "unreachable";
+        if (e instanceof BindException) return String.valueOf(e.getMessage()).matches("(?is).*(EACCES|permission).*") ? "rights" : "used";
         if (e instanceof ConnectException) return String.valueOf(e.getMessage()).matches("(?is).*(ETIMEDOUT|timed out).*") ? "timeout" : String.valueOf(e.getMessage()).matches("(?is).*(ENETUNREACH|EHOSTUNREACH|unreachable).*") ? "unreachable" : "refused";
         return e instanceof SSLException ? "tls" : "lost";
     }
@@ -180,9 +186,73 @@ final class PinnedLines {
         return judge.seen;
     }
 
+    private String keep(Socket s) {
+        String line = "line-" + next.incrementAndGet();
+        lines.put(line, s);
+        return line;
+    }
+
+    /** A connection for what locks itself. */
+    Seen plain(String host, int port) {
+        Seen seen = new Seen();
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress(InetAddress.getByName(host), port), 15_000);
+            s.setTcpNoDelay(true);
+            seen.line = keep(s);
+        } catch (Exception e) {
+            try { s.close(); } catch (IOException x) { /* it is closed already */ }
+            seen.trouble = trouble(e);
+            seen.why = e.getMessage();
+        }
+        return seen;
+    }
+
+    /** Says that nothing more comes from here. */
+    void finish(String line) throws IOException {
+        Socket s = lines.get(line);
+        if (s != null && !(s instanceof SSLSocket)) s.shutdownOutput();
+    }
+
+    /** A port of this phone. */
+    Seen door(String host, int port) {
+        Seen seen = new Seen();
+        try {
+            ServerSocket s = new ServerSocket();
+            try {
+                s.setReuseAddress(true);
+                s.bind(new InetSocketAddress(InetAddress.getByName(host), port));
+            } catch (IOException e) {
+                s.close();
+                throw e;
+            }
+            seen.line = "door-" + next.incrementAndGet();
+            seen.port = s.getLocalPort();
+            doors.put(seen.line, s);
+        } catch (Exception e) {
+            seen.trouble = trouble(e);
+            seen.why = e.getMessage();
+        }
+        return seen;
+    }
+
+    /** Waits for somebody at a door. Null once it is closed. */
+    String came(String door) {
+        ServerSocket s = doors.get(door);
+        if (s == null) return null;
+        try {
+            Socket c = s.accept();
+            c.setTcpNoDelay(true);
+            return keep(c);
+        } catch (IOException e) {
+            shut(door);
+            return null;
+        }
+    }
+
     /** Waits for bytes. Null is the end. */
     byte[] read(String line) throws IOException {
-        SSLSocket s = lines.get(line);
+        Socket s = lines.get(line);
         if (s == null) return null;
         byte[] b = new byte[1 << 17];
         InputStream in = s.getInputStream();
@@ -194,12 +264,13 @@ final class PinnedLines {
             shut(line);
             throw e;
         }
-        if (n < 0) { shut(line); return null; }
+        // The other side of a plain one may have said all it has and still listen.
+        if (n < 0) { if (s instanceof SSLSocket) shut(line); return null; }
         return Arrays.copyOf(b, n);
     }
 
     void write(String line, byte[] data) throws IOException {
-        SSLSocket s = lines.get(line);
+        Socket s = lines.get(line);
         if (s == null) throw new IOException("The connection is closed.");
         synchronized (s) { s.getOutputStream().write(data); s.getOutputStream().flush(); }
     }
@@ -207,9 +278,12 @@ final class PinnedLines {
     void shut(String line) {
         Socket s = line == null ? null : lines.remove(line);
         if (s != null) try { s.close(); } catch (IOException e) { /* it is closed already */ }
+        ServerSocket d = line == null ? null : doors.remove(line);
+        if (d != null) try { d.close(); } catch (IOException e) { /* it is closed already */ }
     }
 
     void shutAll() {
+        for (String door : new ArrayList<>(doors.keySet())) shut(door);
         for (String line : new ArrayList<>(lines.keySet())) shut(line);
     }
 

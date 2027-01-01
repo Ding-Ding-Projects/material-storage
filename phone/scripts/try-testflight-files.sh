@@ -42,6 +42,7 @@ try "missing in Apple's profile of the extension" 'profile "$part" $id.files $gr
 try 'The app has no profile' 'rm "$app/embedded.mobileprovision"'
 try 'The extension has no profile' 'rm "$part/embedded.mobileprovision"'
 try 'The extension is missing' 'rm -r "$app/PlugIns"'
+try 'The part for the lock screen is missing' 'rm -r "$app/PlugIns/Live.appex"'
 try "The extension is not version $version ($build)" '$pb -c "Set :CFBundleVersion 1" "$part/Info.plist"'
 try 'The extension has another bundle ID' '$pb -c "Set :CFBundleIdentifier $id.other" "$part/Info.plist"'
 try 'The app is signed for development' 'cp "$app_rights" "$w/dev.entitlements"; $pb -c "Add :get-task-allow bool true" "$w/dev.entitlements"; app_rights=$w/dev.entitlements'

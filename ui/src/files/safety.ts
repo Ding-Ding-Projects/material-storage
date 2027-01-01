@@ -27,7 +27,7 @@ export interface Around { jobs?: Job[]; online?: boolean; now?: number; device?:
 const two = (en: string, yue: string): Pair => [en, yue];
 const last = (s = '') => s.split(/[\\/]/).filter(Boolean).pop() ?? s;
 /** A place in the middle of a sentence. */
-export const nameOf = (p?: Place): Pair => (!p ? two('a storage place', '一個儲存地方') : p.kind === 'github' ? two('GitHub', 'GitHub') : p.kind === 'dockerhub' ? two('Docker Hub', 'Docker Hub') : p.kind === 'quay' ? two('Quay.io', 'Quay.io') : p.kind === 'huggingface' ? two('Hugging Face', 'Hugging Face') : p.kind === 'telegram' ? two('Telegram', 'Telegram') : p.kind === 'radicle' ? two('Radicle', 'Radicle') : p.kind === 'host' ? two('your own host', '你自己部機') : two(`the folder ${last(p.dir)}`, `資料夾 ${last(p.dir)}`));
+export const nameOf = (p?: Place): Pair => (!p ? two('a storage place', '一個儲存地方') : p.kind === 'github' ? two('GitHub', 'GitHub') : p.kind === 'dockerhub' ? two('Docker Hub', 'Docker Hub') : p.kind === 'quay' ? two('Quay.io', 'Quay.io') : p.kind === 'huggingface' ? two('Hugging Face', 'Hugging Face') : (p.kind as string).startsWith('telegram') ? two('Telegram', 'Telegram') : p.kind === 'radicle' ? two('Radicle', 'Radicle') : p.kind === 'host' ? two('your own host', '你自己部機') : two(`the folder ${last(p.dir)}`, `資料夾 ${last(p.dir)}`));
 const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const join = (l: Pair[]): Pair => two(l.length < 2 ? l[0]?.[0] ?? '' : `${l.slice(0, -1).map((x) => x[0]).join(', ')} and ${l.at(-1)![0]}`, l.length < 2 ? l[0]?.[1] ?? '' : `${l.slice(0, -1).map((x) => x[1]).join('、')} 同 ${l.at(-1)![1]}`);
 export const named = (ids: readonly string[], all: readonly Place[]): Pair => join(ids.map((id) => nameOf(all.find((p) => p.id === id))));

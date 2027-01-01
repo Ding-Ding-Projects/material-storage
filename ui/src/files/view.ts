@@ -19,12 +19,12 @@ import { safetyLine } from './safety';
 import { Dot, dot, dotFor, firstKey, latest, menuHead, NAMES, onDots, standMark } from './dot';
 import './thumb';
 
-type Mode = 'grid' | 'list'; type Sort = 'name' | 'mtime' | 'size' | 'type';
-interface Look { mode: Mode; sort: Sort; down: boolean }
+export type Mode = 'grid' | 'list'; export type Sort = 'name' | 'mtime' | 'size' | 'type';
+export interface Look { mode: Mode; sort: Sort; down: boolean }
 const KEY = 'material-storage.look.v1';
-const look: Look = { mode: 'grid', sort: 'name', down: false, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
-const setLook = (p: Partial<Look>) => { Object.assign(look, p); try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* no storage */ } redraw(); };
-const filter = { type: '' as '' | 'folder' | Group, state: '' as '' | Dot, when: '' };
+export const look: Look = { mode: 'grid', sort: 'name', down: false, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
+export const setLook = (p: Partial<Look>) => { Object.assign(look, p); try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* no storage */ } redraw(); };
+export const filter = { type: '' as '' | 'folder' | Group, state: '' as '' | Dot, when: '' };
 export const clearFilters = (): void => { Object.assign(filter, { type: '', state: '', when: '' }); };
 /** A folder is shown when anything in it, deep down, is in that state, so the way to it stays open. */
 const inState = (x: Item, d: Dot): boolean => { const s = latest(x.id, x.stand); return !s ? false : x.kind === 'folder' ? !!(s as FolderStand)[d as 'up'] || dotFor(x) === d : dotFor(x) === d; };

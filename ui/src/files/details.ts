@@ -70,16 +70,20 @@ const verdictBox = (q: string, head: Pair, text: Pair, yes: boolean, bad: boolea
 const foot = (): TemplateResult => html`<section><h3>${tp('What the dots mean', '啲點係乜意思')}</h3>${dotKey()}</section><p class="f-question">${btn(question(), openLeave, { kind: 'text', icon: 'help' })}</p>`;
 // ---- Where the copies of one file are ----
 const PART = (p: AtPlace): Pair => [`${p.parts} of ${p.of} parts${p.size ? `, ${Math.floor((p.bytes / p.size) * 100)}%` : ''}`, `${p.of} 份有 ${p.parts} 份${p.size ? `，${Math.floor((p.bytes / p.size) * 100)}%` : ''}`];
-/** The head of it: safe or not, and what is still missing. */
-function verdict(x: Full): TemplateResult | typeof nothing {
-  const s = x.stand as Stand | undefined, w = wordFor(x); if (!s || !w) return nothing;
+/** Safe or not, and what is still missing. The sheet of the iPhone says the same. */
+export function verdictOf(x: Full): { head: Pair; text: Pair; safe: boolean; bad: boolean } | undefined {
+  const s = x.stand as Stand | undefined, w = wordFor(x); if (!s || !w) return undefined;
   const each = x.where?.each ?? {}, safe = s.s === 'safe' || s.s === 'spread', p = s.place ? each[s.place] : undefined, n = nameOf(places().find((y) => y.id === s.place)), at = named(s.at, places()), since = s.at.map((id) => each[id]?.since ?? 0), t = s.s === 'safe' && since.length && since.every(Boolean) ? when(Math.min(...since)) : undefined;
   const head: Pair = safe ? ['Yes, it is safe', '穩陣'] : s.s === 'check' ? ['Checking', '睇緊'] : ['Not safe yet', '仲未穩陣'];
   const text: Pair = s.s === 'safe' ? [`At ${at[0]}${t ? `, ${t[0]}` : ''}`, `喺 ${at[1]}${t ? `，${t[1]}` : ''}`] : p && p.parts && !p.here ? [`${p.parts} of ${p.of} parts are at ${n[0]}. The file list follows last.`, `${p.of} 份有 ${p.parts} 份到咗 ${n[1]}，檔案清單最後先送。`] : p?.here ? [`All parts are at ${n[0]}. The file list is still missing.`, `份份都到咗 ${n[1]}，爭張檔案清單。`] : w.text;
-  return verdictBox(tp('Is this file safe?', '呢個檔案穩唔穩陣？'), head, text, safe, w.tone === 'no');
+  return { head, text, safe, bad: w.tone === 'no' };
 }
+/** The head of it. */
+function verdict(x: Full): TemplateResult | typeof nothing { const v = verdictOf(x); return v ? verdictBox(tp('Is this file safe?', '呢個檔案穩唔穩陣？'), v.head, v.text, v.safe, v.bad) : nothing; }
+/** What of it is on this device. */
+export const hereOf = (w?: Full['where']): Pair => (w?.hurt ? ['Damaged here, and no good copy is anywhere. Add it again from the original.', '喺呢部機壞咗，其他地方都冇好嘅副本。要由原本嗰份再加過。'] : !w || w.here >= w.packs ? ['All of it, locked', '成個喺度，鎖住咗'] : w.here ? ['A part of it. The rest is fetched when you open it.', '有一部分，其餘開嘅時候先攞。'] : ['Not here. Fetched when you open it.', '唔喺度，開嘅時候先攞。']);
 /** What is at one place, in words. Only what the place itself said counts. */
-function atPlace(p: Place, x: Full): Pair {
+export function atPlace(p: Place, x: Full): Pair {
   const e = x.where?.each?.[p.id], s = x.stand as Stand | undefined;
   if (p.away) return ['Another device sees to it', '另一部機睇住']; if (!e) return ['Checking', '睇緊'];
   if (e.safe) { const t = e.since ? when(e.since) : undefined; return t ? [`Safe since ${t[0]}`, `${t[1]} 起穩陣`] : ['Safe', '穩陣']; }
@@ -108,7 +112,7 @@ export function detailsOf(was: Full, close: () => void): TemplateResult {
     ${x.note ? html`<p class="f-note" data-user-text>${x.note}</p>` : nothing}${x.tags.length ? html`<p class="f-tags">${x.tags.map((g) => html`<span class="badge" data-user-text>${g}</span>`)}</p>` : nothing}
     <section><h3>${tp('About it', '關於佢')}</h3>${row('category', tp('Kind', '種類'), kindOf(x))}${row('data_usage', tp('Size', '大細'), x.kind === 'file' ? bytes(x.size) : tp(`${bytes(x.inside.size)} in ${x.inside.files} ${x.inside.files === 1 ? 'file' : 'files'}`, `${x.inside.files} 個檔案，${bytes(x.inside.size)}`))}${row('schedule', tp('Changed', '改過'), formatTime(x.mtime))}${row('folder', tp('In', '喺'), html`<a href=${x.path.length > 1 ? `#/files/${x.path.at(-2)!.id}` : '#/files'} data-user-text>${x.path.length > 1 ? x.path.at(-2)!.name : tp('My files', '我的檔案')}</a>`)}${x.kind === 'file' ? row('history', tp('Versions', '版本'), String(Math.max(1, x.versions))) : nothing}</section>
     ${sums ? perPlace(sums, on) : nothing}
-    ${x.kind === 'file' ? html`<section><h3>${tp('Where it is', '擺咗喺邊')}</h3>${row('computer', tp('This device', '呢部機'), w?.hurt ? tp('Damaged here, and no good copy is anywhere. Add it again from the original.', '喺呢部機壞咗，其他地方都冇好嘅副本。要由原本嗰份再加過。') : !w || w.here >= w.packs ? tp('All of it, locked', '成個喺度，鎖住咗') : w.here ? tp('A part of it. The rest is fetched when you open it.', '有一部分，其餘開嘅時候先攞。') : tp('Not here. Fetched when you open it.', '唔喺度，開嘅時候先攞。'), !!w?.hurt)}
+    ${x.kind === 'file' ? html`<section><h3>${tp('Where it is', '擺咗喺邊')}</h3>${row('computer', tp('This device', '呢部機'), tp(...hereOf(w)), !!w?.hurt)}
       ${on.map((p) => { const e = w?.each?.[p.id], t = atPlace(p, x), tone = e?.safe ? 'ok' : t[0].startsWith('Not sent') ? 'no' : ''; return html`<div class="f-fact wide ${ON[tone] ?? ''}">${plain() ? nothing : icon(placeIcon(p.kind))}<span>${placeName(p)}</span><small>${tp(...t)}</small>${placeDot(p, x)}</div>`; })}
       ${on.length ? html`<p class="muted">${tp('A file is safe at a place once all its parts and the list that names it have arrived there.', '一個檔案嘅每一份，同埋寫住佢個名嘅清單都到咗，先算喺嗰度穩陣。')}</p>` : nothing}
       ${on.length ? nothing : html`<p class="muted">${tp('Only on this device. Connect a storage place so a lost device loses nothing.', '淨係喺呢部機。接駁個儲存地方，冇咗部機都唔怕。')} </p>${btn(tp('Connect one', '接駁'), (e) => void addPlace(e), { kind: 'text', icon: 'add_link' })}`}</section>

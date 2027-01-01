@@ -1,0 +1,7 @@
+# Presses the real app on a pretend iPhone: taps, swipes, holds and drags. Made into an Xcode project by xcodegen.
+name: LookTests
+options: { deploymentTarget: { iOS: "16.0" } }
+targets:
+  Host: { type: application, platform: iOS, sources: [Host], settings: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.looktests, GENERATE_INFOPLIST_FILE: YES, INFOPLIST_KEY_UILaunchScreen_Generation: YES } }
+  Touches: { type: bundle.ui-testing, platform: iOS, sources: [UITests], dependencies: [{ target: Host }], settings: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.looktests.touches, GENERATE_INFOPLIST_FILE: YES } }
+schemes: { LookTests: { build: { targets: { Host: all, Touches: [test] } }, test: { targets: [Touches] } } }

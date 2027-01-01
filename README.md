@@ -49,6 +49,8 @@ change. Releases from before this held one system each.
 - **Shares files and folders** with a link that carries its own key: small ones from a free storage place, any size straight from a computer. Whoever gets the link picks from a menu, orders, and saves files or a zip, without an account.
 - **Goes through your VPN** when you want: add its WireGuard or OpenVPN file, and only this app's uploads and downloads use it. They wait when it drops.
 - **Takes downloads from your browser** straight into the locked files, after it asked you.
+- **Manages Proxmox servers and talks SSH:** machines, backups, networks, terminals, files and keys, with buttons
+  for what otherwise needs a command. [Everything in it](docs/PROXMOX.md).
 - **Runs language models on your computer** through Ollama, with chats that stay locked there.
 
 ## Good to know
@@ -174,3 +176,5 @@ Codex itself shows your own times. Type them into the Codex reset meter and it c
 MIT with additional terms, see [LICENSE](LICENSE).
 
 The Windows drive [storage connection guide](drive/README.md#quayio-and-hugging-face-on-windows) covers Quay.io and private Hugging Face buckets.
+
+Windows Drive can also [pair a dedicated Telegram bot for an extra encrypted copy](drive/README.md#telegram-bot-on-windows).

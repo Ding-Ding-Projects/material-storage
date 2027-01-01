@@ -12,6 +12,7 @@ import { askShare } from './share';
 import { canEdit } from '../docs/engine';
 import { docOpen, outsideOpener } from '../docs/opening';
 import { view } from './viewer';
+import { skin } from '../skin';
 import { shows } from './kinds';
 import { canHand } from './save';
 import { whenOpen } from './face';
@@ -28,7 +29,7 @@ export function openItem(x: Item): void {
   else lookAt(x);
 }
 /** Shows it without editing, whatever a double click does with it. */
-export function lookAt(x: Item): void { view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
+export function lookAt(x: Item): void { if (skin()?.look(x, pick.items().length > 1 ? pick.items() : pick.around())) return; view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
 // What is in the private vault is not named in a message: that could stay on screen after it closes.
 const names = (l: Item[]) => (l.some(nook.inside) ? tp('That', '嗰樣嘢') : l.length === 1 ? l[0].name : tp(`${l.length} items`, `${l.length} 樣嘢`));
 const undo = (text: string, back: () => unknown) => toast(text, { action: tp('Undo', '還原'), onAction: () => void back(), timeout: 8000 });
@@ -54,8 +55,8 @@ const topNames = (l: File[]) => [...new Set(l.map((f) => ((f as any).webkitRelat
 async function clashFor(parent: string, list: string[], sizes?: (number | undefined)[]): Promise<'version' | 'both' | 'skip' | null> { const same = await act<string[]>('clashes', { parent, names: list, sizes }); return same?.length ? askClash(same) : 'version'; }
 /** Choosing may hide the app for so long that it locks. What was picked waits until the files are open again. */
 export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length || !(await whenOpen())) return; const top = topNames(files), size = new Map(files.map((f) => [(f as any).webkitRelativePath || f.name, f.size])), clash = await clashFor(parent, top, top.map((n) => size.get(n))); if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; } if (!(await whenOpen())) return; const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; if (files.length > 1) toast(tp(`Adding ${files.length} files.`, `加緊 ${files.length} 個檔案。`)); const r = await act<{ work?: string }>('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); if (r && !r.work) toast(tp('There was nothing in it to add.', '入面冇嘢可以加。')); }
-export function choose(parent: string, what: 'files' | 'folder' | 'photo'): void {
-  void nook.outside(() => askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : { many: true, folder: what === 'folder' })).then((l) => { if (l.length) return bringFiles(parent, l); return undefined; });
+export function choose(parent: string, what: 'files' | 'folder' | 'photo' | 'photos'): void {
+  void nook.outside(() => askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : what === 'photos' ? { many: true, accept: 'image/*,video/*' } : { many: true, folder: what === 'folder' })).then((l) => { if (l.length) return bringFiles(parent, l); return undefined; });
 }
 /** Something dropped on the page: files and whole folders. */
 export async function dropped(parent: string, data: DataTransfer): Promise<void> {
@@ -120,6 +121,8 @@ export const slim = (): boolean => typeof matchMedia === 'function' && matchMedi
 const beside = () => !slim() && [...document.querySelectorAll<HTMLElement>('.f-page')].some((p) => p.offsetWidth > 860);
 const sheet = (one?: Item | Item[]) => void import('./details').then((d) => d.detailsSheet(one));
 export function details(on = !panel, one?: Item | Item[]): void {
+  // The phone shows one thing in a sheet of its own. Many together are told about here.
+  if (!(Array.isArray(one) && one.length > 1) && skin()?.about?.(Array.isArray(one) ? one[0] : one)) return;
   if (slim() || (on && !one && !beside())) { sheet(one); return; }
   panel = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* no storage */ } settings.set({});
   // A page without that panel, such as the first one, shows the sheet too.

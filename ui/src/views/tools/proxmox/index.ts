@@ -20,10 +20,7 @@ import { node } from './node';
 import { overview } from './overview';
 import { storagePage } from './storage';
 import { tasksPage } from './tasks';
-import css from './proxmox.css?inline';
-
-// The look comes with these pages, so nobody who has no Proxmox carries it along.
-if (typeof document !== 'undefined' && !document.getElementById('pv-look')) { const st = document.createElement('style'); st.id = 'pv-look'; st.textContent = css; document.head.append(st); }
+import './look';
 
 const PAGES: Record<string, (s: string, p: string[]) => TemplateResult> = { new: (s) => create(s), storage: storagePage, backups: (s) => backupsPage(s), firewall: firewallPage, sdn: sdnPage, people: peoplePage, up: (s) => upPage(s), pools: poolsPage, devices: (s) => devicesPage(s), notify: (s) => notifyPage(s), cluster: clusterPage, tasks: tasksPage, commands };
 export const pagesThere = Object.keys(PAGES);

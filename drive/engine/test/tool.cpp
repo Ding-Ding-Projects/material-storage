@@ -1,6 +1,7 @@
 // For the tests: takes one JSON command a line and answers with one line, so another program (the core of
 // the other apps, in interop.test.mjs) can work on the same storage as this engine.
 #include "drives.h"
+#include "telegram.h"
 #include "vault.h"
 #include "vpn.h"
 #include "wording.h"
@@ -27,6 +28,18 @@ int main() {
     if (op == "wording") { Wording w(o.at("entries")); json a = json::array(); for (auto& t : o.at("texts")) a.push_back(w(t.get<std::string>())); return a; }
     if (op == "weak") return weakness(s("password"), s("email"));
     if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here"), nowMs, names ? std::function<std::string(char)>([n = names](char k) { return n->make(k); }) : newName); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
+    if (op == "botTransfer") {
+      json config{{"telegramBot", {{"base", s("base")}, {"gap", 0}}}};
+      auto p = o.at("place");
+      auto key = unb64(s("vk"));
+      auto name = s("name");
+      if (o.contains("file")) connectBot(http, p, s("token"), view(key), config, false, nullptr);
+      auto bot = botPlace(http, p, s("token"), view(key), config);
+      bot->list(nullptr);
+      if (o.contains("file")) bot->put(name, readFile(pathOf(s("file"))), nullptr);
+      auto b = bot->get(name, o.at("from").get<uint64_t>(), o.at("to").get<uint64_t>(), nullptr);
+      return hex(view(sha256(view(b))));
+    }
     if (op == "place") {
       PlacePtr p; std::string k = s("kind");
       if (k == "folder") p = folderPlace(pathOf(s("dir")), s("dir")); else if (k == "host") p = hostPlace(http, s("base"), [&] { return account.session.contains("token") ? account.session["token"].get<std::string>() : token; }, "host " + s("base"));

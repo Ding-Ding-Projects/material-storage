@@ -10,7 +10,7 @@ import { openModal, Modal } from '../modal';
 import { confirm, contextMenu, copy, formatTime } from '../ui';
 import { bytes } from '../kit/format';
 import { call, Place } from './client';
-import { act, EXTRA, me, places } from './state';
+import { act, botReady, copyPlaces, DisplayPlace, EXTRA, me, places } from './state';
 import { placeIcon, placeName } from './details';
 import { safetyLine } from './safety';
 import { openLeave, question } from './leave';
@@ -26,11 +26,17 @@ const LIMITS: Record<Place['kind'], [string, string]> = {
   host: ['As much as your own disk holds.', '你隻碟有幾大就有幾大。'], folder: ['As much as that disk holds. Good for a USB disk.', '嗰隻碟有幾大就有幾大，啱 USB 碟。'],
 };
 const about = (p: Place) => (p.kind === 'github' ? `${p.owner}/${p.repo}` : p.kind === 'dockerhub' || p.kind === 'huggingface' ? `${p.user}/${p.repo}` : p.kind === 'quay' ? `${p.user!.split('+')[0]}/${p.repo}` : p.kind === 'telegram' ? p.name : p.kind === 'host' ? p.base : p.kind === 'folder' ? p.dir : tp('Starred files', '加星嘅檔案'));
-function card(p: Place): TemplateResult {
+const botLabel = () => tp('Telegram bot', 'Telegram 機械人');
+const alreadyConnected = (kind: Place['kind'], list: DisplayPlace[]) =>
+  list.some(p => kind === 'telegram' && botReady() ? p.storedKind === 'telegramBot' : p.kind === kind && !p.storedKind);
+const addLabel = (kind: Place['kind']) => kind === 'telegram' && botReady() ? botLabel() : placeName({ kind });
+function card(p: DisplayPlace): TemplateResult {
+  const bot = p.storedKind === 'telegramBot';
+  const name = bot ? botLabel() : placeName(p);
   const menu = (e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, [
     ...(p.web ? [{ label: tp('See it on its website', '去佢個網站睇'), icon: 'open_in_new', run: web(p.web) }] : []), { label: p.off ? tp('Use it again', '再用返') : tp('Rest it for now', '暫時唔用'), icon: p.off ? 'play_arrow' : 'pause', run: () => void act('place.off', { id: p.id, off: !p.off }) },
-    ...(p.trouble?.signIn ? [{ label: tp('Connect again', '再接駁'), icon: 'login', run: () => connect(p.kind) }] : []), ...(p.trouble?.code === 'open' ? [{ label: tp('Change its address', '改佢個地址'), icon: 'edit', run: () => { const h = me().host; connect('host', undefined, h?.kind === 'own' && h.base === p.base); } }] : []), { label: tp('Remove it', '移除'), icon: 'link_off', run: () => void remove(p) }]); };
-  return html`<li class="f-place ${p.trouble ? 'bad' : ''} ${p.off ? 'off' : ''}"><span class="f-mk" data-kind=${p.kind}>${plain() ? nothing : icon(placeIcon(p.kind))}</span><div class="f-place-text"><strong>${placeName(p)}</strong><small data-user-text>${about(p)}</small><p class="muted">${p.away ? tp('Another device looks after this one.', '呢個由另一部機睇住。') : p.trouble ? zh(p.trouble.message) : p.off ? tp('Resting. Nothing is sent there.', '休息緊，唔會送嘢去。') : tp(...LIMITS[p.kind])}</p></div><div class="f-place-size"><strong>${bytes(p.bytes)}</strong><small>${tp(p.parts === 1 ? '1 part' : `${p.parts} parts`, `${p.parts} 份`)}</small></div>${iconBtn('more_vert', `${tp('More for', '更多')} ${placeName(p)}`, menu)}</li>`;
+    ...((bot && botReady() && p.away) || (p.trouble?.signIn && (!bot || botReady())) ? [{ label: tp('Connect again', '再接駁'), icon: 'login', run: () => connect(p.storedKind ?? p.kind) }] : []), ...(p.trouble?.code === 'open' ? [{ label: tp('Change its address', '改佢個地址'), icon: 'edit', run: () => { const h = me().host; connect('host', undefined, h?.kind === 'own' && h.base === p.base); } }] : []), { label: tp('Remove it', '移除'), icon: 'link_off', run: () => void remove(p) }]); };
+  return html`<li class="f-place ${p.trouble ? 'bad' : ''} ${p.off ? 'off' : ''}"><span class="f-mk" data-kind=${p.kind}>${plain() ? nothing : icon(placeIcon(p.kind))}</span><div class="f-place-text"><strong>${name}</strong><small data-user-text>${about(p)}</small><p class="muted">${p.away ? tp('Another device looks after this one.', '呢個由另一部機睇住。') : p.trouble ? zh(p.trouble.message) : p.off ? tp('Resting. Nothing is sent there.', '休息緊，唔會送嘢去。') : bot ? tp('Extra encrypted backup. Keep the index message pinned.', '額外加密備份。記得保留置頂嘅索引訊息。') : tp(...LIMITS[p.kind])}</p></div><div class="f-place-size"><strong>${bytes(p.bytes)}</strong><small>${tp(p.parts === 1 ? '1 part' : `${p.parts} parts`, `${p.parts} 份`)}</small></div>${iconBtn('more_vert', `${tp('More for', '更多')} ${name}`, menu)}</li>`;
 }
 async function remove(p: Place): Promise<void> {
   if (!(await confirm(tp(`Remove ${placeName(p)}?`, `移除 ${placeName(p)}？`), tp('Its files are first copied to your other places. What is there stays there, locked, until you delete it on its website.', '會先將啲檔案抄去其他地方。嗰度嘅嘢會鎖住咁留低，直到你喺佢個網站刪除。'), tp('Remove', '移除')))) return;
@@ -64,7 +70,11 @@ const FORMS: Record<Place['kind'], { title: () => string; view: (s: Step) => Tem
   host: { title: () => tp('Connect your own host', '接駁你自己部機'), view: (s) => s.v.move ? html`<p>${tp('The address of the same host, with https. Your files and your sign-in stay.', '同一部機嘅 https 地址。你啲檔案同登入都唔會郁。')}</p>${field(s, 'base', tp('Its address', '佢個地址'), { placeholder: 'https://storage.example.com' })}` : html`<p>${tp('The web version of this app, running on a computer of yours.', '呢個程式嘅網頁版，喺你自己部電腦行。')}</p>${field(s, 'base', tp('Its address', '佢個地址'), { placeholder: 'https://storage.example.com', supporting: tp('With https. Only inside your own network http works too.', '要 https。淨係喺你自己個網絡入面先用得 http。') })}${field(s, 'email', tp('Email there', '嗰度嘅電郵'))}${field(s, 'password', tp('Password there', '嗰度嘅密碼'), { type: 'password' })}`, go: (s) => s.v.move ? call('host.address', { base: s.v.base ?? '' }) : call('place.host', { base: s.v.base ?? '', email: s.v.email ?? '', password: s.v.password ?? '' }) },
   folder: { title: () => tp('Use a folder', '用個資料夾'), view: () => html`<p>${tp('A USB disk, a network drive, or a folder that another app keeps in the cloud. Only locked parts go in.', 'USB 碟、網絡碟，或者其他程式會放上雲端嘅資料夾。淨係放上咗鎖嘅部分。')}</p>`, go: async () => { const dir = await (globalThis as any).materialStorage?.storage?.pickFolder?.(); if (dir) await call('place.folder', { dir }); } },
 };
-export function connect(kind: Place['kind'], then?: () => void, move = false): void {
+export function connect(kind: Place['kind'] | 'telegramBot', then?: () => void, move = false): void {
+  if (kind === 'telegramBot' || (kind === 'telegram' && botReady())) {
+    void import('./telegram-bot').then((m) => m.connectTelegramBot(then));
+    return;
+  }
   if (kind === 'telegram') { void import('./telegram').then((m) => m.connectTelegram(then)); return; }
   const f = FORMS[kind], s: Step = { m: null as any, busy: false, wrong: '', v: move ? { move: '1' } : ({} as Record<string, string>) }, had = places().length;
   s.m = openModal((m) => { s.m = m; const waiting = kind === 'github' && !!me().code && !s.v.token2; if (kind === 'github' && places().length > had) queueMicrotask(() => m.close());
@@ -74,21 +84,23 @@ export function connect(kind: Place['kind'], then?: () => void, move = false): v
 const KINDS: { kind: Place['kind']; en: string; yue: string; ok?: () => boolean; why?: [string, string] }[] = [
   { kind: 'github', en: 'The main place for most people', yue: '大部分人嘅主要地方' }, { kind: 'dockerhub', en: 'A good second copy', yue: '好好嘅第二份副本' },
   { kind: 'quay', en: 'Like Docker Hub, run by Red Hat', yue: '似 Docker Hub，由 Red Hat 開' }, { kind: 'huggingface', en: 'An extra copy, on top of the others', yue: '其他之外再多一份', ok: () => places().some((p) => !p.away && !EXTRA.includes(p.kind)), why: ['Connect another place first. This one only takes an extra copy.', '先接駁另一個地方。呢個淨係放額外一份。'] },
-  { kind: 'telegram', en: 'An extra copy in a private group of your own', yue: '喺你自己嘅私人群組多放一份', ok: () => !!me().ready.telegram && places().some((p) => !p.away && !EXTRA.includes(p.kind)), why: ['It comes with a later version, or connect another place first. This one only takes an extra copy.', '之後嘅版本先有，或者先接駁另一個地方。呢個淨係放額外一份。'] },
+  { kind: 'telegram', en: 'An extra copy in a private group of your own', yue: '喺你自己嘅私人群組多放一份', ok: () => !!me().ready.telegram && (botReady() ? copyPlaces().length > 0 : places().some((p) => !p.away && !EXTRA.includes(p.kind))), why: ['It comes with a later version, or connect another place first. This one only takes an extra copy.', '之後嘅版本先有，或者先接駁另一個地方。呢個淨係放額外一份。'] },
   { kind: 'radicle', en: 'For a few starred files', yue: '俾幾個加星檔案', ok: () => !!me().can.radicle, why: ['Only the Linux app can send there, because Radicle has no programs for Windows or phones. What it sent opens here too.', '淨係 Linux 版送到去，因為 Radicle 冇 Windows 同電話嘅程式。佢送咗嘅喺度都開到。'] },
   { kind: 'host', en: 'The web version on your own machine', yue: '你自己部機行嘅網頁版' }, { kind: 'folder', en: 'A USB disk or another drive', yue: 'USB 碟或者另一隻碟', ok: () => !!me().can.folder, why: ['This works in the Windows and Linux apps.', 'Windows 同 Linux 版先用到。'] },
 ];
 /** Connects a place from wherever its lack was noticed, so nobody has to go to another page and come back. */
 export function connectHere(at: Element, then?: () => void): void {
   const r = at.getBoundingClientRect(), l = places();
-  contextMenu(r.left, r.bottom, KINDS.filter((k) => (!k.ok || k.ok()) && (k.kind === 'folder' || !l.some((p) => p.kind === k.kind))).map((k) => ({ label: placeName({ kind: k.kind }), icon: placeIcon(k.kind), run: () => connect(k.kind, then) })));
+  contextMenu(r.left, r.bottom, KINDS.filter((k) => (!k.ok || k.ok()) && (k.kind === 'folder' || !alreadyConnected(k.kind, l))).map((k) => ({ label: addLabel(k.kind), icon: placeIcon(k.kind), run: () => connect(k.kind, then) })));
 }
 export function placesPage(): TemplateResult {
-  const l = places(), s = me(), y = s.sync, left = KINDS.filter((k) => k.kind === 'folder' || !l.some((p) => p.kind === k.kind));
+  const l = places(), s = me(), y = s.sync, left = KINDS.filter((k) => k.kind === 'folder' || !alreadyConnected(k.kind, l));
   return html`<div class="f-page"><section class="f-sheet"><header class="f-head"><div><h1>${tp('Storage places', '儲存地方')}</h1><p class="muted">${tp('Your own accounts. Each place gets locked parts with random names and nothing else.', '全部係你自己嘅戶口。每個地方淨係收到改咗亂名、上咗鎖嘅部分。')}</p></div><div class="f-tools">${l.length ? btn(y?.state === 'working' ? tp('Working', '做緊') : tp('Send now', '即刻送'), () => void act('sync'), { kind: 'tonal', icon: 'sync', disabled: y?.state === 'working' }) : nothing}${l.length ? iconBtn('more_vert', tp('More', '更多'), (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, [{ label: tp('Check every part', '檢查每一份'), icon: 'verified', run: () => void act('check', { deep: true }) }, { label: tp('Check quickly', '快速檢查'), icon: 'bolt', run: () => void act('check', { deep: false }) }]); }) : nothing}</div></header>
     ${l.length ? html`<ul class="f-places">${l.map(card)}</ul>${safetyLine()}<p class="f-question">${btn(question(), () => void openLeave(), { kind: 'text', icon: 'help' })}</p>
       <div class="f-set">${select(tp('Copies of every file', '每個檔案幾多份副本'), String(s.copies ?? 2), [['1', tp('One. Uses the least room.', '一份，最慳位')], ['2', tp('Two. One place can fail.', '兩份，壞一個地方都得')], ['3', tp('Three. Two places can fail.', '三份，壞兩個地方都得')]], (v) => void act('copies', { n: Number(v) }))}
         <div><strong>${tp('On this device', '喺呢部機')}</strong><small>${bytes(s.here?.bytes)}</small>${btn(tp('Make room', '騰位'), async () => { const r = await act('makeRoom'); if (r) void import('../ui').then((u) => u.toast(r.freed ? tp(`${bytes(r.freed)} free again. Those files are fetched when you open them.`, `騰返 ${bytes(r.freed)}。打開嗰陣先再攞返嚟。`) : tp('Nothing to free yet. Files leave only once enough copies exist.', '暫時冇位可以騰。有夠副本先會放手。'))); }, { kind: 'text' })}</div></div>` : html`<div class="f-first"><span class="f-ic big" data-tone="blue">${icon('cloud_upload')}</span><h2>${tp('Your files are only on this device', '你啲檔案淨係喺呢部機')}</h2><p>${tp('Connect one free place and they are safe when this device is lost. Two are better.', '接駁一個免費地方，冇咗部機都唔怕。兩個就更好。')}</p></div>`}
-    <h2>${l.length ? tp('Add another', '加多個') : tp('Choose one', '揀一個')}</h2><ul class="f-adds">${left.map((k) => { const ok = !k.ok || k.ok(); return html`<li><button ?disabled=${!ok} @click=${() => connect(k.kind)}><span class="f-mk" data-kind=${k.kind}>${plain() ? nothing : icon(placeIcon(k.kind))}</span><span><strong>${placeName({ kind: k.kind })}</strong><small>${ok ? tp(k.en, k.yue) : tp(...k.why!)}</small></span>${plain() || !ok ? nothing : icon('chevron_right')}</button></li>`; })}</ul></section></div>`;
+    <h2>${l.length ? tp('Add another', '加多個') : tp('Choose one', '揀一個')}</h2><ul class="f-adds">${left.map((k) => { const ok = !k.ok || k.ok(); return html`<li><button ?disabled=${!ok} @click=${() => connect(k.kind)}><span class="f-mk" data-kind=${k.kind}>${plain() ? nothing : icon(placeIcon(k.kind))}</span><span><strong>${addLabel(k.kind)}</strong><small>${k.kind === 'telegram' && botReady()
+      ? ok ? tp('An extra encrypted backup with a dedicated bot', '用專用機械人多存一份加密備份') : tp('Connect a regular storage place first.', '先接駁一個一般儲存地方。')
+      : ok ? tp(k.en, k.yue) : tp(...k.why!)}</small></span>${plain() || !ok ? nothing : icon('chevron_right')}</button></li>`; })}</ul></section></div>`;
 }
 export { redraw };

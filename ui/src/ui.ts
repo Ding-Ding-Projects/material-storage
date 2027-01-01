@@ -15,6 +15,7 @@ import { t, tf } from './i18n';
 import { openModal } from './modal';
 import { byFinger } from './fingers';
 import { say } from './personal/narrator';
+import { skin } from './skin';
 import { html, say as worded } from './words';
 
 let toastHost: HTMLElement | null = null;
@@ -22,6 +23,7 @@ let toastHost: HTMLElement | null = null;
 export function toast(message: string, o: { action?: string; onAction?: () => void; timeout?: number; tone?: 'error' | 'info' } = {}): void {
   message = zh(message);
   o = { ...o, action: zh(o.action) };
+  if (skin()) { skin()!.toast(message, o); narrate(message, 'info'); return; }
   if (!toastHost) {
     toastHost = document.createElement('div');
     toastHost.className = 'toast-host';
@@ -205,6 +207,7 @@ export interface MenuItem { label: string; icon?: string; shortcut?: string; run
 let menuHost: HTMLElement | null = null, menuOff: (() => void) | null = null;
 export function contextMenu(x: number, y: number, items: MenuItem[], look = '', about?: unknown): void {
   items = items.map((i) => ('label' in i ? { ...i, label: zh(i.label), group: zh(i.group) } : i));
+  if (skin()) { skin()!.menu(items); return; }
   menuOff?.(); menuHost?.remove();
   const before = document.activeElement as HTMLElement | null;
   const host = (menuHost = document.createElement('div'));

@@ -71,6 +71,7 @@ import { authenticatorView, stopCamera, onScreen as authenticatorOnScreen } from
 import { installPersonal, elementMenu } from './personal/install';
 import { aidStrip } from './personal/aids';
 import { logoSrc } from './personal/logo';
+import { skin } from './skin';
 
 export { PAGES, type Page } from './pages';
 export { initTabs, closeTab, openEveryTab } from './tabs';
@@ -81,6 +82,7 @@ let current: Location = parse();
 const narrowQuery = typeof matchMedia === 'function' ? matchMedia('(max-width: 700px)') : undefined;
 
 export function viewFor(l: Location): TemplateResult {
+  if (skin()?.covers(l)) return html``;
   switch (l.name) {
     case 'notifications': return notificationsView(draw);
     case 'tools': return toolsView(l.params);
@@ -221,16 +223,16 @@ export function draw(): void {
 
 function drawNow(): void {
   const s = settings.effective();
-  const narrow = !!narrowQuery?.matches;
+  const phone = skin(), narrow = !!phone || !!narrowQuery?.matches;
   document.documentElement.dataset.page = current.name;
   // Written only when it is another one: the browser works out every style of the page again, also for the same language.
   const speaks = s.language === 'yue' && !s.schoolMode ? 'zh-HK' : 'en'; if (document.documentElement.lang !== speaks) document.documentElement.lang = speaks;
   const over = ready() ? cover() : html`<div class="f-gate" aria-busy="true"></div>`; document.documentElement.toggleAttribute('data-gate', !!over);
-  if (over) { render(html`<div class="app f-covered">${titleBar()}<main id="content" tabindex="-1">${over}</main></div>`, root); drawBusyOnly(); return; }
+  if (over) { render(html`<div class="app f-covered">${titleBar()}<main id="content" tabindex="-1">${over}</main></div>`, root); drawBusyOnly(); phone?.drawn(current, true); return; }
   render(html`<div class="app ${s.adhd.focus ? 'focus-mode' : ''}">
     ${plain() ? nothing : html`<div class="sky at-${placeOf(current.name)}" aria-hidden="true"><i></i><i></i><i></i><i></i></div>`}
     <a class="skip-link" href="#content" @click=${(e: Event) => { e.preventDefault(); document.getElementById('content')?.focus(); }}>${t('shell.skip')}</a>
-    ${titleBar()}${plain() ? menuBar() : nothing}
+    ${phone ? nothing : titleBar()}${plain() && !phone ? menuBar() : nothing}
     <div class="body">
       ${narrow ? nothing : rail()}
       <div class="main">
@@ -238,18 +240,20 @@ function drawNow(): void {
         ${aidStrip(draw)}
         <main id="content" class="dock-main" tabindex="-1"><div class="dock-host"></div></main>
       </div>
-      ${narrow ? html`<div class="foot"><div class="work-host"></div>${bottomBar()}</div>${['home', 'files', 'folder', 'photos', 'recent', 'starred', 'search', ...(vaultOpen() ? ['vault'] : [])].includes(current.name) ? newButton(' f-float') : nothing}` : nothing}
+      ${narrow && !phone ? html`<div class="foot"><div class="work-host"></div>${bottomBar()}</div>${['home', 'files', 'folder', 'photos', 'recent', 'starred', 'search', ...(vaultOpen() ? ['vault'] : [])].includes(current.name) ? newButton(' f-float') : nothing}` : nothing}
     </div>
     ${narrow ? nothing : html`<div class="work-host"></div>`}
   </div>`, root);
   drawBusyOnly();
   drawWork();
   syncDock(root.querySelector('.dock-host') as HTMLElement, viewFor, narrow, dockTools);
+  phone?.drawn(current, false);
   queueMicrotask(() => drafts.sync(root));
 }
 
 /** Draws the bar of running work alone; the shell template leaves its place empty. */
 function drawWork(): void {
+  if (skin()) { skin()!.work(); return; }
   const el = root.querySelector<HTMLElement>('.work-host'), narrow = !!narrowQuery?.matches;
   if (el) render(html`${workBar(narrow)}${narrow ? nothing : statusLine()}`, el);
 }
@@ -284,6 +288,8 @@ export function startShell(el: HTMLElement): void {
     const from = drawnAt || `#/${left}`;
     // Another panel that was on screen already, and not another page in the same one.
     const beside = frontPage();
+    // A phone that draws the frame moves from page to page itself.
+    if (skin()) { arrive(); draw(); if (!authenticatorOnScreen()) stopCamera(); settle(left, 'other', from, beside); return; }
     changeScreen(from, location.hash || '#/home', {
       page: frontPage,
       tabs: { from: tabKey(current), to: tabKey(parse()), order: settings.get().openTabs },
