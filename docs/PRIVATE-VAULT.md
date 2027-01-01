@@ -1,5 +1,7 @@
 # The private vault
 
+It is not in the apps yet: the engine is here, its screens are being built.
+
 One account may have one private vault: a place for files with a lock of its own. The account password does not open it.
 This is the format and what has to hold. It follows section 3 of `DRIVES.md` (a drive with `shut`), with the differences named below.
 
@@ -38,7 +40,7 @@ The private vault has no repository of its own. A second one would be seen by an
 others, and every one of them has a name that begins with `p`, also its lists of changes. Only the key tells which are its own:
 
     K_name = hash(32, NK, "ms1 hidden names")
-    core   = r || hash(8, K_name, kind || r)        r: 8 random bytes, kind: "l" or "p"
+    core   = r || hash(16, K_name, kind || r)[0..8]   r: 8 random bytes, kind: "l" or "p"
     name inside  = kind || base32(core)             used for the key of the object
     name outside = "p"  || base32(core)
 
