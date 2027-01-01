@@ -34,9 +34,9 @@ A file is called safe at a place only when the place has taken every part of it 
 
 Every file and folder has a small dot, with a shape of its own for each state:
 
-- **Uploaded**, a green check: every part and the list that names it are at enough places.
+- **Uploaded**, a green check: every part and the list that names it are at as many places as you asked for.
 - **On its way**, a turning arrow in a blue circle: the circle fills with what the place has really accepted. It is full before the list has arrived, so wait for the check.
-- **Not yet**, an amber ring: only on this device, or waiting for its turn or for another copy.
+- **Not yet**, an amber ring: only on this device, waiting for its turn, or with fewer copies than you asked for. That is also so when the next place is full or needs a new sign-in.
 - **Needs you**, a red triangle: it cannot go on without you.
 
 A folder shows what matters most of everything inside it. The filter **Upload** above a list shows only one of the states. **More info** in the menu of a file, a folder or several picked ones shows the same dot larger, with the amounts, the facts and what is at each place.
@@ -48,6 +48,8 @@ On an iPhone, sending stops when you leave the app or the screen locks, and goes
 ## Can I delete the app?
 
 Press **Can I delete the app from this phone?** on this page, in More info or in the settings. The app looks at your places once more and answers Yes or No. Yes means that every file, also older versions and what is in the bin, its list and a copy of your account are at a place outside this device, that nothing waits, and that you can get in again. With an account at a host you need its password. An account that lives on this device only needs your recovery key, so the app asks whether you still have it. Type it to be sure: it is checked on this device and not kept. If it is lost, make a new one there.
+
+A place that does not answer within about 20 seconds counts as missing, whatever was known of it before. Other accounts that you use on the same device go with the app too, so they are named, and the answer is No. Sign out, open such an account and ask the same there. What was found then counts for an hour. Words in a document that you did not save yet are named as well.
 
 Otherwise the answer says what is missing, each with a button. Some things go with the app in any case, such as the key behind Face ID, chats and the list of downloads. That is different from **Make room**, which only takes contents off this device that are safe elsewhere.
 

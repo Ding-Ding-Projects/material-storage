@@ -32,7 +32,7 @@ import { createVpn, near, newVpn, readVpnFile, vpnFacts } from './vpn.js';
 const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
 const FIRST = 2_500, REST = 60_000;
 
-export async function createStorage(platform, { emit = () => {}, now = Date.now, cost } = {}) {
+export async function createStorage(platform, { emit = () => {}, now = Date.now, cost, patience = 20_000 } = {}) {
   const { kv, config = {} } = platform, fetcher = platform.fetch ?? ((...a) => globalThis.fetch(...a));
   const work = createWork({ now, emit: (list) => {
     // When files are locked in, the screens hear that they wait before they hear that the work is over. Otherwise all would look safe in between.
@@ -136,7 +136,18 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'face.password': async ({ password } = {}) => { need(); try { openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; } return {}; },
   };
   async function forgetMe() { await kv.delete('me'); }
-  const kept = keptAccounts({ platform, kv, cost, hostOf, begin: (o, h) => begin(o, h), me: () => me, tell: () => tellState(), clear: (v) => Promise.all([kv.delete(seenSafe.at('places', v)), kv.delete(tgKept.at('session', v))]) });
+  const kept = keptAccounts({ platform, kv, cost, hostOf, begin: (o, h) => begin(o, h), me: () => me, tell: () => tellState(), clear: (v) => Promise.all([noteSafe(v), kv.delete(seenSafe.at('places', v)), kv.delete(tgKept.at('session', v))]) });
+  // Accounts that were safe elsewhere when they signed out here, and when that was. Only the numbers of their storages stand in it.
+  const SAFE = 'safe when left';
+  async function noteSafe(v, at) { const { [v]: was, ...rest } = (await kv.get(SAFE)) ?? {}; if (at || was) await kv.set(SAFE, at ? { ...rest, [v]: at } : rest); }
+  /** Whether the last answer to "can the app go" found nothing missing for this account, and nothing changed since. */
+  const stillSafe = (who) => !!who.safe && !!vault && who.safe.stamp === vault.tree.stamp && who.safe.rev === who.record.rev;
+  /** The other accounts whose files are on this device: put away behind a face, or living on this device and signed out. */
+  async function others() {
+    const safe = (await kv.get(SAFE)) ?? {}, list = new Map(kept.facts().map((x) => [x.vault, x.email]));
+    for (const k of (await kv.keys?.('account ')) ?? []) { const r = (await kv.get(k))?.record; if (r && !list.has(r.vault)) list.set(r.vault, k.slice(8)); }
+    return [...list].filter(([v]) => v !== me.vault).map(([v, email]) => ({ email, safe: safe[v] }));
+  }
   /** What stays of an account that signs out on a phone with a face: nothing that opens anything without that phone asking its owner. */
   async function putAway(who) {
     if (who.face === 'bound' && who.vk) await bind(); const { face, vk, session, google } = who, e = { email: who.email, vault: who.vault, host: hostFacts(who.host), hostId: who.hostId, record: who.record, face }, put = (x) => Promise.resolve().then(() => platform.secret.put(JSON.stringify(x))).catch(() => null);
@@ -179,7 +190,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       me.hostId = (await host.about().catch(() => null))?.id ?? o.hostId; const same = (p) => p.kind === 'host' && (p.base === host.base || (me.hostId && p.host === me.hostId));
       const has = (me.data.places ?? []).find(same); if (!has || (me.hostId && !has.host)) await change((d) => ({ ...d, places: has ? d.places.map((p) => (p.id === has.id ? { ...p, host: me.hostId } : p)) : [...(d.places ?? []), { id: `host ${host.base}`, kind: 'host', base: host.base, host: me.hostId, added: now() }] })).catch(() => {});
     }
-    await openIt(); await remember(); if (was) await kept.drop(was.vault);
+    await openIt(); await remember(); if (was) await kept.drop(was.vault); await noteSafe(me.vault).catch(() => {});
     void change((d) => ({ ...d, devices: [...(d.devices ?? []).filter((x) => x.id !== device.id), { ...device, seen: now() }].slice(-40) })).catch(() => {});
     soon(200);
   }
@@ -296,8 +307,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   /** Each place also gets the copy that opens with the recovery key, for the day the host is gone. */
   async function copyRecord(p) {
-    if (p.kind === 'host' || p.reads || me.data.copied?.[p.id] === me.record.rev || copied.get(p.id) === me.record.rev) return;
+    if (p.kind === 'host' || p.reads || copied.get(p.id) === me.record.rev) return;
     await p.writeRecord(publicCopy(me.record, me.vk)); copied.set(p.id, me.record.rev);
+  }
+  /** Whether that copy really lies at the place, as read back from there. One that is gone or older is written again. */
+  async function recordAt(p) {
+    const { rev, slots } = publicCopy(me.record, me.vk), has = (r) => r?.vault === me.vault && r.rev >= rev; await copyRecord(p); need(); let r = await p.readRecord(); need();
+    if (!has(r)) { copied.delete(p.id); await copyRecord(p); r = await p.readRecord(); need(); }
+    return has(r) && JSON.stringify(r.slots?.recovery) === JSON.stringify(slots.recovery);
   }
   const copied = new Map(), dressed = new Set();
 
@@ -445,6 +462,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const draft = drawer('draft'), draftList = async () => (await draft.get('list')) ?? [];
   const draftOps = {
     'draft.keep': ({ key, id, parent, name, base, bytes }) => draft.inLine(async () => {
+      if (me) me.safe = undefined;
       const k = String(key), entry = { key: k, id, parent, name: String(name).slice(0, 240), base, at: now() };
       // The copy first, then the list: a copy that is listed is always there.
       await draft.put(k, { ...entry, data: b64(new Uint8Array(bytes)) });
@@ -532,7 +550,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       p = { ...p, id: idOf(p), added: now() }; const copy = await makePlace(p).readRecord(); if (!copy) throw none();
       const { vk, data } = openWithRecovery(copy, sheet), was = data.places ?? [], waits = was.filter((x) => x.kind === 'host' && x.id !== p.id).map((x) => x.id);
       // The copy holds no sign-ins, so a host among the places rests until it is connected again. The key stays the same one.
-      const next = { ...data, places: [...was.filter((x) => x.id !== p.id), p], off: [...new Set([...(data.off ?? []).filter((x) => x !== p.id), ...waits])] };
+      const next = { ...data, past: copy.rev, places: [...was.filter((x) => x.id !== p.id), p], off: [...new Set([...(data.off ?? []).filter((x) => x !== p.id), ...waits])] };
       const o = await moveAccount(h, { email, password, vk, vault: copy.vault, data: next, invite, cost, sheet });
       await begin({ ...o, vk, vault: copy.vault, data: next, email }, h); await typed(); return {};
     },
@@ -543,26 +561,27 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       need(); const h = hostOf(host), old = me.host, was = me.session;
       // A slip here would become the password at the new host, so it has to be the one of today. An account with Google alone chooses its first one.
       if (me.record.slots.password) { try { openWithPassword(me.record, password); } catch (e) { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; } }
-      const r = await moveAccount(h, { email: email ?? me.email, password, vk: me.vk, vault: me.vault, data: me.data, invite, cost }).catch((e) => { throw e.code === 'taken' ? new AccountError('taken', 'That email has an account at that host already, so nothing was moved. Use another email here.') : e; });
-      Object.assign(me, { host: h, session: r.session, record: r.record, email: r.session.email ?? email ?? me.email }); await remember(); if (old.kind === 'device') await old.remove(was); tellState(); soon(100); return { sheet: r.sheet };
+      const r = await moveAccount(h, { email: email ?? me.email, password, vk: me.vk, vault: me.vault, data: { ...me.data, past: (me.data.past ?? 0) + me.record.rev }, invite, cost }).catch((e) => { throw e.code === 'taken' ? new AccountError('taken', 'That email has an account at that host already, so nothing was moved. Use another email here.') : e; });
+      Object.assign(me, { host: h, session: r.session, record: r.record, email: r.session.email ?? email ?? me.email }); me.data = readData(r.record, me.vk); copied.clear(); await remember(); if (old.kind === 'device') await old.remove(was); tellState(); soon(100); return { sheet: r.sheet };
     },
     /** On a phone that opens with a face the account stays, locked: the phone opens it again, and what waits to be sent goes on then. `forget` takes all of it away. */
     async signOut({ wipe = true, forget = false } = {}) {
       // Only who leaves for good leaves the account at Telegram too. What is put away keeps that sign-in, locked like the rest.
       if (me && !me.hold && wipe && (forget || !me.face || !platform.guard) && (me.data.places ?? []).some((p) => p.kind === 'telegram')) await Promise.race([telegram.forget().catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))]); telegram.stop();
       if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
-      const who = me, { host, session, vault: v } = who, stays = !forget && !!who.face && !!platform.guard; await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {});
+      const who = me, safe = stillSafe(who), { host, session, vault: v } = who, stays = !forget && !!who.face && !!platform.guard; await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {});
       // First it is put away. If that fails, such as without room, nobody is signed out and nothing is lost.
       if (stays) try { await putAway(who); } catch (e) { soon(200); throw e; } else if (host.kind !== 'device') await host.signOut(session).catch(() => {});
       code?.stop.abort(); code = null; me = null; wakeUp(); vault = null; places = []; live = false; trouble.clear(); copied.clear(); forgetCopies(); if (!stays) await kv.delete(seenSafe.at('places', v));
-      vpn.stop(); await who.binding; await forgetMe(); if (!stays) { if (!kept.bound()) await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (wipe && host.kind !== 'device') await platform.wipe?.(v); } tellState(); return {};
+      vpn.stop(); await who.binding; await noteSafe(v, safe ? now() : undefined).catch(() => {}); await forgetMe(); if (!stays) { if (!kept.bound()) await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (wipe && host.kind !== 'device') await platform.wipe?.(v); } tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); telegram.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); holdCopies(); me.hold = true; vpn.stop(); await remember(); if (me.face === 'bound') me.google = undefined; me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); telegram.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); holdCopies(); me.hold = true; me.safe = undefined; vpn.stop(); await remember(); if (me.face === 'bound') me.google = undefined; me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js');
-      // The host said that the password is another one now, so the old one opens nothing here any more.
-      if (me.why === 'changed') { const who = me, n = await signIn(me.host, { email: me.email, password, cost }).catch((e) => { throw e instanceof WrongPassword || e.code === 'wrong' ? new AccountError('wrong', 'That is not the password.') : e; }); if (me !== who || n.vault !== me.vault) throw new AccountError('wrong', 'That is not the password.'); me.session = n.session; me.record = n.record; await reopen(n); return {}; }
+      // The host said that the password is another one now, so the old one opens nothing here any more. When it only refused this
+      // device, nobody knows why: it is asked first, and while it is away the password opens what is here.
+      if (me.why === 'changed' || me.why === 'signin') try { const who = me, n = await signIn(me.host, { email: me.email, password, cost }).catch((e) => { throw e instanceof WrongPassword || e.code === 'wrong' ? new AccountError('wrong', 'That is not the password.') : e; }); if (me !== who || n.vault !== me.vault) throw new AccountError('wrong', 'That is not the password.'); me.session = n.session; me.record = n.record; await reopen(n); return {}; } catch (e) { if (e.code !== 'offline' || me?.why !== 'signin') throw e; }
       let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
       // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
       if (!me.session) try { const r = await signIn(me.host, { email: me.email, password, cost }); me.session = r.session; me.record = r.record; o = r; } catch (e) { if (me.host.kind === 'device') throw e; me.session = {}; }
@@ -579,7 +598,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     /** What many picked files and folders are together. */
     about: ({ ids }) => { need(); return together(ids); },
     /** Can the app go from this device without losing anything, and what is needed to get in again? */
-    leave: ({ fresh = true } = {}) => { need(); return canLeave({ me: () => me, need, vault: () => vault, places: () => places, look, sync: syncNow, going: () => !!going, trouble, work, copyRecord, copied: (p) => copied.get(p.id) === me.record.rev, chats: async () => (await chatList()).length, downloads: async () => (await webList()).filter((x) => x.state !== 'done').length, face: () => !!me.face, device }, fresh); },
+    leave: ({ fresh = true } = {}) => { need(); return canLeave({ now, patience, me: () => me, need, vault: () => vault, places: () => places, look, sync: syncNow, going: () => going, trouble, work, recordAt, others, drafts: draftList, safe: (yes) => { me.safe = yes ? { stamp: vault.tree.stamp, rev: me.record.rev } : undefined; }, copied: (p) => copied.get(p.id) === me.record.rev, chats: async () => (await chatList()).length, downloads: async () => (await webList()).filter((x) => x.state !== 'done').length, face: () => !!me.face }, fresh); },
     /** The person says that the recovery key is at hand, or that it is not. Only the day is written down, never the key. */
     'key.have': async ({ yes }) => { need(); await change((d) => ({ ...d, key: yes ? newKeyNote(me, 'said', now()) : undefined })); soon(100); return {}; },
     /** Looks whether this text is the recovery key. It is looked at here and forgotten. */

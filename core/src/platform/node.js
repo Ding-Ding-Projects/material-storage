@@ -15,6 +15,8 @@ export function folderKv(dir) {
     async get(k) { try { return JSON.parse(await readFile(at(k), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return undefined; if (e instanceof SyntaxError) return undefined; throw e; } },
     set: (k, v) => saveFile(at(k), Buffer.from(JSON.stringify(v))),
     delete: (k) => rm(at(k), { force: true }),
+    /** The names that begin with this. */
+    async keys(start = '') { const l = await readdir(dir).catch((e) => { if (e.code === 'ENOENT') return []; throw e; }); return l.filter((n) => n.endsWith('.json')).map((n) => decodeURIComponent(n.slice(0, -5))).filter((k) => k.startsWith(start)); },
   };
 }
 export async function fileSource(path, size) { const f = await open(path, 'r'); return { size, async read(a, b) { const out = Buffer.allocUnsafe(b - a); let n = 0; while (n < out.length) { const { bytesRead } = await f.read(out, n, out.length - n, a + n); if (!bytesRead) break; n += bytesRead; } return new Uint8Array(out.buffer, out.byteOffset, n); }, close: () => f.close() }; }

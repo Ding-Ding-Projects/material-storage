@@ -182,7 +182,7 @@ test('a changed password ends at the password, and neither the face nor the old 
   const NEW = 'four green kites at noon', p = phone(), { s, host } = await atOwnHost(p); await s.call('face.on'); const other = await app(null); await other.call('signIn', { ...SAM, host });
   for (const way of ['signOut', 'lock']) {
     const old = way === 'signOut' ? PW : NEW, now = way === 'signOut' ? NEW : 'five brown owls at dusk', op = way === 'signOut' ? 'kept.open' : 'face.open', type = way === 'signOut' ? 'kept.password' : 'unlock', shut = async () => { const x = await state(s); return !x.signedIn || x.locked; };
-    await s.call(way); await other.call('changePassword', { old, password: now }); assert.deepEqual(await s.call(op), { yes: false, why: 'changed' }); assert.ok(await shut()); p.asked.length = 0; assert.deepEqual(await s.call(op), { yes: false, why: 'changed' }); assert.deepEqual(p.asked, []);
+    await s.call(way); await other.call('changePassword', { old, password: now }); assert.deepEqual(await s.call(op), { yes: false, why: 'signin' }); assert.ok(await shut()); p.asked.length = 0; assert.deepEqual(await s.call(op), { yes: false, why: 'signin' }); assert.deepEqual(p.asked, []);
     await assert.rejects(s.call(type, { password: old }), /not the password/); assert.ok(await shut()); await s.call(type, { password: now }); assert.equal(await late(s), 'not sent yet'); await s.call(way); assert.deepEqual(await s.call(op), { yes: true }); assert.equal(await late(s), 'not sent yet');
   } await s.close();
 });
@@ -190,8 +190,22 @@ test('a changed password ends at the password, and neither the face nor the old 
 test('an account that is gone at its host keeps its files shut for the face, and the recovery key gives them back', async () => {
   const p = phone(), { s, sheet, host } = await atOwnHost(p); await s.call('face.on'); await s.call('signOut'); const k = (await s.kv.get('kept'))[0], h2 = await createHost({ dir: tmp() }), { port } = await h2.listen(0, '127.0.0.1'); open.push(h2); await s.close();
   await s.kv.set('kept', [{ ...k, host: { kind: 'own', base: `http://127.0.0.1:${port}` } }]); // a host that has no such account
-  const b = await app(p, s.dir); assert.deepEqual(await b.call('kept.open'), { yes: false, why: 'changed' }); assert.equal((await state(b)).signedIn, false); await assert.rejects(b.call('recover', { email: SAM.email, sheet: sheet.replace(/^\w{4}/, 'aaaa'), password: PW, host })); assert.equal((await state(b)).signedIn, false);
+  const b = await app(p, s.dir); assert.deepEqual(await b.call('kept.open'), { yes: false, why: 'signin' }); assert.equal((await state(b)).signedIn, false); await assert.rejects(b.call('recover', { email: SAM.email, sheet: sheet.replace(/^\w{4}/, 'aaaa'), password: PW, host })); assert.equal((await state(b)).signedIn, false);
   await b.call('recover', { email: SAM.email, sheet, password: 'four green kites at noon', host: { kind: 'own', base: `http://127.0.0.1:${port}` } }); assert.equal(await late(b), 'not sent yet'); assert.equal((await state(b)).host.kind, 'device'); await b.close();
+});
+
+test('a host that only refused this device does not shut the person out while it is away: the password opens what is here', async () => {
+  for (const way of ['signOut', 'lock']) {
+    const p = phone(), { s, h } = await atOwnHost(p), [open1, type] = way === 'signOut' ? ['kept.open', 'kept.password'] : ['face.open', 'unlock'], shut = async () => { const x = await state(s); return !x.signedIn || x.locked; }; await s.call('face.on');
+    s.me.session = { ...s.me.session, token: 'not one of ours' }; await s.call(way); assert.deepEqual(await s.call(open1), { yes: false, why: 'signin' }); assert.ok(await shut()); await h.close(); p.asked.length = 0;
+    assert.deepEqual(await s.call(open1), { yes: false, why: 'signin' }, 'the face still opens nothing'); assert.deepEqual(p.asked, []); await assert.rejects(s.call(type, { password: 'not it at all' }), /not the password/); assert.ok(await shut());
+    await s.call(type, { password: PW }); assert.equal(await shut(), false); assert.equal(await late(s), 'not sent yet'); await s.close();
+  }
+});
+
+test('a host that showed another password is asked for it: while it is away the old one opens nothing', async () => {
+  const p = phone(), { s, h } = await atOwnHost(p); await s.call('face.on'); await s.call('lock'); const { record } = s.me; s.me.host.load = async () => ({ ...record, rev: record.rev + 1, slots: { ...record.slots, password: 'another' } });
+  assert.deepEqual(await s.call('face.open'), { yes: false, why: 'changed' }); await h.close(); await assert.rejects(s.call('unlock', { password: PW }), { code: 'offline' }); assert.equal((await state(s)).locked, true); await s.close();
 });
 
 test('new faces, a lost key and a phone that keeps nothing end at the password with their reason', async () => {

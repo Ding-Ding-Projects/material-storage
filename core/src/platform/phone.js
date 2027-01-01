@@ -19,6 +19,12 @@ export function phoneStore(ask) {
     async get(k) { const b = await say('keep.read', at(k)); return b ? JSON.parse(text.decode(b)).v : undefined; },
     set: (k, v) => say('keep.write', { ...at(k), bytes: new TextEncoder().encode(JSON.stringify({ k, v })) }),
     delete: (k) => say('keep.drop', at(k)),
+    /** The names that begin with this. Each file says its name first, so the rest of it is not read. */
+    async keys(start = '') {
+      const out = []; for (const [name] of await say('keep.list', { dir: 'app' })) {
+        const b = await say('keep.read', { dir: 'app', name, from: 0, to: 2000 }), k = b && /^\{"k":("(?:[^"\\]|\\.)*")/.exec(text.decode(b))?.[1]; if (k && JSON.parse(k).startsWith(start)) out.push(JSON.parse(k));
+      } return out;
+    },
   };
   const parts = (dir) => ({
     id: 'here', kind: 'phone',

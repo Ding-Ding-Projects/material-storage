@@ -55,7 +55,8 @@ const SAID: Record<string, () => string> = {
   gone: () => named('This device no longer has the key for {name}. Type your password once, then it works again.', '呢部機冇咗 {name} 用嘅鎖匙。打一次密碼，之後又用得返。'),
   unkept: () => named('This device could not keep the key for {name}. Type your password.', '呢部機留唔住 {name} 用嘅鎖匙。請打密碼。'),
   new: () => named('The faces or fingers of this device were changed. Type your password once, then {name} works again.', '呢部機嘅面容或者指紋改過。打一次密碼，之後 {name} 又用得返。'),
-  changed: () => tp('The account host does not accept this device any more. The password may have been changed on another device. Type the password of today.', '戶口主機唔再認呢部機，可能喺第二部機改咗密碼。請打而家嘅密碼。'),
+  changed: () => tp('The password of this account was changed on another device. Type the new one.', '呢個戶口喺第二部機改咗密碼。請打新嗰個。'),
+  signin: () => tp('The account host does not accept this device any more. The password may have been changed on another device. Type the password of today.', '戶口主機唔再認呢部機，可能喺第二部機改咗密碼。請打而家嘅密碼。'),
   removed: () => tp('This account is not at its host any more. Your password or your recovery key still opens the files that are here.', '主機度已經冇咗呢個戶口。用你嘅密碼或者救命鎖匙，照樣開到喺度嘅檔案。'),
   none: () => tp('This device has no code any more, so only your password opens the files.', '呢部機冇咗開機密碼，所以淨係用你嘅密碼先開到。'),
 };

@@ -6,7 +6,7 @@ import { render } from 'lit';
 import { missing } from '../../scripts/parity.mjs';
 import { useDoor } from '../src/files/client';
 import { start as startState } from '../src/files/state';
-import { start as startSafety } from '../src/files/safety';
+import { start as startSafety, wordFor } from '../src/files/safety';
 import { folderPage, clearFilters } from '../src/files/view';
 import { homePage, listPage, photosPage, searchPage, find } from '../src/files/pages';
 import { detailsPanel, detailsSheet } from '../src/files/details';
@@ -106,8 +106,21 @@ describe('Can I delete the app?', () => {
   it('asks the engine when it opens and when it is told to look, never in a circle', async () => { const s = await sheet(), n = () => asked.filter(([op]) => op === 'leave').length; expect(n()).toBe(1); ears.get('state')!(state({ sync: { ...IDLE, state: 'working' }, standing: { ...calm, mark: 5 } })); ears.get('files')!({ stamp: 9 }); await settle(); expect(n()).toBe(1); ears.get('state')!(state({ standing: { ...calm, mark: 6 } })); await settle(200); expect(n(), 'once more when the sending came to rest').toBe(2); ears.get('files')!({ stamp: 10 }); await settle(); expect(n()).toBe(2); press(s, 'Look again'); await settle(); expect(n()).toBe(3); });
   it('a lost key: an account of this device gets a new one, which is shown once', async () => { const s = await sheet(); press(s, 'No'); await settle(); expect(text(s)).toContain('The old one stops working.'); press(s, 'Make a new one'); await settle(); expect(document.querySelector('.leave-sheet')).toBeNull(); expect(show(keepSheet()).textContent).toContain('NEWK'); });
   it('has words in both languages for everything that can be missing', async () => {
-    const codes = ['place', 'inside', 'resting', 'failed', 'waiting', 'work', 'answer', 'checking', 'rest', 'record', 'door', 'host', 'key'], src = readFileSync('../core/src/leave.js', 'utf8'); for (const c of [...src.matchAll(/code: (?:firm.length \? )?'(\w+)'/g)].map((m) => m[1])) expect(codes, c).toContain(c);
-    for (const language of ['en', 'yue']) { settings.set({ language } as any); leave = { ...NO, why: codes.map((code) => ({ code, n: 2, bytes: 5, places: ['g'] })) }; const s = await sheet(), heads = [...s.querySelectorAll('.leave-list b')].slice(0, 13).map((b) => b.textContent); expect(new Set(heads).size).toBe(13); if (language === 'yue') expect(heads.every((h) => /[\u4e00-\u9fff]/.test(h!))).toBe(true); document.querySelector<HTMLElement>('.leave-sheet .sheet-close')!.click(); await settle(); }
+    const codes = ['place', 'inside', 'resting', 'failed', 'waiting', 'work', 'answer', 'checking', 'rest', 'record', 'door', 'host', 'key', 'draft', 'kept'], src = readFileSync('../core/src/leave.js', 'utf8'); for (const c of [...src.matchAll(/code: (?:firm.length \? )?'(\w+)'/g)].map((m) => m[1])) expect(codes, c).toContain(c);
+    for (const language of ['en', 'yue']) { settings.set({ language } as any); leave = { ...NO, why: codes.map((code) => ({ code, n: 2, bytes: 5, places: ['g'] })) }; const s = await sheet(), heads = [...s.querySelectorAll('.leave-list b')].slice(0, 15).map((b) => b.textContent); expect(new Set(heads).size).toBe(15); if (language === 'yue') expect(heads.every((h) => /[\u4e00-\u9fff]/.test(h!))).toBe(true); document.querySelector<HTMLElement>('.leave-sheet .sheet-close')!.click(); await settle(); }
+  });
+  it('when looking again fails, the yes from before goes and the reason stands there', async () => {
+    leave = YES; const s = await sheet(), was = answers.leave; expect(text(s)).toContain('Yes, you can'); let go!: (e?: Error) => void; answers.leave = () => new Promise((_, no) => { go = no as any; });
+    try { press(s, 'Look again'); await settle(); expect(text(s)).toContain('Looking once more. This answer is from before.'); go(new Error('The app did not answer.')); await settle(); const t = text(s); expect(t).toContain('The app did not answer.'); expect(t).not.toContain('Yes, you can'); expect(t).not.toContain('looked at just now'); } finally { answers.leave = was; }
+    press(s, 'Try again'); await settle(); expect(text(s)).toContain('Yes, you can'); expect(text(s)).not.toContain('The app did not answer.');
+  });
+  it('names the other accounts on this device, those that were safe elsewhere too, and documents that are not saved', async () => {
+    leave = { ...YES, yes: false, why: [{ code: 'draft', n: 1, drafts: [{ id: 'c', name: 'Plan.txt' }] }, { code: 'kept', n: 1, accounts: ['first@b.co'] }], others: [{ email: 'third@b.co', at: NOW }] }; const s = await sheet(), t = text(s);
+    for (const x of ['No, not yet', '2 things are missing.', 'A document holds words that are not saved', 'Plan.txt', 'Another account is on this device too', 'first@b.co', 'Sign out here, open that account', 'Safe elsewhere when it signed out', 'third@b.co']) expect(t, x).toContain(x);
+    expect([...s.querySelectorAll('[data-user-text]')].map((e) => e.textContent)).toEqual(['Plan.txt', 'first@b.co', 'third@b.co']); press(s, 'Sign out'); await settle(); expect(document.querySelector('.leave-sheet')).toBeNull(); expect(document.body.textContent).toContain('Sign out?'); expect(asked.some(([op]) => op === 'signOut')).toBe(false);
+  });
+  it('one copy of the two that were asked for is amber and says so, also when the second place is full', () => {
+    const x = item('s', 'One.txt', { s: 'safe', at: ['g'], done: true, short: true, copies: 1, size: MB, sent: MB, t: 1 }), el = show(dot(x)); expect(el.querySelector('.dot')!.getAttribute('aria-label')).toBe('Not yet'); expect(wordFor(x, [G, D])).toMatchObject({ tone: 'wt', text: ['Safe at GitHub, with one copy', '喺 GitHub 穩陣，不過得一份'] });
   });
   it('with an account at a host the key is not asked for', async () => { leave = { ...YES, key: null, way: { by: 'host', email: 'a@b.co', password: true, google: true, sign: [] } }; const t = text(await sheet()); expect(t).toContain('a@b.co, with your password or with Google'); expect(t).not.toContain('Do you still have'); });
   it('can be opened from the settings and from the storage places', async () => { expect(FILE_ITEMS.find((x) => x.id === 'files-leave')!.section).toBe('data'); press(await page(placesPage), 'Can I delete the app from this phone?'); await settle(); expect(document.querySelector('.leave-sheet')).not.toBeNull(); });

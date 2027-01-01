@@ -13,9 +13,9 @@ import { veil } from './veil';
 export type Way = 'face-id' | 'touch-id' | 'finger' | 'face' | 'both' | 'code';
 /** `ready`: somebody can be asked at all. `denied`: Face ID is there, and this app may not use it. `shots`: covering the list of open apps also stops pictures of the screen. */
 export interface Phone { way: Way; ready: boolean; denied: boolean; pad: boolean; apple: boolean; shots: boolean }
-export type Why = '' | 'no' | 'cancel' | 'many' | 'gone' | 'new' | 'unkept' | 'none' | 'changed' | 'removed';
+export type Why = '' | 'no' | 'cancel' | 'many' | 'gone' | 'new' | 'unkept' | 'none' | 'changed' | 'signin' | 'removed';
 /** After these only the password opens it, so there is no button that asks in vain. */
-const FINAL: Why[] = ['gone', 'new', 'unkept', 'none', 'changed', 'removed'];
+const FINAL: Why[] = ['gone', 'new', 'unkept', 'none', 'changed', 'signin', 'removed'];
 
 const cap = (): any => (globalThis as any).Capacitor;
 export const isPhone = (): boolean => !!cap()?.isNativePlatform?.();

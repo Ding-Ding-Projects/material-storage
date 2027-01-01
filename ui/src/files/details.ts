@@ -86,7 +86,7 @@ function atPlace(p: Place, x: Full): Pair {
   if (e.why && e.error && (e.error.signIn || e.error.full || !e.error.again)) { const r = reason(e.why, places().find((y) => y.id === e.whyAt) ?? p); return [`Not sent: ${r[0]}`, `未送到：${r[1]}`]; }
   if (!e.known && s?.s === 'check') return ['Checking', '睇緊']; if (e.here && e.of) return ['All parts, file list still missing', '份份都到咗，爭張檔案清單']; if (e.parts) return PART(e);
   const first = (s?.next?.place ?? s?.place) !== p.id ? places().find((y) => y.id === (s?.next?.place ?? s?.place)) : undefined, n = nameOf(first);
-  if (s?.done) return ['Not needed there', '嗰度唔使放']; return first ? [`Waiting, comes after ${n[0]}`, `等緊，${n[1]} 之後先到`] : ['Waiting', '等緊'];
+  if (s?.done && !s.short) return ['Not needed there', '嗰度唔使放']; return first ? [`Waiting, comes after ${n[0]}`, `等緊，${n[1]} 之後先到`] : ['Waiting', '等緊'];
 }
 /** The same four states for one place. Its circle is what this place alone has accepted. */
 function placeDot(p: Place, x: Full): TemplateResult | typeof nothing {

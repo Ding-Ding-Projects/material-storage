@@ -13,10 +13,12 @@ export const sealFor = (vk, x) => { const nonce = random(24); return b64(concat(
 export const openFor = (vk, t) => { const b = unb64(t), v = unlock(keyFor(vk), b.subarray(0, 24), SIGNINS, b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; };
 
 const WAIT = 6_000;
-/** Is the account still the one that this device knows? Without an answer of its host nothing speaks against it. */
+/** Is the account still the one that this device knows? Without an answer of its host nothing speaks against it.
+ *  `changed`: the host showed another password than the one known here. `signin`: it does not accept this device any more, and nobody
+ *  knows why. Either way the face opens nothing until the password was typed. */
 export async function atHost(host, session, record) {
   let t, r; const late = new Promise((ok) => { t = setTimeout(() => ok(undefined), WAIT); });
-  try { r = await Promise.race([host.load(session ?? {}), late]); } catch (e) { return e.code === 'signed-out' ? { why: 'changed' } : {}; } finally { clearTimeout(t); }
+  try { r = await Promise.race([host.load(session ?? {}), late]); } catch (e) { return e.code === 'signed-out' ? { why: 'signin' } : {}; } finally { clearTimeout(t); }
   if (r === undefined) return {}; if (!r || r.vault !== record.vault) return { why: 'removed' };
   const ways = ({ slots: { password, next } }) => JSON.stringify([password, next]);
   return ways(r) !== ways(record) ? { why: 'changed' } : { record: r.rev > record.rev ? r : undefined };
@@ -45,7 +47,7 @@ export function keptAccounts({ platform, kv, cost, hostOf, begin, me, tell, clea
     /** The account is gone at its host, and the recovery key still fits what lies here: from now on it lives on this device. */
     async rescue({ email, sheet, password }, kind, why) {
       const e = list.find((x) => x.host.kind === kind && cleanEmail(x.email) === cleanEmail(email)); if (!e || (why && e.why !== why)) return false;
-      const { vk, data: was } = openWithRecovery(e.record, sheet), off = (was.places ?? []).filter((p) => p.kind === 'host').map((p) => p.id), data = { ...was, off: [...new Set([...(was.off ?? []), ...off])] }, h = hostOf({ kind: 'device' });
+      const { vk, data: was } = openWithRecovery(e.record, sheet), off = (was.places ?? []).filter((p) => p.kind === 'host').map((p) => p.id), data = { ...was, past: (was.past ?? 0) + e.record.rev, off: [...new Set([...(was.off ?? []), ...off])] }, h = hostOf({ kind: 'device' });
       await begin({ ...(await moveAccount(h, { email, password, vk, vault: e.vault, data, cost, sheet })), vk, vault: e.vault, data, email }, h); return true;
     },
     ops: {
@@ -58,7 +60,8 @@ export function keptAccounts({ platform, kv, cost, hostOf, begin, me, tell, clea
         const now = await atHost(hostOf(e.host), session, record); if (now.why) return mark(e, now.why);
         need(e.vault); await into(e, vk, now.record ?? record, session); return { yes: true };
       },
-      /** The password works always: at the host, and here while the host is away or no longer has the account. */
+      /** The password works at the host, and here while the host is away or no longer has the account. Only when the host showed that the
+       *  password is another one now, the old one opens nothing here either, and the new one needs the host. */
       'kept.password': async ({ vault, password } = {}) => {
         const e = need(vault), h = hostOf(e.host);
         if (e.why !== 'removed') try { const o = await signIn(h, { email: e.email, password, cost }); await begin({ ...o, email: e.email }, h); return {}; } catch (x) { if (x instanceof WrongPassword || x.code === 'wrong') throw wrong(); if (x.code !== 'offline' || e.why === 'changed') throw x; }

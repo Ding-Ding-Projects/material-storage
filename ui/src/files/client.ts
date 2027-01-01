@@ -13,7 +13,7 @@ export interface FolderStand { files: number; open: number; unknown: number; spr
 /** Many files and folders together. */
 export interface About { files: number; folders: number; size: number; versions: number; kinds: Record<string, number>; newest: number; oldest: number; in: Crumb[]; stand: FolderStand }
 /** The answer to: can the app go from this device? */
-export interface Leave { yes: boolean; why: { code: string; n?: number; bytes?: number; lists?: number; places?: string[] }[]; files: number; places: string[]; key: KeyNote | null; way: { by: 'host' | 'key'; email?: string; password?: boolean; google?: boolean; sign: string[] }; gone: { chats: number; downloads: number; face: boolean } }
+export interface Leave { yes: boolean; why: { code: string; n?: number; bytes?: number; lists?: number; places?: string[]; /** The emails of other accounts on this device. */ accounts?: string[]; drafts?: { id: string; name: string }[] }[]; files: number; places: string[]; key: KeyNote | null; way: { by: 'host' | 'key'; email?: string; password?: boolean; google?: boolean; sign: string[] }; gone: { chats: number; downloads: number; face: boolean }; /** Other accounts here that were safe elsewhere when they signed out a short while ago. */ others?: { email: string; at: number }[] }
 export interface KeyNote { how: 'said' | 'typed'; at: number }
 /** One file at one place. */
 export interface AtPlace { parts: number; of: number; bytes: number; size: number; here: boolean; safe: boolean; known: boolean; since?: number; error?: PlaceError; why?: Why; /** The place that `why` is about. */ whyAt?: string }
@@ -27,7 +27,7 @@ export interface VpnFile { id: string; name: string; kind: 'wireguard' | 'openvp
 export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stopped'; why: string; code: string; server: string; since: number; sent: number; got: number }
 export interface Vpn { can: boolean; use: string | null; up: boolean; down: boolean; list: VpnFile[]; now: VpnNow }
 /** An account that was signed out on this phone and waits behind the face. `why`: only the password opens it now, for this reason. */
-export interface Kept { vault: string; email: string; host: HostKind; face: 'bound' | 'screen'; why?: 'gone' | 'new' | 'unkept' | 'changed' | 'removed' }
+export interface Kept { vault: string; email: string; host: HostKind; face: 'bound' | 'screen'; why?: 'gone' | 'new' | 'unkept' | 'changed' | 'signin' | 'removed' }
 export interface State {
   kept?: Kept[];
   vpn?: Vpn;

@@ -141,7 +141,7 @@ export function wordFor(x: Item, all: readonly Place[] = me().places ?? []): Wor
     const d = dotFrom(f), rest = f.files - (f.up ?? f.files - f.open);
     if (d === 'bad') return { tone: 'no', icon: 'warning', text: two(`${f.bad} of ${f.files} ${f.bad === 1 ? 'needs' : 'need'} you`, `${f.files} 個有 ${f.bad} 個要你幫手`) };
     if (d === 'go') return { tone: 'go', icon: 'upload', text: two(`Sending${pct(f.share)}, ${rest} of ${f.files} left`, `送緊${pct(f.share)}，${f.files} 個仲有 ${rest} 個`) };
-    if (!f.open && f.not) return { tone: 'wt', icon: 'schedule', text: two(`Safe, ${f.not} of ${f.files} ${f.not === 1 ? 'waits' : 'wait'} for a further copy`, `穩陣，${f.files} 個有 ${f.not} 個等緊多一份`) };
+    if (!f.open && f.not) return { tone: 'wt', icon: 'schedule', text: two(`Safe, ${f.not} of ${f.files} ${f.not === 1 ? 'needs' : 'need'} a further copy`, `穩陣，${f.files} 個有 ${f.not} 個仲爭一份`) };
     if (f.open) return { tone: 'wt', icon: 'schedule', text: two(`${f.open} of ${f.files} not safe yet`, `${f.files} 個有 ${f.open} 個未穩陣`) };
     if (f.unknown) return CHECK; if (f.spread) return { tone: 'ok', icon: 'check', text: two('Safe in parts', '分開放，穩陣') };
     return { tone: 'ok', icon: 'check', text: f.at.length ? two(`Safe at ${named(f.at, all)[0]}`, `穩陣，喺 ${named(f.at, all)[1]}`) : two('Safe', '穩陣') };
@@ -155,7 +155,7 @@ export function wordFor(x: Item, all: readonly Place[] = me().places ?? []): Wor
     case 'list': if (f.idle) return { tone: 'wt', icon: 'schedule', text: two('Waiting, only the file list is missing', '等緊，爭張檔案清單') }; return { tone: 'go', icon: 'upload', text: two('Almost done, not safe yet', '就快搞掂，仲未穩陣') };
     case 'fail': { const w = reason(f.why!.reason, all.find((p) => p.id === f.why!.place)); return { tone: 'no', icon: 'warning', text: f.why!.reason === 'nowhere' ? two(`Not safe now: ${w[0]}`, `而家唔穩陣：${w[1]}`) : two(`Not sent: ${w[0]}`, `未送到：${w[1]}`) }; }
     case 'spread': return { tone: 'ok', icon: 'check', text: two(`Safe in parts at ${named(f.at, all)[0]}`, `穩陣，分開放喺 ${named(f.at, all)[1]}`) };
-    case 'safe': { const at = named(f.at, all), nth = f.at.length === 1 ? two('second copy', '第二份') : two('next copy', '下一份'); if (f.done === false && !f.next) return { tone: 'wt', icon: 'schedule', text: two(`Safe at ${at[0]}, ${nth[0]} waits`, `喺 ${at[1]} 穩陣，${nth[1]}等緊`) }; return { tone: f.next ? 'go' : 'ok', icon: 'check', text: f.next ? two(`Safe at ${at[0]}, ${nth[0]}${pct(f.next.share) || ' on its way'}`, `喺 ${at[1]} 穩陣，${nth[1]}${pct(f.next.share) || '送緊'}`) : two(`Safe at ${at[0]}`, `穩陣，喺 ${at[1]}`) }; }
+    case 'safe': { const at = named(f.at, all), nth = f.at.length === 1 ? two('second copy', '第二份') : two('next copy', '下一份'); if (f.done === false && !f.next) return { tone: 'wt', icon: 'schedule', text: two(`Safe at ${at[0]}, ${nth[0]} waits`, `喺 ${at[1]} 穩陣，${nth[1]}等緊`) }; if (f.short && !f.next) return { tone: 'wt', icon: 'schedule', text: f.at.length === 1 ? two(`Safe at ${at[0]}, with one copy`, `喺 ${at[1]} 穩陣，不過得一份`) : two(`Safe at ${at[0]}, with fewer copies than you asked for`, `喺 ${at[1]} 穩陣，不過份數未夠`) }; return { tone: f.next ? 'go' : 'ok', icon: 'check', text: f.next ? two(`Safe at ${at[0]}, ${nth[0]}${pct(f.next.share) || ' on its way'}`, `喺 ${at[1]} 穩陣，${nth[1]}${pct(f.next.share) || '送緊'}`) : two(`Safe at ${at[0]}`, `穩陣，喺 ${at[1]}`) }; }
     default: return { tone: 'wt', icon: 'schedule', text: two('Only on this device, waiting', '淨係喺呢部機，等緊送') };
   }
 }

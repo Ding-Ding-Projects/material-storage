@@ -32,6 +32,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   // A file is safe at a place only when its parts are there and so are the lists that name them: without the lists nobody
   // could find it again. So it is remembered which list names what. `marks` counts every change of what is known.
   const names = new Map(), fresh = new Set(), when = new Map(), bad = new Map(), out = new Map(), plans = new Map(), stalled = new Map(); let marks = 0, busy = null, moving = false;
+  // Each round has a number. `heard` says in which round a place last told what it holds, and `silent` holds the ones that were asked and have not answered yet.
+  let rounds = 0; const heard = new Map(), silent = new Set();
   const note = (list, ops) => { for (const o of ops) { const k = o.o === 'pack' ? o.p : o.o === 'ver' ? `v ${o.id}` : o.o === 'set' && o.f === 'kind' ? `k ${o.n}` : ''; if (!k) continue; const l = names.get(k); if (l) l.add(list); else names.set(k, new Set([list])); } marks++; };
   /** Which parts a version needs is worked out once. Only a part that holds a known piece a second time, or one that goes, changes that. */
   const took = (o) => { tree.apply(o); if (o.o === 'drop' || (o.o === 'pack' && o.c?.some(([c]) => tree.where(c).length > 1))) plans.clear(); };
@@ -47,7 +49,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     resting = rest; for (const { id } of rest) if (terms.has(id) && !list.some((p) => p.id === id)) kept.set(id, new Set(at.get(id).keys())); for (const id of [...kept.keys()]) if (!rest.some((p) => p.id === id)) kept.delete(id);
     // A part that no place had may be at one that is used from now on.
     if (list.some((p) => !terms.has(p.id))) for (const m of bad.values()) for (const [n, e] of m) if (e.code === 'lacks') m.delete(n);
-    for (const id of [...terms.keys()]) if (!list.some((p) => p.id === id)) for (const m of [terms, at, asked, when, bad, out]) m.delete(id);
+    for (const id of [...terms.keys()]) if (!list.some((p) => p.id === id)) { for (const m of [terms, at, asked, when, bad, out, heard]) m.delete(id); silent.delete(id); }
     for (const [n, id] of stalled) if (!list.some((p) => p.id === id)) stalled.delete(n);
     for (const p of list) { if (!terms.has(p.id)) { terms.set(p.id, {}); at.set(p.id, new Map()); } termOf.set(p, terms.get(p.id)); } places = list; marks++;
   }
@@ -80,7 +82,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   async function take(have) {
     let more = false;
     // The contents it wrote count too, or what its lists name could not be read here.
-    for (const [n, s] of have) if (n[0] !== 'l') { here.add(n); sizes.set(n, s); }
+    for (const [n, s] of have) if (n[0] !== 'l') { if (!here.has(n)) marks++; here.add(n); sizes.set(n, s); }
     for (const [n, s] of have) {
       if (n[0] !== 'l' || seen.has(n)) continue;
       // One that was tidied away or cannot be read is no reason to refuse a save.
@@ -351,16 +353,18 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     whereIs(id) { const ps = new Set((tree.version(id)?.c ?? []).map((c) => tree.where(c)[0]?.[0]).filter(Boolean)), out = {}; for (const p of places) out[p.id] = [...ps].filter((x) => at.get(p.id).has(x)).length; return { packs: ps.size, places: out, here: [...ps].filter((x) => here.has(x)).length }; },
     /** Changes with everything that is learned about the places. */
     get known() { return marks; }, survey,
+    /** How many rounds began, and when a place last said what it holds: { round, at }. `silent`: asked, and no answer yet. */
+    get rounds() { return rounds; }, heard: (id) => heard.get(id), silent: (id) => silent.has(id),
     /** One file: a single true word, and for each place what is there and since when, where that was seen. */
     stand: (id) => { const it = tree.item(id); return it?.kind === 'file' ? stand(it) : null; },
     standsAt(id) { const it = tree.item(id), pl = plan(it), keys = [...pl.need.flat(), `v ${it.version}`, `k ${it.id}`]; return Object.fromEntries(places.map((p) => { const t = when.get(p.id), { all, place, ...x } = standsAt(p, it, pl); let since; if (x.safe && t) for (const k of keys) for (const n of [k, ...names.get(k) ?? []]) { const y = t.get(n); if (y && (!since || y > since)) since = y; } const fault = [...bad.get(p.id) ?? []].find(([n]) => pl.need.some((l) => l.includes(n)) || keys.some((k) => names.get(k)?.has(n))); return [p.id, { ...x, here: all, since, known: knows(p), error: fault?.[1] ?? out.get(p.id), rest: fault && whyOf(p.id, fault[1], fault[0]).rest }]; })); },
     /** Learns what another window wrote, before something is opened. Nothing to do where no other window shares the store. */
     fresh: async () => { if (local.alone) await inLine(() => alone(catchUp)); },
     /** Fetches what others changed and sends what is only here. One place that fails does not stop the rest. */
-    sync: ({ signal, onPart = () => {} } = {}) => talking(async () => { try {
+    sync: ({ signal, onPart = () => {} } = {}) => talking(async () => { const round = ++rounds; try {
       await inLine(commit); await inLine(() => alone(catchUp)); onPart({ done: 0, total: 0, stage: 'checking' });
       const errors = [], up = [], lost = (p, e) => { if (!current(p)) return; out.set(p.id, e); marks++; };
-      await Promise.all(places.map(async (p) => { try { const l = await p.list({ signal }); if (!current(p)) return; fill(p, l); asked.set(p.id, true); up.push(p); } catch (e) { if (!current(p)) return; errors.push({ place: p.id, error: e }); if (signal?.aborted) return; lost(p, e);
+      await Promise.all(places.map(async (p) => { try { silent.add(p.id); const l = await p.list({ signal }); if (!current(p)) return; silent.delete(p.id); fill(p, l); asked.set(p.id, true); heard.set(p.id, { round, at: now() }); up.push(p); } catch (e) { if (!current(p)) return; silent.delete(p.id); errors.push({ place: p.id, error: e }); if (signal?.aborted) return; lost(p, e);
         // It is not there any more, and nothing that was there is either. A file that is read asks again, in case it is back.
         if (e.missing) { at.set(p.id, new Map()); for (const m of [asked, when, bad]) m.delete(p.id); } } }));
       const news = new Map(); for (const p of up) if (current(p)) for (const n of at.get(p.id).keys()) if (n[0] === 'l' && !seen.has(n)) news.set(n, [...(news.get(n) ?? []), p]);

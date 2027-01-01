@@ -88,7 +88,7 @@ function ring(s: Any | undefined, d: Dot | undefined, v: number | undefined): Te
 }
 
 // ---- What they mean ----
-const MEAN: [Dot, readonly [string, string]][] = [['up', ['Every part and the list that names it are at enough places.', '每一份同埋寫住佢個名嘅清單都到咗夠數嘅地方。']], ['go', ['The circle is what the place has accepted so far.', '粒圈係嗰邊已經收咗幾多。']], ['not', ['Only on this device, or waiting for its turn.', '淨係喺呢部機，或者等緊。']], ['bad', ['It cannot go on without you.', '冇你幫手就去唔到。']]];
+const MEAN: [Dot, readonly [string, string]][] = [['up', ['Every part and the list that names it are at enough places.', '每一份同埋寫住佢個名嘅清單都到咗夠數嘅地方。']], ['go', ['The circle is what the place has accepted so far.', '粒圈係嗰邊已經收咗幾多。']], ['not', ['Only on this device, waiting for its turn, or with fewer copies than you asked for.', '淨係喺呢部機、等緊，或者份數未夠你想要嘅咁多。']], ['bad', ['It cannot go on without you.', '冇你幫手就去唔到。']]];
 export const dotKey = (): TemplateResult => html`<dl class="dot-key">${MEAN.map(([d, m]) => html`<div><dt>${dotPicture(d, d === 'go' ? 0.4 : undefined)}<b>${NAMES[d]()}</b></dt><dd>${tp(...m)}</dd></div>`)}</dl>`;
 const MET = 'material-storage.dots.v1'; let met = (() => { try { return localStorage.getItem(MET) === 'yes'; } catch { return false; } })();
 /** Shown above the files until it was read once. */

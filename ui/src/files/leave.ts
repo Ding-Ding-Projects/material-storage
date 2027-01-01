@@ -11,18 +11,19 @@ import type { Leave } from './client';
 import { call } from './client';
 import { act, me, places } from './state';
 import { device, named, openCopies, Pair, when } from './safety';
-import { input, showSheet } from './auth';
+import { input, showSheet, signOut } from './auth';
 import { dotPicture } from './dot';
 
 const phone = () => device() !== 'computer';
 export const question = (): string => (phone() ? tp('Can I delete the app from this phone?', '可唔可以刪咗呢部電話個 app？') : tp('Can I remove the app from this computer?', '可唔可以移除呢部電腦個 app？'));
 const files = (n: number): Pair => [n === 1 ? '1 file' : `${n} files`, `${n} 個檔案`];
 type Why = Leave['why'][number];
-interface Row { icon: string; head: Pair; text: Pair; does?: [Pair, () => unknown] }
+interface Row { icon: string; head: Pair; text: Pair; /** What a person gave a name: an account, a document. */ names?: string[]; does?: [Pair, () => unknown] }
 const connect = (e?: Event): void => { const at = (e?.currentTarget as Element | undefined) ?? document.body; void import('./places-page').then((m) => m.connectHere(at)); };
 // The answer is asked for when the sheet opens, after something was done about it, and when the sending came to rest.
 let seen: Leave | undefined, wrong = '', asking = false, worked = false;
-async function look(fresh = true): Promise<void> { if (asking) return; asking = true; wrong = ''; redrawModals(); try { seen = await call<Leave>('leave', { fresh }); } catch (e) { wrong = zh((e as Error).message) ?? ''; } asking = false; worked = false; redrawModals(); }
+/** An answer is from now or it is none: when looking again fails, the one from before goes. */
+async function look(fresh = true): Promise<void> { if (asking) return; asking = true; wrong = ''; redrawModals(); try { seen = await call<Leave>('leave', { fresh }); } catch (e) { seen = undefined; wrong = zh((e as Error).message) || tp('That did not work.', '唔得。'); } asking = false; worked = false; redrawModals(); }
 const again = (): void => void look();
 const AGAIN: Pair = ['Try again', '再試'], toPlaces = (): void => { shut(); location.hash = '#/places'; }, send = async (): Promise<void> => { await act('sync'); await look(); };
 
@@ -40,6 +41,8 @@ function row(w: Why): Row & { press?: (e: Event) => unknown } {
     case 'checking': return { icon: 'search', head: ['Your places are not looked through yet', '啲地方仲未睇完'], text: ['That takes a moment after a start.', '啱啱開 app 要等一陣。'], does: [AGAIN, again] };
     case 'rest': return { icon: 'history', head: ['Older versions or things in the bin are only here', '舊版本或者垃圾桶啲嘢淨係喺呢度'], text: [`${bytes(w.bytes ?? 0)} would be gone.`, `會冇咗 ${bytes(w.bytes ?? 0)}。`], does: [['Send now', '即刻送'], send] };
     case 'record': return { icon: 'badge', head: [`No copy of your account is at ${at[0]} yet`, `${at[1]} 仲未有你個戶口嘅副本`], text: ['Without it the recovery key has nothing to open.', '冇咗佢，救命鎖匙冇嘢開得到。'], does: [AGAIN, again] };
+    case 'draft': return { icon: 'edit_document', head: [n === 1 ? 'A document holds words that are not saved' : `${n} documents hold words that are not saved`, n === 1 ? '有份文件未儲存' : `有 ${n} 份文件未儲存`], text: ['They are only on this device until you save.', '未儲存之前淨係喺呢部機。'], names: w.drafts?.map((d) => d.name), does: w.drafts?.[0] && [['Open it', '打開'], () => { const { id } = w.drafts![0]; shut(); location.hash = `#/doc/${id}`; }] };
+    case 'kept': return { icon: 'group', head: [n === 1 ? 'Another account is on this device too' : `${n} other accounts are on this device too`, n === 1 ? '呢部機仲有另一個戶口' : `呢部機仲有另外 ${n} 個戶口`], text: ['Its files go with the app, and it may hold some that are nowhere else. Sign out here, open that account and ask the same there.', '佢啲檔案會同個 app 一齊冇咗，可能有啲其他地方都冇。喺呢度登出，打開嗰個戶口，再喺嗰邊問一次。'], names: w.accounts, does: [['Sign out', '登出'], () => { shut(); void signOut(); }] };
     case 'door': return { icon: 'add_link', head: ['The recovery key cannot start from these places', '救命鎖匙喺呢啲地方開唔到頭'], text: ['Your account lives on this device only. Connect GitHub, Docker Hub or Quay.io, or move the account to a host.', '你個戶口淨係喺呢部機。接駁 GitHub、Docker Hub 或者 Quay.io，或者將戶口搬去主機。'], does: [['Connect one', '接駁'], connect] };
     case 'host': return { icon: 'wifi_off', head: ['Your account host did not answer', '你個戶口主機冇回應'], text: ['It has to be there when you sign in again.', '你再登入嗰陣要靠佢。'], does: [AGAIN, again] };
     default: return { icon: 'key', head: ['Your recovery key', '你條救命鎖匙'], text: ['This account lives on this device only. Once the app is gone, nothing but that key opens your files.', '呢個戶口淨係喺呢部機。刪咗個 app，就淨係得嗰條鎖匙開到啲檔案。'] };
@@ -61,7 +64,7 @@ const lost = (): TemplateResult => (me().host?.kind === 'device' ? html`<form @s
   : html`<p>${tp('You sign in with your account at its host then, so keep its password.', '噉你要靠主機上面個戶口登入，記住個密碼。')}</p>`);
 const renew = (): Promise<void> => run(async () => { const { sheet } = await call<{ sheet: string }>('key.new', { password: ask.password }); shut(); showSheet(sheet); });
 
-const line = (i: string, head: string, text: unknown, act: unknown = nothing) => html`<li>${plain() ? nothing : icon(i)}<div><b>${head}</b><span>${text}</span></div>${act}</li>`;
+const line = (i: string, head: string, text: unknown, act: unknown = nothing, names: string[] = []) => html`<li>${plain() ? nothing : icon(i)}<div><b>${head}</b>${names.map((x) => html`<span data-user-text>${x}</span>`)}<span>${text}</span></div>${act}</li>`;
 export function leaveView(close: () => void): TemplateResult {
   if (me().sync?.state === 'working') worked = true; else if (worked && seen && !asking) { worked = false; void Promise.resolve().then(() => look(false)); }
   const v = seen, top = html`<div class="sheet-head"><h2>${question()}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${close}>×</button></div>`;
@@ -71,9 +74,11 @@ export function leaveView(close: () => void): TemplateResult {
     : html`<div class="up-verdict no">${dotPicture('bad', undefined, '')}<span class="up-text"><b>${tp('No, not yet', '仲未得')}</b><span>${tp(n === 1 ? 'One thing is missing.' : `${n} things are missing.`, `爭 ${n} 樣嘢。`)}</span></span></div>`;
   const gone = [v.gone.face ? tp('The key behind Face ID or the fingerprint. Turn it on again on the next device.', 'Face ID 或者指紋後面嗰條鎖匙。喺下一部機再開過。') : '', v.gone.chats ? tp(v.gone.chats === 1 ? '1 chat with a model' : `${v.gone.chats} chats with models`, `${v.gone.chats} 段同模型嘅對話`) : '', v.gone.downloads ? tp(v.gone.downloads === 1 ? '1 download that is not finished' : `${v.gone.downloads} downloads that are not finished`, `${v.gone.downloads} 個未完成嘅下載`) : ''].filter(Boolean);
   return html`${top}<div role="status">${answer}</div>
-    ${n ? html`<ul class="leave-list">${v.why.map((w) => { const r = row(w); return line(r.icon, tp(...r.head), tp(...r.text), r.does ? btn(tp(...r.does[0]), (e: Event) => void r.does![1].call(null, ...([e] as unknown as [])), { kind: 'tonal' }) : nothing); })}</ul>` : nothing}
+    ${asking ? html`<p class="muted" aria-busy="true">${tp('Looking once more. This answer is from before.', '再睇緊，呢個係之前嘅答案。')}</p>` : nothing}
+    ${n ? html`<ul class="leave-list">${v.why.map((w) => { const r = row(w); return line(r.icon, tp(...r.head), tp(...r.text), r.does ? btn(tp(...r.does[0]), (e: Event) => void r.does![1].call(null, ...([e] as unknown as [])), { kind: 'tonal' }) : nothing, r.names); })}</ul>` : nothing}
     ${key || v.way.by === 'key' && (v.yes || me().key) ? askKey() : nothing}
     <section><h3>${tp('To get in again you need', '再入返嚟要有')}</h3><ul class="leave-list">${v.way.by === 'host' ? line('account_circle', tp('Your account', '你個戶口'), html`<span data-user-text>${v.way.email}</span>${v.way.password ? tp(', with your password', '，同埋密碼') : ''}${v.way.google ? tp(v.way.password ? ' or with Google' : ', with Google', v.way.password ? '，或者用 Google' : '，用 Google') : ''}`) : line('key', tp('Your recovery key', '你條救命鎖匙'), tp('On the sign-in page press "I have an account", "I forgot it", and then "Open from a storage place".', '喺登入嗰版撳「我有戶口」、「唔記得咗」，再撳「喺儲存地方打開」。'))}${v.way.by === 'key' && v.way.sign.length ? line('login', tp(`The sign-in of ${named(v.way.sign, places())[0]}`, `${named(v.way.sign, places())[1]} 嘅登入`), tp('The next device asks for it once.', '下一部機會問你一次。')) : nothing}</ul></section>
+    ${v.others?.length ? html`<section><h3>${tp('Other accounts on this device', '呢部機嘅其他戶口')}</h3><ul class="leave-list">${v.others.map((x) => line('account_circle', tp('Safe elsewhere when it signed out', '登出嗰陣喺其他地方穩陣'), tp(`Looked at ${when(x.at)[0]}.`, `${when(x.at)[1]} 睇過。`), nothing, [x.email]))}</ul></section>` : nothing}
     <section><h3>${tp('What goes with the app', '會同個 app 一齊冇咗嘅嘢')}</h3>${gone.length ? html`<ul class="leave-gone">${gone.map((g) => html`<li>${g}</li>`)}</ul>` : html`<p class="muted">${tp('Nothing else.', '冇其他嘢。')}</p>`}<p class="muted">${tp('A file that "Make room" took off this device stays at its storage place. That alone is always fine. Deleting the app takes everything off this device.', '「騰位」攞走咗嘅檔案照樣喺佢個儲存地方，淨係噉做一定冇問題。刪 app 就會將呢部機所有嘢一齊清走。')}</p>${ios ? html`<p class="muted">${tp('"Offload App" of the iPhone is something else: it keeps what the app has stored.', 'iPhone 嘅「卸載 App」係另一樣嘢，會留返個 app 存低嘅資料。')}</p>` : nothing}</section>
     <div class="actions row">${btn(tp('Look again', '再睇過'), again, { kind: 'text', icon: 'sync', disabled: asking })}</div>`;
 }

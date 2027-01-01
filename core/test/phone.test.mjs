@@ -29,4 +29,5 @@ test('a phone keeps the account and the files as files of the app, and finds the
   const b = await start(); assert.equal((await b.call('state')).locked, false); assert.ok(Buffer.from(await b.call('read', { id })).equals(Buffer.from(big))); assert.deepEqual([...await b.call('read', { id, from: 1_500_000, length: 3 })], [...big.subarray(1_500_000, 1_500_003)]);
   p.full = true; await assert.rejects(b.call('write', { name: 'more', text: 'x' }), (e) => e.full === true); p.full = false;
   assert.equal(await phoneStore(p.ask).kv.get('nothing'), undefined); await b.close();
+  const { kv } = phoneStore(p.ask); await kv.set('account a "quoted" one', { big: 'x'.repeat(9000) }); assert.deepEqual((await kv.keys('account ')).sort(), ['account a "quoted" one', 'account someone.with.a.name@example.org']); assert.ok((await kv.keys()).includes('me'));
 });

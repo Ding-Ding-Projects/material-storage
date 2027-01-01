@@ -17,13 +17,13 @@ import { registryStandIn } from './registry-stand-in.mjs';
 const MB = 1 << 20, PW = 'purple otters dance 41', cost = { ops: 2, mem: 64 << 20 }, secret = { put: async (t) => Buffer.from(t).toString('base64'), get: async (t) => Buffer.from(t, 'base64').toString() }, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const open = []; test.afterEach(async () => { for (const x of open.splice(0).reverse()) await x.close?.(); });
 const tmp = () => { const dir = mkdtempSync(join(tmpdir(), 'ms-leave-')); return dir; };
-async function app({ dir = tmp(), config = {}, more = {} } = {}) { const news = [], s = await createStorage(Object.assign(nodePlatform({ dir, secret, name: 'Phone', config }), more), { cost, emit: (n, v) => news.push([n, v]) }); open.push(s); return Object.assign(s, { dir, news, dots: () => news.filter(([n]) => n === 'dots').map(([, v]) => v), why: async (o) => (await s.call('leave', o)).why.map((w) => w.code) }); }
+async function app({ dir = tmp(), config = {}, more = {}, patience } = {}) { const news = [], s = await createStorage(Object.assign(nodePlatform({ dir, secret, name: 'Phone', config }), more), { cost, patience, emit: (n, v) => news.push([n, v]) }); open.push(s); return Object.assign(s, { dir, news, dots: () => news.filter(([n]) => n === 'dots').map(([, v]) => v), why: async (o) => (await s.call('leave', o)).why.map((w) => w.code) }); }
 const begin = async (o) => { const a = await app(o), { sheet } = await a.call('create', { email: 'a@b.co', password: PW, host: { kind: 'device' } }); return Object.assign(a, { sheet }); };
 const docker = async () => { const d = await registryStandIn(); open.push(d); return { ...d, config: { docker: { registry: d.base, hub: d.base, gap: 0 } }, place: { user: 'sam', token: 'a token' } }; };
 
 test('a dot has four states, and each comes from the one true word of the engine', () => {
   const of = (o) => dotOf({ at: [], ...o });
-  assert.equal(of({ s: 'safe', done: true }), 'up'); assert.equal(of({ s: 'spread', done: true }), 'up'); assert.equal(of({ s: 'safe', done: false }), 'not', 'fewer copies than were asked for'); assert.equal(of({ s: 'safe', done: false, next: { place: 'q' } }), 'go');
+  assert.equal(of({ s: 'safe', done: true }), 'up'); assert.equal(of({ s: 'spread', done: true }), 'up'); assert.equal(of({ s: 'safe', done: false }), 'not', 'fewer copies than were asked for'); for (const s of ['safe', 'spread']) assert.equal(of({ s, done: true, short: true }), 'not', 'the same when the next copy cannot be made'); assert.equal(of({ s: 'safe', done: false, next: { place: 'q' } }), 'go');
   assert.equal(of({ s: 'send' }), 'go'); assert.equal(of({ s: 'list' }), 'go'); assert.equal(of({ s: 'list', idle: true }), 'not'); for (const s of ['here', 'wait', 'part']) assert.equal(of({ s }), 'not'); assert.equal(of({ s: 'fail' }), 'bad'); assert.equal(of({ s: 'check' }), 'check'); assert.equal(dotOf(null), undefined);
   const f = (o) => dotOfAll({ files: 9, up: 0, go: 0, not: 0, bad: 0, unknown: 0, ...o }); assert.equal(f({ up: 8, bad: 1, go: 3 }), 'bad'); assert.equal(f({ up: 5, go: 1, not: 3 }), 'go'); assert.equal(f({ up: 8, not: 1 }), 'not'); assert.equal(f({ up: 8, unknown: 1 }), 'check'); assert.equal(f({ up: 9 }), 'up'); assert.equal(dotOfAll({ files: 0 }), undefined);
 });
@@ -104,4 +104,75 @@ test('the app said yes, so everything here is thrown away, and an empty device o
   const tree = b.vault, text = async (id, version) => Buffer.from(await b.call('read', { id, version })).toString(), root = (await b.call('list')).items.map((i) => i.name).sort(); assert.deepEqual(root, ['Holidays', 'none.txt']);
   assert.deepEqual(Buffer.from(await b.call('read', { id: tree.list(deep)[0].id })), Buffer.from(big)); assert.equal(await text(note), 'second'); const h = (await b.call('item', { id: note })).history; assert.equal(h.length, 2); assert.equal(await text(note, h.find((v) => !v.now).id), 'first', 'the older version too');
   assert.deepEqual((await b.call('bin')).map((i) => i.name), ['old.txt']); assert.equal(await text(old), 'in the bin'); const s = await b.call('state'); assert.equal(s.settings.theme, 'dark'); assert.equal(s.key.how, 'typed'); assert.equal((await b.call('leave')).yes, true);
+});
+
+test('one copy of the two that were asked for is amber, whatever is the matter with the second place', async () => {
+  for (const [what, more] of [['full', { full: true }], ['signed out', { signIn: true }], ['away', { again: true, code: 'reach' }]]) {
+    const p = memoryPlace('p'), q = memoryPlace('q'), v = await openVault({ vk: newVaultKey(), dev: 'aaa', local: memoryPlace('local'), places: [p, q], copies: 2 }), { put, list } = q, id = await v.add(ROOT, 'a.bin', bytesSource(random(MB)));
+    q.put = async () => { throw new PlaceError('No.', more); }; if (!more.full) q.list = async () => { throw new PlaceError('No.', more); };
+    await v.sync(); const s = v.stand(id); assert.deepEqual([s.s, s.at, s.copies, s.short, dotOf(s)], ['safe', ['p'], 1, true, 'not'], what); q.put = put; q.list = list; await v.sync(); assert.equal(dotOf(v.stand(id)), 'up', what);
+  }
+  const p = memoryPlace('p'), v = await openVault({ vk: newVaultKey(), dev: 'aaa', local: memoryPlace('local'), places: [p], copies: 2 }), id = await v.add(ROOT, 'a.txt', bytesSource(utf8('x'))); await v.sync(); assert.equal(dotOf(v.stand(id)), 'up', 'with one place there is no second one to wait for');
+});
+
+test('a place that says nothing is never called safe: what was known before the question does not count', async () => {
+  const d = await docker(), a = await begin({ config: d.config, patience: 600 }); await a.call('copies', { n: 1 }); await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('place.docker', d.place); await a.call('sync'); await a.call('key.have', { yes: true }); await a.call('sync'); assert.equal((await a.call('leave')).yes, true);
+  // Everything there is gone, and the place takes every question without a word.
+  d.tags.clear(); d.blobs.clear(); d.is.silent = /./; const t0 = Date.now(); let r = await a.call('leave'); assert.ok(Date.now() - t0 < 5000); assert.equal(r.yes, false); assert.deepEqual(r.why, [{ code: 'answer', places: [a.vault.places[0].id] }]); assert.deepEqual(r.places, []);
+  // Asked again while that round still waits.
+  assert.deepEqual(await a.why(), ['answer']); assert.deepEqual(await a.why({ fresh: false }), ['answer'], 'and what was seen before it does not count after the key was asked about either');
+});
+
+test('only the list of what is there never comes: the same answer, and yes again once it does', async () => {
+  const d = await docker(), a = await begin({ config: d.config, patience: 600 }); await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('place.docker', d.place); await a.call('sync'); await a.call('key.have', { yes: true }); await a.call('sync');
+  const p = a.vault.places[0], list = p.list; let go; const held = new Promise((ok) => { go = ok; }); open.push({ close: go }); p.list = async (o) => { await held; return list.call(p, o); };
+  assert.deepEqual(await a.why(), ['answer']); p.list = list; go(); assert.equal((await a.call('leave')).yes, true);
+});
+
+test('a round that began before the question proves nothing, so the place is asked once more', async () => {
+  const d = await docker(), a = await begin({ config: d.config, patience: 4000 }); await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('place.docker', d.place); await a.call('sync'); await a.call('key.have', { yes: true }); await a.call('sync');
+  // The place has given its list to a round that is not over yet. Then it loses everything, and says nothing more.
+  const p = a.vault.places[0], list = p.list; let first = true, seen, go; const told = new Promise((ok) => { seen = ok; }), held = new Promise((ok) => { go = ok; }); open.push({ close: () => go() });
+  p.list = async (o) => { if (!first) return new Promise((_, no) => { o.signal.addEventListener('abort', () => no(o.signal.reason)); }); first = false; const l = await list.call(p, o); seen(); await held; return l; }; void a.call('sync').catch(() => {}); await told; const q = a.call('leave'); go(); const r = await q; assert.deepEqual([r.yes, r.why.map((w) => w.code)], [false, ['answer']]);
+});
+
+test('the copy of the account is read back from the place: one that is gone is written again, and without it the answer is no', async () => {
+  const d = await docker(), a = await begin({ config: d.config }); await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('place.docker', d.place); await a.call('sync'); await a.call('key.have', { yes: true }); await a.call('sync'); assert.equal((await a.call('leave')).yes, true);
+  const drop = () => { for (const k of [...d.tags.keys()]) if (k.startsWith('record-')) d.tags.delete(k); }, there = () => [...d.tags.keys()].some((k) => k.startsWith('record-')); drop(); assert.equal((await a.call('leave')).yes, true); assert.ok(there(), 'it lies there again');
+  const p = a.vault.places[0], w = p.writeRecord; drop(); p.writeRecord = async () => {}; assert.deepEqual(await a.why(), ['record'], 'a place that only says it took it'); p.writeRecord = w; assert.equal((await a.call('leave')).yes, true);
+});
+
+/** A phone that says yes to everything and keeps one key. */
+const guard = () => { let key = 0; return { on: async () => ({ yes: true, bound: true }), ask: async () => ({ yes: true }), seal: async ({ text }) => { key ||= 1; return Buffer.from(text).toString('base64'); }, open: async ({ box }) => ({ yes: true, text: Buffer.from(box, 'base64').toString() }), drop: async () => { key = 0; } }; };
+/** Signs in, or makes the account, with a place of its own for it. */
+const made = async (a, email) => { await a.call('create', { email, password: PW, host: { kind: 'device' } }); };
+const secure = async (a, d) => { await a.call('place.docker', d.place); await a.call('sync'); await a.call('key.have', { yes: true }); await a.call('sync'); };
+
+test('another account on this phone with files that are nowhere else: no, and it is named', async () => {
+  for (const face of [true, false]) {
+    const one = await docker(), two = await docker(), config = { docker: { ...one.config.docker } }, at = (d) => Object.assign(config.docker, d.config.docker), a = await app({ config, more: { guard: guard() } }), into = (email) => a.call('signIn', { email, password: PW, host: { kind: 'device' } });
+    await made(a, 'first@b.co'); await a.call('write', { name: 'only-here.txt', text: 'one' }); if (face) await a.call('face.on'); await a.call('signOut'); assert.equal((await a.call('state')).kept.length, face ? 1 : 0);
+    at(two); await made(a, 'second@b.co'); await a.call('write', { name: 'b.txt', text: 'two' }); await secure(a, two);
+    let r = await a.call('leave'); assert.deepEqual([r.yes, r.why, r.others], [false, [{ code: 'kept', n: 1, accounts: ['first@b.co'] }], []], face ? 'behind the face' : 'an account of this device, closed with its password');
+    // The same question there, until that one is safe as well.
+    await a.call('signOut'); at(one); if (face) await a.call('kept.open'); else await into('first@b.co'); assert.deepEqual(await a.why(), ['place', 'key'], 'the second one was found safe just before it signed out'); await secure(a, one);
+    r = await a.call('leave'); assert.deepEqual([r.yes, r.why, r.others.map((x) => x.email)], [true, [], ['second@b.co']]);
+    // Something new in this one after that answer: once it is closed, what was seen of it does not count any more.
+    await a.call('write', { name: 'late.txt', text: 'late' }); await a.call('signOut'); at(two); await into('second@b.co'); r = await a.call('leave'); assert.deepEqual(r.why.map((w) => [w.code, w.accounts]), [['kept', ['first@b.co']]]); await a.close();
+  }
+});
+
+test('what was seen of another account counts for an hour', async () => {
+  const d = await docker(); let t = Date.now(); const dir = tmp(), a = await createStorage(nodePlatform({ dir, secret, name: 'Phone', config: d.config }), { cost, now: () => t }); open.push(a);
+  await made(a, 'first@b.co'); await secure(a, d); assert.equal((await a.call('leave')).yes, true); await a.call('signOut'); await made(a, 'second@b.co'); const named = async () => (await a.call('leave')).why.some((w) => w.code === 'kept'); assert.equal(await named(), false); t += 3_600_001; assert.equal(await named(), true);
+});
+
+test('a copy of the account from before stays readable at a place that takes nothing away, and the new one still comes first', async () => {
+  const d = await docker(), a = await begin({ config: d.config }); await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('place.docker', d.place); for (const theme of ['dark', 'light', 'dark', 'light']) await a.call('settings', { theme }); await a.call('sync'); const p = a.vault.places[0], old = await p.readRecord(); assert.ok(old.rev > 4);
+  const b = await app({ config: d.config }); await b.call('fromPlace', { place: { kind: 'dockerhub', ...d.place }, email: 'new@b.co', sheet: a.sheet, password: 'a whole new one 77' }); await b.call('sync'); const now = await b.vault.places[0].readRecord(); assert.ok(now.rev > old.rev, `${now.rev} after ${old.rev}`); assert.deepEqual(now.slots.recovery, b.me.record.slots.recovery);
+});
+
+test('words of a document that are not saved yet go with the app, so they are named', async () => {
+  const d = await docker(), a = await begin({ config: d.config }), { id } = await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('place.docker', d.place); await a.call('sync'); await a.call('key.have', { yes: true }); await a.call('sync');
+  await a.call('draft.keep', { key: 'k1', id, parent: ROOT, name: 'a.txt', base: 'x', bytes: utf8('hello you') }); let r = await a.call('leave'); assert.deepEqual([r.yes, r.why], [false, [{ code: 'draft', n: 1, drafts: [{ id, name: 'a.txt' }] }]]); await a.call('draft.drop', { key: 'k1' }); assert.equal((await a.call('leave')).yes, true);
 });
