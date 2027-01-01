@@ -14,6 +14,8 @@ import { AccountError, changePassword, createAccount, deviceHost, firebaseHost, 
 import { PlaceError } from './places/memory.js';
 import { dockerPlace, DOCKER_REPO, quayPlace } from './places/dockerhub.js';
 import { HF_BUCKET, hfPlace } from './places/huggingface.js';
+import { telegramPlace } from './places/telegram.js';
+import { telegramOps } from './telegram-ops.js';
 import { githubCode, githubPlace, githubRepo, prepareGithub } from './places/github.js';
 import { hostPlace } from './places/host.js';
 import { radiclePlace } from './places/radicle.js';
@@ -79,7 +81,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
   // ---- Places ----
   const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: me?.hostId && p.host === me.hostId ? me.session?.base ?? p.base : p.base, dir: p.dir, added: p.added, web: p.web });
-  const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'quay' ? `quay ${p.user.split('+')[0]}/${p.repo}` : p.kind === 'huggingface' ? `huggingface ${p.user.toLowerCase()}/${p.repo}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.rid}` : p.kind);
+  const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'quay' ? `quay ${p.user.split('+')[0]}/${p.repo}` : p.kind === 'huggingface' ? `huggingface ${p.user.toLowerCase()}/${p.repo}` : p.kind === 'telegram' ? `telegram ${p.group}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.rid}` : p.kind);
   /** null for a place that only another device can reach. */
   const makePlace = (p) => { const x = rawPlace(p); return x && vpn.guard(x); };
   function rawPlace(p) {
@@ -87,6 +89,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: carried, ...(config.github ?? {}) });
     if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.docker ?? {}) });
     if (p.kind === 'quay') return quayPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.quay ?? {}) });
+    if (p.kind === 'telegram') return telegramPlace({ group: p.group, name: p.name, door: () => telegram.door(p) });
     if (p.kind === 'huggingface') return hfPlace({ user: p.user, bucket: p.repo, keyId: p.key, secret: p.token, fetch: carried, ...(config.huggingface ?? {}) });
     // The host of the account may be known by another address from here, such as the one of the home network.
     if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: safely(carried, platform.home) }); }
@@ -131,12 +134,12 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   /** Google sign-in needs the shared host, the names of this build and a device that Google's page can answer to. */
   const google = !!(config.firebase && config.google?.clientId && platform.loopback), ways = () => ({ password: !!me.record.slots.password, google: !!me.record.slots.drive, folder: me.google?.folder, linked: !!me.google });
   function state() {
-    if (!me) return { signedIn: false, device, ready: { firebase: !!config.firebase, github: !!config.githubClient, google }, can: platform.can ?? {} };
+    if (!me) return { signedIn: false, device, ready: { firebase: !!config.firebase, github: !!config.githubClient, google, telegram: !!config.telegram }, can: platform.can ?? {} };
     if (me.hold || !vault) return { signedIn: true, locked: !!me.hold, opening: !me.hold, email: me.email, device, can: platform.can ?? {}, ready: { google }, ways: ways() };
     const u = vault.usage(), off = me.data.off ?? [];
     return {
       signedIn: true, locked: false, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
-      can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google },
+      can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google, telegram: !!config.telegram },
       places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
       here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5) }, code: code && { code: code.code, page: code.page, minutes: code.minutes },
     };
@@ -247,6 +250,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       forget: (id) => { key(); return kv.delete(at(id)); }, inLine: (f) => { const r = line.then(f); line = r.catch(() => {}); return r; },
     };
   }
+  // ---- Telegram ----
+  const extraOnly = () => { if (!places.some((p) => !p.extra && !p.away)) throw new PlaceError('Connect another place first. This one only takes an extra copy.', { code: 'extra' }); };
+  const telegram = telegramOps({ need: () => { need(); extraOnly(); }, config, keep: drawer('telegram'), places: () => me?.data?.places ?? [], wasm: platform.telegramWasm, load: platform.telegram, device: 'Material Storage', socket: () => vpn.socket(), way: () => vpn.way, tell: () => tellState(),
+    addPlace: async ({ instead, ...p }) => { if (instead) await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== instead) })); return addPlace(p); } });
   const chat = drawer('chat'), chatList = async () => (await chat.get('list')) ?? [];
 
   // ---- Downloads from websites, straight into the locked files ----
@@ -293,6 +300,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const ops = {
     ...googleOps({ platform, config, fetch: fetcher, emit, now, cost, hostOf, need, begin, reopen, me: () => me, inLine: (f) => { const r = writing.then(f); writing = r.catch(() => {}); return r; }, took: async (o) => { me.record = o.record; if (o.google !== undefined) me.google = o.google ?? undefined; await remember(); tellState(); } }),
     ...lasting.ops,
+    ...telegram.ops,
     state,
     formats: () => FORMATS,
     'host.about': async (h) => hostOf(h.kind === 'own' ? { ...h, base: hostAddress(h.base ?? '') } : h).about(),
@@ -334,13 +342,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       Object.assign(me, { host: h, session: r.session, record: r.record, email: r.session.email ?? email ?? me.email }); await remember(); if (old.kind === 'device') await old.remove(was); tellState(); soon(100); return { sheet: r.sheet };
     },
     async signOut({ wipe = true } = {}) {
+      if (me && !me.hold && wipe && (me.data.places ?? []).some((p) => p.kind === 'telegram')) await Promise.race([telegram.forget().catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))]); telegram.stop();
       if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
       const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
       await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
       vpn.stop(); await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); telegram.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
       // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
@@ -401,7 +410,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'place.docker': async ({ user, token, repo }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token, repo) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p); },
     'place.quay': async ({ user, token, repo }) => { need(); const p = { kind: 'quay', ...quaySignIn(user, token, repo) }; await quayPlace({ ...p, fetch: carried, ...(config.quay ?? {}) }).check(); return addPlace(p); },
     /** Never the only copy: Hugging Face is made for other things and may take files away. */
-    'place.huggingface': async ({ user, key, token, repo }) => { need(); if (!places.some((p) => !p.extra && !p.away)) throw new PlaceError('Connect another place first. This one only takes an extra copy.', { code: 'extra' }); const p = { kind: 'huggingface', ...hfSignIn(user, key, token, repo) }; await hfPlace({ user: p.user, bucket: p.repo, keyId: p.key, secret: p.token, fetch: carried, ...(config.huggingface ?? {}) }).check(); return addPlace(p); },
+    'place.huggingface': async ({ user, key, token, repo }) => { need(); extraOnly(); const p = { kind: 'huggingface', ...hfSignIn(user, key, token, repo) }; await hfPlace({ user: p.user, bucket: p.repo, keyId: p.key, secret: p.token, fetch: carried, ...(config.huggingface ?? {}) }).check(); return addPlace(p); },
     'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
     'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: safely(carried, platform.home) }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
     'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },
@@ -411,7 +420,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       need(); const p = places.find((x) => x.id === id); if (!p) return {};
       if (!atOnce) { await change((d) => ({ ...d, off: [...new Set([...(d.off ?? []), id])] })); usePlaces(); const r = await syncNow(); if (r.errors?.length) throw new PlaceError('The copies at the other places are not finished, so this one stays for now.'); if (!safeWithout()) throw new PlaceError('Some files are only there. Add another place first, or keep them on this device.', { only: true }); }
       if (clear && !p.away) for (const n of (await p.list()).keys()) await p.remove(n);
-      await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== id), off: (d.off ?? []).filter((x) => x !== id) })); trouble.delete(id); usePlaces(); tellState(); return {};
+      await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== id), off: (d.off ?? []).filter((x) => x !== id) })); trouble.delete(id); if (p.kind === 'telegram') await telegram.forget().catch(() => {}); usePlaces(); tellState(); return {};
     },
     check: ({ deep = true } = {}) => { need(); const w = work.start('check', 'Checking every part', async (h) => { let last = Promise.resolve(); const bad = await vault.verify({ deep, onPart: ({ done, total }) => { last = h.step({ done, total, unit: 'parts' }); return last; } }); await last; emit('checked', { bad: bad.length }); if (bad.length) soon(50); return { bad: bad.length }; }, { unit: 'parts' }); w.ended.catch(() => {}); return { work: w.id }; },
     makeRoom: async ({ keep = 0 } = {}) => { need(); return { freed: await vault.makeRoom(keep) }; },
@@ -544,7 +553,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    follow, async close() { webTurn++; clearInterval(followTimer); lasting.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
+    follow, async close() { webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
   };
 }
 /** Errors keep their plain words on the way to the page. */

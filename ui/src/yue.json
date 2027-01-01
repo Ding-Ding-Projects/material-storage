@@ -2614,5 +2614,16 @@
   "Connect another place first. This one only takes an extra copy.": "先接駁另一個地方。呢個淨係放額外一份。",
   "There is no bucket {}/{} at Hugging Face.": "Hugging Face 冇個 bucket 叫 {}/{}。",
   "That bucket is public. Make it private at Hugging Face first.": "嗰個 bucket 係公開嘅，先喺 Hugging Face 改做私人。",
-  "There is no room left at Hugging Face. Its free plan has 100 GB for private files.": "Hugging Face 冇位喇。免費計劃有 100 GB 放私人檔案。"
+  "There is no room left at Hugging Face. Its free plan has 100 GB for private files.": "Hugging Face 冇位喇。免費計劃有 100 GB 放私人檔案。",
+  "Sign in at Telegram on this device too. Each device has a sign-in of its own.": "呢部機都要登入 Telegram。每部機都有自己嘅登入。",
+  "The group for the locked files is gone from Telegram. Connect it again to make a new one.": "放鎖住檔案嘅群組喺 Telegram 冇咗。再接駁一次就會開個新嘅。",
+  "Telegram does not know that number. Type it with the country, such as +1.": "Telegram 唔識呢個號碼。要連埋國家號碼，例如 +1。",
+  "There is no Telegram account with that number. Make one in Telegram first.": "呢個號碼冇 Telegram 戶口，先喺 Telegram 開一個。",
+  "Telegram sent an empty piece.": "Telegram 送咗一份空嘅嚟。",
+  "The answer of Telegram holds no message.": "Telegram 個回覆入面冇訊息。",
+  "Telegram is not ready in this version of the app yet.": "呢個版本仲未用得 Telegram。",
+  "That is not the password of your Telegram account.": "呢個唔係你 Telegram 戶口嘅密碼。",
+  "That is not the code.": "個碼唔啱。",
+  "Type the number with the country, such as +1 555 0100.": "連埋國家號碼打，例如 +1 555 0100。",
+  "Nothing is waiting for that.": "冇嘢等緊呢樣。"
 }

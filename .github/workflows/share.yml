@@ -4,7 +4,7 @@ name: Shared page
 on:
   push:
     branches: [main]
-    paths: ['share/**', 'scripts/parity.mjs', 'docs/design-parity.json', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'core/src/vhdx.js', 'core/src/lasting.js', 'core/src/places/github-page.js', 'core/src/places/dockerhub.js', 'core/src/places/restaurant-image.js', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', 'desktop/src/local/github-cli.mjs', 'desktop/test/try-github-cli.mjs', '.github/workflows/share.yml']
+    paths: ['share/**', 'scripts/parity.mjs', 'docs/design-parity.json', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'core/src/vhdx.js', 'core/src/lasting.js', 'core/src/places/github-page.js', 'core/src/places/dockerhub.js', 'core/src/places/restaurant-image.js', 'core/src/places/telegram*.js', 'core/test/try-telegram.mjs', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', 'desktop/src/local/github-cli.mjs', 'desktop/test/try-github-cli.mjs', '.github/workflows/share.yml']
   workflow_dispatch:
     inputs:
       big: { description: 'Only save one large share, with a file of this many GB (0: the everyday checks)', default: '5.5' }
@@ -23,6 +23,8 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test -w share
+      - name: Telegram answers, without any account
+        run: node core/test/try-telegram.mjs
       - name: GitHub's own program shows its code
         env: { TRY_TOKEN: '${{ github.token }}' }
         run: node desktop/test/try-github-cli.mjs
