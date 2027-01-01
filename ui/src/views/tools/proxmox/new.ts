@@ -1,5 +1,6 @@
 // A new machine on one page. What is picked at the top fills in the rest with what suits it; everything can be changed,
 // and every other choice Proxmox knows lies under "More choices".
+import { onGone } from '../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../words';
 import { btn, select, textField, toggle } from '../../../c';
@@ -15,6 +16,8 @@ import { run } from './work';
 
 type Kind = 'vm' | 'ct' | 'copy';
 const o = { s: '', kind: 'vm' as Kind, system: 'l26', node: '', id: '', name: '', iso: '', isoSet: false, drivers: '', store: '', gb: '32', cores: '2', mb: '2048', bridge: '', start: true, boot: false, template: '', password: '', keys: '', ip: 'dhcp', gw: '', nest: true, more: {} as Values, open: false, wrong: {} as Record<string, string>, error: '', busy: false };
+const first = { ...o };
+onGone(() => { Object.assign(o, first); });
 const SYSTEM = (): [string, string][] => [['l26', 'Linux'], ['win11', 'Windows 11, 2022, 2025'], ['win10', 'Windows 10, 2016, 2019'], ['other', tp('Something else', '其他')]];
 /** What suits a system. The person sees and can change all of it. */
 export function suited(system: string): { gb: string; cores: string; mb: string } { return system === 'win11' ? { gb: '64', cores: '4', mb: '8192' } : system === 'win10' ? { gb: '64', cores: '4', mb: '4096' } : { gb: '32', cores: '2', mb: '2048' }; }

@@ -57,6 +57,13 @@ describe('a screen that speaks first', () => {
   });
 });
 
+describe('after the files were locked', () => {
+  it('nothing about the servers stays on the page', async () => {
+    let tell: (n: string, v: unknown) => void = () => {}; a = await open({ rights: 'all', say: (f) => { tell = f; } }); const { servers } = await import('../src/views/tools/proxmox/client'); await a.go(a.id); await until(() => a.text().includes('desk-win')); expect(servers.list.length).toBe(1);
+    tell('state', { signedIn: false }); expect(servers.list).toEqual([]); expect(servers.at).toBe(0);
+  });
+});
+
 describe('the words before something is lost', () => {
   it('fields made of parts come back as they were', () => {
     const f: any = [{ n: 'model', default_key: 1 }, { n: 'virtio', alias: 'macaddr', keyAlias: 'model' }, { n: 'macaddr' }, { n: 'bridge' }, { n: 'firewall' }], v = takeApart(f, 'virtio=BC:24:11:00:00:01,bridge=vmbr0,firewall=1'); expect(v).toEqual({ model: 'virtio', macaddr: 'BC:24:11:00:00:01', bridge: 'vmbr0', firewall: '1' }); expect(putTogether(f, { ...v, bridge: 'vmbr1' })).toBe('virtio,macaddr=BC:24:11:00:00:01,bridge=vmbr1,firewall=1'); expect(takeApart([{ n: 'file', default_key: 1 }, { n: 'size' }] as any, 'local-lvm:vm-1-disk-0,size=8G')).toEqual({ file: 'local-lvm:vm-1-disk-0', size: '8G' });

@@ -1,4 +1,5 @@
 // Kept commands, and one command on several servers with each answer by itself.
+import { onGone } from '../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../words';
 import { btn, select, textField } from '../../../c';
@@ -14,6 +15,7 @@ import { yesNo } from './shared';
 interface Answer { host: string; name: string; state: 'going' | 'done' | 'failed'; text: string; code?: number; why?: string }
 const o = { on: new Set<string>(), text: '', kept: '', busy: 0, out: [] as Answer[] }; let n = 0;
 export const forgetMany = (): void => { o.on.clear(); o.text = ''; o.out = []; o.busy = 0; };
+onGone(forgetMany);
 /** Some that help at once, until the person keeps their own. */
 const OWN: [string, string, string][] = [['How full are the disks?', '啲磁碟幾滿？', 'df -h --output=target,pcent,avail -x tmpfs -x devtmpfs'], ['How busy is it?', '佢幾忙？', 'uptime; free -h'], ['What needs updates?', '邊啲要更新？', 'apt list --upgradable 2>/dev/null | tail -n +2'], ['What does not run?', '邊啲行唔到？', 'systemctl list-units --failed --plain --no-legend'], ['Which system is it?', '係咩系統？', '. /etc/os-release; echo "$PRETTY_NAME"; uname -r']];
 export const snippets = (all: All): Snippet[] => [...all.snippets, ...OWN.filter(([, , t]) => !all.snippets.some((s) => s.text === t)).map(([en, yue, text], i) => ({ id: `own${i}`, name: tp(en, yue), text }))];

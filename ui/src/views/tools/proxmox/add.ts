@@ -1,6 +1,7 @@
 // Adding a server: where it is, whether its certificate is the right one, and one sign-in that leaves a key with only the
 // rights that were picked. Nothing is sent before the certificate was agreed to.
 import { nothing, TemplateResult } from 'lit';
+import { onGone } from '../gone';
 import { html } from '../../../words';
 import { btn, icon, select, textField, toggle } from '../../../c';
 import { tp } from '../../../i18n';
@@ -13,6 +14,7 @@ type To = Seen & { host: string; port: number };
 const START = { address: '', to: undefined as To | undefined, sure: false, busy: '', wrong: '', code2: '', found: undefined as Row[] | undefined, way: 'make' as 'make' | 'have' | 'ask', name: '', who: 'root', realm: 'pam', realms: undefined as Row[] | undefined, password: '', rights: 'machines', key: '', challenge: '', ways: [] as string[], kind: 'totp', code: '', session: '' };
 const a = { ...START };
 const fresh = (keep: Partial<typeof START> = {}) => { Object.assign(a, START, keep); redraw(); };
+onGone(() => { Object.assign(a, START); });
 const doing = async (what: string, f: () => Promise<void>): Promise<void> => { if (a.busy) return; a.busy = what; a.wrong = ''; a.code2 = ''; redraw(); try { await f(); } catch (e) { a.wrong = (e as Error).message; a.code2 = (e as { code?: string }).code ?? ''; } a.busy = ''; redraw(); };
 const look = () => doing('look', async () => { a.to = undefined; a.sure = false; const to = await pve<To>('look', { address: a.address }); a.to = to; a.sure = to.trusted; a.name ||= (to.name.split('.')[0] || to.host).slice(0, 40); if (to.trusted) await realms(); });
 const where = () => ({ host: a.to!.host, port: a.to!.port, pin: a.to!.trusted ? undefined : a.to!.pin, trusted: a.to!.trusted });
