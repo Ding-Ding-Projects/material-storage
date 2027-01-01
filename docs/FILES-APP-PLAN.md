@@ -108,6 +108,8 @@ No account, vault, real key or moved file is involved. A hidden switch adds "Mat
 
 **Built before the iPhone:** all of the above, with tests that call the extension's classes in the simulator: 5,000 entries in 26 pages, both large files at once with the right SHA-256, the range from GitHub, no key, a wrong or missing list, a stop, and refused changes. Memory in the simulator rose by 2 MB with both files open. That says nothing about the limit on a phone.
 
+**The location in the simulator** (runs 53126285978 and 53127183428): iOS takes it but leaves it switched off, so the menu says how to switch it on and the report says whether it is. With Apple's right for trials, `com.apple.developer.fileprovider.testing-mode`, given to that one build only, iOS starts the extension as a program of its own. There it reads the group and the key, lists the first folder, and has 10.6 MB at the start and 11.7 MB after the list, as a debug build. iOS puts the names in its search index at once. The files did not appear on the disk of the simulator, so opening through iOS itself is still unproved.
+
 **Pass:** everything opens, the hash is right, the peak is at most 14 MB (proposed margin) also with two files opening at once, removing the key stops new files, and removing the location removes its copies.
 
 **If signing fails,** fix that first. **If memory fails,** make ranges and pages smaller and measure again. Steps 6 to 8 do not start before this passes.
@@ -146,11 +148,11 @@ No account, vault, real key or moved file is involved. A hidden switch adds "Mat
 ## 4. What only a real iPhone can prove
 
 - That signing keeps the App Group and the shared key works.
-- That the location appears and behaves in Files.
+- That the location appears and behaves in Files, and that a person has to switch it on first.
 - The real memory limit. Mac numbers do not prove it.
 - Which answer iOS shows for "phone locked", "time is over" and "cannot be opened yet".
 - Whether the extension may evict copies after the end time.
-- How long iOS keeps names, and whether they appear in search.
+- How long iOS keeps names, and whether its search shows them. In the simulator it does index them.
 - How iOS protects the finished copy while the phone is locked.
 - Whether a very long download is stopped. No documented time limit was found.
 - Opening 1 KB, 300 MB and 4 GB files; locking the phone during a download; locking the app; signing out; airplane mode; restart; an update over the present TestFlight version; then the free version over it.
