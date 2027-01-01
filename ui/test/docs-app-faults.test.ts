@@ -3,6 +3,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { writeZip } from '../src/tools/convert/archive';
 import { open, save, mount, plainText, listMarks, DocModel, Editor, Paragraph, Block } from '../src/docs/text';
 import { textEngine } from '../src/docs/text-engine';
+import { menuFor, openItem } from '../src/files/actions';
+import { setDocOpen } from '../src/docs/opening';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -21,7 +23,7 @@ const SHAPES: Record<string, string> = {
 
 let editor: Editor | undefined;
 afterEach(() => { editor?.destroy(); editor = undefined; document.body.innerHTML = ''; });
-const boxes = () => Array.from(document.querySelectorAll<HTMLElement>('.doc-text p[data-id]'));
+const boxes = () => Array.from(document.querySelectorAll<HTMLElement>('.doc-text :is(p,h1,h2,h3,h4,h5,h6)[data-id]'));
 const spot = (box: HTMLElement, at: number): [Node, number] => {
   const text = box.querySelector('span[data-i]')?.firstChild;
   return text ? [text, at] : [box, 0];
@@ -174,4 +176,158 @@ describe('what is linked in rich text stays', () => {
 it('a rich text file that begins with a link shows it', () => {
   const p = open(enc('{\\rtf1\\ansi {\\field{\\*\\fldinst{HYPERLINK "https://example.com"}}{\\fldrslt site}}\\par}'), 'a.rtf').blocks[0] as Paragraph;
   expect(plainText(p)).toBe('site');
+});
+
+/** A clipboard as the browser hands it to the page. */
+const board = () => { const held = new Map<string, string>(); return { held, setData: (t: string, v: string) => void held.set(t, v), getData: (t: string) => held.get(t) ?? '' }; };
+const act = (type: 'cut' | 'copy' | 'paste', clipboardData: ReturnType<typeof board>) => document.querySelector('.doc-text')!.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clipboardData }));
+const span = (a: number, from: number, b = a, to = from) => {
+  const at = (k: number, n: number): [Node, number] => { let left = n; for (const c of Array.from(boxes()[k].childNodes) as HTMLElement[]) { if (c.dataset?.i === undefined) continue; const text = c.dataset.atom === undefined ? c.firstChild : null, size = text ? text.textContent!.length : 1; if (left <= size && text) return [text, left]; if (!text && left === 0) return [boxes()[k], Array.prototype.indexOf.call(boxes()[k].childNodes, c)]; left -= size; } return [boxes()[k], boxes()[k].childNodes.length]; };
+  getSelection()!.setBaseAndExtent(...at(a, from), ...at(b, to));
+};
+const DOTS = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+const shape = (m: DocModel) => m.blocks.map(function one(b): string { return b.type === 'table' ? `T(${b.rows.map((r) => r.cells.map((c) => c.blocks.map(one).join('+')).join(',')).join(';')})` : b.type === 'kept' ? 'KEPT' : `${b.heading ? `h${b.heading}` : 'p'}:${b.inlines.map((i) => (i.type === 'text' ? `${i.bold ? '*' : ''}${i.text}` : i.type)).join('|')}`; });
+const back = (m: DocModel, name: string) => shape(open(save(m), name));
+
+describe('what is moved about inside a document arrives as it was', () => {
+  for (const name of Object.keys(FILES)) {
+    it(`${name}: a picture alone, cut and pasted`, () => {
+      const model = open(FILES[name](), name);
+      editor = mount(document.body, model);
+      span(0, 3);
+      editor.picture(DOTS);
+      span(0, 3, 0, 4);
+      const data = board();
+      act('cut', data);
+      expect(shape(model)[0]).toBe('p:one');
+      span(1, 3);
+      act('paste', data);
+      expect(shape(model)).toEqual(['p:one', 'p:two|image', 'p:three']);
+      expect(back(model, name)).toEqual(shape(model));
+    });
+    it(`${name}: a heading with bold words, cut and pasted into an empty line, and pasted twice`, () => {
+      const model = open(FILES[name](), name);
+      editor = mount(document.body, model);
+      span(0, 0);
+      editor.paragraph({ heading: 2 });
+      span(0, 0, 0, 3);
+      editor.toggle('bold');
+      span(0, 0, 0, 3);
+      const data = board();
+      act('cut', data);
+      span(2, 5);
+      editor.words('\n');
+      act('paste', data);
+      expect(shape(model).slice(-2)).toEqual(['p:three', expect.stringMatching(/^h2:\*one$/)]);
+      editor.words('\n');
+      act('paste', data);
+      expect(shape(model).join()).toContain('one');
+      expect(back(model, name).join().match(/\*one/g)).toHaveLength(2);
+    });
+    it(`${name}: words with looks into the middle of a line, and several lines`, () => {
+      const model = open(FILES[name](), name);
+      editor = mount(document.body, model);
+      span(0, 0, 0, 3);
+      editor.toggle('bold');
+      span(0, 1, 1, 2);
+      const data = board();
+      act('cut', data);
+      expect(shape(model)).toEqual(['p:*o|o', 'p:three']);
+      span(1, 5);
+      act('paste', data);
+      expect(shape(model)).toEqual(['p:*o|o', 'p:three|*ne', 'p:tw']);
+      expect(back(model, name)).toEqual(shape(model));
+    });
+  }
+  for (const name of ['a.docx', 'a.odt']) {
+    it(`${name}: a whole table, cut and pasted elsewhere, and copied beside itself`, () => {
+      const model = open(FILES[name](), name);
+      editor = mount(document.body, model);
+      span(0, 3);
+      editor.table(2, 2);
+      editor.words('cell');
+      const made = shape(model);
+      const table = made.find((x) => x.startsWith('T('))!;
+      // From the end of the line above to the start of the line below.
+      const below = boxes().findIndex((b, k) => k > 0 && !b.closest('table'));
+      span(below, 0);
+      editor.words('after');
+      span(0, 0);
+      editor.paragraph({ heading: 2 });
+      const before = shape(model);
+      span(0, 3, below, 0);
+      const data = board();
+      act('cut', data);
+      expect(shape(model).join()).not.toContain('T(');
+      // Put back where it was, everything is as before: the line under the table is no heading.
+      act('paste', data);
+      expect(shape(model)).toEqual(before);
+      editor.undo();
+      span(boxes().length - 1, boxes()[boxes().length - 1].textContent!.length);
+      act('paste', data);
+      expect(shape(model).filter((x) => x === table)).toHaveLength(1);
+      expect(back(model, name).filter((x) => x === table)).toHaveLength(1);
+      act('paste', data);
+      expect(back(model, name).filter((x) => x === table)).toHaveLength(2);
+    });
+  }
+  it('words from elsewhere are only words, also when they read the same', () => {
+    const model = open(FILES['a.docx'](), 'a.docx');
+    editor = mount(document.body, model);
+    span(0, 0, 0, 3);
+    editor.toggle('bold');
+    span(0, 0, 0, 3);
+    act('copy', board());
+    const other = board();
+    other.setData('text/plain', 'one');
+    span(2, 5);
+    act('paste', other);
+    expect(shape(model)[2]).toBe('p:threeone');
+    editor.paste('one');
+    expect(shape(model)[2]).toBe('p:threeone|*one');
+  });
+});
+
+describe('a change of looks leaves the words selected', () => {
+  for (const name of Object.keys(FILES)) it(name, () => {
+    const model = open(FILES[name](), name);
+    editor = mount(document.body, model);
+    span(0, 1, 1, 2);
+    const chosen = () => getSelection()!.toString();
+    const was = chosen();
+    editor.toggle('bold');
+    editor.toggle('italic');
+    editor.format({ size: 18 });
+    editor.paragraph({ align: 'center' });
+    editor.paragraph({ list: { kind: 'bullet', level: 0 } });
+    expect(chosen()).toBe(was);
+    expect(shape(model).slice(0, 2)).toEqual(['p:o|*ne', 'p:*tw|o']);
+    expect((model.blocks[0] as Paragraph).inlines[1]).toMatchObject({ italic: true, size: 18 });
+    editor.undo();
+    expect(chosen()).toBe(was);
+  });
+});
+
+describe('the setting for a double click on a document', () => {
+  const file = { id: 'f1', kind: 'file', name: 'n.docx', size: 1, parent: 'root' } as never;
+  afterEach(() => { setDocOpen('here'); delete (globalThis as any).materialStorage; location.hash = ''; });
+  const offered = () => menuFor([file]).map((i) => i.label);
+  it('opens it here unless another choice was made', () => {
+    openItem(file);
+    expect(location.hash).toBe('#/doc/f1');
+    expect(offered()).not.toContain('Open in Material Docs');
+  });
+  it('hands it to another program where the app can, and the menu still leads to the editor', () => {
+    const handed: string[] = [];
+    (globalThis as any).materialStorage = { storage: { outside: (id: string) => handed.push(id) } };
+    setDocOpen('other');
+    openItem(file);
+    expect([handed, location.hash]).toEqual([['f1'], '']);
+    expect(offered()).toContain('Open in Material Docs');
+  });
+  it('a choice that cannot be kept to falls back to the editor', () => {
+    setDocOpen('other');
+    openItem(file);
+    expect(location.hash).toBe('#/doc/f1');
+  });
 });

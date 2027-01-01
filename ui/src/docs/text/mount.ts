@@ -39,6 +39,8 @@ export interface Editor {
   column(how: 'add' | 'remove'): void;
   /** Puts words in at the selection, as one step of undo. */
   words(text: string): void;
+  /** As `words`, but what this document itself copied or cut comes back as it was. */
+  paste(text: string): void;
   /** The words of each paragraph that is seen, for searching. Kept marks are left out, a picture is one sign. */
   texts(): Found[];
   /** Marks the places given, the current one more strongly, and brings it into sight when asked. */
@@ -78,6 +80,11 @@ const OTHER = '\uFFFC';
 const LOOKS = ['bold', 'italic', 'underline', 'strike', 'script', 'color', 'highlight', 'font', 'size'] as const;
 const PARA = 'p[data-id],h1[data-id],h2[data-id],h3[data-id],h4[data-id],h5[data-id],h6[data-id]';
 interface Point { id: number; offset: number }
+/** The part of one paragraph that is selected. */
+interface Stretch { id: number; from: number; to: number }
+/** One block of a copy; `whole` when all of a paragraph's words went into it. */
+interface Piece { block: Block; whole: boolean }
+const CLIP = 'application/x-material-docs';
 /** A list's number or bullet is drawn by the style sheet, so it is never text the caret or a copy can reach. */
 function sheet() {
   if (document.getElementById('doc-text-style')) return;
@@ -270,7 +277,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
 
   const order = () => shown().map((e) => Number(e.dataset.id));
   /** Every paragraph the selection touches, with the stretch of it that is selected. */
-  function touched(): { id: number; from: number; to: number }[] {
+  function touched(): Stretch[] {
     const s = selection();
     if (!s) return [];
     if (s.a.id === s.b.id) return [{ id: s.a.id, from: s.a.offset, to: s.b.offset }];
@@ -280,6 +287,12 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   const collapsed = () => { const s = selection(); return !s || (s.a.id === s.b.id && s.a.offset === s.b.offset); };
 
   const inside = (t: Table): number[] => t.rows.flatMap((r) => r.cells.flatMap((c) => c.blocks.flatMap((b) => (b.type === 'paragraph' ? [b.id] : b.type === 'table' ? inside(b) : []))));
+  /** Whether the selection covers a table from end to end. */
+  function covered(b: Table, there: Set<number>, ids: Set<number>, a: Stretch, z: Stretch, whole: number): boolean {
+    const own = holds(b) ? [] : inside(b).filter((id) => there.has(id)), hasA = own.includes(a.id), hasB = own.includes(z.id);
+    return !!own.length && own.every((id) => ids.has(id)) && !(hasA && hasB)
+      && (!hasA || (own[0] === a.id && a.from === 0)) && (!hasB || (own[own.length - 1] === z.id && z.to === whole));
+  }
   /** Takes out the tables that the selection covers from end to end. Gives where the first of them stood. */
   function dropTables(list: Block[], all: ReturnType<typeof touched>, whole: number): { list: Block[]; index: number } | undefined {
     let first: { list: Block[]; index: number } | undefined;
@@ -287,11 +300,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     for (let i = list.length - 1; i >= 0; i--) {
       const b = list[i];
       if (b.type !== 'table') continue;
-      const own = holds(b) ? [] : inside(b).filter((id) => there.has(id)), hasA = own.includes(a.id), hasB = own.includes(z.id);
-      const covered = own.length && own.every((id) => ids.has(id)) && !(hasA && hasB)
-        && (!hasA || (own[0] === a.id && a.from === 0)) && (!hasB || (own[own.length - 1] === z.id && z.to === whole));
       // From the end, so the last one found here stands first.
-      if (covered) { drop(model, list, i); first = { list, index: i }; }
+      if (covered(b, there, ids, a, z, whole)) { drop(model, list, i); first = { list, index: i }; }
       else for (let r = b.rows.length - 1; r >= 0; r--) for (let c = b.rows[r].cells.length - 1; c >= 0; c--) first = dropTables(b.rows[r].cells[c].blocks, all, whole) ?? first;
     }
     return first;
@@ -343,8 +353,14 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     if (wrong) { model.blocks = was.blocks; typing = ''; draw(was.at?.a); options.say?.(wrong); return; }
     remember(was);
     draw(caret ?? was.at?.a);
+    // A change that gives no new place (looks, alignment, rows) leaves selected what was selected.
+    if (!caret && was.at) reselect(was.at);
     changed();
   }
+  const reselect = ({ a, b }: { a: Point; b: Point }) => {
+    const all = paragraphsOf(model), one = all.get(a.id), two = all.get(b.id);
+    if (one && two && a.offset <= total(one) && b.offset <= total(two)) place(a.id, a.offset, b);
+  };
 
   /** A look chosen with only a caret, for the words typed at that place next. */
   let next: { at: Point; look: Look } | null = null;
@@ -569,6 +585,126 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     }
   }
 
+  // ---- Moving things about inside the document ----
+  // The clipboard takes words only. What the selection is made of is kept here, for this document while it is open, and
+  // put back whole when the clipboard still holds what was copied.
+  let clip: { id: string; text: string; pieces: Piece[] } | null = null;
+
+  /** The selection as blocks: parts of paragraphs, and whole tables. Marks that are kept stay where they are. */
+  function fragment(): Piece[] {
+    const all = touched();
+    if (!all.length || collapsed()) return [];
+    const by = new Map(all.map((t) => [t.id, t])), there = new Set(order()), a = all[0], z = all[all.length - 1];
+    const whole = total(paragraphAt(z.id)), out: Piece[] = [];
+    const bare = (p: Paragraph) => { p.inlines = p.inlines.filter((i) => i.type !== 'kept'); };
+    const walk = (list: Block[]) => {
+      for (const b of list) {
+        if (b.type === 'paragraph') {
+          const t = by.get(b.id);
+          if (!t) continue;
+          const p = clone(b), size = total(p);
+          remove(model, p, t.to, size);
+          remove(model, p, 0, t.from);
+          bare(p);
+          out.push({ block: p, whole: size > 0 && t.from === 0 && t.to === size });
+        } else if (b.type === 'table') {
+          if (!covered(b, there, new Set(by.keys()), a, z, whole)) { for (const r of b.rows) for (const c of r.cells) walk(c.blocks); continue; }
+          const table = clone(b), strip = (l: Block[]) => { for (const x of l) if (x.type === 'paragraph') bare(x); else if (x.type === 'table') for (const r of x.rows) for (const c of r.cells) strip(c.blocks); };
+          strip([table]);
+          out.push({ block: table, whole: true });
+        }
+      }
+    };
+    walk(model.blocks);
+    return out;
+  }
+
+  /** What a copy of a block, a row or a cell may not share with the one it was made from. */
+  const own = (keep: Record<string, any> | undefined) => keep && {
+    ...keep, src: undefined, print: undefined, before: '', after: '', lead: undefined, tail: undefined,
+    ...(typeof keep.open === 'string' && { open: keep.open.replace(/\s(?:w14:paraId|w14:textId|xml:id)="[^"]*"/g, '') }),
+  };
+  /** A block of the clipboard as a new one of the document. `used` holds the pictures the document has now. */
+  function fresh<T extends Block>(from: T, used: Set<string>, celled = false): T {
+    const b = clone(from) as Block;
+    b.id = model.nextId++;
+    if (b.type === 'paragraph') {
+      if (b.keep) b.keep = { ...own(b.keep), copy: true, item: undefined, cont: false, start: undefined, sect: '', starts: false };
+      for (const i of b.inlines) if (i.type === 'image' && i.data && i.keep && used.has(JSON.stringify(i.keep))) delete i.keep;
+      if (celled && model.kind === 'odt') b.list = null;
+    } else if (b.type === 'table') {
+      b.keep = own(b.keep);
+      for (const row of b.rows) {
+        row.keep = own(row.keep);
+        for (const cell of row.cells) { cell.keep = own(cell.keep); cell.blocks = cell.blocks.map((x) => fresh(x, used, true)); }
+      }
+    }
+    return b as T;
+  }
+
+  /** Puts what was copied or cut here back, at the caret or over the selection. */
+  function putBack(pieces: Piece[]) {
+    const s = selection();
+    if (!editable || !s) return;
+    next = null;
+    typing = '';
+    run(() => {
+      const at = collapsed() ? { ...s.a } : cutSelection()!;
+      const used = new Set([...paragraphsOf(model).values()].flatMap((p) => p.inlines.flatMap((i) => (i.type === 'image' && i.keep ? [JSON.stringify(i.keep)] : []))));
+      const celled = !!find(model, at.id)!.table;
+      const made = pieces.map((p) => ({ block: fresh(p.block, used, celled), whole: p.whole }));
+      /** A whole paragraph put into an empty one is what it was: a heading, an item of a list. */
+      const dress = (to: Paragraph, from: { block: Block; whole: boolean }) => {
+        const b = from.block as Paragraph;
+        if (!from.whole || total(to)) return;
+        Object.assign(to, { heading: b.heading, align: b.align, list: listless(to.id) ? null : b.list });
+        if (b.keep) to.keep = { ...b.keep, sect: to.keep?.sect ?? '', starts: to.keep?.starts ?? false, before: to.keep?.before ?? '', after: to.keep?.after ?? '' };
+      };
+      const size = (b: Block) => total(b as Paragraph);
+      const head = paragraphAt(at.id);
+      if (made.length === 1 && made[0].block.type === 'paragraph') {
+        const one = made[0].block;
+        dress(head, made[0]);
+        let offset = at.offset;
+        for (const piece of one.inlines) { insert(model, head.id, offset, piece); offset += length(piece); }
+        return { id: head.id, offset };
+      }
+      const tail = split(model, at.id, at.offset);
+      const first = made[0].block.type === 'paragraph' ? made[0] : undefined;
+      const end = made.length > 1 && made[made.length - 1].block.type === 'paragraph' ? made[made.length - 1] : undefined;
+      if (first) { dress(head, first); head.inlines.push(...(first.block as Paragraph).inlines); }
+      let after = head.id;
+      for (const m of made.slice(first ? 1 : 0, end ? -1 : undefined)) { insertAfter(model, after, m.block); after = m.block.id; }
+      let offset = 0;
+      if (end) {
+        offset = size(end.block);
+        dress(tail, end);
+        // Only the break before a paragraph went with the copy: what follows it is that paragraph again.
+        if (!offset && total(tail)) { const b = end.block as Paragraph; Object.assign(tail, { heading: b.heading, align: b.align, list: listless(tail.id) ? null : b.list }); }
+        tail.inlines.unshift(...(end.block as Paragraph).inlines);
+      }
+      // A table put at the start of an empty line does not leave that line above it.
+      const here = find(model, head.id)!;
+      if (!first && !head.inlines.length && !head.keep?.sect && !head.keep?.starts) drop(model, here.list, here.index);
+      return { id: tail.id, offset };
+    }, true);
+  }
+  /** Pastes words; what this document itself put on the clipboard comes back as it was. */
+  function paste(text: string, id?: string) {
+    if (clip && (id !== undefined ? id === clip.id : !!text && text.replace(/\r\n?/g, '\n') === clip.text)) return putBack(clip.pieces);
+    typing = '';
+    words(text.replace(/\uFFFC/g, ''));
+    typing = '';
+  }
+  function copy(data: DataTransfer) {
+    const pieces = fragment();
+    // A picture alone has no words, and an empty clipboard could not say that something is on it.
+    const text = copied() || (pieces.length ? OTHER : '');
+    clip = { id: `${Date.now()}.${Math.random().toString(36).slice(2)}`, text, pieces };
+    data.setData(CLIP, clip.id);
+    data.setData('text/plain', text);
+  }
+
   /** The words of the selection, a line for each paragraph. */
   const copied = () => { const all = paragraphsOf(model); return touched().map((t) => {
     let sum = 0;
@@ -689,10 +825,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     history: () => ({ undo: past.length > 0, redo: future.length > 0 }),
     format: (change) => {
       if (!collapsed()) return run(() => {
-        const s = selection();
         const all = touched(), paras = paragraphsOf(model);
         for (const t of all) format(model, paras.get(t.id)!, t.from, t.to, change);
-        return s && s.a;
       });
       // With only a caret there are no words to change yet: the look waits for them.
       const s = selection();
@@ -724,7 +858,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       Object.assign(p, props, list && { list });
       // See `listless`: a list put into an OpenDocument table would not open again as words that can be edited.
       if (props.list && listless(p.id)) p.list = was;
-    } return selection()?.a; }),
+    } }),
     link: (href) => {
       if (href && !safeLink(href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
       if (!collapsed()) return editor.format({ link: href });
@@ -770,6 +904,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     row: (how) => { const t = tableAt(); if (t) run(() => { if (how === 'add') addRow(model, t.table, t.row); else removeRow(t.table, t.row); }); },
     column: (how) => { const t = tableAt(); if (t) run(() => { if (how === 'add') addColumn(model, t.table, t.column); else removeColumn(t.table, t.column); }); },
     words: (text) => { typing = ''; words(text); typing = ''; },
+    paste: (text) => paste(text),
     texts,
     mark,
     replace: replaceAll,
@@ -873,11 +1008,11 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       if (composing || i.isComposing || i.inputType?.includes('Composition')) return;
       if (taken(e.target)) changed();
     });
-    page.addEventListener('paste', (e) => { e.preventDefault(); words(e.clipboardData?.getData('text/plain') ?? ''); });
+    page.addEventListener('paste', (e) => { e.preventDefault(); const data = e.clipboardData; paste(data?.getData('text/plain') ?? '', data?.getData(CLIP) ?? ''); });
     page.addEventListener('cut', (e) => {
       e.preventDefault();
       if (collapsed() || !e.clipboardData) return;
-      e.clipboardData.setData('text/plain', copied());
+      copy(e.clipboardData);
       run(() => cutSelection());
     });
     // Dragging words about would delete them in one place without putting them in the other.
@@ -897,7 +1032,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   page.addEventListener('copy', (e) => {
     if (collapsed() || !e.clipboardData) return;
     e.preventDefault();
-    e.clipboardData.setData('text/plain', copied());
+    copy(e.clipboardData);
   });
   page.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('a')) e.preventDefault(); });
   if (!model.blocks.some((b) => b.type === 'paragraph') && editable) model.blocks.push(paragraph(model));

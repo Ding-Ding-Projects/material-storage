@@ -149,4 +149,18 @@
   body.dx-printing .dx-print tr { break-inside: avoid; }
 }
 @media (max-width: 1100px) { .dx-side { width: 260px; } }
+/* The name gives way before the header breaks, and no button is left alone on a row of its own. */
+.dx:not(.phone) .dx-head { flex-wrap: nowrap; }
+.dx:not(.phone) .dx-head > * { flex-shrink: 0; } .dx:not(.phone) .dx-head > .dx-name { flex-shrink: 1; }
+/* A window of middling width or height keeps its height for the page: the tasks start the tool row, which scrolls, and a
+   note that is no warning is one line. */
+.dx-tool .dx-tasks { flex: none; margin: 0; border-radius: 16px; }
+@media (max-height: 820px) {
+  .dx:not(.phone) .dx-head { min-height: 48px; padding-block: 0; }
+  .dx:not(.phone) .dx-tool { padding-bottom: 4px; }
+  .dx:not(.phone) .dx-ban { padding-block: 0; }
+  .dx:not(.phone) .dx-ban:not(.warn):not(.bad) span { display: none; }
+  .dx:not(.phone) .dx-foot { min-height: 32px; }
+  .dx:not(.phone) .dx-scroll { padding-top: 12px; }
+}
 @media (prefers-reduced-motion: reduce) { .dx *, .dx { transition: none !important; animation: none !important; } }

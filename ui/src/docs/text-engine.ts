@@ -64,7 +64,7 @@ export const textEngine: Engine = {
       const list = para?.list;
       // A look chosen with only a caret is given to what is typed next. Clearing and links need words.
       const pick = now?.selected ? {} : { off: tp('Select some words first.', '先揀啲字。') };
-      const paste = !navigator.clipboard?.readText ? [] : [a('paste', 'write', 'clip', 'content_paste', tp('Paste', '貼上'), () => { void navigator.clipboard.readText().then((text) => safe(() => editor.words(text)), () => o.ask.say(tp('Press Ctrl+V to paste here.', '喺呢度請撳 Ctrl+V 貼上。'))); }, { shortcut: 'Ctrl+V' })];
+      const paste = !navigator.clipboard?.readText ? [] : [a('paste', 'write', 'clip', 'content_paste', tp('Paste', '貼上'), () => { void navigator.clipboard.readText().then((text) => safe(() => editor.paste(text)), () => o.ask.say(tp('Press Ctrl+V to paste here.', '喺呢度請撳 Ctrl+V 貼上。'))); }, { shortcut: 'Ctrl+V' })];
       // OpenDocument reads a list in a table cell only as a kept part, so the editor makes none there.
       const listed = model.kind === 'odt' && now?.table ? { off: tp('A list cannot be made inside an OpenDocument table here.', '呢度唔可以喺 OpenDocument 表格入面整清單。') } : {};
       const out: DocAction[] = [
@@ -81,7 +81,7 @@ export const textEngine: Engine = {
         a('colour', 'write', 'colour', 'format_color_text', tp('Text colour', '文字顏色'), (v) => editor.format({ color: v }), { value: look.color ?? '', choices: colours() }),
         a('marker', 'write', 'colour', 'format_ink_highlighter', tp('Marker', '螢光筆'), (v) => editor.format({ highlight: v }), { value: look.highlight ?? '', choices: marks() }),
         a('clear', 'write', 'colour', 'format_clear', tp('Clear the look', '清除格式'), () => editor.format(NONE), pick),
-        ...([['left', 'format_align_left', tp('Left', '靠左')], ['center', 'format_align_center', tp('Centre', '置中')], ['right', 'format_align_right', tp('Right', '靠右')], ['justify', 'format_align_justify', tp('Both sides', '兩邊對齊')]] as const).map(([v, icon, label]) => a(`align-${v}`, 'write', 'align', icon, label, () => editor.paragraph({ align: v }), { on: (para?.align || 'left') === v })),
+        ...([['left', 'format_align_left', tp('Align left', '靠左對齊')], ['center', 'format_align_center', tp('Align centre', '置中對齊')], ['right', 'format_align_right', tp('Align right', '靠右對齊')], ['justify', 'format_align_justify', tp('Align both sides', '兩邊對齊')]] as const).map(([v, icon, label]) => a(`align-${v}`, 'write', 'align', icon, label, () => editor.paragraph({ align: v }), { on: (para?.align || 'left') === v })),
         a('bullets', 'write', 'lists', 'format_list_bulleted', tp('Bullets', '項目符號'), () => editor.paragraph({ list: list?.kind === 'bullet' ? null : { kind: 'bullet', level: list?.level ?? 0 } }), { on: list?.kind === 'bullet', ...listed }),
         a('numbers', 'write', 'lists', 'format_list_numbered', tp('Numbers', '編號'), () => editor.paragraph({ list: list?.kind === 'number' ? null : { kind: 'number', level: list?.level ?? 0 } }), { on: list?.kind === 'number', ...listed }),
         // Only a list item has levels the three formats all keep.

@@ -41,7 +41,7 @@ export class View {
   worker?: WorkerFactory;
   private sheet?: Modal; private paper?: HTMLElement; private folder?: { id: string; name: string };
   versions?: Version[]; private asked = -1; private lastGood?: Version; private sought = false;
-  private facts?: { at: number; facts: string[]; outline: Spot[]; kept: Kept[] };
+  private facts?: { at: number; said: string; facts: string[]; outline: Spot[]; kept: Kept[] };
   private frame = 0;
 
   constructor(public session: Session, el = document.createElement('div')) {
@@ -239,8 +239,11 @@ export class View {
     contextMenu(r.left, r.bottom + 4, a.choices.map(([v, label]): MenuItem => ({ label, icon: v === a.value ? 'check' : 'more_horiz', run: () => { a.run(v); this.redraw(); } })));
   }
   private menu(x: number, y: number, actions: DocAction[]): void {
-    const groups: Record<string, [string, string]> = { show: [tp('View', '檢視'), 'visibility'], zoom: [tp('View', '檢視'), 'visibility'], look: [tp('Look', '外觀'), 'format_bold'], things: [tp('Insert', '插入'), 'add'], file: [tp('This file', '呢個檔案'), 'description'] };
-    contextMenu(x, y, actions.filter((a) => !a.choices).map((a): MenuItem => ({ label: a.label, icon: a.icon, shortcut: a.shortcut, disabled: a.off, group: groups[a.group]?.[0], groupIcon: groups[a.group]?.[1], run: () => { a.run(); this.redraw(); } })));
+    const groups: Record<string, [string, string]> = { show: [tp('View', '檢視'), 'visibility'], zoom: [tp('View', '檢視'), 'visibility'], look: [tp('Look', '外觀'), 'format_bold'], colour: [tp('Look', '外觀'), 'format_bold'], align: [tp('Align', '對齊'), 'format_align_left'], lists: [tp('Lists', '清單'), 'format_list_bulleted'], things: [tp('Insert', '插入'), 'add'], file: [tp('This file', '呢個檔案'), 'description'] };
+    // An action with a list to pick from is a group of its own.
+    contextMenu(x, y, actions.flatMap((a): MenuItem[] => (a.choices
+      ? a.choices.map(([v, label]) => ({ label, icon: v === a.value ? 'check' : 'more_horiz', disabled: a.off, group: a.label, groupIcon: a.icon, run: () => { a.run(v); this.redraw(); } }))
+      : [{ label: a.label, icon: a.icon, shortcut: a.shortcut, disabled: a.off, group: groups[a.group]?.[0], groupIcon: groups[a.group]?.[1], run: () => { a.run(); this.redraw(); } }])));
   }
 
   private button(a: DocAction, big = false): TemplateResult {
@@ -277,12 +280,12 @@ export class View {
       ${plain() || small ? nothing : html`<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span>`}
       <div class="dx-name"><h1 data-user-text title=${s.name}>${s.name.replace(/\.[^.]+$/, '')}</h1>
         <div class="dx-under">${small || s.phase !== 'ready' ? nothing : html`<span class="dx-folder" data-user-text>${this.folderName()}</span>`}<button type="button" class="dx-save ${kind}" aria-live="polite" @click=${() => s.phase === 'ready' && this.open('saved')}>${plain() ? nothing : icon(i)}<span>${says}</span></button></div></div>
-      ${small || !tasks.length ? nothing : this.taskBar(tasks)}
+      ${small || !tasks.length || below(1100) ? nothing : this.taskBar(tasks)}
       <span class="dx-gap"></span>
       ${pick('edit', 'undo', ...(small ? [] : ['redo', 'save'])).map((a) => this.button(a))}
       ${view.filter((a) => a.id === 'find').map((a) => this.button({ ...a, named: false }))}
       ${pick('history').map((a) => this.button(a))}
-      ${small ? nothing : pick('share').map((a) => this.button({ ...a, id: 'share', label: tp('Share', '分享'), named: !below(1200) }))}
+      ${small || below(1100) ? nothing : pick('share').map((a) => this.button({ ...a, id: 'share', label: tp('Share', '分享'), named: !below(1600) }))}
       ${all.length && !small ? html`<button type="button" class="dx-i" aria-haspopup="menu" aria-label=${tp('This file', '呢個檔案')} title=${tp('This file', '呢個檔案')} @click=${(e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); this.menu(r.left, r.bottom + 4, [...this.fileActions(), ...view]); }}>${plain() ? tp('This file', '呢個檔案') : icon('more_vert')}</button>` : nothing}
     </header>`;
   }
@@ -445,17 +448,19 @@ export class View {
     // Closed while a redraw was waiting: there is no page to show.
     const doc = s.peek?.doc ?? s.doc, small = narrow();
     if (!doc) return html``;
-    if (this.facts?.at !== s.edits || s.peek) this.facts = { at: s.peek ? -1 : s.edits, facts: doc.facts(), outline: doc.outline(), kept: doc.kept() };
+    // Also asked again after the language was changed, which the words of the facts follow.
+    const said = tp('1', '2');
+    if (this.facts?.at !== s.edits || this.facts.said !== said || s.peek) this.facts = { at: s.peek ? -1 : s.edits, said, facts: doc.facts(), outline: doc.outline(), kept: doc.kept() };
     const { facts, outline, kept } = this.facts;
     this.askVersions();
     this.look(doc);
     const white = this.white ?? doc.coloured;
     return html`<div class="dx ${small ? 'phone' : ''} ${white ? 'white' : ''}">${this.head()}
-      ${small ? nothing : html`<div class="dx-tool" role="toolbar" aria-label=${tp('Tools', '工具')} @keydown=${(e: KeyboardEvent) => this.rove(e)}>${this.tools()}</div>`}
+      ${small ? nothing : html`<div class="dx-tool" role="toolbar" aria-label=${tp('Tools', '工具')} @keydown=${(e: KeyboardEvent) => this.rove(e)}>${below(1100) ? this.taskBar(this.tasks()) : nothing}${this.tools()}</div>`}
       <div class="dx-bans">${this.banners(kept)}</div>
       <div class="dx-main">
         ${!small && !this.only && this.outline && !below(1100) && outline.length ? html`<aside class="dx-outline" aria-label=${tp('Outline', '大綱')}><h2>${tp('Outline', '大綱')}</h2>${outline.map((o) => html`<button type="button" class="l${o.level}" data-user-text @click=${() => o.show()}>${o.text}</button>`)}</aside>` : nothing}
-        <div class="dx-desk">${this.findBox()}<div class="dx-scroll" @contextmenu=${(e: MouseEvent) => { e.preventDefault(); this.menu(e.clientX, e.clientY, this.actions().filter((a) => ['clip', 'look', 'things', 'rows', 'columns', 'find', 'paper'].includes(a.group))); }}>
+        <div class="dx-desk">${this.findBox()}<div class="dx-scroll" @contextmenu=${(e: MouseEvent) => { e.preventDefault(); this.menu(e.clientX, e.clientY, this.actions().filter((a) => ['clip', 'style', 'font', 'look', 'colour', 'align', 'lists', 'things', 'rows', 'columns', 'find', 'paper'].includes(a.group))); }}>
           <div class="dx-paper" role="region" aria-label=${tp('Page', '版面')} style="zoom:${this.zoom / 100}">${s.sheet}${s.peek?.sheet ?? nothing}</div></div></div>
         ${this.only ? nothing : this.beside(kept, outline)}
       </div>

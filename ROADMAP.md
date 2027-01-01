@@ -43,7 +43,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [ ] A rich preview on double click for every format that can have one: sheets, slides, archives, fonts, camera raw, HEIC, TIFF, and a look at the first bytes of anything else
 - [ ] "Download as…": convert a file first, then save it
 - [x] Material Docs, documents (docx, odt, rtf): open and edit inside the app, looks of letters, headings, lists, alignment, links, pictures, tables with rows and columns, page breaks, find and replace (plain or regular expression, stopped when too slow), count words, zoom, print, versions, a locked safe copy of unsaved work, a phone layout
-- [ ] Material Docs, documents: comments and suggestions, spelling, read aloud, compare; page set-up (paper, margins, columns, page numbers, line spacing); headers and footers, contents, footnotes, equations, symbols, shapes, charts; merging, colouring and sorting cells; cropping and sizing pictures; naming versions and showing what changed
+- [ ] Material Docs, documents: comments and suggestions, spelling, read aloud, compare; page set-up (paper, margins, columns, page numbers, line spacing); headers and footers, contents, footnotes, equations, symbols, shapes, charts; merging, colouring and sorting cells; cropping and sizing pictures; naming versions and showing what changed; copying pictures, tables and looks from one document into another or from other programs (inside one document they move whole)
 - [ ] Material Docs, sheets (xlsx, ods, csv)
 - [ ] Material Docs, slides (pptx, odp)
 - [ ] Material Storage Drive: its entries in the first right-click menu for a person who is no administrator (they are under Show more options now)

@@ -110,7 +110,10 @@ export async function newDocument(parent: string): Promise<void> {
 /** What the command search offers while a document is in front. */
 export function documentCommands(): { id: string; label: string; run: () => void }[] {
   const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined;
-  return view && mine(view) ? view.actions().filter((a) => !a.off && !a.choices).map((a) => ({ id: a.id, label: a.label, run: () => a.run() })) : [];
+  // An action with a list to pick from is one command for each thing in the list.
+  return view && mine(view) ? view.actions().filter((a) => !a.off).flatMap((a) => (a.choices
+    ? a.choices.map(([value, label]) => ({ id: `${a.id}-${value}`, label: `${a.label}: ${label}`, run: () => a.run(value) }))
+    : [{ id: a.id, label: a.label, run: () => a.run() }])) : [];
 }
 
 /** Saves what it can, and in any case makes sure the safe copy is there. */
