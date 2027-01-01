@@ -1,5 +1,5 @@
 // An e-mail saved as a file: who wrote it, when, what it says, and the names of what came with it.
-import { damaged } from './source';
+import { clip, damaged } from './source';
 
 export interface Mail { head: [string, string][]; text?: string; html?: string; files: { name: string; size: number }[]; /** Pictures of its page that had no room. */ undrawn?: number; /** Part of it is left out of the drawing. */ over?: boolean }
 const DEPTH = 8, PARTS = 100, HEADING = 16 << 10, BOUNDARY = 200;
@@ -31,10 +31,14 @@ export function readMail(bytes: Uint8Array): Mail {
   const top = split(latin(bytes));
   if (!['from', 'to', 'subject', 'date', 'received', 'mime-version'].some((k) => top.head.has(k))) throw damaged();
   const mail: Mail = { head: [], files: [] };
-  for (const k of ['Subject', 'From', 'To', 'Cc', 'Date']) { const v = top.head.get(k.toLowerCase()); if (v) mail.head.push([k, heading(v)]); }
+  for (const k of ['Subject', 'From', 'To', 'Cc', 'Date']) { const v = top.head.get(k.toLowerCase()); if (!v) continue;
+    // Only the start of a very long one is decoded, and it is marked as cut.
+    if (v.length > HEADING) mail.over = true;
+    mail.head.push([k, v.length > HEADING ? `${heading(v)}…` : heading(v)]);
+  }
   let parts = 0;
   const walk = (part: ReturnType<typeof split>, depth: number) => {
-    if (++parts > PARTS || depth > DEPTH) return;
+    if (++parts > PARTS || depth > DEPTH) { mail.over = true; return; }
     const type = part.head.get('content-type') ?? 'text/plain', how = (part.head.get('content-transfer-encoding') ?? '').trim().toLowerCase(), place = part.head.get('content-disposition') ?? '';
     const mark = param(type, 'boundary');
     if (/^multipart\//i.test(type) && mark && mark.length <= BOUNDARY) {
@@ -43,9 +47,11 @@ export function readMail(bytes: Uint8Array): Mail {
     }
     const raw = how === 'base64' ? base64(part.body) : how === 'quoted-printable' ? quoted(part.body) : part.body;
     const name = param(place, 'filename') || param(type, 'name');
-    if (name || /^attachment/i.test(place) || !/^text\/(plain|html)/i.test(type)) { mail.files.push({ name: heading(name) || type.split(';')[0], size: raw.length }); return; }
+    if (name || /^attachment/i.test(place) || !/^text\/(plain|html)/i.test(type)) { mail.files.push({ name: clip(heading(name) || type.split(';')[0]), size: raw.length }); return; }
     const text = decode(raw, param(type, 'charset'));
-    if (/^text\/html/i.test(type)) mail.html ??= text; else mail.text ??= text;
+    // A message may give its words in more than one run.
+    const into = /^text\/html/i.test(type) ? 'html' : 'text';
+    mail[into] = mail[into] === undefined ? text : `${mail[into]}\n${text}`;
   };
   walk(top, 0);
   return mail;

@@ -5,6 +5,7 @@
 import { tp } from '../../i18n';
 import type { Listing } from './archive';
 import type { Mail } from './mail';
+import { clip } from './source';
 import type { Deck } from './slides';
 import type { Sheet } from './tables';
 import type { Job } from './slow-jobs';
@@ -205,10 +206,10 @@ export function sheetWithin(sheet: Sheet): Sheet {
 
 export function mailWithin(mail: Mail): Mail {
   const room = new Room();
-  const head = mail.head.map(([k, v]): [string, string] => [k, room.words(v.slice(0, 2000))]);
-  const files = mail.files.map((f) => ({ ...f, name: room.words(f.name.slice(0, 300)) }));
+  const head = mail.head.map(([k, v]): [string, string] => [k, room.words(v)]);
+  const files = mail.files.map((f) => ({ ...f, name: room.words(clip(f.name)) }));
   const text = mail.text === undefined ? undefined : textWithin(mail.text), page = mail.html === undefined ? undefined : htmlWithin(mail.html);
-  return { head, files, text: text?.text, html: page?.html, undrawn: page?.undrawn, over: room.over || !!text?.over || !!page?.over };
+  return { head, files, text: text?.text, html: page?.html, undrawn: page?.undrawn, over: !!mail.over || room.over || !!text?.over || !!page?.over };
 }
 
 export function listWithin(list: Listing): Listing {
@@ -226,6 +227,8 @@ export function bounded(job: Job['name'], value: unknown): unknown {
     case 'list': return listWithin(value as Listing);
     // Colours only: text with too many of them is shown without.
     case 'highlight': return (value as string).split('<span').length > MOST.elements ? '' : value;
-    default: return htmlWithin(value as string);
+    case 'markdown': return htmlWithin(value as string);
+    // A document also counts the pictures its reader left out.
+    default: { const { html, pictures, ...more } = value as { html: string; pictures: number }, page = htmlWithin(html); return { ...more, ...page, undrawn: page.undrawn + pictures }; }
   }
 }

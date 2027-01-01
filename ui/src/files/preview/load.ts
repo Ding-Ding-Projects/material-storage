@@ -1,5 +1,4 @@
 // Turns a file into what the viewer draws, for every kind that is not handed straight to the browser.
-import { zipSync } from 'fflate';
 import { tp } from '../../i18n';
 import { bytes } from '../../kit/format';
 import { colouredLines, HIGHLIGHT_LIMIT, languageFor, textLines } from '../../highlight';
@@ -13,9 +12,8 @@ import type { Mail } from './mail';
 import { insideRaw } from './photo';
 import { hexDump, kindOf, textOf } from './sniff';
 import type { Deck } from './slides';
-import { damaged, locked, Src, tooLarge, whole } from './source';
+import { damaged, Src, tooLarge, whole } from './source';
 import { Sheet, sheetNote, textSheet } from './tables';
-import { openZip } from './zip';
 
 export type Preview =
   | { as: 'empty' }
@@ -33,7 +31,7 @@ export type Preview =
   | { as: 'again'; how: 'picture' | 'pdf'; name: string };
 
 export const TEXT_WHOLE = 5 << 20, TEXT_PART = 1 << 20;
-const DOC_MOST = 60 << 20, DOC_UNPACKED = 150 << 20, FONT_MOST = 30 << 20, MAIL_PART = 8 << 20;
+const DOC_MOST = 60 << 20, FONT_MOST = 30 << 20, MAIL_PART = 8 << 20;
 
 const firstPart = (most: number, size: number) => tp(`This file is ${bytes(size)}. Only its first ${bytes(most)} is shown.`, `呢個檔有 ${bytes(size)}，淨係顯示開頭 ${bytes(most)}。`);
 
@@ -80,23 +78,6 @@ async function tabled(s: Src, ext: string): Promise<Preview> {
   return p;
 }
 
-/** The same archive again, holding only what was really unpacked from it and counted, stored as it is. The
- *  readers go by the sizes an archive's list declares, so they are never given the file itself. */
-async function counted(s: Src): Promise<Uint8Array> {
-  const z = await openZip(s), files: Record<string, Uint8Array> = Object.create(null);
-  if (z.total > z.entries.length) throw tooLarge(DOC_UNPACKED);
-  let used = 0;
-  for (const e of z.entries) {
-    if (e.dir) continue;
-    if (e.name in files) throw damaged();
-    if (e.locked) throw locked();
-    const part = await z.head(e.name, DOC_UNPACKED - used);
-    if (part.cut) throw tooLarge(DOC_UNPACKED);
-    used += part.bytes.length; files[e.name] = part.bytes;
-  }
-  return zipSync(files, { level: 0 });
-}
-
 async function document(s: Src): Promise<Preview> {
   const ext = extOf(s.name);
   if (ext === 'rtf') {
@@ -107,14 +88,12 @@ async function document(s: Src): Promise<Preview> {
     return { as: 'doc', html: safeHtml(page.html), note: joined(s.size > b.length && firstPart(b.length, s.size), page.undrawn > 0 && notDrawn(page.undrawn), page.over && leftOut()) };
   }
   if (s.size > DOC_MOST) throw tooLarge(DOC_MOST);
-  const all = await whole(s, DOC_MOST), stored = await counted({ ...s, read: async (a, n) => all.subarray(a, a + n) });
-  // Charts and diagrams are parts of their own, which the page made from a document does not hold.
-  const drawings = (await openZip({ ...s, size: stored.length, read: async (a, n) => stored.subarray(a, a + n) })).entries.some((e) => /^word\/(diagrams|charts)\/|^Object [^/]*\/content\.xml$/.test(e.name));
-  const page = await slow<Page>({ name: 'office', args: [ext, stored] }, DOC_TIME).catch((e) => {
+  // Unpacked in the worker: a small file can hold well over a hundred megabytes.
+  const page = await slow<Page & { drawings?: boolean }>({ name: 'office', args: [ext, await whole(s, DOC_MOST)] }, DOC_TIME).catch((e) => {
     if (/locked by its shop/.test((e as Error).message)) throw new Error(tp('This e-book is locked by its shop, so it cannot be read.', '呢本電子書俾間舖鎖住，讀唔到。'));
-    throw e instanceof TooLong ? e : damaged();
+    throw e instanceof TooLong || e.why ? e : damaged();
   });
-  return { as: 'doc', html: safeHtml(page.html), note: joined(drawings && tp('Words inside charts and diagrams are not shown.', '圖表同圖解入面嘅字冇顯示。'), page.undrawn > 0 && notDrawn(page.undrawn), page.over && leftOut()) };
+  return { as: 'doc', html: safeHtml(page.html), note: joined(page.drawings && tp('Words inside charts and diagrams are not shown.', '圖表同圖解入面嘅字冇顯示。'), page.undrawn > 0 && notDrawn(page.undrawn), page.over && leftOut()) };
 }
 
 const SLIDE_NOTE = () => tp('The words and pictures of each slide. The layout is not drawn.', '每張簡報嘅文字同圖，版面冇畫出嚟。');

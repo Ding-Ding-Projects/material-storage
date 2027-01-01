@@ -39,7 +39,7 @@ export async function slow<T = string>(job: Job, limit: number, make: () => Work
     worker.onmessage = ({ data }) => {
       if (data.read) { void give(data.read); return; }
       end();
-      if (data.error === undefined) resolve(data.value as T); else reject(file ? told(data) : new Error(data.error));
+      if (data.error === undefined) resolve(data.value as T); else reject(file || data.why ? told(data) : new Error(data.error));
     };
     worker.onerror = () => { end(); reject(file ? damaged() : new Error('The background work stopped.')); };
     clock();

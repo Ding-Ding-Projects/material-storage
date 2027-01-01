@@ -3,7 +3,7 @@
 import { encodeBase64 } from '../../tools/bytes';
 import { damaged, Src, tooLarge } from './source';
 import { all, Node, odfText, paragraphs, words, xml } from './xml';
-import { openZip, Zip } from './zip';
+import { openZip, unsealed, Zip } from './zip';
 
 /** `unread` says it holds a chart, diagram or object whose words are not shown. */
 export interface Slide { lines: string[]; pictures: string[]; unread?: boolean; /** It holds a picture that is not shown. */ hidden?: boolean; /** Some of its words are left out. */ cut?: boolean }
@@ -46,7 +46,7 @@ export async function pptx(s: Src): Promise<Deck> {
   if (!z.has('ppt/presentation.xml')) throw damaged();
   const rels = async (part: string) => new Map(all(xml(part ? await read(`${part.slice(0, part.lastIndexOf('/') + 1)}_rels/${part.slice(part.lastIndexOf('/') + 1)}.rels`) : undefined), 'Relationship').map((r) => [r.at.Id, r.at.TargetMode === 'External' ? '' : beside(part, r.at.Target)]));
   const links = await rels('ppt/presentation.xml'), p = pictures(z), slides: Slide[] = [];
-  const text = (n: Node): string => n.kids.map((k) => (k.tag === 'a:t' ? words(k) : k.tag === 'a:br' ? '\n' : text(k))).join('');
+  const text = (n: Node): string => n.kids.map((k) => (k.tag === 'a:t' || k.tag === 'm:t' ? words(k) : k.tag === 'a:br' ? '\n' : text(k))).join('');
   const said = (n: Node): string[] => all(n, 'a:p').map(text).filter((l) => l.trim());
   /** The words of a diagram or a chart, which lie in parts of their own, or nothing when they cannot be read. */
   const inside = async (name: string): Promise<string[] | undefined> => {
@@ -81,7 +81,7 @@ export async function pptx(s: Src): Promise<Deck> {
 }
 
 export async function odp(s: Src): Promise<Deck> {
-  const z = await openZip(s); if (!z.has('content.xml')) throw damaged();
+  const z = await openZip(s); await unsealed(z); if (!z.has('content.xml')) throw damaged();
   const pages = all(xml(await z.take('content.xml', 16 << 20)), 'draw:page'), p = pictures(z), slides: Slide[] = [];
   const written = (n: Node) => paragraphs(n, true).map(odfText).filter((l) => l.trim());
   let spent = 0;

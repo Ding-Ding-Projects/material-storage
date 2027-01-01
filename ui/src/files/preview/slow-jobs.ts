@@ -1,8 +1,10 @@
 // The work that runs where it can be ended. Nothing here touches the page.
+import { zipSync } from 'fflate';
 import { Marked } from 'marked';
 import { highlightHtml } from '../../highlight';
 import { bounded } from './limit';
-import type { Src, Why } from './source';
+import { damaged, locked, Src, tooLarge, Why } from './source';
+import { openZip, unsealed } from './zip';
 
 export type Job =
   | { name: 'markdown'; args: [text: string] }
@@ -20,6 +22,27 @@ export type Part = { id: number; bytes: Uint8Array };
 
 const marked = new Marked({ gfm: true, breaks: false });
 
+const UNPACKED = 150 << 20;
+
+/** The same archive again, holding only what was really unpacked from it and counted, stored as it is. The
+ *  readers go by the sizes an archive's list declares, so they are never given the file itself. */
+async function counted(file: Uint8Array): Promise<{ stored: Uint8Array; drawings: boolean }> {
+  const z = await openZip({ name: '', size: file.length, read: async (a, n) => file.subarray(a, a + n) }), files: Record<string, Uint8Array> = Object.create(null);
+  await unsealed(z);
+  if (z.total > z.entries.length) throw tooLarge(UNPACKED);
+  let used = 0;
+  for (const e of z.entries) {
+    if (e.dir) continue;
+    if (e.name in files) throw damaged();
+    if (e.locked) throw locked();
+    const part = await z.head(e.name, UNPACKED - used);
+    if (part.cut) throw tooLarge(UNPACKED);
+    used += part.bytes.length; files[e.name] = part.bytes;
+  }
+  // Charts and diagrams are parts of their own, which the page made from a document does not hold.
+  return { stored: zipSync(files, { level: 0 }), drawings: z.entries.some((e) => /^word\/(diagrams|charts)\/|^Object [^/]*\/content\.xml$/.test(e.name)) };
+}
+
 /** The one way out: whatever was read is cut here to what the window can draw. */
 export const run = async (job: Job, read?: Src['read']): Promise<unknown> => bounded(job.name, await reading(job, read));
 
@@ -36,10 +59,11 @@ async function reading(job: Job, read?: Src['read']): Promise<unknown> {
   if (job.name === 'mail') { const [, size] = job.args; return (await import('./mail')).readMail(await read!(0, size)); }
   if (job.name === 'markdown') return marked.parse(job.args[0], { async: false }) as string;
   if (job.name === 'highlight') return highlightHtml(...job.args);
-  const office = await import('../../tools/convert/office');
-  if (job.name === 'rtf') return office.rtfToHtml(job.args[0]);
-  const [kind, file] = job.args;
-  return kind === 'odt' ? office.odtToHtml(file) : kind === 'epub' ? office.epubToHtml(file) : office.docxToHtml(file);
+  const office = await import('../../tools/convert/office'), left = { pictures: 0 };
+  if (job.name === 'rtf') return { html: office.rtfToHtml(job.args[0], left), ...left };
+  const [kind, file] = job.args, page = kind === 'odt' ? office.odtToHtml : kind === 'epub' ? office.epubToHtml : office.docxToHtml;
+  const { stored, drawings } = await counted(file);
+  return { html: page(stored, left), ...left, drawings };
 }
 
 /** The worker's side: one job, and the parts of a file it asks the window for while doing it. */

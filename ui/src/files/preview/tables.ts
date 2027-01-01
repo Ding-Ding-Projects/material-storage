@@ -9,9 +9,9 @@ import { parseCsv } from '../../tools/convert/data';
 import { leftOut, sheetWithin } from './limit';
 import { damaged, Src, tooLarge } from './source';
 import { all, bare, Node, odfText, paragraphs, words, xml } from './xml';
-import { openZip, Zip } from './zip';
+import { openZip, unsealed, Zip } from './zip';
 
-export interface Sheet { name: string; rows: string[][]; more: boolean; /** On the last one shown: sheets after it are left out, as there are too many, or the file was only read in part. */ later?: 'many' | 'cut'; /** Not read yet: a sheet is read when its tab is opened. */ unread?: boolean; /** Why it could not be read. */ wrong?: string; /** Part of it is left out of the drawing. */ over?: boolean; /** Some cells name a word past the part of the list that is read. */ unworded?: boolean }
+export interface Sheet { name: string; rows: string[][]; more: boolean; /** On the last one shown: sheets after it are left out, as there are too many, or the file was only read in part. */ later?: 'many' | 'cut'; /** Not read yet: a sheet is read when its tab is opened. */ unread?: boolean; /** Why it could not be read. */ wrong?: string; /** Part of it is left out of the drawing. */ over?: boolean; /** Some cells name a word past the part of the list that is read. */ unworded?: boolean; /** Something floats over its cells, which is not shown. */ floats?: boolean }
 export const ROWS = 200, COLUMNS = 50, SHEETS = 20;
 const CELL = 500, PART = 8 << 20, SHEET_PART = 2 << 20, SHARED = 32 << 20;
 const short = (s: string) => (s.length > CELL ? `${s.slice(0, CELL)}…` : s);
@@ -156,7 +156,9 @@ export async function xlsxSheets(s: Src, on = 0): Promise<Sheet[]> {
     return show ? show(Number(raw)) : raw;
   };
   const drawn = squared(rows.map((r) => Array.from(r ?? [], (c) => (c ? short(cell(c)) : ''))));
-  out[on] = { name: out[on].name, later: out[on].later, rows: drawn, more, unworded: unworded || undefined };
+  // Charts, pictures and text boxes lie in a part of their own, named after the rows.
+  const floats = /<(?:[\w.-]+:)?drawing[\s/>]/.test(whole.text.slice(Math.max(0, after))) || undefined;
+  out[on] = { name: out[on].name, later: out[on].later, rows: drawn, more, unworded: unworded || undefined, floats };
   return out;
 }
 
@@ -174,7 +176,7 @@ function tablesIn(text: string): { open: string; from: number; to: number }[] {
 }
 
 export async function odsSheets(s: Src, on = 0): Promise<Sheet[]> {
-  const z = await openZip(s); if (!z.has('content.xml')) throw damaged();
+  const z = await openZip(s); await unsealed(z); if (!z.has('content.xml')) throw damaged();
   const part = await prefix(z, 'content.xml', PART, 'table:table-row', () => '</table:table>');
   const tables = tablesIn(part.text); if (!tables.length) throw part.cut && !part.text ? tooLarge(PART) : damaged();
   const out = tables.slice(0, SHEETS).map((t) => unread(short(all(xml(t.open.endsWith('/>') ? t.open : `${t.open}</table:table>`), 'table:table')[0]?.at['table:name'] ?? '')));
@@ -198,7 +200,8 @@ export async function odsSheets(s: Src, on = 0): Promise<Sheet[]> {
     empty = 0;
     for (let i = 0; i < Math.min(times, ROWS); i++) if (rows.length < ROWS) rows.push(row); else more = true;
   }
-  out[on] = { name: out[on].name, later: out[on].later, rows: squared(rows), more };
+  const floats = /<draw:(?:frame|custom-shape|rect|g|ellipse|line|path|polygon|connector)[\s/>]/.test(part.text.slice(table.from, table.to)) || undefined;
+  out[on] = { name: out[on].name, later: out[on].later, rows: squared(rows), more, floats };
   return out;
 }
 
@@ -254,6 +257,7 @@ export function sheetNote(sheets: Sheet[]): string | undefined {
   return [
     sheets.some((x) => x.more) ? tp(`Only the first ${ROWS} rows and ${COLUMNS} columns are shown, or less for a very large sheet.`, `淨係顯示頭 ${ROWS} 行同 ${COLUMNS} 欄，好大嘅表會再少啲。`) : '',
     sheets.some((x) => x.over) ? leftOut() : '',
+    sheets.some((x) => x.floats) ? tp('Charts, pictures and text boxes on sheets are not shown.', '工作表上面嘅圖表、圖同文字方塊冇顯示。') : '',
     sheets.some((x) => x.unworded) ? tp('Some cells show … because the workbook’s list of words is too large to read whole.', '有啲格淨係顯示 …，因為本活頁簿嘅文字清單太大，讀唔晒。') : '',
     later === 'many' ? tp(`Only the first ${SHEETS} sheets are shown. Later sheets are left out.`, `淨係顯示頭 ${SHEETS} 張工作表，之後嘅工作表冇顯示。`)
       : later === 'cut' ? tp('Only the start of this file was read, so any later sheets are not shown.', '淨係讀咗呢個檔嘅開頭，所以之後嘅工作表（如果有）唔會顯示。') : '',

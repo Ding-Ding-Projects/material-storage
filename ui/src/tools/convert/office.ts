@@ -19,7 +19,10 @@ const words = (n: Node): string => n.text + n.kids.map(words).join('');
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const safeLink = (u: string) => (/^(https?:|mailto:|#)/i.test(u.trim()) ? u.trim() : '');
 const KIND: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp', bmp: 'bmp' };
-const picture = (files: Entries, name: string, about = '') => { const k = KIND[name.split('.').pop()!.toLowerCase()]; return k && files[name] ? `<img alt="${esc(about)}" src="data:image/${k};base64,${encodeBase64(files[name])}"/>` : ''; };
+/** What a reader leaves out of its page: pictures of a kind that cannot be drawn, or that the file does not hold. */
+export interface Left { pictures: number }
+const drawable = (files: Entries, name: string) => !!KIND[name.split('.').pop()!.toLowerCase()] && !!files[name];
+const picture = (files: Entries, name: string, about = '', left?: Left) => { if (!drawable(files, name)) { if (left) left.pictures++; return ''; } return `<img alt="${esc(about)}" src="data:image/${KIND[name.split('.').pop()!.toLowerCase()]};base64,${encodeBase64(files[name])}"/>`; };
 const beside = (from: string, to: string) => { const parts = [...from.split('/').slice(0, -1), ...decodeURIComponent(to.split('#')[0]).split('/')]; const out: string[] = []; for (const p of parts) if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); return out.join('/'); };
 
 /** Turns a run of list items with depths into nested lists. */
@@ -37,11 +40,26 @@ function lists(items: { depth: number; ordered: boolean; html: string }[]): stri
 
 /* Reading */
 
-export function docxToHtml(bytes: Uint8Array): string {
+// Elements of a Word document that only wrap what is inside them.
+const WRAPS = new Set(['w:sdt', 'w:sdtContent', 'w:ins', 'w:moveTo', 'w:customXml', 'w:smartTag', 'w:fldSimple', 'w:dir', 'w:bdo']);
+const holds = (n: Node): boolean => /^(w:t|w:txbxContent|a:blip|v:imagedata)$/.test(n.tag) || n.kids.some(holds);
+/** The same tree without its wrappers, and with one of the two forms where Word writes a thing twice. */
+const unwrapped = (n: Node): Node => ({
+  ...n,
+  kids: n.kids.flatMap((k) => {
+    if (k.tag === 'mc:AlternateContent') { const fresh = one(k, 'mc:Choice'), old = one(k, 'mc:Fallback'), take = fresh && (!old || holds(fresh)) ? fresh : old; return take ? unwrapped(take).kids : []; }
+    return WRAPS.has(k.tag) ? unwrapped(k).kids : [unwrapped(k)];
+  }),
+});
+/** Elements of that name, not those inside a text box: a box is read as paragraphs of its own. */
+const outside = (n: Node, tag: string): Node[] => n.kids.flatMap((k) => (k.tag === tag ? [k] : k.tag === 'w:txbxContent' ? [] : outside(k, tag)));
+
+export function docxToHtml(bytes: Uint8Array, left?: Left): string {
   const files = readZip(bytes);
   const body = one(one(xml(files, 'word/document.xml'), 'w:document'), 'w:body');
   if (!body) throw new Error('This is not a Word document, or it is damaged.');
-  const links = new Map(all(xml(files, 'word/_rels/document.xml.rels'), 'Relationship').map((r) => [r.at.Id, r.at.Target]));
+  const linksOf = (part: string) => new Map(all(xml(files, `word/_rels/${part}.xml.rels`), 'Relationship').map((r) => [r.at.Id, r.at.Target]));
+  let links = linksOf('document');
   // A style can be a heading under any name; its outline level says so.
   const heads = new Map<string, number>();
   const boxes = new Map<string, 'pre' | 'blockquote'>();
@@ -59,7 +77,7 @@ export function docxToHtml(bytes: Uint8Array): string {
   const inline = (n: Node): string => n.kids.map((k) => {
     if (k.tag === 'w:r') {
       const pr = one(k, 'w:rPr');
-      let s = k.kids.map((c) => (c.tag === 'w:t' ? esc(words(c)) : c.tag === 'w:tab' ? '\t' : c.tag === 'w:br' || c.tag === 'w:cr' ? '<br/>' : c.tag === 'w:drawing' || c.tag === 'w:pict' ? [...all(c, 'a:blip').map((b) => b.at['r:embed']), ...all(c, 'v:imagedata').map((b) => b.at['r:id'])].map((r) => picture(files, beside('word/x', links.get(r) ?? ''), all(c, 'wp:docPr')[0]?.at.descr)).join('') : c.tag === 'mc:AlternateContent' ? '' : '')).join('');
+      let s = k.kids.map((c) => (c.tag === 'w:t' ? esc(words(c)) : c.tag === 'w:tab' ? '\t' : c.tag === 'w:br' || c.tag === 'w:cr' ? '<br/>' : c.tag === 'w:noBreakHyphen' ? '-' : c.tag === 'w:drawing' || c.tag === 'w:pict' || c.tag === 'w:object' ? [...outside(c, 'a:blip').map((b) => b.at['r:embed'] ?? b.at['r:link']), ...outside(c, 'v:imagedata').map((b) => b.at['r:id'])].filter(Boolean).map((r) => picture(files, beside('word/x', links.get(r) ?? ''), outside(c, 'wp:docPr')[0]?.at.descr, left)).join('') : '')).join('');
       if (!s.trim()) return s;
       if (on(pr, 'w:strike')) s = `<del>${s}</del>`;
       if (on(pr, 'w:i')) s = `<em>${s}</em>`;
@@ -67,7 +85,8 @@ export function docxToHtml(bytes: Uint8Array): string {
       return s;
     }
     if (k.tag === 'w:hyperlink') { const u = safeLink(links.get(k.at['r:id']) ?? ''); return u ? `<a href="${esc(u)}">${inline(k)}</a>` : inline(k); }
-    return ['w:ins', 'w:smartTag', 'w:sdt', 'w:sdtContent', 'w:fldSimple'].includes(k.tag) ? inline(k) : '';
+    // An equation keeps its letters, without its shape.
+    return k.tag === 'm:oMath' || k.tag === 'm:oMathPara' ? esc(all(k, 'm:t').map(words).join('')) : '';
   }).join('');
   const blocks = (n: Node, bold = true): string => {
     let out = ''; let run: Parameters<typeof lists>[0] = []; let top = '';
@@ -78,52 +97,83 @@ export function docxToHtml(bytes: Uint8Array): string {
         const level = heads.get(one(pr, 'w:pStyle')?.at['w:val'] ?? '');
         const num = one(pr, 'w:numPr');
         let s = inline(k);
-        if (num && !level && one(num, 'w:numId')?.at['w:val'] !== '0') { const depth = Math.min(8, Number(one(num, 'w:ilvl')?.at['w:val'] ?? 0)); const id = one(num, 'w:numId')?.at['w:val'] ?? ''; if (depth === 0 && id !== top) { flush(); top = id; } run.push({ depth, ordered: numbers.get(one(num, 'w:numId')?.at['w:val'] ?? '')?.get(String(depth)) ?? false, html: s }); continue; }
+        // Text boxes anchored here follow their paragraph.
+        const boxed = all(k, 'w:txbxContent').map((b) => blocks(b, bold)).join('');
+        if (num && !level && one(num, 'w:numId')?.at['w:val'] !== '0') { const depth = Math.min(8, Number(one(num, 'w:ilvl')?.at['w:val'] ?? 0)); const id = one(num, 'w:numId')?.at['w:val'] ?? ''; if (depth === 0 && id !== top) { flush(); top = id; } run.push({ depth, ordered: numbers.get(one(num, 'w:numId')?.at['w:val'] ?? '')?.get(String(depth)) ?? false, html: s + boxed }); continue; }
         flush();
         const box = boxes.get(one(pr, 'w:pStyle')?.at['w:val'] ?? '');
         // Neighbours in the same kind of box belong together.
         if (box && s.trim()) { const inner = box === 'pre' ? s.replace(/<br\/>/g, '\n').replace(/<[^>]+>/g, '') : `<p>${s}</p>`; const end = `</${box}>\n`; out = out.endsWith(end) ? `${out.slice(0, -end.length)}${box === 'pre' ? '\n' : ''}${inner}${end}` : `${out}<${box}>${inner}${end}`; }
         else if (level) { s = s.replace(/<\/?strong>/g, ''); if (s.trim()) out += `<h${Math.min(6, level)}>${s}</h${Math.min(6, level)}>\n`; } else if (s.trim()) out += `<p>${s}</p>\n`;
+        out += boxed;
       } else if (k.tag === 'w:tbl') {
         flush();
-        out += `<table>${all(k, 'w:tr').filter((r) => k.kids.includes(r)).map((r) => `<tr>${r.kids.filter((c) => c.tag === 'w:tc').map((c) => { const span = Number(one(one(c, 'w:tcPr'), 'w:gridSpan')?.at['w:val'] ?? 1); return `<td${span > 1 ? ` colspan="${span}"` : ''}>${blocks(c, bold).trim().replace(/^<p>([\s\S]*)<\/p>$/, (m, x) => (x.includes('<p>') ? m : x))}</td>`; }).join('')}</tr>`).join('')}</table>\n`;
-      } else if (k.tag === 'w:sdt') { flush(); out += blocks(one(k, 'w:sdtContent') ?? k); }
+        out += `<table>${k.kids.filter((r) => r.tag === 'w:tr').map((r) => `<tr>${r.kids.filter((c) => c.tag === 'w:tc').map((c) => { const span = Number(one(one(c, 'w:tcPr'), 'w:gridSpan')?.at['w:val'] ?? 1); return `<td${span > 1 ? ` colspan="${span}"` : ''}>${blocks(c, bold).trim().replace(/^<p>([\s\S]*)<\/p>$/, (m, x) => (x.includes('<p>') ? m : x))}</td>`; }).join('')}</tr>`).join('')}</table>\n`;
+      }
     }
     flush();
     return out;
   };
-  return blocks(body);
+  const page = blocks(unwrapped(body));
+  const notes = ['footnote', 'endnote'].map((kind) => {
+    const part = one(xml(files, `word/${kind}s.xml`), `w:${kind}s`);
+    links = linksOf(`${kind}s`);
+    return (part?.kids ?? []).filter((k) => k.tag === `w:${kind}` && (k.at['w:type'] ?? 'normal') === 'normal').map((k) => blocks(unwrapped(k))).join('');
+  }).join('');
+  return notes ? `${page}<hr/>\n${notes}` : page;
 }
 
-export function odtToHtml(bytes: Uint8Array): string {
+// Parts of an OpenDocument text that only hold paragraphs.
+const HOLDS = new Set(['text:section', 'text:table-of-content', 'text:illustration-index', 'text:table-index', 'text:object-index', 'text:user-index', 'text:alphabetical-index', 'text:bibliography', 'text:index-body', 'text:index-title', 'text:numbered-paragraph']);
+
+export function odtToHtml(bytes: Uint8Array, left?: Left): string {
   const files = readZip(bytes);
   const doc = one(xml(files, 'content.xml'), 'office:document-content');
   const body = one(one(doc, 'office:body'), 'office:text');
   if (!body) throw new Error('This is not an OpenDocument text, or it is damaged.');
   const look = new Map(all(doc!, 'style:style').map((s) => { const p = one(s, 'style:text-properties')?.at ?? {}; return [s.at['style:name'], { b: p['fo:font-weight'] === 'bold', i: p['fo:font-style'] === 'italic' }]; }));
   const ordered = new Map(all(doc!, 'text:list-style').map((s) => [s.at['style:name'], s.kids.filter((k) => k.tag !== '#text').map((k) => k.tag === 'text:list-level-style-number')]));
+  // Text boxes and shapes met inside a paragraph, and the footnotes, which are shown at the end.
+  let aside = ''; const notes: string[] = [];
+  /** The picture of a frame: it may give one in several kinds, and the first that can be drawn is taken. */
+  const framed = (k: Node): string => {
+    const named = k.kids.filter((i) => i.tag === 'draw:image').map((i) => (i.at['xlink:href'] ?? '').replace(/^\.\//, ''));
+    // A table or object carries a picture of itself, which is not one the writer put there.
+    const own = k.kids.some((c) => c.tag === 'draw:object' || c.tag === 'draw:object-ole' || c.tag === 'table:table');
+    const take = named.find((name) => drawable(files, name)) ?? (own ? undefined : named[0]);
+    return take === undefined ? '' : picture(files, take, '', left);
+  };
   const inline = (n: Node): string => n.kids.map((k) => {
     if (k.tag === '#text') return esc(k.text.replace(/\s+/g, ' '));
     if (k.tag === 'text:s') return ' '.repeat(Number(k.at['text:c'] ?? 1));
     if (k.tag === 'text:tab') return '\t';
     if (k.tag === 'text:line-break') return '<br/>';
     if (k.tag === 'text:a') { const u = safeLink(k.at['xlink:href'] ?? ''); return u ? `<a href="${esc(u)}">${inline(k)}</a>` : inline(k); }
-    if (k.tag === 'draw:frame') return all(k, 'draw:image').slice(0, 1).map((i) => picture(files, i.at['xlink:href'] ?? '')).join('');
+    if (k.tag.startsWith('draw:') && k.tag !== 'draw:a') {
+      const s = k.tag === 'draw:frame' ? framed(k) : '';
+      aside += blocks(k);
+      return s;
+    }
     if (k.tag === 'text:span') { const l = look.get(k.at['text:style-name']); let s = inline(k); if (l?.i && s.trim()) s = `<em>${s}</em>`; if (l?.b && s.trim()) s = `<strong>${s}</strong>`; return s; }
-    return k.tag === 'text:note' ? '' : inline(k);
+    if (k.tag === 'text:note') { const body = one(k, 'text:note-body'); if (body) notes.push(said(() => blocks(body))); return ''; }
+    return inline(k);
   }).join('');
+  /** What `read` gives, followed by the boxes met while reading it. */
+  const said = (read: () => string): string => { const before = aside; aside = ''; const s = read() + aside; aside = before; return s; };
   const blocks = (n: Node, depth = 0, style = ''): string => n.kids.map((k) => {
-    if (k.tag === 'text:h') { const l = Math.min(6, Number(k.at['text:outline-level'] ?? 1)); return `<h${l}>${inline(k)}</h${l}>\n`; }
-    if (k.tag === 'text:p') { const s = inline(k); return s.trim() ? `<p>${s}</p>\n` : ''; }
-    if (k.tag === 'text:list') { const own = k.at['text:style-name'] ?? style; const t = ordered.get(own)?.[depth] ? 'ol' : 'ul'; return `<${t}>${k.kids.filter((i) => i.tag === 'text:list-item').map((i) => `<li>${blocks(i, depth + 1, own).trim().replace(/^<p>([\s\S]*?)<\/p>/, '$1')}</li>`).join('')}</${t}>\n`; }
+    if (k.tag === 'text:h') { const l = Math.min(6, Number(k.at['text:outline-level'] ?? 1)); return said(() => `<h${l}>${inline(k)}</h${l}>\n`); }
+    if (k.tag === 'text:p') return said(() => { const s = inline(k); return s.trim() ? `<p>${s}</p>\n` : ''; });
+    if (k.tag.startsWith('draw:')) { const s = k.tag === 'draw:frame' ? framed(k) : ''; return `${s ? `<p>${s}</p>\n` : ''}${blocks(k, depth, style)}`; }
+    if (k.tag === 'text:list') { const own = k.at['text:style-name'] ?? style; const t = ordered.get(own)?.[depth] ? 'ol' : 'ul'; return `<${t}>${k.kids.filter((i) => i.tag === 'text:list-item' || i.tag === 'text:list-header').map((i) => `<li>${blocks(i, depth + 1, own).trim().replace(/^<p>([\s\S]*?)<\/p>/, '$1')}</li>`).join('')}</${t}>\n`; }
     if (k.tag === 'table:table') return `<table>${all(k, 'table:table-row').map((r) => `<tr>${r.kids.filter((c) => c.tag === 'table:table-cell').map((c) => `<td>${blocks(c).trim().replace(/^<p>([\s\S]*)<\/p>$/, '$1')}</td>`).join('')}</tr>`).join('')}</table>\n`;
-    return ['text:section', 'text:table-of-content', 'text:index-body'].includes(k.tag) ? blocks(k, depth, style) : '';
+    return HOLDS.has(k.tag) ? blocks(k, depth, style) : '';
   }).join('');
-  return blocks(body);
+  const page = blocks(body);
+  return notes.length ? `${page}<hr/>\n${notes.join('')}` : page;
 }
 
 const KEEP = new Set('h1 h2 h3 h4 h5 h6 p br hr ul ol li strong b em i del s sub sup code pre blockquote table thead tbody tr td th a img'.split(' '));
-export function epubToHtml(bytes: Uint8Array): string {
+export function epubToHtml(bytes: Uint8Array, left?: Left): string {
   const files = readZip(bytes);
   const main = all(xml(files, 'META-INF/container.xml'), 'rootfile')[0]?.at['full-path'];
   const book = main ? one(xml(files, main), 'package') ?? one(xml(files, main), 'opf:package') : undefined;
@@ -133,8 +183,8 @@ export function epubToHtml(bytes: Uint8Array): string {
   const items = new Map(any(book, 'item').map((i) => [i.at.id, i.at.href]));
   const clean = (n: Node, at: string): string => n.kids.map((k) => {
     if (k.tag === '#text') return esc(k.text);
-    if (['script', 'style', 'head', 'title', 'svg'].includes(k.tag)) return k.tag === 'svg' ? all(k, 'image').map((i) => picture(files, beside(at, i.at['xlink:href'] ?? i.at.href ?? ''))).join('') : '';
-    if (k.tag === 'img') return picture(files, beside(at, k.at.src ?? ''), k.at.alt);
+    if (['script', 'style', 'head', 'title', 'svg'].includes(k.tag)) return k.tag === 'svg' ? all(k, 'image').map((i) => picture(files, beside(at, i.at['xlink:href'] ?? i.at.href ?? ''), '', left)).join('') : '';
+    if (k.tag === 'img') return picture(files, beside(at, k.at.src ?? ''), k.at.alt, left);
     const inner = clean(k, at);
     if (!KEEP.has(k.tag)) return ['div', 'section', 'article', 'header', 'footer', 'aside'].includes(k.tag) ? `${inner}\n` : inner;
     if (k.tag === 'a') { const u = safeLink(k.at.href ?? ''); return u && !u.startsWith('#') ? `<a href="${esc(u)}">${inner}</a>` : inner; }
@@ -161,9 +211,13 @@ function fromCodePage(bytes: number[], page: number): string {
 const leads = (c: number, page: number) => DOUBLE.has(page) && c >= 0x81 && c <= 0xfe && !(page === 932 && c >= 0xa0 && c <= 0xdf);
 
 /** `text` holds the file byte for byte, one letter of it for each byte. */
-export function rtfToHtml(text: string): string {
+export function rtfToHtml(text: string, left?: Left): string {
   if (!text.startsWith('{\\rtf')) throw new Error('This is not a rich text file.');
-  interface S { b: boolean; i: boolean; skip: boolean; uc: number; f: number; fonts: boolean }
+  // `star`: a group marked \* that would else have been read. `inside`: in a shape or object that would have
+  // been read, whose words and pictures lie in parts that are skipped. `boxed`: in the words of a shape.
+  interface S { b: boolean; i: boolean; skip: boolean; uc: number; f: number; fonts: boolean; star?: boolean; inside?: boolean; shppict?: boolean; boxed?: boolean }
+  // The shape being read has given its words or picture, so its copy for old programs is left alone.
+  let had = false;
   let s: S = { b: false, i: false, skip: false, uc: 1, f: -1, fonts: false }; const stack: S[] = [];
   let out = '', line = '', drop = 0;
   // Bytes wait until the next thing that is not a byte, since two of them may be one letter.
@@ -188,23 +242,32 @@ export function rtfToHtml(text: string): string {
   };
   const end = () => { const l = line.replace(/<\/strong><strong>|<\/em><em>/g, ''); if (l.trim()) out += `<p>${l}</p>\n`; line = ''; };
   const re = /\\([a-z]{1,32})(-?\d{1,10})? ?|\\'([0-9a-f]{2})|\\([^a-z])|([{}])|[\r\n]+|([^\\{}\r\n]+)/gi;
-  const SKIP = new Set('fonttbl colortbl stylesheet info pict object themedata datastore latentstyles listtable listoverridetable generator header footer headerl headerr footerl footerr xmlnstbl rsidtbl fldinst'.split(' '));
+  const SKIP = new Set('fonttbl colortbl stylesheet info themedata datastore latentstyles listtable listoverridetable generator header footer headerl headerr footerl footerr xmlnstbl rsidtbl fldinst'.split(' '));
   for (let m = re.exec(text); m; m = re.exec(text)) {
     const [, word, n, hex, sign, brace, plain] = m;
     // A brace or a backslash may be the second half of a letter.
     if (sign && '\\{}'.includes(sign) && !drop && half) { take(sign.charCodeAt(0)); continue; }
     if (brace || word || sign) flush();
     if (brace === '{') stack.push({ ...s });
-    else if (brace === '}') s = stack.pop() ?? s;
+    else if (brace === '}') { const inner = s; s = stack.pop() ?? s; if (inner.boxed && !s.boxed) end(); }
     else if (plain) { if (drop && plain.length > drop) { const rest = plain.slice(drop); drop = 0; plainly(rest); } else if (drop) drop -= plain.length; else plainly(plain); }
     else if (hex) { if (drop) drop--; else if (!s.skip) take(parseInt(hex, 16)); }
-    else if (sign) { if (sign === '*') s.skip = true; else if ('\\{}'.includes(sign)) say(sign); else if (sign === '~') say('\u00a0'); else if (sign === '_') say('-'); }
+    else if (sign) { if (sign === '*') { s.star = !s.skip; s.skip = true; } else if ('\\{}'.includes(sign)) say(sign); else if (sign === '~') say('\u00a0'); else if (sign === '_') say('-'); }
     else if (word) {
       const v = n === undefined ? 1 : Number(n);
       if (word === 'fonttbl') s.skip = s.fonts = true;
       else if (s.fonts && (word === 'f' || word === 'fcharset' || word === 'cpg')) { if (word === 'f') listing = v; else { const p = word === 'cpg' ? v : CHARSET[v]; if (p) pages.set(listing, p); } }
       else if (word === 'f') s.f = v; else if (word === 'deff') s.f = usual = v;
       else if (word === 'ansicpg') ansi = v; else if (word === 'mac') ansi = 10000;
+      else if (word === 'shp') had = false;
+      else if (word === 'shpinst') s.inside = s.star;
+      else if (word === 'object') { s.inside = !s.skip; s.skip = true; }
+      else if (word === 'result') { if (s.inside) s.skip = false; }
+      else if (word === 'shptxt') { if (s.inside) { end(); s.skip = false; s.boxed = had = true; } }
+      else if (word === 'shprslt') { if (had) s.skip = true; }
+      else if (word === 'shppict') s.shppict = s.star;
+      else if (word === 'nonshppict') s.skip = true;
+      else if (word === 'pict') { if (!s.skip || s.inside || s.shppict) { if (left) left.pictures++; if (s.inside) had = true; } s.skip = true; s.inside = s.shppict = false; }
       else if (SKIP.has(word)) s.skip = true;
       else if (word === 'par' || word === 'sect' || word === 'page' || word === 'row') { if (!s.skip) end(); }
       else if (word === 'line') line += '<br/>'; else if (word === 'tab' || word === 'cell') say('\t');
