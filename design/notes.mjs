@@ -42,6 +42,8 @@ export const NOTES = {
   PhoneUpInfo: ['Phone: one file', 'Where one file is, place by place.'],
   PhoneUpYue: ['Phone: in Cantonese', 'The same page in Cantonese, at night, with every kind of row.'],
   PhoneUpStates: ['Phone: every state', 'All the lines, in the order in which they are looked at.'],
+  PhoneMoreInfo: ['Phone: more info', 'One press in the menu of any file. The large circle is the share that the storage place has accepted, with the percent and the amounts. Then one plain answer: is this file safe? The same dots stand beside every file and folder: a check, a filling circle with a turning arrow, a hollow ring and a triangle, so nobody has to tell the colours apart.'],
+  PhoneLeave: ['Phone: can I delete the app?', 'One answer for the whole app, with No above and Yes below. No says exactly what is missing, each with its own button. Yes only when every file, its list and a copy of the account are at a place that answers, and the person can get in again. The recovery key is asked for, and can be checked by typing it. It is never stored.'],
   UpDesk: ['Files: sending', 'On a computer the same line stands above the filters, and the list has a column for the copies.'],
   PhoneVisit: ['Phone: a link you got', 'The menu fits a hand. The bag waits at the bottom.'],
   SignNew: ["New account", "The first screen with the shared host chosen from the start. It needs no setup and costs nothing."],

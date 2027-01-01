@@ -373,6 +373,14 @@
   {
    "id": "PhoneLasting",
    "name": "Phone: on the way"
+  },
+  {
+   "id": "PhoneMoreInfo",
+   "name": "Phone: more info"
+  },
+  {
+   "id": "PhoneLeave",
+   "name": "Phone: can I delete the app?"
   }
  ],
  "boards": {
@@ -1285,6 +1293,26 @@
    "page": "PhoneLasting",
    "is_interactive": true,
    "radius": 36
+  },
+  "PhoneMoreInfo.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 1240,
+   "title": "Phone: more info",
+   "page": "PhoneMoreInfo",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneLeave.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 1500,
+   "title": "Phone: can I delete the app?",
+   "page": "PhoneLeave",
+   "is_interactive": true,
+   "radius": 36
   }
  },
  "order": [
@@ -1378,7 +1406,9 @@
   "PhoneUpYue.dc.html",
   "PhoneUpStates.dc.html",
   "UpDesk.dc.html",
-  "PhoneLasting.dc.html"
+  "PhoneLasting.dc.html",
+  "PhoneMoreInfo.dc.html",
+  "PhoneLeave.dc.html"
  ],
  "notes": {
   "n-Main": {
@@ -2197,6 +2227,24 @@
    "w": 360,
    "text": "Seen for a moment. The key stays in the part of the link that no website gets.",
    "page": "PhoneLasting",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneMoreInfo": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "One press in the menu of any file. The large circle is the share that the storage place has accepted, with the percent and the amounts. Then one plain answer: is this file safe? The same dots stand beside every file and folder: a check, a filling circle with a turning arrow, a hollow ring and a triangle, so nobody has to tell the colours apart.",
+   "page": "PhoneMoreInfo",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneLeave": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "One answer for the whole app, with No above and Yes below. No says exactly what is missing, each with its own button. Yes only when every file, its list and a copy of the account are at a place that answers, and the person can get in again. The recovery key is asked for, and can be checked by typing it. It is never stored.",
+   "page": "PhoneLeave",
    "fill": "blue",
    "size": "m"
   }
