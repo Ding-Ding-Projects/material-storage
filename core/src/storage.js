@@ -24,6 +24,7 @@ import { linkOf, makeBundle, makeShare, openBundle, partsOf, planBundle } from '
 import { bytesSource } from './vault.js';
 import { concat } from './bytes.js';
 import { lastingOps } from './lasting-ops.js';
+import { proxmoxOps } from './proxmox/ops.js';
 import { createVpn, near, newVpn, readVpnFile, vpnFacts } from './vpn.js';
 
 const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
@@ -208,7 +209,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // What is being taken in is written down, locked, so that a lock or an app that was closed in the middle does not end it. `live` is what
   // only this run of the app can read, such as files a page was given.
   const bag = new Map(); let leaving = false, cut = [], bagged = Promise.resolve();
-  const noteBag = () => (bagged = bagged.then(async () => { const l = [...bag.values()].map(({ live, ...x }) => x); if (l.length) await kv.set('bringing', await platform.secret.put(JSON.stringify(l))); else await kv.delete('bringing'); }).catch(() => {}));
+  /** What is going in, noted so that it can go on later. Another program may hold the note for a moment, so it is tried again. */
+  const noteBag = () => (bagged = bagged.then(async () => { for (let i = 0; i < 4; i++) try { return await writeBag(); } catch { await new Promise((ok) => setTimeout(ok, 50 * 4 ** i)); } }));
+  const writeBag = async () => { const l = [...bag.values()].map(({ live, ...x }) => x); if (l.length) await kv.set('bringing', await platform.secret.put(JSON.stringify(l))); else await kv.delete('bringing'); };
   async function bringIn({ parent = ROOT, from, clash }, skip = 0) {
     const look = Promise.resolve().then(() => platform.look(from)); look.catch(() => {});
     // Looking through a large folder takes a while. The work is on the screen meanwhile.
@@ -327,6 +330,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     webNow.set(r.id, w.id); emit('web', shown({ ...r, state: 'waiting' })); const turn = webTurn;
     w.ended.then(() => webNow.delete(r.id), (e) => { webNow.delete(r.id); if (turn !== webTurn || !me?.vk) return; return webPut({ id: r.id, state: endOf(e), at: now(), ...(endOf(e) === 'failed' ? { error: e.message, code: e.code } : { error: undefined, code: undefined }) }); }).catch(() => {}); return w.id;
   }
+  const proxmox = proxmoxOps({ platform, now, need: () => need(), change: (f) => change(f), emit, vault: () => vaultNow() });
   const lasting = lastingOps({ platform, config, now, fetch: (u, o) => carried(u, o), need: () => need(), change: (f) => change(f), tell: () => tellState() });
   const shareOf = (id) => (me?.data?.shares ?? []).find((x) => x.id === id), setLive = (id, f) => change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? f(x) : x)) }));
   /** What is seen at a running share is kept: a later end, and a new address of the tunnel. A lasting link is told of both. */
@@ -348,7 +352,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   async function reopen(o) { me.vk = o.vk; me.data = o.data; await openIt(); me.hold = false; tellState(); await remember(); soon(200); }
   const ops = {
     ...googleOps({ platform, config, fetch: fetcher, emit, now, cost, hostOf, need, begin, reopen, me: () => me, inLine: (f) => { const r = writing.then(f); writing = r.catch(() => {}); return r; }, took: async (o) => { me.record = o.record; if (o.google !== undefined) me.google = o.google ?? undefined; await remember(); tellState(); } }),
-    ...lasting.ops,
+    ...lasting.ops, ...proxmox.ops,
     ...telegram.ops,
     state,
     formats: () => FORMATS,
@@ -391,14 +395,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       Object.assign(me, { host: h, session: r.session, record: r.record, email: r.session.email ?? email ?? me.email }); await remember(); if (old.kind === 'device') await old.remove(was); tellState(); soon(100); return { sheet: r.sheet };
     },
     async signOut({ wipe = true } = {}) {
-      if (me && !me.hold && wipe && (me.data.places ?? []).some((p) => p.kind === 'telegram')) await Promise.race([telegram.forget().catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))]); telegram.stop();
+      if (me && !me.hold && wipe && (me.data.places ?? []).some((p) => p.kind === 'telegram')) await Promise.race([telegram.forget().catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))]); telegram.stop(); proxmox.stop();
       if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
       const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
       await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
       bag.clear(); cut = []; await noteBag(); vpn.stop(); await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); leaving = true; telegram.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); leaving = true; telegram.stop(); proxmox.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); await bagged; me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
       // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
@@ -608,7 +612,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    follow, async close() { leaving = true; webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
+    follow, async close() { leaving = true; webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); proxmox.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await bagged; await platform.drive?.unmount().catch(() => {}); },
   };
 }
 /** Errors keep their plain words on the way to the page. */

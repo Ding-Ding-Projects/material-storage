@@ -2,7 +2,8 @@
 import { TemplateResult } from 'lit';
 import { html } from '../words';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
-import { t, tf } from '../i18n';
+import { t, tf, tp } from '../i18n';
+import { openPicker } from '../personal/picker';
 import { btn, icon, plain, slider } from '../c';
 import { toast, superConfirm, contextMenu, record } from '../ui';
 import { settings } from '../settings';
@@ -221,7 +222,7 @@ function toolbar(): TemplateResult {
         setPrefs({ drawDock: x < 0.2 ? 'left' : y < 0.5 ? 'top' : 'bottom' });
       }}>
     ${mode === 'pens' ? TOOLS.map((x) => tb(`${t(`draw.tool.${x.id}`)} (${x.key})`, x.icon, tool === x.id, () => setTool(x.id)))
-      : mode === 'colour' ? INKS.map((c) => html`<button class="draw-ink" style="--ink:${c}" aria-label=${t(`draw.ink.${c.slice(1)}`)} title=${t(`draw.ink.${c.slice(1)}`)} aria-pressed=${String(ink === c)} @click=${() => { ink = c; mode = 'pens'; redraw(); }}></button>`)
+      : mode === 'colour' ? INKS.map((c) => html`<button class="draw-ink" style="--ink:${c}" aria-label=${t(`draw.ink.${c.slice(1)}`)} title=${t(`draw.ink.${c.slice(1)}`)} aria-pressed=${String(ink === c)} @click=${() => { ink = c; mode = 'pens'; redraw(); }}></button>`).concat(html`<button class="draw-ink any ${INKS.includes(ink) ? '' : 'own'}" style="--ink:${INKS.includes(ink) ? 'transparent' : ink}" aria-haspopup="dialog" aria-pressed=${String(!INKS.includes(ink))} aria-label=${tp('Any colour', '任何顏色')} title=${tp('Any colour', '任何顏色')} @click=${(e: Event) => openPicker({ title: t('draw.colour'), value: ink, anchor: e.currentTarget as Element, onPick: (c) => { ink = c; redraw(); } })}></button>`)
       : slider(t('draw.size'), size, 0.4, 3, 0.2, (v) => { size = v; redraw(); })}
     ${tb(mode === 'colour' ? t('draw.backToPens') : t('draw.colour'), mode === 'colour' ? 'arrow_back' : 'palette', mode === 'colour', () => { mode = mode === 'colour' ? 'pens' : 'colour'; redraw(); })}
     ${tb(mode === 'size' ? t('draw.backToPens') : t('draw.size'), mode === 'size' ? 'arrow_back' : 'line_weight', mode === 'size', () => { mode = mode === 'size' ? 'pens' : 'size'; redraw(); })}

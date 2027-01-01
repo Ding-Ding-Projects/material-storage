@@ -66,6 +66,12 @@ test('a lock in the middle only pauses it, and after a closed app it goes on', a
   const b = await app(a.dir, { look: l }); await until(async () => (await b.call('list')).items.length === 6); assert.ok((await b.call('list')).items.every((x) => x.versions === 1)); await b.ended(); await b.close();
   const c = await app(a.dir, { look: l }); assert.deepEqual((await c.call('work')).filter((w) => w.kind === 'in'), []); // it ended, so nothing begins anew
 });
+test('closing waits for the note of what is going in, also when it cannot be written at first', async () => {
+  const slow = { puts: 0, get: secret.get, put: async (v) => { await new Promise((ok) => setTimeout(ok, 120)); if (++slow.puts === 2) throw new Error('held by another program'); return secret.put(v); } };
+  const l = slowly(() => new Promise(() => {})), dir = tmp('slow'), a = await createStorage({ ...nodePlatform({ dir, secret: slow, name: 'T' }), look: l }, { cost }); open.push(a);
+  await a.call('create', { email: 'a@b.co', password: PW, host: { kind: 'device' } }); slow.puts = 1; await a.call('bring', { from: { paths: ['a', 'b'] } }); await a.close(); assert.ok(slow.puts >= 3);
+  const b = await app(dir, { look: slowly(() => undefined) }); await until(async () => (await b.call('list')).items.length === 2); await b.ended();
+});
 test('what only the closed app could read is told, with how far it came, and never again once it was seen', async () => {
   let gate = new Promise(() => {}); const a = await begin(undefined, { look: () => ({ files: 300, folders: 0, bytes: 300, title: '300 files', entries: (async function* () { for (let i = 0; i < 300; i++) { if (i === 60) await gate; yield { kind: 'file', path: [`${i}.jpg`], mtime: 1, source: { size: 1, read: async () => new Uint8Array([1]) } }; } })() }) });
   void a.call('bring', { from: { files: [] } }); await until(async () => (await a.call('list')).items.length === 60); await new Promise((ok) => setTimeout(ok, 80)); // and then the phone ends it

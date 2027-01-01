@@ -118,7 +118,8 @@ describe('every movement has a kind', () => {
   const root = join(__dirname, '..', '..');
   const sheets = [...readdirSync(join(root, 'ui/src/styles')).filter((f) => f.endsWith('.css') && f !== 'dockview.css').map((f) => `ui/src/styles/${f}`)];
   // Holding a button to confirm is a two second timer the person watches, not a decoration.
-  const exempt = /background-size 2s linear/;
+  // A rainbow turns at the speed chosen beside its own switch, and stands still under reduced motion.
+  const exempt = /background-size 2s linear|^mr-rainbow var\(--rainbow-time, 12s\)/;
 
   it('takes every stylesheet duration from a kind in motion-model.ts', () => {
     const bad: string[] = [];

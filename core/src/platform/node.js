@@ -1,4 +1,5 @@
 // What the app needs from a computer: a place for its own data, files coming in and files going out.
+import { pinnedNode } from './pinned-node.js';
 import { createReadStream } from 'node:fs';
 import { createRequire } from 'node:module';
 import { lstat, mkdir, open, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -68,7 +69,7 @@ export function nodePlatform({ dir, secret, name, kind = process.platform === 'w
   return {
     kv: folderKv(join(dir, 'app')), secret, name, kind, config, look, load, tryFolder, telegramWasm,
     parts: (v) => folderPlace(parts(v), 'here'), wipe: (v) => rm(parts(v), { recursive: true, force: true }), target: folderTarget,
-    can: { folder: true, drive: !!more.drive, radicle: !!more.radicle && !more.radicle.lacks?.(), disk: true, web: true }, ...more,
+    can: { folder: true, drive: !!more.drive, radicle: !!more.radicle && !more.radicle.lacks?.(), disk: true, web: true }, pinned: pinnedNode(), ...more,
     makePlace(p, o) { if (p.kind === 'folder') return p.device === o.device.id ? folderPlace(p.dir, p.id) : null; return more.makePlace?.(p, o); },
   };
 }

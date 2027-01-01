@@ -16,7 +16,7 @@ import { readDish } from '../src/dimsum';
 import { hasKey, tr } from '../src/i18n';
 import { buildCommands } from '../src/commands';
 
-const EXTRA_ROWS = ['studio', 'locksLink', 'drumroll', 'narratorTest'];
+const EXTRA_ROWS = ['studio', 'locksLink', 'drumroll', 'narratorTest', 'rainbow'];
 const ROWS = [
   'files-account', 'files-idle', 'files-office', 'files-password', 'files-places', 'files-room', 'files-vpn', 'files-web', 'look', 'theme', 'glass', 'colour', 'layoutStart', 'editor', 'extensions', 'density', 'textSize', 'motion', 'motionSpeed', 'motionEach', 'shine',
   'language', 'funnyEn', 'funnyYue', 'dialogEmoji', 'documentLabel', 'wording',

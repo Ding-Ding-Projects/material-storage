@@ -9,6 +9,7 @@ import { newSearch, searchBox, filterBy } from '../../../regex/search-box';
 import { redraw } from '../../../load';
 import { toast } from '../../../ui';
 import { note, seg, drop } from '../parts';
+import { colourButton } from '../../../personal/picker';
 import { El, State } from '../../../web/model';
 import { Field, kindOf, Pair } from '../../../web/library';
 import { change, setCss, setOn, w } from './state';
@@ -45,8 +46,8 @@ const find = newSearch();
 export const words = (x: Pair): string => tp(x[0], x[1]);
 
 export function colour(label: string, value: string, set: (v: string) => void, tokens = true): TemplateResult {
-  const hex = /^#[0-9a-f]{6}$/i.test(value) ? value : (w.site?.look[({ 'var(--main)': 'main', 'var(--ink)': 'ink', 'var(--soft)': 'soft', 'var(--paper)': 'paper', 'var(--card)': 'card', 'var(--line)': 'line' } as Record<string, string>)[value]] ?? '#ffffff').slice(0, 7);
-  return html`<div class="wb-colour">${textField(label, value, set)}<input type="color" aria-label=${tp(`${label}: any colour`, `${label}：任何顏色`)} .value=${hex} @input=${(e: Event) => set((e.target as HTMLInputElement).value)}>
+  const hex = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : (w.site?.look[({ 'var(--main)': 'main', 'var(--ink)': 'ink', 'var(--soft)': 'soft', 'var(--paper)': 'paper', 'var(--card)': 'card', 'var(--line)': 'line' } as Record<string, string>)[value]] ?? '#ffffff').slice(0, 7);
+  return html`<div class="wb-colour">${textField(label, value, set)}${colourButton({ title: label, text: '', value: value === 'transparent' ? '' : hex, alpha: tokens, onPick: set, onReset: tokens ? () => set('') : undefined })}
     ${tokens ? html`<div class="wb-swatches" role="group" aria-label=${tp('Colours of this site', '呢個網站嘅顏色')}>${TOKENS.map(([v, n]) => html`<button type="button" title=${words(n)} aria-label=${words(n)} aria-pressed=${String(value === v)} style="--c:${v === 'transparent' ? 'transparent' : w.site?.look[v.slice(6, -1)] ?? v}" @click=${() => set(v)}></button>`)}</div>` : nothing}</div>`;
 }
 
