@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
   for (const p of list) {
     await js(`told.length = 0; location.hash = '#/${p}'`); await wait(650);
     const t = await js(`return told`), at = t.filter((x) => x.what === 'at').at(-1), s = t.filter((x) => x.what === 'screen').at(-1)?.it;
-    console.log(`${p}: ${at ? `${at.native ? 'native' : 'page'} "${at.title}"` : 'no change'}${at?.native && s ? `, ${s.sections.map((x) => `${x.style}:${x.items.length}`).join(' ')}` : ''}`);
+    const later = t.filter((x) => x.what === 'title').at(-1); if (at && later?.title) at.title = later.title; console.log(`${p}: ${at ? `${at.native ? 'native' : 'page'} "${at.title}"` : 'no change'}${at?.native && s ? `, ${s.sections.map((x) => `${x.style}:${x.items.length}`).join(' ')}` : ''}`);
     if (at && !at.title) wrong(`${p} has no title`); if (at && !at.native) await shot(p);
   }
   const all = await js(`const seen = new Set(); const walk = (o) => { if (!o || typeof o !== 'object') return; for (const k of ['icon', 'groupIcon']) if (typeof o[k] === 'string' && /^[a-z0-9_]+$/.test(o[k])) seen.add(o[k]); if (typeof o.after === 'string') seen.add(o.after); for (const v of Object.values(o)) walk(v); }; walk(told); return [...seen]`);
