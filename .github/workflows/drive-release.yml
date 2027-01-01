@@ -36,7 +36,7 @@ jobs:
           mkdir vpn-bin; (cd vpn/wireguard && CGO_ENABLED=0 go build -o "$OLDPWD/vpn-bin/material-storage-wireguard" . && go test -c -o "$OLDPWD/vpn-server" .)
           printf '203.0.113.7 printer.local\n127.0.0.1 shelf.local\n' | sudo tee -a /etc/hosts
           node drive/engine/test/tls.mjs "$PWD/made-up-ca"; sudo cp made-up-ca/ca.crt /usr/local/share/ca-certificates/made-up-test.crt; sudo update-ca-certificates
-          HOSTS=1 CA=$PWD/made-up-ca ENGINE_TOOL=$PWD/build/engine-tool DRIVE_TEST=$PWD/build/drive-test VPN_PROGRAMS=$PWD/vpn-bin VPN_SERVER=$PWD/vpn-server node --test --test-reporter=spec drive/engine/test/vpn.test.mjs
+          HOSTS=1 ENGINE_TOOL=$PWD/build/engine-tool CA=$PWD/made-up-ca DRIVE_TEST=$PWD/build/drive-test VPN_PROGRAMS=$PWD/vpn-bin VPN_SERVER=$PWD/vpn-server node --test --test-reporter=spec drive/engine/test/vpn.test.mjs
       - name: What someone who watches the network can read
         timeout-minutes: 7
         run: |
