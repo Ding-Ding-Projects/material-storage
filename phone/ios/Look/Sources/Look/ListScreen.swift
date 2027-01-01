@@ -77,7 +77,7 @@ import UIKit
             for (i, x) in sec.items.enumerated() {
                 let id = "\(sec.id)/\(x.id)"; guard now[id] == nil else { continue }
                 now[id] = (x, sec, i); ids.append(id)
-                if let o = items[id], o.item != x || (o.at == 0) != (i == 0) || (o.at == o.section.items.count - 1) != (i == sec.items.count - 1) { changed.append(id) }
+                if let o = items[id], o.item != x || o.section.style != sec.style || (o.at == 0) != (i == 0) || (o.at == o.section.items.count - 1) != (i == sec.items.count - 1) { changed.append(id) }
             }
             n.appendItems(ids, toSection: key)
         }

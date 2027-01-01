@@ -37,7 +37,7 @@ private struct Card: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Mark(icon: s.icon); Words(s: s, old: old); Spacer(minLength: 0); Figure(s: s, size: 27, old: old)
+                Mark(icon: s.icon); Words(s: s, old: old).frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1); Figure(s: s, size: 27, old: old)
                 if #available(iOS 17.0, *), let p = s.press { Button(intent: LivePress(id: id, press: p.id)) { Ink.symbol(p.icon, 25).frame(width: 44, height: 44) }.buttonStyle(.plain).foregroundStyle(Ink.onButton).background(Ink.button, in: Circle()).accessibilityLabel(p.title) }
             }
             Filling(s: s)
@@ -64,7 +64,7 @@ private struct Figure: View {
     let s: LiveAttributes.ContentState, size: CGFloat, old: Bool
     var body: some View {
         if let r = s.span { Text(timerInterval: r, countsDown: true).font(Ink.face(size, 680, wide: 110)).monospacedDigit().foregroundStyle(Ink.on).multilineTextAlignment(.trailing).frame(maxWidth: size * 4.4, alignment: .trailing) }
-        else if let f = s.figure { Text(f).font(Ink.face(size, 680, wide: 110)).monospacedDigit().foregroundStyle(old ? Ink.grey : Ink.on).lineLimit(1) }
+        else if let f = s.figure { Text(f).font(Ink.face(size, 680, wide: 110)).monospacedDigit().foregroundStyle(old ? Ink.grey : Ink.on).lineLimit(1).fixedSize() }
     }
 }
 /// A countdown fills by itself; everything else stands at what the app said last.

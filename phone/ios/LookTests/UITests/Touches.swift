@@ -76,10 +76,10 @@ final class Touches: XCTestCase {
         step("the lock screen's switches"); tap("Account:"); rest(1.2); tap("Settings"); rest(1.6)
         for _ in 0..<6 where !any("On the lock screen").isHittable { app.swipeUp(); rest(0.5) }
         tap("On the lock screen"); rest(1.2); picture("30-switches"); tap("Codex reset, estimate"); rest(5); picture("31-switched")
-        step("the island"); XCUIDevice.shared.press(.home); rest(2.5); picture("32-island")
+        step("the island"); XCUIDevice.shared.press(.home); rest(6); picture("32-island")
         let i = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)); i.press(forDuration: 1.2); rest(1.5); picture("33-island-large"); XCUIDevice.shared.press(.home); rest(1.5)
         step("locked"); XCUIDevice.shared.perform(lock); rest(2); XCUIDevice.shared.perform(lock); rest(2.5); picture("34-locked")
-        let allow = home.buttons["Allow"]; if allow.exists { allow.tap(); rest(1.5); picture("35-allowed") }
+        let allow = home.buttons["Allow"]; if allow.exists { allow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); rest(2); picture("35-allowed") }
         home.swipeUp(); rest(1.5); XCUIDevice.shared.press(.home); rest(1.5)
         step("the widgets"); home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2.2); rest(1.5)
         let edit = home.buttons["Edit"]; if edit.waitForExistence(timeout: 3) { edit.tap(); rest() }; let plus = home.buttons["Add Widget"]; if plus.waitForExistence(timeout: 3) { plus.tap(); rest(2) }

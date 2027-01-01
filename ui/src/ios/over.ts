@@ -12,7 +12,10 @@ export function watchModals(): void {
   new MutationObserver(look).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
   pull(); holds(); edge();
   // A panel has no ground of its own to press beside it.
-  addEventListener('click', (e) => { const p = document.querySelector<HTMLElement>('.float-panel'); if (p && (e.target === document.documentElement || e.target === document.body) ) p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  // The system makes no click of a touch on the bare page, so the touch itself counts.
+  let beside = false; const bare = (e: Event) => e.target === document.documentElement || e.target === document.body;
+  addEventListener('touchstart', (e) => { beside = e.touches.length === 1 && bare(e); }, { passive: true }); addEventListener('touchmove', () => { beside = false; }, { passive: true });
+  addEventListener('touchend', (e) => { const p = document.querySelector<HTMLElement>('.float-panel'); if (p && beside && bare(e)) p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
   // The keyboard takes the foot of the screen; a sheet moves up by as much.
   const v = window.visualViewport, keys = () => document.documentElement.style.setProperty('--keys', `${Math.max(0, Math.round(innerHeight - (v?.height ?? innerHeight)))}px`); v?.addEventListener('resize', keys);
 }
