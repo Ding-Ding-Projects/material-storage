@@ -2700,6 +2700,7 @@
   "The list of commands of this server is cut short.": "呢部伺服器張指令清單唔齊。",
   "The server did not open the screen.": "伺服器冇開到個畫面。",
   "The app on an iPhone": "iPhone 上面嘅程式",
+  "Proxmox and SSH in Material Storage": "Material Storage 入面嘅 Proxmox 同 SSH",
   "The lock screen of the iPhone": "iPhone 嘅鎖機畫面",
   "This is not a certificate.": "呢個唔係證書。",
   "The server closed the connection.": "伺服器截咗線。",
