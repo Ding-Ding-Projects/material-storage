@@ -359,7 +359,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'work.pause': ({ id }) => work.pause(id), 'work.resume': ({ id }) => work.resume(id), 'work.stop': ({ id }) => work.stop(id), 'work.clear': () => work.clear(),
 
     // ---- Storage places ----
-    sync: () => syncNow(),
+    // A run already going may have started before the last change, so the one answered here begins after it.
+    sync: async () => { await going?.catch(() => {}); return syncNow(); },
     copies: async ({ n }) => { if (![1, 2, 3].includes(n)) throw new Error('One, two or three copies.'); await change((d) => ({ ...d, copies: n })); usePlaces(); soon(100); return {}; },
     'place.code': async ({ repo }) => {
       need(); const where = githubRepo(repo); if (!config.githubClient) throw new PlaceError('Signing in with a code is not ready in this version. Use a token instead.', { code: 'setup' }); code?.stop.abort(); const stopIt = new AbortController(), c = await githubCode({ clientId: config.githubClient, fetch: carried, ...(config.githubSite ?? {}) }); code = { ...c, stop: stopIt }; tellState();

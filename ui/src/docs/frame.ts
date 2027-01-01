@@ -63,7 +63,7 @@ export class View {
     else if (c && !e.altKey && !e.shiftKey && k === 'p' && s.phase === 'ready') { take(); this.print(); }
     else if (c && !e.altKey && k === '/' && s.phase === 'ready') { take(); void this.shortcuts(); }
     else if (c && !e.altKey && k === 's') { take(); void s.save(); }
-    else if (c && !e.altKey && k === 'k' && s.doc) { const link = s.doc.actions().find((a) => a.id === 'link'); if (link) { e.preventDefault(); e.stopPropagation(); link.run(); } }
+    else if (c && !e.altKey && k === 'k' && s.doc && !s.peek) { const link = s.doc.actions().find((a) => a.id === 'link'); if (link) { e.preventDefault(); e.stopPropagation(); link.run(); } }
   }
 
   // ---- One list of actions: toolbar, menus, phone tiles and command search all read it ----
@@ -71,12 +71,12 @@ export class View {
     const s = this.session, ready = s.phase === 'ready' && !!s.doc;
     if (!ready) return [];
     const a = (id: string, icon: string, label: string, run: () => void, more: Partial<DocAction> = {}): DocAction => ({ id, task: 'file', group: 'file', icon, label, run, ...more });
-    const h = s.doc!.history();
+    const h = s.doc!.history(), behind = s.peek ? tp('Not while an earlier version is shown.', '睇緊舊版本嘅時候唔得。') : undefined;
     return [
       ...(s.readOnly ? [a('edit', 'edit', tp('Edit it', '改佢'), () => void s.load(false))] : [
         a('save', 'save', tp('Save now', '即刻儲存'), () => void s.save(), { shortcut: 'Ctrl+S', off: s.dirty ? undefined : tp('Everything is saved.', '全部儲存好。') }),
-        a('undo', 'undo', tp('Undo', '復原'), () => s.doc!.undo(), { shortcut: 'Ctrl+Z', off: h.undo ? undefined : tp('Nothing to undo.', '冇嘢可以復原。') }),
-        a('redo', 'redo', tp('Redo', '重做'), () => s.doc!.redo(), { shortcut: 'Ctrl+Y', off: h.redo ? undefined : tp('Nothing to redo.', '冇嘢可以重做。') }),
+        a('undo', 'undo', tp('Undo', '復原'), () => s.doc!.undo(), { shortcut: 'Ctrl+Z', off: behind ?? (h.undo ? undefined : tp('Nothing to undo.', '冇嘢可以復原。')) }),
+        a('redo', 'redo', tp('Redo', '重做'), () => s.doc!.redo(), { shortcut: 'Ctrl+Y', off: behind ?? (h.redo ? undefined : tp('Nothing to redo.', '冇嘢可以重做。')) }),
       ]),
       a('history', 'history', tp('Version history', '版本紀錄'), () => this.open('history'), { on: this.panel === 'history' }),
       a('saved', 'lock', tp('How it is saved', '點樣儲存'), () => this.open('saved'), { on: this.panel === 'saved' }),
@@ -408,6 +408,8 @@ export class View {
       <div class="row wrap">${btn(tp('Stop', '停'), () => { s.stop(); history.length > 1 ? history.back() : (location.hash = '#/files'); this.gone?.(); }, { kind: 'text' })}</div></div></div>`;
   }
   gone?: () => void;
+  /** Set while its tab is being closed. */
+  closing?: boolean;
 
   private failed(): TemplateResult {
     const s = this.session, why = s.why!;

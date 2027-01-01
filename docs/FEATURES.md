@@ -1,6 +1,6 @@
 # Features shared by all of our apps
 
-94 done, 9 partly, 0 missing, 4 not needed here, of 107. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
+95 done, 9 partly, 0 missing, 4 not needed here, of 108. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
 
 | Feature | State | Note |
 | --- | --- | --- |

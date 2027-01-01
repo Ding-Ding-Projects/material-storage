@@ -36,7 +36,9 @@ const door = {
   on: () => () => {},
 };
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'ms-docs-')); fail = {}; asked = []; gate = undefined; document.body.replaceChildren();
+  dir = mkdtempSync(join(tmpdir(), 'ms-docs-')); fail = {}; asked = []; gate = undefined;
+  // The messages keep their own place on the page from one test to the next.
+  for (const c of [...document.body.children]) if (!c.classList.contains('toast-host')) c.remove();
   await boot(); useDoor(door); settings.set({ look: 'plain' } as any);
   await storage.call('create', { email: 'a@b.co', password: 'purple otters dance 41', host: { kind: 'device' } });
 });
@@ -102,5 +104,34 @@ describe('leaving', () => {
     await vi.waitFor(() => expect(dialogButton('Cancel')).toBeTruthy(), { timeout: 5000 });
     dialogButton('Cancel')!.click(); await failed;
     expect(asked).not.toContain('signOut'); expect((await storage.call('state')).signedIn).toBe(true);
+  });
+
+  it('closing the tab says where the words went when the file had been changed elsewhere', async () => {
+    const id = await written('mine');
+    await storage.call('write', { id, bytes: emptyDocument() });
+    closeTab(`doc/${id}`); await vi.waitFor(() => expect(isTab(id)).toBe(false));
+    await vi.waitFor(() => expect(document.querySelector('.toast-host')!.textContent).toContain('n (my changes).docx'));
+    expect(document.querySelector('.toast-host')!.textContent).toContain('changed elsewhere');
+  });
+});
+
+const control = (id: string) => document.querySelector<HTMLElement>(`.dx-head [data-action=${id}]`)!;
+const page = () => document.querySelector<HTMLElement>('.dx-sheet:not([hidden]) .doc-text')!;
+
+describe('while an earlier version is shown', () => {
+  it('nothing reaches the words behind it', async () => {
+    const id = await written('first. ');
+    await vi.waitFor(() => expect(control('save').getAttribute('aria-disabled')).toBeNull()); control('save').click();
+    await vi.waitFor(async () => expect(await inFile(id)).toBe('first. '));
+    control('history').click();
+    await vi.waitFor(() => expect(document.querySelectorAll('.dx-side li button').length).toBeGreaterThan(1));
+    [...document.querySelectorAll<HTMLElement>('.dx-side li button')][1].click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('You are looking at an earlier version'));
+    expect([control('undo').getAttribute('aria-disabled'), control('redo').getAttribute('aria-disabled')]).toEqual(['true', 'true']);
+    control('undo').click();
+    document.querySelector('.dx')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(document.querySelector('.scrim')).toBeNull();
+    const behind = document.querySelector<HTMLElement>('.dx-sheet[hidden] .doc-text')!;
+    expect(behind.textContent).toContain('first. ');
   });
 });

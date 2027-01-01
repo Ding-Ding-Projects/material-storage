@@ -26,12 +26,18 @@ const ask: Asks = {
   say: (message) => toast(message, { tone: 'error' }),
 };
 
+/** The words went into a second file. Said wherever the person is, as the note on the page may not be seen. */
+function tellBoth(s: Session): void {
+  const b = s.bothKept, id = s.id;
+  if (b) toast(tp(`“${b.name}” was changed elsewhere. Your words are in “${s.name}”.`, `「${b.name}」喺第二度改過。你寫嘅嘢喺「${s.name}」。`), { timeout: 15_000, action: tp('Open', '打開'), onAction: () => { location.hash = `#/doc/${id}`; } });
+}
+
 function create(id: string): View {
   let view: View;
   const account = me().email ?? '';
   const session: Session = new Session(id, account, {
     redraw: () => view.redraw(),
-    moved: (from, to) => { views.delete(from); views.set(to, view); renameTab(`doc/${from}`, `doc/${to}`); },
+    moved: (from, to) => { views.delete(from); views.set(to, view); renameTab(`doc/${from}`, `doc/${to}`); if (!view.closing) tellBoth(session); },
     ask, autosave,
     open: (): boolean => open() && (me().email ?? '') === account,
   });
@@ -95,11 +101,14 @@ function closing(key: string): boolean {
   const s = view.session;
   if (!s.dirty || !mine(view)) { if (!s.dirty) { views.delete(id); view.dispose(); s.destroy(); } return true; }
   void (async () => {
-    if (await s.save() && !s.dirty) return void close(s.id);
+    view.closing = true;
+    // Told after the tab has gone, so no later message covers this one.
+    if (await s.save() && !s.dirty) { close(s.id); tellBoth(s); return; }
+    view.closing = false;
     const safe = await s.keep();
     const yes = await confirm(safe ? tp('It is not saved yet', '未儲存到') : tp('What you wrote would be lost', '你寫嘅嘢會冇咗'),
       safe ? tp('A locked safe copy stays on this computer. It comes back when the file is opened again.', '上咗鎖嘅安全副本會留喺呢部機，再打開個檔案就返嚟。') : tp('It could not be saved, and no safe copy could be written.', '儲存唔到，安全副本亦寫唔到。'), tp('Close it anyway', '照閂'));
-    if (yes) close(s.id);
+    if (yes) { close(s.id); tellBoth(s); }
   })();
   return false;
 }
@@ -109,15 +118,25 @@ export function startDocuments(): void {
   if (started) return; started = true;
   nameDocuments((id) => views.get(id)?.session.name);
   guardTabs(closing);
-  beforeLeaving(async (op) => {
+  beforeLeaving(async (op, agreed) => {
+    const saved: Session[] = [];
+    const release = async () => { for (const s of saved) await s.release(); };
     for (const v of all()) {
       const s = v.session;
-      if (!s.dirty) continue;
+      if (!s.dirty || agreed.has(`${s.id} ${s.edits}`)) continue;
+      s.held = op === 'signOut';
       const safe = await secure(s);
+      if (!s.dirty) { saved.push(s); continue; }
       // Locking never waits on a question: what could not be kept stays in memory until the files are open again.
-      if (op === 'signOut' && s.dirty && !(await confirm(tp(`${s.name} is not saved`, `${s.name} 未儲存`), safe ? tp('A locked safe copy stays on this computer. It comes back when you sign in here with this account again.', '上咗鎖嘅安全副本會留喺呢部機，用呢個戶口喺度再登入就返嚟。') : tp('It could not be saved, and what you wrote would be lost.', '儲存唔到，你寫嘅嘢會冇咗。'), tp('Sign out anyway', '照登出'))))
-        throw new Error(tp('Nothing was signed out.', '冇登出到。'));
+      if (op === 'signOut') {
+        if (!(await confirm(tp(`${s.name} is not saved`, `${s.name} 未儲存`), safe ? tp('A locked safe copy stays on this computer. It comes back when you sign in here with this account again.', '上咗鎖嘅安全副本會留喺呢部機，用呢個戶口喺度再登入就返嚟。') : tp('It could not be saved, and what you wrote would be lost.', '儲存唔到，你寫嘅嘢會冇咗。'), tp('Sign out anyway', '照登出')))) {
+          s.held = false; await release();
+          throw new Error(tp('Nothing was signed out.', '冇登出到。'));
+        }
+        agreed.add(`${s.id} ${s.edits}`);
+      }
     }
+    return saved.length ? release : undefined;
   });
   let was = false, stamp = stampNow(), account = '';
   watch(() => {

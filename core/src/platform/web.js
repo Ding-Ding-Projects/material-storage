@@ -17,11 +17,13 @@ export async function openBook(name = 'material-storage') {
   };
 }
 const full = (e) => (e?.name === 'QuotaExceededError' ? new PlaceError('This device has no room left for the app.', { full: true, cause: e }) : e);
+/** One tab at a time for what has to be looked at and then written. Pages over plain http have no locks. */
+const turns = (vault) => (work) => (globalThis.navigator?.locks ? navigator.locks.request(`material-storage parts ${vault}`, work) : work());
 /** Parts as rows of a table. Every browser can do this. */
 export function tableParts(book, vault) {
   const at = (n) => `${vault} ${n}`, range = IDBKeyRange.bound(`${vault} `, `${vault} \uffff`);
   return {
-    id: 'here', kind: 'table',
+    id: 'here', kind: 'table', alone: turns(vault),
     async list() { const out = new Map(); for (const k of await book.keys('parts', range)) { const n = k.slice(vault.length + 1); if (isName(n)) out.set(n, (await book.get('app', `size ${k}`)) ?? (await book.get('parts', k)).size); } return out; },
     async put(n, b) { try { await book.set('parts', at(n), new Blob([b])); } catch (e) { throw full(e); } },
     async get(n, from = 0, to = Infinity) { const b = await book.get('parts', at(n)); if (!b) throw new PlaceError('This part is not there.', { missing: true }); return new Uint8Array(await b.slice(from, Math.min(to, b.size)).arrayBuffer()); },
@@ -34,7 +36,7 @@ export async function fileParts(vault) {
   const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('files', { create: true }), dir = await root.getDirectoryHandle(vault, { create: true });
   const handle = async (n, create = false) => { try { return await dir.getFileHandle(n, { create }); } catch (e) { if (e.name === 'NotFoundError') throw new PlaceError('This part is not there.', { missing: true }); throw full(e); } };
   return {
-    id: 'here', kind: 'files',
+    id: 'here', kind: 'files', alone: turns(vault),
     async list() { const out = new Map(); for await (const [n, h] of dir.entries()) { if (isName(n)) { const s = (await h.getFile()).size; if (s) out.set(n, s); } else await dir.removeEntry(n).catch(() => {}); } return out; },
     async put(n, b) {
       // Written under another name first, so a closed page never leaves half a part under a real one.

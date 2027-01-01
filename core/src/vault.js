@@ -44,6 +44,19 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   const holes = () => Object.entries(lastOf).flatMap(([d, n]) => { const out = []; for (let i = (snap[d] ?? 0) + 1; i <= n; i++) if (!got[d]?.has(i)) out.push(`${d} ${i}`); return out; });
 
   async function store(name, bytes) { await local.put(name, bytes); sizes.set(name, bytes.length); here.add(name); }
+  /** Reads the lists another window of this app wrote into the same store since this one last looked. */
+  async function catchUp() {
+    const have = await local.list();
+    // The contents it wrote count too, or what its lists name could not be read here.
+    for (const [n, s] of have) if (n[0] !== 'l') { here.add(n); sizes.set(n, s); }
+    for (const [n, s] of have) {
+      if (n[0] !== 'l' || seen.has(n)) continue;
+      // One that was tidied away or cannot be read is no reason to refuse a save.
+      try { await learn(n, await local.get(n)); here.add(n); sizes.set(n, s); } catch { /* left for the next look */ }
+    }
+  }
+  /** Where several windows share one store, they take turns. */
+  const alone = (work) => (local.alone ? local.alone(work) : work());
   const here = new Set();
   /** Writes what changed as one list. Contents are always stored before the list that names them. */
   async function commit() {
@@ -165,7 +178,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
      */
     writeIf: async (id, base, name, source, o = {}) => {
       const other = named(name), { cs, c, size } = await store1(source, o);
-      return inLine(async () => {
+      return inLine(() => alone(async () => {
+        await catchUp();
         const it = tree.item(id), same = !!it && !it.trash && it.version === base, v = newId();
         let n = id;
         if (!same) {
@@ -176,7 +190,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
         }
         op({ o: 'ver', n, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(n, 'cur', v);
         await commit(); return { id: n, version: v, kept: !same };
-      });
+      }));
     },
     rename: (id, name) => inLine(async () => { must(id); set(id, 'name', named(name)); await commit(); }),
     move: (ids, parent) => inLine(async () => { folder(parent); for (const id of [].concat(ids)) { must(id); if (id === parent || tree.under(id).includes(parent)) throw new Error('A folder cannot go into itself.'); set(id, 'parent', parent); } await commit(); }),
@@ -213,7 +227,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     whereIs(id) { const ps = new Set((tree.version(id)?.c ?? []).map((c) => tree.where(c)[0]?.[0]).filter(Boolean)), out = {}; for (const p of places) out[p.id] = [...ps].filter((x) => at.get(p.id).has(x)).length; return { packs: ps.size, places: out, here: [...ps].filter((x) => here.has(x)).length }; },
     /** Fetches what others changed and sends what is only here. One place that fails does not stop the rest. */
     sync: ({ signal, onPart = () => {} } = {}) => talking(async () => {
-      await inLine(commit);
+      await inLine(commit); await inLine(() => alone(catchUp));
       const errors = [], up = [];
       await Promise.all(places.map(async (p) => { try { fill(p, await p.list({ signal })); asked.set(p.id, true); up.push(p); } catch (e) { errors.push({ place: p.id, error: e }); } }));
       const news = new Map(); for (const p of up) for (const n of at.get(p.id).keys()) if (n[0] === 'l' && !seen.has(n)) news.set(n, [...(news.get(n) ?? []), p]);

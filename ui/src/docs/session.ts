@@ -54,6 +54,8 @@ export class Session {
   private keepLine: Promise<unknown> = Promise.resolve(); private saveLine: Promise<unknown> = Promise.resolve();
   private keepTimer?: ReturnType<typeof setTimeout>; private saveTimer?: ReturnType<typeof setTimeout>; private since = 0;
   private cost = 0; private stopped = false;
+  /** Set while signing out: the safe copy stays after a save, until the words have left this device. */
+  held = false;
 
   constructor(id: string, readonly account: string, private hooks: Hooks) { this.id = id; this.sheet.className = 'dx-sheet'; }
 
@@ -162,12 +164,15 @@ export class Session {
   private drop(): Promise<void> {
     const r = this.keepLine.then(async () => {
       // Words written while the save ran still need their copy.
-      if (!this.drafted || this.dirty) return;
+      if (!this.drafted || this.dirty || this.held) return;
       await call('draft.drop', { key: this.key }); this.drafted = false;
     });
     this.keepLine = r.catch(() => {});
     return r.catch(() => {});
   }
+
+  /** Lets go of a safe copy that was held back. */
+  release(): Promise<void> { this.held = false; return this.drop(); }
 
   /** Saves into the file as a new version. True when the file holds everything written before the call. */
   save(): Promise<boolean> {
