@@ -14,16 +14,9 @@ function android() {
   const nodes = () => { adb('shell', 'uiautomator', 'dump', '/sdcard/w.xml'); return [...String(adb('exec-out', 'cat', '/sdcard/w.xml')).matchAll(/<node [^>]*>/g)].map(([x]) => ({ text: /text="([^"]*)"/.exec(x)?.[1] ?? '', desc: /content-desc="([^"]*)"/.exec(x)?.[1] ?? '', box: (/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(x) ?? []).slice(1).map(Number) })); };
   const press = ({ box: [a, b, c, d] }) => sh('input', 'tap', String((a + c) >> 1), String((b + d) >> 1));
   const finger = (n) => { adb('emu', 'finger', 'touch', String(n)); };
-<<<<<<< HEAD
-  /** Goes through the settings of Android until it says that the finger is there. */
-  async function enroll(n) {
-    sh('am', 'start', '-W', '-a', 'android.settings.FINGERPRINT_ENROLL');
-    for (let i = 0; i < 45; i++) {
-      await wait(1500); const l = nodes(), all = l.map((x) => x.text).join(' | '); if (i % 6 === 0) told(`settings: ${all.slice(0, 200)}`);
-=======
   /** A phone with a PIN goes to its lock screen whenever it likes. */
   async function unlock() {
-    for (let i = 0; i < 8; i++) { if (!/mDreamingLockscreen=true|isKeyguardShowing=true|showing=true/.test(sh('dumpsys', 'window') + sh('dumpsys', 'window', 'policy').replace(/^(?!.*showing).*$/gm, ''))) return; sh('input', 'keyevent', 'KEYCODE_WAKEUP'); await wait(700); sh('wm', 'dismiss-keyguard'); await wait(1500); sh('input', 'text', '1111'); sh('input', 'keyevent', '66'); await wait(2000); }
+    for (let i = 0; i < 8; i++) { if (!/mDreamingLockscreen=true/.test(sh('dumpsys', 'window'))) return; sh('input', 'keyevent', 'KEYCODE_WAKEUP'); await wait(700); sh('wm', 'dismiss-keyguard'); await wait(1500); sh('input', 'text', '1111'); sh('input', 'keyevent', '66'); await wait(2000); }
     told('::warning::the lock screen stays'); picture('lock-screen');
   }
   /** Goes through the settings of Android until it says that the finger is there. */
@@ -31,7 +24,6 @@ function android() {
     await unlock(); sh('am', 'start', '-W', '-a', 'android.settings.FINGERPRINT_ENROLL');
     for (let i = 0; i < 45; i++) {
       await wait(1500); const l = nodes(), all = l.map((x) => x.text).join(' | '); if (i % 6 === 0) told(`settings: ${all.replace(/( \| )+/g, ' | ').slice(0, 200)}`);
->>>>>>> work/private-vault
       if (/fingerprint added|Add another/i.test(all)) { picture(`finger-${n}`); const d = l.find((x) => /^Done$/i.test(x.text)); if (d) press(d); sh('input', 'keyevent', 'KEYCODE_HOME'); return true; }
       if (/re-enter|enter your (device )?pin|confirm your pin|use your device pin/i.test(all)) { sh('input', 'text', '1111'); sh('input', 'keyevent', '66'); continue; }
       const go = l.find((x) => /^(I agree|Agree|More|Next|Continue|Start|Got it|OK)$/i.test(x.text)); if (go && !/lift|touch the sensor|keep going/i.test(all)) { press(go); continue; }
@@ -41,17 +33,10 @@ function android() {
   }
   return {
     picture, log: () => String(adb('logcat', '-d', '-s', 'Capacitor/Console:*', 'chromium:*', 'AndroidRuntime:E')),
-<<<<<<< HEAD
-    async ready() { adb('install', '-r', app); sh('locksettings', 'set-pin', '1111'); const ok = await enroll(1); told(ok ? 'The phone knows a finger.' : '::warning::The pretend phone took no finger.'); adb('logcat', '-c'); sh('am', 'start', '-W', '-n', `${id}/.MainActivity`); },
-    yes: () => finger(1), no: () => sh('input', 'keyevent', '4'),
-    async leave() { sh('input', 'keyevent', 'KEYCODE_HOME'); await wait(4000); sh('input', 'keyevent', 'KEYCODE_APP_SWITCH'); await wait(5000); picture('open-apps'); sh('input', 'keyevent', 'KEYCODE_HOME'); await wait(2000); sh('am', 'start', '-W', '-n', `${id}/.MainActivity`); },
-    async another() { const ok = await enroll(2); told(ok ? 'The phone knows a second finger.' : '::warning::No second finger.'); sh('am', 'start', '-W', '-n', `${id}/.MainActivity`); },
-=======
     async ready() { adb('install', '-r', app); sh('svc', 'power', 'stayon', 'true'); sh('locksettings', 'set-pin', '1111'); const ok = await enroll(1); told(ok ? 'The phone knows a finger.' : '::warning::The pretend phone took no finger.'); await unlock(); adb('logcat', '-c'); sh('am', 'start', '-W', '-n', `${id}/.MainActivity`); },
     yes: () => finger(1), no: () => sh('input', 'keyevent', '4'),
     async leave() { sh('input', 'keyevent', 'KEYCODE_HOME'); await wait(4000); sh('input', 'keyevent', 'KEYCODE_APP_SWITCH'); await wait(5000); picture('open-apps'); sh('input', 'keyevent', 'KEYCODE_HOME'); await wait(2000); await unlock(); sh('am', 'start', '-W', '-n', `${id}/.MainActivity`); },
     async another() { const ok = await enroll(2); told(ok ? 'The phone knows a second finger.' : '::warning::No second finger.'); await unlock(); sh('am', 'start', '-W', '-n', `${id}/.MainActivity`); },
->>>>>>> work/private-vault
   };
 }
 
