@@ -32,7 +32,9 @@ remembered and kept, and nobody keeps ten of them. Files can be moved in from an
   After the fifth wrong PIN each try waits: 1, 2, 5, 15 minutes. After the tenth, `slot` and `DK` are erased. Then, and once on each new device, the recovery code is
   needed. What this cannot stop: somebody who can read the key store of that device and run programs on it can try PINs without the counter. A browser has the weakest
   key store of all.
-- **A face or a finger** is one more box on the device, made by the key store and given back after the device saw its owner. It is never the only way in.
+- **A face or a finger** is one more box on the device: `NK`, kept by the key store of the phone (`VaultPlugin` in `phone/`). Only a face or a finger opens it, the code of the
+  phone does not, and the phone ends it by itself when a face or a finger is added. A new code for the vault, the recovery code, and erasing the vault end it too. It is never
+  the only way in. The apps for a computer and the page in a browser do not have it.
 
 ## 2. Names at a storage place
 
@@ -67,6 +69,9 @@ A move that was cut off goes on by itself, also while the private vault is close
 
 Closing forgets `NK`, every name and every answer that a screen kept. Running work for the vault ends first, behind the closed door. What is not sent yet is already locked, so it
 is sent without the key: the device keeps the names of the parts that are still on their way.
+
+Phones take a picture of every app for the list of open apps. On an iPhone a plain page lies over the app before that, while the private vault is open. Android shows no picture
+of the app there from version 13 on; before that the window is marked as secret while the vault is open, which also stops pictures of the screen.
 
 ## 5. What it does not hide
 
