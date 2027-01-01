@@ -10,6 +10,7 @@ import { glassFor } from '../glass';
 import { wear } from '../skin';
 import { allWork } from '../workbar';
 import { BOTTOM_BAR, PAGES } from '../pages';
+import { SECTIONS, SectionId, sectionTitle } from '../views/settings-items';
 import { tabKey, tabTitle } from '../tabs';
 import type { MenuItem } from '../ui';
 import type { Item } from '../files/client';
@@ -77,6 +78,7 @@ function drawn(l: Location, over: boolean): void {
   drawSheets(); drawViewer();
 }
 function titleOf(l: Location): string {
+  if (l.name === 'settings' && (SECTIONS as readonly string[]).includes(l.params[0])) return sectionTitle(l.params[0] as SectionId);
   const h = document.querySelector<HTMLElement>('#content .dock-page:not([hidden]) :is(.page-header, .f-head) h1')?.textContent?.trim();
   return h && l.params.length ? h : tabTitle(tabKey(l));
 }

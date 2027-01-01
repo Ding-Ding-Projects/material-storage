@@ -14,6 +14,7 @@
 [data-shell="ios"] :is(.f-page, .f-page > .f-sheet) { padding: 0 !important; min-height: 0; } [data-shell="ios"] .dock-page > .f-page { padding: calc(var(--top) + 8px) 16px calc(var(--foot) + 24px) !important; }
 /* The title stands in the bar above the page. What is beside it stays. */
 [data-shell="ios"] :is(.page-header, .f-head) :is(h1, h1.md-typescale-headline-large) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-shell="ios"] .page-header .t-back { display: none; } [data-shell="ios"] .f-me h1 { position: static !important; width: auto !important; height: auto !important; clip-path: none !important; font-size: 1.1rem !important; overflow-wrap: anywhere; }
 [data-shell="ios"] .page-header { gap: 10px 12px; margin-bottom: 12px; } [data-shell="ios"] .page-header .titles { flex: 1 1 100%; } [data-shell="ios"] :is(.page-header .subtitle, .f-head p) { margin: 0; font-size: .95rem; }
 
 /* Groups of lines, as in the lists that Swift draws */
@@ -33,7 +34,7 @@
 [data-shell="ios"] .scrim > :is(.sheet, .palette, .super-confirm, .onboarding) { width: auto !important; max-width: none !important; min-width: 0; margin: 0 !important; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px - var(--keys)); overflow-y: auto; overscroll-behavior: contain; border-radius: 34px 34px 0 0 !important; padding: 26px 18px calc(env(safe-area-inset-bottom, 0px) + 18px) !important; background: var(--s1) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; animation: up calc(var(--m-sheets-dur, 280ms) * var(--motion-scale, 1)) var(--m-sheets-ease, var(--ease)) backwards; will-change: transform; box-shadow: none; }
 [data-shell="ios"] .scrim > :is(.sheet, .palette, .super-confirm, .onboarding)::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: var(--ln2); opacity: .7; }
 [data-shell="ios"] .scrim > :is(.sheet, .palette):has(.sheet-head) .sheet-head h2 { font-size: 1.5rem; }
-[data-shell="ios"] .scrim .actions.row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; } [data-shell="ios"] .scrim .actions.row > .f-gap { display: none; }
+[data-shell="ios"] .scrim .actions.row { display: flex; flex-wrap: wrap; gap: 10px; } [data-shell="ios"] .scrim .actions.row > * { flex: 1 1 auto; } [data-shell="ios"] .scrim .actions.row > .f-gap { display: none; }
 @keyframes up { from { transform: translateY(100%); } } :root[data-m-off~="sheets"][data-shell="ios"] :is(.scrim > :is(.sheet, .palette, .super-confirm, .onboarding), .float-panel), :root[data-shell="ios"][data-motion="reduced"] :is(.scrim > *, .float-panel) { animation: none; }
 [data-shell="ios"] md-dialog { max-width: min(420px, calc(100vw - 40px)); } [data-shell="ios"] .f-viewer { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); } [data-shell="ios"] .f-view > header :is(button, md-icon-button) { min-width: 46px; min-height: 46px; }
 /* A panel that floats beside something has no room on a phone: it is a sheet too. */
