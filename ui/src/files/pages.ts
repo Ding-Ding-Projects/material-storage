@@ -41,7 +41,7 @@ export function withPaths(): Item[] | undefined {
 }
 export function searchPage(): TemplateResult {
   const l = withPaths(), f = l && find.text ? filterBy(find, l, (x) => `${x.name} ${x.tags.join(' ')} ${x.note} ${x.path!.map((c) => c.name).join('/')}`, redraw) : undefined, items = f?.items.slice(0, 3000) ?? []; if (!find.text) pick.show([], 'search');
-  return page(tp('Search', '搵嘢'), tools(), html`${searchBox({ label: tp('Names, tags, notes and folders', '檔名、標籤、備註同資料夾'), state: find, onChange: redraw, id: 'files-search' })}${f?.error ? nothing : !find.text ? html`<div class="f-none">${none('search', tp('What are you looking for?', '搵緊乜？'), tp('Searching happens on this device. Turn on .* to use a regular expression.', '喺呢部機度搵。開 .* 可以用 regex。'))}</div>` : files(sieve(items), { where: 'list', key: 'search', empty: f?.pending ? html`<p>${tp('Looking', '搵緊')}</p>` : none('search_off', tp('Nothing found', '搵唔到'), tp('Try fewer letters.', '試下打少啲字。')) })}`, items);
+  return page(tp('Search', '搵嘢'), tools(), html`${searchBox({ label: tp('Names, tags, notes and folders', '檔名、標籤、備註同資料夾'), state: find, onChange: redraw, id: 'files-search' })}${f?.error ? nothing : !find.text ? html`<div class="f-none">${none('search', tp('What are you looking for?', '搵緊乜？'), tp('Searching happens on this device. Turn on Regex to search with a pattern.', '喺呢部機度搵。開「正規表示式」就可以用樣式搵。'))}</div>` : files(sieve(items), { where: 'list', key: 'search', empty: f?.pending ? html`<p>${tp('Looking', '搵緊')}</p>` : none('search_off', tp('Nothing found', '搵唔到'), tp('Try fewer letters.', '試下打少啲字。')) })}`, items);
 }
 
 // ---- Photos ----

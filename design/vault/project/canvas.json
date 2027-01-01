@@ -1,0 +1,525 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2027-01-01T18:20:00Z"
+ },
+ "title": "Material Storage private vault",
+ "launch": {
+  "view": "canvas",
+  "page": "Main"
+ },
+ "pages": [
+  {
+   "id": "Main",
+   "name": "Private vault: first time"
+  },
+  {
+   "id": "Code",
+   "name": "The way back in"
+  },
+  {
+   "id": "Door",
+   "name": "The closed door"
+  },
+  {
+   "id": "Wrong",
+   "name": "Wrong PIN"
+  },
+  {
+   "id": "Inside",
+   "name": "Inside the vault"
+  },
+  {
+   "id": "MoveIn",
+   "name": "Moving files in"
+  },
+  {
+   "id": "Settings",
+   "name": "Vault settings"
+  },
+  {
+   "id": "Hidden",
+   "name": "Hidden: the word in the search"
+  },
+  {
+   "id": "Second",
+   "name": "On another device"
+  },
+  {
+   "id": "Limits",
+   "name": "What it hides, and what not"
+  },
+  {
+   "id": "Plain",
+   "name": "Plain look"
+  },
+  {
+   "id": "PhoneStart",
+   "name": "Phone: first time"
+  },
+  {
+   "id": "PhonePin",
+   "name": "Phone: choose a PIN"
+  },
+  {
+   "id": "PhoneCode",
+   "name": "Phone: the way back in"
+  },
+  {
+   "id": "PhoneDoor",
+   "name": "Phone: the closed door"
+  },
+  {
+   "id": "PhoneInside",
+   "name": "Phone: inside"
+  },
+  {
+   "id": "PhoneAdd",
+   "name": "Phone: straight into the vault"
+  },
+  {
+   "id": "PhoneMove",
+   "name": "Phone: moving in"
+  },
+  {
+   "id": "PhoneSettings",
+   "name": "Phone: vault settings"
+  },
+  {
+   "id": "PhoneHidden",
+   "name": "Phone: nothing to see"
+  },
+  {
+   "id": "PhoneCover",
+   "name": "Phone: the list of open apps"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Private vault: first time",
+   "page": "Main",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Code.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "The way back in",
+   "page": "Code",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Door.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "The closed door",
+   "page": "Door",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Wrong.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Wrong PIN",
+   "page": "Wrong",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Inside.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 960,
+   "title": "Inside the vault",
+   "page": "Inside",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "MoveIn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Moving files in",
+   "page": "MoveIn",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Settings.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1120,
+   "title": "Vault settings",
+   "page": "Settings",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Hidden.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Hidden: the word in the search",
+   "page": "Hidden",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Second.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "On another device",
+   "page": "Second",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Limits.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "What it hides, and what not",
+   "page": "Limits",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Plain.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Plain look",
+   "page": "Plain",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "PhoneStart.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: first time",
+   "page": "PhoneStart",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhonePin.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: choose a PIN",
+   "page": "PhonePin",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneCode.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: the way back in",
+   "page": "PhoneCode",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneDoor.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: the closed door",
+   "page": "PhoneDoor",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneInside.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: inside",
+   "page": "PhoneInside",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneAdd.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: straight into the vault",
+   "page": "PhoneAdd",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneMove.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: moving in",
+   "page": "PhoneMove",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSettings.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: vault settings",
+   "page": "PhoneSettings",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneHidden.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: nothing to see",
+   "page": "PhoneHidden",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneCover.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: the list of open apps",
+   "page": "PhoneCover",
+   "is_interactive": true,
+   "radius": 36
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Code.dc.html",
+  "Door.dc.html",
+  "Wrong.dc.html",
+  "Inside.dc.html",
+  "MoveIn.dc.html",
+  "Settings.dc.html",
+  "Hidden.dc.html",
+  "Second.dc.html",
+  "Limits.dc.html",
+  "Plain.dc.html",
+  "PhoneStart.dc.html",
+  "PhonePin.dc.html",
+  "PhoneCode.dc.html",
+  "PhoneDoor.dc.html",
+  "PhoneInside.dc.html",
+  "PhoneAdd.dc.html",
+  "PhoneMove.dc.html",
+  "PhoneSettings.dc.html",
+  "PhoneHidden.dc.html",
+  "PhoneCover.dc.html"
+ ],
+ "notes": {
+  "n-Main": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "A password or a PIN, the person picks. Face ID, a fingerprint or Windows Hello comes on top and never instead.",
+   "page": "Main",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Code": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Shown once, before the first file goes in. Without it a forgotten PIN means the files are gone.",
+   "page": "Code",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Door": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Nothing behind it is known to the app while it is closed: no names, no number of files.",
+   "page": "Door",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Wrong": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Ten tries on a device. Then the PIN is erased there, and the recovery code opens it.",
+   "page": "Wrong",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Inside": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "The same explorer as everywhere. What is different: no sharing, and a clock that closes it.",
+   "page": "Inside",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-MoveIn": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "The old copy goes only when the new one is safe at a storage place. Old links to a file are named first.",
+   "page": "MoveIn",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Settings": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "When it closes, how it opens, and whether it is seen at all.",
+   "page": "Settings",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Hidden": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "A word of their own in the normal search opens the door. It is never kept in the search history.",
+   "page": "Hidden",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Second": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "With a PIN the recovery code is needed once, because the PIN itself never leaves a device.",
+   "page": "Second",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Limits": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Said in the app, in plain words.",
+   "page": "Limits",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Plain": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "For people who want it generic. Nothing is missing.",
+   "page": "Plain",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneStart": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Three taps and a code to keep.",
+   "page": "PhoneStart",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhonePin": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Six digits or more. Press the digits.",
+   "page": "PhonePin",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneCode": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Save it in another app or write it down. It is asked for once.",
+   "page": "PhoneCode",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneDoor": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Face ID asks by itself once. The PIN is always there.",
+   "page": "PhoneDoor",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneInside": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The clock at the top says when it closes. One press closes it now.",
+   "page": "PhoneInside",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneAdd": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "A photo taken here never reaches the photos of the phone.",
+   "page": "PhoneAdd",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneMove": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Hold or swipe a file, then Move to the private vault.",
+   "page": "PhoneMove",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSettings": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The same choices as on a computer.",
+   "page": "PhoneSettings",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneHidden": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The vault is hidden here. Hold the title for three seconds, or type the word in the search.",
+   "page": "PhoneHidden",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneCover": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "While the vault is open the picture of the app is covered.",
+   "page": "PhoneCover",
+   "fill": "blue",
+   "size": "m"
+  }
+ },
+ "designSystems": []
+}
