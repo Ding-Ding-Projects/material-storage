@@ -61,7 +61,7 @@ jobs:
         run: timeout -k 10 1300 node phone/scripts/try-vault.mjs android "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"
       - if: always()
         run: |
-          sudo apt-get install -y -qq imagemagick > /dev/null; cd "$RUNNER_TEMP/try"; for f in *.png; do convert "$f" -resize "420x>" -quality 50 "${f%.png}.jpg"; echo "PICTURE ${f%.png}"; base64 -w 3000 "${f%.png}.jpg" | sed 's/^/DATA /'; done
+          sudo apt-get update -qq; sudo apt-get install -y -qq imagemagick > /dev/null; cd "$RUNNER_TEMP/try"; for f in *.png; do convert "$f" -resize "420x>" -quality 50 "${f%.png}.jpg"; echo "PICTURE ${f%.png}"; base64 -w 3000 "${f%.png}.jpg" | sed 's/^/DATA /'; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: vault-android, path: '${{ runner.temp }}/try', if-no-files-found: ignore }
