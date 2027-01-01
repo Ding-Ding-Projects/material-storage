@@ -1,6 +1,6 @@
 # Material Storage in the Files app: the plan
 
-Nothing was built or run for this plan. Paths are relative to the checkout. "Proposed" marks names and numbers chosen here.
+Nothing was built or run when this plan was written. Steps 1 and 2 are built since then, and what they proved wrong is corrected here. Paths are relative to the checkout. "Proposed" marks names and numbers chosen here.
 
 ## 1. The decision
 
@@ -17,7 +17,8 @@ Nothing was built or run for this plan. Paths are relative to the checkout. "Pro
 **Why public addresses are enough.**
 - GitHub: private repositories are refused (`github.js:104`), and a public address already exists (`github.js:63`).
 - Docker Hub: parts are meant to be in a public repository (`core/src/places/dockerhub.js:2-3`), and it also has `publicAt`. The app tests each place once without a sign-in before listing its files as openable.
-- Radicle: read without a sign-in (`core/src/places/radicle.js:25-33`).
+  Even for these it wants a pass that it gives to anybody: the first answer is 401 and says where to get one. The reader does that, and sends the pass to no other host.
+- Radicle: read without a sign-in (`core/src/places/radicle.js:25-33`). It hands out whole parts of 3 MiB and knows no ranges, so the reader fetches every part that a range touches.
 
 **What the owner gets.** A location "Material Storage" in Files with folders, names, sizes and dates. Any file whose parts are at a public place opens and downloads.
 
@@ -35,7 +36,7 @@ Nothing was built or run for this plan. Paths are relative to the checkout. "Pro
 - Chunk blocks of 256 entries: every copy of each chunk as object, offset, stored length, plain length, compressed yes or no, and chunk name.
 - Object row: that object's own key (`core/src/object.js:16`), its size and its public addresses. The chunk-check key is stored once.
 - Rules: use `tree.where()` for every chunk, not `vault.lies` (`core/src/vault.js:187-192` skips many objects). Leave out everything for which `tree.inTrash` is true.
-- The app keeps a private working copy and compares it with the tree. It then publishes a complete new file by rename. The extension opens it as unchangeable, so no database lock is shared.
+- The app keeps a private working copy and compares it with the tree. It then publishes a complete new file by rename. The extension opens it as unchangeable, so no database lock is shared. Apple's SQLite stopped reading an index while another took its place, so the reader opens a copy of its own. The copy shares its blocks with the original (`COPYFILE_CLONE`) and is deleted when it is closed.
 
 **Key**
 - A new random key at every unlock, in a new keychain item whose access group is the App Group. Apple allows an App Group name for this (https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps).
@@ -53,8 +54,8 @@ Nothing was built or run for this plan. Paths are relative to the checkout. "Pro
 3. Remove the location with `removeAll`, described as "Deletes all items in the domain" (https://developer.apple.com/documentation/fileprovider/nsfileprovidermanager/domainremovalmode).
 
 **Opening a file**
-1. Join neighbouring chunks into ranges of at most 16 MiB (proposed), one range at a time, each downloaded to disk.
-2. Unlock one 256 KiB frame at a time, inflate, check the hash and append.
+1. Join neighbouring chunks into ranges of at most 16 MiB (proposed), one range at a time, each downloaded to disk with a download task. Data tasks let up to 22 MiB pile up in memory (run 53113771388). Apple's downloader can leave its temporary file after a stop, so the reader deletes those when no download runs.
+2. Unlock one 256 KiB frame at a time, inflate, append, and check the hash at the end of each chunk. What a damaged chunk wrote is cut off again.
 3. Each object's first 24 bytes hold its salt (`object.js:53`). They are fetched once per object.
 4. Accept status 206 only with the right `Content-Range`. If a server sends the whole object, cut out the right part, as `github.js:60` does.
 5. If a copy is damaged, try the next copy, as `vault.js:113-121` does.
@@ -64,9 +65,9 @@ Nothing was built or run for this plan. Paths are relative to the checkout. "Pro
 Each step can be merged by itself. Steps 1 to 6 change nothing a user can see.
 
 ### Step 1. Shared test examples
-- **Files:** `core/test/make-vectors.mjs`, new `core/test/reader-vectors.json`, new `core/test/reader-vectors.test.mjs`.
+- **Files:** `core/test/make-vectors.mjs`, new `core/test/reader-vectors.mjs`, `core/test/reader-vectors.json` and `core/test/reader-vectors.test.mjs`.
 - **Content:** an object with several frames, a chunk across a frame edge, a chunk in the last frame, one compressed and one plain chunk, an empty file, and two copies with the first one damaged. Wrong cases: changed byte, swapped frames, wrong last-frame mark, short answer, wrong key, wrong chunk name.
-- **Proof:** the existing "Checks" workflow. The test fails if the core's output changes.
+- **Proof:** the existing "Checks" workflow, which runs for main and pull requests, and `files-engine.yml`, which also runs on the branch. The test fails if the core's output changes. Compressed bytes are not made again for the comparison, because two versions of Node may compress differently; the stored ones are locked again and compared.
 
 ### Step 2. The Swift reader
 - **Files:** new package `phone/ios/FilesKit/` (frames, chunks, index reader, downloader, tests), new `.github/workflows/files-engine.yml` on `macos-latest` without secrets, and the licence list.
@@ -74,8 +75,9 @@ Each step can be merged by itself. Steps 1 to 6 change nothing a user can see.
 - **Proof on GitHub's Mac:**
   - Every example opens byte for byte, and every wrong one is refused.
   - A local test server covers: range ignored, 404, 429, a cut connection, and a redirect to another host. No sign-in is ever sent.
-  - A 300 MiB and a 4 GiB output have the right SHA-256. Memory growth stays under 4 MB and does not rise with file size.
+  - A 300 MiB and a 4 GiB output have the right SHA-256. Memory growth stays under 4 MB for one file, and the second half of the 4 GiB needs no more than the first. Two files at once took about 7 MiB; that is reported, and the phone decides in step 5.
   - Cancel and a full disk leave no partial file.
+- **Left for later:** the list of changes and deleted items that the system asks for comes with steps 6 and 8.
 
 ### Step 3. The second Xcode project, with an example vault only
 - **New in `phone/ios/TestFlight/`:** `TestFlight.xcodeproj` with a shared scheme, two entitlements files that contain only the App Group, `FilesPlacePlugin.swift`, `Files/` (the extension), one privacy manifest for the app and one for the extension, and the example vault.

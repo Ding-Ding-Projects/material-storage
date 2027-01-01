@@ -57,7 +57,7 @@ jobs:
           try '300 MiB.bin'; try '4 GiB.bin'; try '300 MiB.bin' '300 MiB.bin'
           node -e '
             const [a, b, two] = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(JSON.parse), MIB = 1 << 20, say = (n) => (n / MIB).toFixed(2) + " MiB";
-            for (const [n, x] of [["300 MiB", a], ["4 GiB", b], ["two of 300 MiB at once", two]]) console.log(`${n}: ${say(x.growth)} more than before, ${say(x.peak)} at most, ${x.seconds} s`);
+            for (const [n, x] of [["300 MiB", a], ["4 GiB", b], ["two of 300 MiB at once", two]]) console.log(`${n}: ${say(x.growth)} more than after the first small file, ${say(x.peak - x.start)} more than before any, ${say(x.peak)} at most, ${say(x.first)} and ${say(x.second)} in its halves, ${x.seconds} s`);
             if (a.growth >= 4 * MIB || b.growth >= 4 * MIB) throw new Error("That is too much memory.");
-            if (b.peak - a.peak > MIB) throw new Error("The memory grows with the file.");
+            if (b.second - b.first > MIB / 2) throw new Error("The memory grows with the file.");
           ' "$RUNNER_TEMP/memory.txt"
