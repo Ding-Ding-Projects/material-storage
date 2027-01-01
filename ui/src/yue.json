@@ -2586,5 +2586,6 @@
   "This works in the desktop app. A web page may not read files of other sites.": "要電腦版先用到。網頁讀唔到其他網站嘅檔案。",
   "That is not in the list any more.": "呢個已經唔喺名單。",
   "Packing everything there first, then the link opens": "喺嗰度包緊先，跟住條連結就會開",
-  "Packing everything there first. The storage place asks for a short rest.": "喺嗰度包緊先。儲存地方要唞一陣。"
+  "Packing everything there first. The storage place asks for a short rest.": "喺嗰度包緊先。儲存地方要唞一陣。",
+  "The iPhone app in TestFlight": "喺 TestFlight 用 iPhone 程式"
 }
