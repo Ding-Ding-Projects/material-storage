@@ -119,7 +119,7 @@ const again = { onRefresh: () => void act('sync').catch(() => {}) };
 
 // ---- The pages ----
 export function workCards(few = 1): Line[] {
-  const l = allWork(), card = (w: Work): Line => ({ id: w.id, title: w.title, sub: w.waiting ? tp('Waits for its turn', '等緊輪到佢') : w.detail, share: w.waiting ? undefined : w.share ?? 0.3, icon: w.icon, run: w.href ? go(w.href) : go('#/activity'), buttons: [w.pause && { id: 'pause', title: `${tp('Pause', '暫停')}: ${w.title}`, icon: 'pause', run: w.pause }, w.resume && { id: 'resume', title: `${tp('Go on', '繼續')}: ${w.title}`, icon: 'play_arrow', run: w.resume }, w.stop && { id: 'stop', title: `${tp('Stop', '停')}: ${w.title}`, icon: 'close', run: w.stop }].filter((b) => !!b) as Line[] });
+  const l = allWork(), card = (w: Work): Line => ({ id: w.id, theirs: !w.own, title: w.title, sub: w.waiting ? tp('Waits for its turn', '等緊輪到佢') : w.detail, share: w.waiting ? undefined : w.share ?? 0.3, icon: w.icon, run: w.href ? go(w.href) : go('#/activity'), buttons: [w.pause && { id: 'pause', title: `${tp('Pause', '暫停')}: ${w.title}`, icon: 'pause', run: w.pause }, w.resume && { id: 'resume', title: `${tp('Go on', '繼續')}: ${w.title}`, icon: 'play_arrow', run: w.resume }, w.stop && { id: 'stop', title: `${tp('Stop', '停')}: ${w.title}`, icon: 'close', run: w.stop }].filter((b) => !!b) as Line[] });
   return l.slice(0, few).map(card);
 }
 export function home(): Page {
@@ -148,7 +148,7 @@ export function folderScreen(id: string, route: string): Page {
   const items = v?.items ?? [], f = filterBy(q, sieve(items), (x) => `${x.name} ${x.tags.join(' ')} ${x.note}`, redraw), title = root ? t('nav.files') : v?.folder.name ?? '', size = items.reduce((n, x) => n + x.size, 0);
   const folderMore: Line = { id: 'folder', title: tp('More for this folder', '呢個資料夾嘅更多'), icon: 'more_vert', run: () => (root ? holdMenu(undefined, 'files', id) : fileMenu(v!.folder, 'list', true)) };
   return {
-    id: route, title, sub: v ? [count(items.length), size ? bytes(size) : ''].filter(Boolean).join(', ') : undefined, tools: root ? [selectTool(), switchLook(), ...topTools()] : [selectTool(), switchLook(), folderMore], search: root ? toSearch() : field(q, tp(`Search in ${title}`, `喺 ${title} 入面搵`), redraw, f.error), ...picking('files'), ...again,
+    id: route, theirs: !root, title, sub: v ? [count(items.length), size ? bytes(size) : ''].filter(Boolean).join(', ') : undefined, tools: root ? [selectTool(), switchLook(), ...topTools()] : [selectTool(), switchLook(), folderMore], search: root ? toSearch() : field(q, tp(`Search in ${title}`, `喺 ${title} 入面搵`), redraw, f.error), ...picking('files'), ...again,
     parts: !v ? [wait()] : [items.length ? chips(items) : undefined, ...filesOf(f.items, { where: 'files', key: `folder ${id}` }), !f.items.length && (items.length ? none('filter_alt', tp('Nothing here fits that', '冇嘢啱'), tp('Try fewer letters, or take the filters off.', '打少啲字，或者清除篩選。'), [{ id: 'clear', title: tp('Clear', '清除'), icon: 'filter_alt_off', run: () => { clearFilters(); q.text = ''; redraw(); } }]) : none('upload_file', tp('Nothing in here yet', '入面仲未有嘢'), tp('What you add is locked on this iPhone before anything leaves it.', '你加嘅嘢會喺呢部 iPhone 鎖好先會送出去。'), [{ id: 'add', title: tp('Add files', '加檔案'), icon: 'add', run: () => a.choose(id, 'files') }]))],
   };
 }

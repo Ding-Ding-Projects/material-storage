@@ -10,21 +10,21 @@ import { iconFor, shows, toneFor } from '../files/kinds';
 import { canThumb } from '../files/thumb';
 import * as pick from '../files/pick';
 import * as a from '../files/actions';
-import { say } from './native';
+import { inOwnWords, say } from './native';
 import { forget, Line, Page, Part, show } from './describe';
 import { things, when } from './files';
 
 // ---- Menus ----
 let last = 0; const waiting = new Map<string, (pick: string) => void>();
 const GONE = ['delete', 'delete_forever', 'delete_sweep'];
-const headOf = (x: Item): Line => { const key = `${x.id} ${x.version ?? ''}`, pic = canThumb(x) && ['picture', 'video'].includes(shows(x.name)); if (pic) things.set(key, x); return { id: x.id, title: x.name, sub: `${x.kind === 'folder' ? (x.count === undefined ? tp('Folder', '資料夾') : tp(x.count === 1 ? '1 item' : `${x.count} items`, `${x.count} 樣`)) : bytes(x.size)}, ${when(x.mtime)}`, icon: iconFor(x), tone: toneFor(x), thumb: pic ? key : undefined }; };
+const headOf = (x: Item): Line => { const key = `${x.id} ${x.version ?? ''}`, pic = canThumb(x) && ['picture', 'video'].includes(shows(x.name)); if (pic) things.set(key, x); return { id: x.id, theirs: true, title: x.name, sub: `${x.kind === 'folder' ? (x.count === undefined ? tp('Folder', '資料夾') : tp(x.count === 1 ? '1 item' : `${x.count} items`, `${x.count} 樣`)) : bytes(x.size)}, ${when(x.mtime)}`, icon: iconFor(x), tone: toneFor(x), thumb: pic ? key : undefined }; };
 /** A menu over the page. What it does runs once it has closed. */
 export function menu(items: MenuItem[], head?: Line): void {
   const id = `menu ${++last}`; waiting.set(id, (p) => { if (p) items[Number(p)]?.run(); });
-  say('menu', { json: JSON.stringify({
+  say('menu', { json: JSON.stringify(inOwnWords({
     id, head, close: t('action.close'), none: t('menu.noMatch'), search: { hint: t('menu.filter'), regexLabel: t('regex.switch'), wrong: t('regex.error') },
     items: items.map((i, n) => ({ id: String(n), title: i.label, sub: i.disabled, icon: i.icon, faded: !!i.disabled || undefined, group: i.group, groupIcon: i.groupIcon ?? items.find((x) => x.group && x.group === i.group && x.groupIcon)?.groupIcon, bad: GONE.includes(i.icon ?? '') || undefined, picked: (i as { on?: boolean }).on || undefined })),
-  }) });
+  })) });
 }
 export function menuAnswered(id: string, p: string): void { const f = waiting.get(id); waiting.delete(id); f?.(p); }
 /** One of several. The one in use has a tick. */
@@ -59,7 +59,7 @@ export function fileMenu(one: Item | undefined, where: 'files' | 'bin' | 'list',
   const line = (m: MenuItem, n: number): Line => ({ id: `${n} ${m.icon}`, title: m.label, sub: m.disabled, icon: m.icon, bad: GONE.includes(m.icon ?? '') || undefined, faded: !!m.disabled || undefined, run: m.disabled ? undefined : m.run });
   const numbered = all.map((m, n) => [m, n] as const), tiles = where === 'bin' ? [] : quick.map((i) => numbered.find(([m]) => m.icon === i)).filter((x) => !!x), rest = numbered.filter((x) => !tiles.includes(x)), groups = [...new Set(rest.map(([m]) => m.group ?? ''))], gone = rest.filter(([m]) => GONE.includes(m.icon ?? ''));
   const name = l.length === 1 ? l[0].name : tp(`${l.length} items`, `${l.length} 樣嘢`);
-  sheet('file menu', (s) => ({ id: 'file menu', title: name, sub: l.length === 1 ? headOf(l[0]).sub : bytes(l.reduce((n, x) => n + x.size, 0)), ...sifted('file menu', s, t('menu.filter'), [
+  sheet('file menu', (s) => ({ id: 'file menu', theirs: l.length === 1, title: name, sub: l.length === 1 ? headOf(l[0]).sub : bytes(l.reduce((n, x) => n + x.size, 0)), ...sifted('file menu', s, t('menu.filter'), [
     { id: 'quick', style: 'tiles', items: tiles.slice(0, 3).map(([m, n]) => ({ ...line(m, n), title: short[m.icon!], tone: 'sc' })) },
     ...groups.map((g): Part => ({ id: `group ${g}`, style: 'lines', title: g || undefined, items: [...tiles.slice(3), ...rest].filter((x) => (x[0].group ?? '') === g && !gone.includes(x)).map(([m, n]) => line(m, n)) })),
     { id: 'gone', style: 'lines', items: gone.map(([m, n]) => line(m, n)) },

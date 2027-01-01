@@ -4,6 +4,7 @@ import css from '../styles/ios.css?inline';
 import { tp, t } from '../i18n';
 import { parse, Location } from '../router';
 import { redraw } from '../load';
+import { applyVocabulary } from '../vocab';
 import { settings } from '../settings';
 import { prefersDark, reducedMotion } from '../theme';
 import { glassFor } from '../glass';
@@ -24,7 +25,7 @@ import { view } from '../files/viewer';
 import { me } from '../files/state';
 import * as pick from '../files/pick';
 import * as a from '../files/actions';
-import { hear, here, say } from './native';
+import { hear, here, inOwnWords, say } from './native';
 import { forget, Page, pageOf, pressed, show } from './describe';
 import { binScreen, folderScreen, home, listScreen, photosScreen, searchScreen, things, when } from './files';
 import { drawSheets, fileMenu, holdMenu, menu, menuAnswered, searchSheet, sheetShut } from './menus';
@@ -53,10 +54,10 @@ function colours(): void {
 }
 function foot(): void {
   const l = allWork(), on = l.filter((w) => !w.waiting), one = on[0] ?? l[0];
-  const json = JSON.stringify({
+  const json = JSON.stringify(inOwnWords({
     at: 'home', add: tp('New', '新增'), tabs: TABS.map((id) => { const p = PAGES.find((x) => x.id === id); return { id, title: id === 'more' ? t('shell.more') : t(p!.key), icon: ICON[id] ?? p!.icon }; }),
-    work: one && { id: 'work', title: l.length > 1 ? tp(`${l.length} things going on`, `做緊 ${l.length} 樣嘢`) : one.title, sub: l.length > 1 ? undefined : one.detail, share: share() },
-  });
+    work: one && { id: 'work', theirs: l.length === 1 && !one.own, title: l.length > 1 ? tp(`${l.length} things going on`, `做緊 ${l.length} 樣嘢`) : one.title, sub: l.length > 1 ? undefined : one.detail, share: share() },
+  }));
   if (json !== bar) { bar = json; say('bar', { json }); }
 }
 /** At most one drawing for each picture of the screen. */
@@ -72,11 +73,12 @@ function drawn(l: Location, over: boolean): void {
   if (page) show({ ...page, id: route });
   if (route !== told) {
     told = route;
-    say('at', { route, native, title: page?.title ?? titleOf(l), tab: TABS.includes(route) ? route : undefined, focus: wantsKeys || undefined }); wantsKeys = false;
+    say('at', { route, native, title: named(page?.title ?? titleOf(l), page?.theirs), tab: TABS.includes(route) ? route : undefined, focus: wantsKeys || undefined }); wantsKeys = false;
     requestAnimationFrame(() => requestAnimationFrame(() => say('drawn')));
-  } else if (!native) say('title', { route, title: titleOf(l) });
+  } else if (!native) say('title', { route, title: named(titleOf(l)) });
   drawSheets(); drawViewer();
 }
+const named = (title: string, theirs?: boolean): string => inOwnWords({ title, theirs }).title;
 function titleOf(l: Location): string {
   if (l.name === 'settings' && (SECTIONS as readonly string[]).includes(l.params[0])) return sectionTitle(l.params[0] as SectionId);
   const h = document.querySelector<HTMLElement>('#content .dock-page:not([hidden]) :is(.page-header, .f-head) h1')?.textContent?.trim();
@@ -94,8 +96,8 @@ let viewed = '';
 function drawViewer(at?: string): void {
   if (!seen) return;
   if (at === undefined) { const now = new Map(pick.around().map((x) => [x.id, x])); const next = seen.list.map((x) => now.get(x.id) ?? x).filter((x) => !x.trash && (!gone.has(x.id))); seen.list = next; }
-  const one = (x: Item) => { const key = `${x.id} ${x.version ?? ''}`; things.set(key, x); return { id: x.id, title: x.name, sub: `${bytes(x.size)}, ${when(x.mtime)}`, icon: 'image', tone: 'red', thumb: key, star: x.star || undefined }; };
-  const json = JSON.stringify({ id: 'viewer', title: '', sub: at, words: { close: t('action.close'), more: tp('More', '更多') }, sections: [{ id: 'l', style: 'photos', items: seen.list.map(one) }], picking: { title: '', done: '', bar: [{ id: 'send', title: tp('Send', '送出'), icon: 'ios_share' }, { id: 'share', title: tp('Share', '分享'), icon: 'link' }, { id: 'star', title: tp('Star', '加星'), icon: 'star' }, { id: 'info', title: tp('Details', '詳情'), icon: 'info' }, { id: 'bin', title: tp('Bin', '垃圾桶'), icon: 'delete' }] } });
+  const one = (x: Item) => { const key = `${x.id} ${x.version ?? ''}`; things.set(key, x); return { id: x.id, theirs: true, title: x.name, sub: `${bytes(x.size)}, ${when(x.mtime)}`, icon: 'image', tone: 'red', thumb: key, star: x.star || undefined }; };
+  const json = JSON.stringify(inOwnWords({ id: 'viewer', title: '', sub: at, words: { close: t('action.close'), more: tp('More', '更多') }, sections: [{ id: 'l', style: 'photos', items: seen.list.map(one) }], picking: { title: '', done: '', bar: [{ id: 'send', title: tp('Send', '送出'), icon: 'ios_share' }, { id: 'share', title: tp('Share', '分享'), icon: 'link' }, { id: 'star', title: tp('Star', '加星'), icon: 'star' }, { id: 'info', title: tp('Details', '詳情'), icon: 'info' }, { id: 'bin', title: tp('Bin', '垃圾桶'), icon: 'delete' }] } }));
   if (json !== viewed || at !== undefined) { viewed = json; say('viewer', { json }); }
 }
 const gone = new Set<string>();
@@ -151,7 +153,7 @@ export function start(): void {
   addEventListener('hashchange', () => say('leaving'), { capture: true });
   wear({
     covers: own, drawn, work: later, menu: (items: MenuItem[]) => menu(items),
-    toast: (text, o) => { const id = ++word; if (o.onAction) words.set(id, o.onAction); if (words.size > 20) words.delete(words.keys().next().value!); say('word', { id, text, action: o.action, bad: o.tone === 'error' || undefined, seconds: (o.timeout ?? 5000) / 1000 }); },
+    toast: (text, o) => { const id = ++word; if (o.onAction) words.set(id, o.onAction); if (words.size > 20) words.delete(words.keys().next().value!); say('word', { ...inOwnWords({ id, action: o.action }), text: applyVocabulary(text), bad: o.tone === 'error' || undefined, seconds: (o.timeout ?? 5000) / 1000 }); },
     look,
   });
   watchModals();

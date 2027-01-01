@@ -14,6 +14,8 @@ import { alsoChoose } from '../resets/view';
 import { said } from '../resets/time';
 import { toggle } from '../c';
 import { formatTime } from '../ui';
+import { inOwnWords } from './native';
+import { applyVocabulary } from '../vocab';
 
 interface Cap { PluginHeaders?: { name: string }[]; nativePromise(p: string, what: string, o: object): Promise<any>; addListener(p: string, e: string, f: (o: any) => void): unknown }
 const cap = (): Cap | undefined => (globalThis as { Capacitor?: Cap }).Capacitor;
@@ -82,9 +84,9 @@ const sent = new Map<string, string>(), up = new Set<string>(); let since = 0, a
 export const systemShows = (on: boolean): void => { system = on; void tell(); };
 async function put(id: string, route: string, c: Card, o: { stale?: number; weight?: number } = {}): Promise<void> {
   const now = JSON.stringify({ ...c, old: '' }); if (sent.get(id) === now && up.has(id)) return; sent.set(id, now);
-  if ((await ask('put', { id, route, ...c, ...o })).on) up.add(id); else up.delete(id);
+  if ((await ask('put', { ...inOwnWords({ ...c }), id, route, ...o })).on) up.add(id); else up.delete(id);
 }
-async function end(id: string, c?: Card, seconds = 0): Promise<void> { if (!up.has(id)) return; up.delete(id); sent.delete(id); await ask('end', { id, ...c, seconds }); }
+async function end(id: string, c?: Card, seconds = 0): Promise<void> { if (!up.has(id)) return; up.delete(id); sent.delete(id); await ask('end', { ...inOwnWords({ ...c }), id, seconds }); }
 
 /** `leaving`: the app is about to go out of sight, which is the last moment to start something. */
 export async function tell(leaving = false): Promise<void> {
@@ -118,7 +120,7 @@ async function shelve(): Promise<void> {
   const now = { read: p.read, own: [p.showFive && mine('five', tp('My 5-hour reset', '我嘅 5 個鐘重設'), FIVE), p.showWeek && mine('week', tp('My weekly reset', '我嘅每週重設'), WEEK)].filter(Boolean), files: choice().files && files ? { title: files.title, sub: files.sub, figure: files.figure, share: files.share, mood: files.mood, at: files.at } : undefined, words: words() };
   const bare = JSON.stringify({ ...now, files: now.files && { ...now.files, at: 0, sub: '', share: 0, figure: now.files.figure && String(Math.floor((now.files.share ?? 0) * 10)) } }); if (bare === shelf) return;
   const before = shelf ? JSON.parse(shelf) : {}, next = JSON.parse(bare); shelf = bare;
-  await ask('keep', { json: JSON.stringify(now), kinds: [JSON.stringify(before.files) !== JSON.stringify(next.files) && 'FilesNow', JSON.stringify([before.own, before.read, before.words]) !== JSON.stringify([next.own, next.read, next.words]) && 'CodexResets'].filter(Boolean) });
+  await ask('keep', { json: JSON.stringify({ ...inOwnWords(now), words: Object.fromEntries(Object.entries(now.words).map(([k, v]) => [k, applyVocabulary(v)])) }), kinds: [JSON.stringify(before.files) !== JSON.stringify(next.files) && 'FilesNow', JSON.stringify([before.own, before.read, before.words]) !== JSON.stringify([next.own, next.read, next.words]) && 'CodexResets'].filter(Boolean) });
 }
 const words = (): Record<string, string> => ({
   estimate: tp('A reset for everyone?', '全部人重設？'), chance: tp('Chance in 24 hours, read {t}', '24 個鐘內嘅機會，{t} 讀'), was: tp('Codex was reset', 'Codex 重設咗'), said: tp('Announced {t}, codex-reset.com', '{t} 公佈，codex-reset.com'), old: tp('Last known, read {t}', '最後知道，{t} 讀'), again: tp('Read again', '再讀過'), none: tp('No estimate right now', '而家冇估計'), last: tp('Last reset {t}', '上次重設：{t}'), codex: tp('Codex resets', 'Codex 重設'), files: tp('Files', '檔案'), open: tp('Open the app once to begin.', '打開一次程式就開始。'), full: tp('Should be full again', '應該又滿返'),
