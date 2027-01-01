@@ -1,4 +1,4 @@
-# Material Storage in the Files app: plan for step 1 (see, open, download)
+# Material Storage in the Files app: the plan
 
 Nothing was built or run for this plan. Paths are relative to the checkout. "Proposed" marks names and numbers chosen here.
 

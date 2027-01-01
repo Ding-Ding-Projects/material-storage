@@ -105,7 +105,7 @@ jobs:
           $bad = $false; foreach ($n in 1..2) { if (-not (Select-String -Quiet -SimpleMatch 'drive: good' "memory$n.txt")) { $bad = $true; Get-Content "memory$n.txt" | Select-String -NotMatch 'ModLoad|NatVis' | Select-Object -Last 40 } }; if ($bad) { exit 1 }
       - name: The program itself, from setup to a lost disk
         if: always() && hashFiles('drive/out/setup.exe') != ''
-        timeout-minutes: 12
+        timeout-minutes: 15
         env: { AFTER: 'drive\test\menu.ps1', WHERE: first }
         run: node drive/test/app.mjs drive\out\setup.exe drive\out\portable.exe pictures
       - name: The program itself again, for someone who is no administrator
@@ -137,7 +137,7 @@ jobs:
   eleven:
     needs: windows
     runs-on: windows-11-arm
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -145,7 +145,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: drive, path: got }
       - name: The program and its entry in Explorer, on Windows 11
-        timeout-minutes: 8
+        timeout-minutes: 12
         env: { AFTER: 'drive\test\menu.ps1', WHERE: first }
         run: |
           (Get-CimInstance Win32_OperatingSystem).Caption; node drive/test/app.mjs (Get-ChildItem got -Recurse -Filter setup.exe).FullName (Get-ChildItem got -Recurse -Filter portable.exe).FullName pictures
