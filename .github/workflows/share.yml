@@ -4,7 +4,7 @@ name: Shared page
 on:
   push:
     branches: [main]
-    paths: ['share/**', 'scripts/parity.mjs', 'docs/design-parity.json', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', '.github/workflows/share.yml']
+    paths: ['share/**', 'scripts/parity.mjs', 'docs/design-parity.json', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'core/src/vhdx.js', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', '.github/workflows/share.yml']
   workflow_dispatch:
     inputs:
       big: { description: 'Only save one large share, with a file of this many GB', default: '5.5' }
@@ -57,6 +57,8 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.66.1
       - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y qemu-utils exfatprogs
       - run: node share/test/large.mjs ${{ matrix.browser }}
   iphone:
     name: In Safari on a pretend iPhone
