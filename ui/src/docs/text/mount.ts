@@ -46,6 +46,8 @@ const base64 = (data: Uint8Array) => { let s = based.get(data); if (s === undefi
 /** Whether a table holds something that is kept and cannot be edited, so it is emptied and never taken away. */
 const holds = (t: Table): boolean => t.rows.some((r) => r.keep?.wraps?.length || r.keep?.bare || r.cells.some((c) => c.keep?.wraps?.length || c.blocks.some((b) => (b.type === 'table' ? holds(b) : b.type === 'kept' || b.inlines.some((i) => i.type === 'kept' && (i.label || i.text))))));
 
+/** Stands in a line of letters for a thing that is none: a picture, a tab, a kept mark. */
+const OTHER = '\uFFFC';
 const PARA = 'p[data-id],h1[data-id],h2[data-id],h3[data-id],h4[data-id],h5[data-id],h6[data-id]';
 interface Point { id: number; offset: number }
 /** A list's number or bullet is drawn by the style sheet, so it is never text the caret or a copy can reach. */
@@ -296,10 +298,12 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     }
     const here = p.inlines[index], next = p.inlines[index + 1], end = !!here && at.offset === sum + length(here);
     const piece = here?.type === 'text' ? here : end && next?.type === 'text' ? next : undefined;
-    // Words typed just past the end of a link are not part of it, and past raised or lowered letters stand on the line.
-    const past = !!piece?.link && (piece === here ? end && next?.link !== piece.link : here?.link !== piece.link);
+    // Words typed just past the end of a link, or just before one that starts the paragraph, are not part of it, and
+    // words past raised or lowered letters stand on the line.
+    const past = !!piece?.link && (piece === here ? at.offset === sum || (end && next?.link !== piece.link) : here?.link !== piece.link);
     const off = !like && !!piece && piece === here && end && !!raised(piece) && raised(next) !== raised(piece);
-    if (piece && !past && !off && (!like || alike(piece, like))) {
+    // Words that take the place of others keep what those carried; a link they were part of stays.
+    if (piece && (like ? alike(piece, like) : !past && !off)) {
       const inner = piece === here ? at.offset - sum : 0;
       piece.text = piece.text.slice(0, inner) + line + piece.text.slice(inner);
     } else {
@@ -309,12 +313,15 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       insert(model, at.id, at.offset, made);
     }
   }
+  /** The look of the letter at a place, when a letter stands there. */
+  function letterAt(p: Paragraph, at: number): Text | undefined {
+    let sum = 0;
+    for (const i of p.inlines) { if (i.type === 'text' && at >= sum && at < sum + i.text.length) return { ...i }; sum += length(i); }
+  }
   /** The look of the first selected letter, which words typed over a selection take. */
   function first(): Text | undefined {
     const t = touched()[0];
-    if (!t) return;
-    let sum = 0;
-    for (const i of paragraphAt(t.id).inlines) { if (i.type === 'text' && t.from >= sum && t.from < sum + i.text.length) return { ...i }; sum += length(i); }
+    return t && letterAt(paragraphAt(t.id), t.from);
   }
 
   function words(text: string) {
@@ -387,45 +394,27 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     });
   }
 
-  /** What the browser typed into one paragraph, read back into the model. */
-  function read(box: HTMLElement) {
-    const p = paragraphAt(Number(box.dataset.id)), old = p.inlines, out: Inline[] = [];
-    let format_: Inline | undefined = old.find((i) => i.type === 'text');
-    const add = (piece: Text) => {
-      const prev = out[out.length - 1];
-      if (prev && alike(prev, piece)) (prev as Text).text += piece.text; else out.push(piece);
-    };
-    const walk = (n: Node) => {
-      if (n.nodeType === 3) {
-        if (!n.textContent) return;
-        const base = format_?.type === 'text' ? format_ : ({ type: 'text', text: '' } as const);
-        add({ ...base, text: n.textContent });
-        return;
-      }
-      const e = n as HTMLElement;
-      const i = e.dataset.i === undefined ? undefined : old[Number(e.dataset.i)];
-      if (i && i.type !== 'text') { out.push(i); return; }
-      if (i) format_ = i;
-      // Letters added to the end of raised or lowered ones stand on the line, as typed ones do.
-      const typed = e.textContent!;
-      if (i?.type === 'text' && raised(i) && typed.length > i.text.length && typed.startsWith(i.text) && raised(old[Number(e.dataset.i) + 1]) !== raised(i)) {
-        add({ ...i, text: i.text });
-        add({ ...i, text: typed.slice(i.text.length), script: 'none' });
-        return;
-      }
-      e.childNodes.forEach(walk);
-    };
-    box.childNodes.forEach(walk);
-    // Marks and kept things are not the browser's to delete. One that went comes back after the last thing before it
-    // that is still there.
-    const there = new Set(out), back = new Map<Inline | null, Inline[]>();
-    let anchor: Inline | null = null;
-    for (const i of old) {
-      if (there.has(i)) anchor = i;
-      else if (i.type === 'kept') { if (!back.has(anchor)) back.set(anchor, []); back.get(anchor)!.push(i); }
-    }
-    p.inlines = [...(back.get(null) ?? [])];
-    for (const i of out) { p.inlines.push(i); for (const x of back.get(i) ?? []) p.inlines.push(x); }
+  /** The letters of a paragraph, with one sign for each thing that is not letters, as places in it are counted. */
+  const lettersOf = (p: Paragraph) => p.inlines.map((i) => (i.type === 'text' ? i.text : OTHER)).join('');
+  const drawnLetters = (n: Node): string => (n.nodeType === 3 ? n.textContent! : (n as HTMLElement).dataset?.atom !== undefined ? OTHER : Array.from(n.childNodes, drawnLetters).join(''));
+
+  /**
+   * What the browser wrote into one paragraph itself, read back: only the letters that changed are taken out and put
+   * in, by the same rules as typed ones, so marks, links and looks around them are as they were.
+   */
+  function read(box: HTMLElement, caret: Point | null, like?: Text) {
+    const id = Number(box.dataset.id), p = paragraphAt(id);
+    const was = lettersOf(p), now = drawnLetters(box);
+    if (was === now) return;
+    // The caret stands after the new words, so what follows it is old. That settles which of two like letters is new.
+    const shorter = Math.min(was.length, now.length), after = Math.min(shorter, caret ? now.length - caret.offset : shorter);
+    let tail = 0, head = 0;
+    while (tail < after && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+    while (head < shorter - tail && was[head] === now[head]) head++;
+    // Words put over others take the look of the first of them.
+    if (was.length - tail > head) { like ??= letterAt(p, head); remove(model, id, head, was.length - tail); }
+    const added = now.slice(head, now.length - tail).split(OTHER).join('');
+    if (added) type({ id, offset: head }, added, like);
   }
 
   /** The stretch the browser means to delete, when it lies in the caret's own paragraph (a word, or a line). */
@@ -560,22 +549,23 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       if (key === '.' || key === ',') editor.toggle(key === '.' ? 'superscript' : 'subscript');
       else if (key === 'y' || e.shiftKey) editor.redo(); else editor.undo();
     });
-    let before: State | null = null;
+    let before: State | null = null, over: Text | undefined;
     page.addEventListener('compositionstart', () => {
       selection();
       const was = state();
       // Words over a selection: it is taken out first, so the input method starts in one paragraph.
+      over = collapsed() ? undefined : first();
       if (!collapsed()) { draw(cutSelection()); }
       before = was;
       composing = true;
     });
     /** Reads the caret's paragraph back from the page. */
-    const taken = (target: EventTarget | null) => {
+    const taken = (target: EventTarget | null, like?: Text) => {
       const s = getSelection(), here = s?.anchorNode && (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : (s.anchorNode as Element));
       const box = (target as HTMLElement).closest<HTMLElement>(PARA) ?? (here && page.contains(here) ? here.closest<HTMLElement>(PARA) : null);
       if (!box) return false;
       const caret = s?.rangeCount && box.contains(s.anchorNode) ? point(s.getRangeAt(0).startContainer, s.getRangeAt(0).startOffset) : null;
-      read(box);
+      read(box, caret, like);
       box.replaceWith(paragraphNode(paragraphAt(Number(box.dataset.id)), box.getAttribute('data-number') ?? ''));
       if (caret) place(caret.id, caret.offset);
       return true;
@@ -584,7 +574,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       composing = false;
       if (before) remember(before);
       before = null;
-      if (taken(e.target)) changed(); else draw(last?.a);
+      if (taken(e.target, over)) changed(); else draw(last?.a);
+      over = undefined;
     });
     // Anything the browser changed by itself after all is read back too.
     page.addEventListener('input', (e) => {
@@ -601,7 +592,17 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     });
     // Dragging words about would delete them in one place without putting them in the other.
     page.addEventListener('dragstart', (e) => e.preventDefault());
-    page.addEventListener('drop', (e) => e.preventDefault());
+    // Words dragged in from elsewhere go where they are let go, as pasted words would.
+    page.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const text = e.dataTransfer?.getData('text/plain');
+      if (!text) return;
+      const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
+      const found = doc.caretPositionFromPoint?.(e.clientX, e.clientY), range = found ? null : doc.caretRangeFromPoint?.(e.clientX, e.clientY);
+      const at = found ? point(found.offsetNode, found.offset) : range ? point(range.startContainer, range.startOffset) : null;
+      if (at) { last = { a: at, b: at }; getSelection()?.removeAllRanges(); }
+      words(text);
+    });
   }
   page.addEventListener('copy', (e) => {
     if (collapsed() || !e.clipboardData) return;

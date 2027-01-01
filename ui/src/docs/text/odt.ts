@@ -140,7 +140,7 @@ function flatten(model: DocModel, s: string, list: El, level: number, style: str
       const cont = inside;
       inside = true;
       if (k.name === 'text:list') return flatten(model, s, k, level + 1, style, lists, out, chain);
-      if (k.name !== 'text:p' && k.name !== 'text:h') return false;
+      if (long(style) || (k.name !== 'text:p' && k.name !== 'text:h') || !usable(source(model), k)) return false;
       const p = paragraphOf(model, s, k, '');
       const levels = source(model).lists.get(style);
       p.list = { level, kind: (levels?.[level]?.as ?? 'blt') === 'blt' ? 'bullet' : 'number' };
@@ -157,7 +157,7 @@ function flatten(model: DocModel, s: string, list: El, level: number, style: str
 const source = (m: DocModel) => m.source as Source;
 
 function block(model: DocModel, s: string, e: El, before: string, depth = 0): Block {
-  if (e.name === 'text:p' || e.name === 'text:h') return paragraphOf(model, s, e, before);
+  if ((e.name === 'text:p' || e.name === 'text:h') && usable(source(model), e)) return paragraphOf(model, s, e, before);
   if (e.name === 'table:table' && fits(source(model), s, e, depth)) return tableOf(model, s, e, before, depth + 1);
   const words = e.name === 'text:tracked-changes' ? '' : textOf(s, e);
   return sealed({ type: 'kept', id: model.nextId++, label: e.name === 'table:table' ? 'Table' : words ? 'Kept part' : '', text: words, keep: { src: slice(s, e), before } });
@@ -172,17 +172,26 @@ function lookOf(t: Record<string, string> | undefined): Look {
   if (t['style:text-line-through-style']) look.strike = t['style:text-line-through-style'] !== 'none';
   // `super 58%` and `sub 58%`, or how far up (down when below nought) the letters stand.
   const raise = t['style:text-position'];
-  if (raise) { const word = raise.trim().split(/\s+/)[0], far = parseFloat(word); look.script = word === 'super' || far > 0 ? 'super' : word === 'sub' || far < 0 ? 'sub' : 'none'; }
+  // Only the first word counts, and a real one is short: very many spans may share one style.
+  if (raise) { const word = raise.slice(0, 40).trim().split(/\s+/)[0], far = parseFloat(word); look.script = word === 'super' || far > 0 ? 'super' : word === 'sub' || far < 0 ? 'sub' : 'none'; }
   const color = /^#([0-9a-f]{6})$/i.exec(t['fo:color'] ?? ''), back = /^#([0-9a-f]{6})$/i.exec(t['fo:background-color'] ?? '');
   if (color) look.color = color[1].toUpperCase();
   if (back) look.highlight = back[1].toUpperCase();
-  const font = t['style:font-name'] ?? t['fo:font-family'], size = /^([\d.]+)pt$/.exec(t['fo:font-size'] ?? '');
+  const font = t['style:font-name'] ?? t['fo:font-family'], size = /^([\d.]+)pt$/.exec((t['fo:font-size'] ?? '').slice(0, 20));
   if (font && font.length <= LIMITS.font) look.font = font;
   if (size) look.size = Number(size[1]);
   return look;
 }
 
-const alignOf = (v?: string): Align => ({ start: 'left', left: 'left', center: 'center', end: 'right', right: 'right', justify: 'justify' } as const)[v as 'left'] ?? '';
+const ALIGN: Record<string, Align> = { start: 'left', left: 'left', center: 'center', end: 'right', right: 'right', justify: 'justify' };
+const alignOf = (v = ''): Align => (Object.hasOwn(ALIGN, v) ? ALIGN[v] : '');
+
+const long = (v: string | undefined) => (v?.length ?? 0) > LIMITS.name;
+/** Whether a paragraph's style has names the editor can repeat. A paragraph with one that has not is kept whole. */
+function usable(src: Source, p: El): boolean {
+  const name = p.at['text:style-name'] ?? '';
+  return !long(name) && !long(autoOf(src, 'paragraph', name)?.parent) && !long(masterOf(src, name));
+}
 
 function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragraph {
   const style = p.at['text:style-name'] ?? '', auto = autoOf(source(model), 'paragraph', style);
@@ -205,7 +214,8 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
         continue;
       }
       const c = piece, frameImage = c.name === 'draw:frame' && kid(c, 'draw:image');
-      if (c.name === 'text:span' && spans.length < LIMITS.spans) { const name = c.at['text:style-name'] ?? ''; walk(c, { ...look, ...lookOf(autoOf(source(model), 'text', name)?.text) }, [...spans, { key: c.start, name, open: openTag(s, c) }], link, depth + 1); }
+      const name = c.at['text:style-name'] ?? '';
+      if (c.name === 'text:span' && spans.length < LIMITS.spans && !long(name) && !long(autoOf(source(model), 'text', name)?.parent)) { walk(c, { ...look, ...lookOf(autoOf(source(model), 'text', name)?.text) }, [...spans, { key: c.start, name, open: openTag(s, c) }], link, depth + 1); }
       else if (c.name === 'text:a' && link === undefined && (c.at['xlink:href'] ?? '').length <= LIMITS.link) { const href = c.at['xlink:href'] ?? ''; source(model).hrefs.add(href); walk(c, look, spans, { key: c.start, href, open: openTag(s, c), at: { ...c.at }, under: spans.length }, depth + 1); }
       else if (c.name === 'text:s') {
         const n = Math.min(1000, Math.max(1, Math.floor(Number(c.at['text:c'] ?? 1)) || 1));
@@ -265,6 +275,9 @@ function rowsOf(s: string, t: El) {
   return { items, head, rest: take() };
 }
 
+/** About what an empty cell takes to write. */
+const BARE = 200;
+
 /** Whether a table is small enough to be edited, with its repeated rows and cells written out. */
 function fits(src: Source, s: string, t: El, depth: number): boolean {
   if (depth >= LIMITS.nested) return false;
@@ -273,17 +286,20 @@ function fits(src: Source, s: string, t: El, depth: number): boolean {
     const times = number(tr, 'table:number-rows-repeated');
     // A spreadsheet's million empty rows: too many to write out, and cutting them short would lose the count.
     if (times > LIMITS.columns) return false;
-    let width = 0, spanned = 0;
+    let width = 0, spanned = 0, grown = 0, heavy = 0;
     for (const tc of tr.kids) if (isCell(tc)) {
       const n = number(tc, 'table:number-columns-repeated');
       // A wide cell is followed by covered ones, which are counted in their own right.
       width += n;
       if (tc.name === 'table:table-cell') spanned += n * number(tc, 'table:number-columns-spanned');
-      added += (n - 1) * (tc.end - tc.start);
+      grown += (n - 1) * (tc.end - tc.start);
+      heavy += (n - 1) * Math.max(0, tc.end - tc.start - BARE);
     }
     widest = Math.max(widest, width, spanned);
     rows += times;
-    added += (times - 1) * (tr.end - tr.start);
+    // A repeated row is written out with its repeated cells in it, each time.
+    // Bare cells written out this way are held down by the count of cells; what they hold beyond that is counted here.
+    added += grown + (times - 1) * (tr.end - tr.start + heavy);
     if (src.repeated + added > LIMITS.repeated) return false;
   }
   const size = Math.max(1, widest) * rows;
@@ -373,6 +389,8 @@ class Extra {
     const rest = held.filter((k) => k.name !== 'style:paragraph-properties' && k.name !== 'style:text-properties').map((k) => slice(this.s.text, k)).join('');
     const body = written(is('style:paragraph-properties'), 'style:paragraph-properties', para) + written(is('style:text-properties'), 'style:text-properties', text) + rest;
     this.styles += `${openTagOf('style:style', own, !body)}${body ? `${body}</style:style>` : ''}`;
+    // A new style is a copy of the old one, so what one large style adds up to is counted.
+    if (this.styles.length > LIMITS.copied) throw tooBig('the copying of styles', '要複製嘅樣式');
     return name;
   }
   list(kind: 'bullet' | 'number', old: string): string {

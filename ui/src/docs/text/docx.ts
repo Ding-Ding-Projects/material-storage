@@ -23,6 +23,10 @@ interface Style { heading: number; numId?: string; level: number }
 interface Source { zip: Zip; main: string; dir: string; text: string; head: string; tail: string; rels: Map<string, Rel>; styles: Map<string, Style>; nums: Map<string, Numbers>; slots: number }
 
 const val = (e: El | undefined) => e?.at['w:val'];
+/** A style or list number as the editor uses it: one too long to be real is left to the file. */
+const named = (v: string | undefined) => (v !== undefined && v.length <= LIMITS.name ? v : undefined);
+/** What a table of our own says for a word from a file, which may also be the name of something every object has. */
+const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
 const on = (e: El | undefined) => (e ? !['0', 'false', 'off', 'none'].includes(val(e) ?? '') : undefined);
 const near = (dir: string, target: string) => {
   const out: string[] = [];
@@ -53,10 +57,10 @@ export function openDocx(bytes: Uint8Array, name: string, zip = readZip(bytes)):
   const side = (type: string, usual: string) => { const r = [...source.rels.values()].find((x) => x.type === type); const n = near(dir, r?.target ?? usual); const d = part(zip, n); return d ? { text: xmlText(d, n), name: n } : null; };
   const styles = side('styles', 'styles.xml');
   if (styles) for (const s of parseXml(styles.text, styles.name).kids) if (s.name === 'w:style') {
-    const id = s.at['w:styleId'], p = kid(s, 'w:pPr'), numPr = kid(p, 'w:numPr');
+    const id = named(s.at['w:styleId']) ?? '', p = kid(s, 'w:pPr'), numPr = kid(p, 'w:numPr');
     const h = /^heading ([1-6])$/i.exec(val(kid(s, 'w:name')) ?? '') ?? /^Heading([1-6])$/.exec(id ?? '');
     const outline = Number(val(kid(p, 'w:outlineLvl')) ?? 9);
-    source.styles.set(id, { heading: h ? +h[1] : outline < 6 ? outline + 1 : 0, numId: val(kid(numPr, 'w:numId')), level: Number(val(kid(numPr, 'w:ilvl')) ?? 0) });
+    if (id) source.styles.set(id, { heading: h ? +h[1] : outline < 6 ? outline + 1 : 0, numId: named(val(kid(numPr, 'w:numId'))), level: Number(val(kid(numPr, 'w:ilvl')) ?? 0) });
   }
   const numbering = side('numbering', 'numbering.xml');
   if (numbering) readNumbering(source, parseXml(numbering.text, numbering.name));
@@ -164,11 +168,11 @@ function propsOf(source: Source, pPr: El | undefined) {
   const style = source.styles.get(val(kid(pPr, 'w:pStyle')) ?? '');
   const outline = Number(val(kid(pPr, 'w:outlineLvl')) ?? 9);
   const numPr = kid(pPr, 'w:numPr');
-  const numId = val(kid(numPr, 'w:numId')) ?? style?.numId;
+  const numId = named(val(kid(numPr, 'w:numId'))) ?? style?.numId;
   const level = Math.min(8, Math.max(0, Math.floor(Number(val(kid(numPr, 'w:ilvl')) ?? style?.level ?? 0)) || 0));
   const list: List | null = numId && numId !== '0' ? { kind: source.nums.get(numId)?.levels[level]?.as === 'blt' ? 'bullet' : 'number', level } : null;
   const jc = val(kid(pPr, 'w:jc')) ?? '';
-  const align = ({ left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', both: 'justify' } as const)[jc as 'left'] ?? '';
+  const align = own<Paragraph['align']>({ left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', both: 'justify' }, jc) ?? '';
   return { heading: outline < 6 ? outline + 1 : style?.heading ?? 0, list, align, pageBreakBefore: !!on(kid(pPr, 'w:pageBreakBefore')), numId, styleList: !!style?.numId, num: list ? source.nums.get(numId!) : undefined };
 }
 
@@ -219,7 +223,7 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
       for (const piece of inlines.slice(from)) { piece.link = href; piece.keep = { ...piece.keep, link, ...(piece.type === 'kept' && { wrapped: true }) }; }
       continue;
     }
-    inlines.push(kept(s, slice(s, c), LABEL[c.name] ?? '', c));
+    inlines.push(kept(s, slice(s, c), own(LABEL, c.name) ?? '', c));
   }
   return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, open: tag(s, p), pPr: pPr ? slice(s, pPr) : '', sect: ((x) => (x ? slice(s, x) : ''))(kid(pPr, 'w:sectPr')), was: { ...props }, numId, styleList, num } });
 }
@@ -245,7 +249,7 @@ function run(model: DocModel, s: string, r: El, out: Inline[]) {
     if (c.name === 'w:tab') out.push({ type: 'tab', ...look, keep });
     else if (c.name === 'w:br' && (type === 'page' || !type || type === 'textWrapping')) out.push({ type: 'break', page: type === 'page', ...look, keep: { ...keep, br: slice(s, c) } });
     else if (c.name === 'w:drawing' && deep(c, 'a:blip')) { const found = picture(model.source, s, c, raw); Object.assign(found.keep!, { run: r.start, open: keep.open }); out.push(found); }
-    else { const other = kept(s, slice(s, c), LABEL[c.name] ?? '', c); other.keep = { ...other.keep, ...keep }; out.push(other); }
+    else { const other = kept(s, slice(s, c), own(LABEL, c.name) ?? '', c); other.keep = { ...other.keep, ...keep }; out.push(other); }
   }
 }
 
@@ -350,7 +354,7 @@ function tableOf(model: DocModel, s: string, t: El, before: string, depth: numbe
 }
 /* ---------- writing ---------- */
 
-const highest = (text: string, re: RegExp) => { let n = 0; for (const m of text.matchAll(re)) n = Math.max(n, Number(m[1])); return n; };
+const highest = (text: string, re: RegExp) => { let n = 0; for (const m of text.matchAll(re)) if (m[1].length < 10) n = Math.max(n, Number(m[1])); return n; };
 
 /** What a save adds to the package: relationships, pictures, styles and numbering, each only when needed. */
 class Extra {

@@ -10,7 +10,9 @@ export const LIMITS = {
   columns: 1_000, slots: 200_000, nested: 8, spans: 16, repeated: 1_000_000,
   // Spans inside spans past `spans` are kept whole and not edited.
   // Longer links and font names are kept in the file and not used by the editor. Spaces asked for by count, in all.
-  link: 2_048, font: 200, spaces: 2_000_000, words: 160,
+  link: 2_048, font: 200,
+  // Style and list names past this are no real ones: what uses them is kept whole, and the editor never repeats them.
+  name: 255, spaces: 2_000_000, words: 160,
   // Rich text settings are copied for the words and paragraphs written with them: the copies of a document in all.
   copied: 4_000_000,
 };

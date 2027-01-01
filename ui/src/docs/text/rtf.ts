@@ -247,7 +247,7 @@ export function openRtf(bytes: Uint8Array, name: string): DocModel {
 
 /** The control words (and the list numbering) a stretch leaves in force, without any of its words. */
 function restoreOf(raw: string, segment: Tok[]): string {
-  return segment.filter((k) => destinationName(k) === 'pn' || (k.t === 'word' && !['par', 'row', 'sect', 'line', 'tab', 'page', 'u', 'bin', 'cell', 'chpgn', 'chdate', 'chtime', 'chftn', 'sectnum'].includes(k.name) && !CHARS[k.name])).map((k) => raw.slice(k.start, k.end).trimEnd()).join('');
+  return segment.filter((k) => destinationName(k) === 'pn' || (k.t === 'word' && !['par', 'row', 'sect', 'line', 'tab', 'page', 'u', 'bin', 'cell', 'chpgn', 'chdate', 'chtime', 'chftn', 'sectnum'].includes(k.name) && !Object.hasOwn(CHARS, k.name))).map((k) => raw.slice(k.start, k.end).trimEnd()).join('');
 }
 
 function tables(src: Source, root: Tok) {
@@ -368,7 +368,7 @@ function walk(src: Source, list: Tok[], state: State, out: Inline[], props: Numb
       else if (k.name === 'uc') state.uc = Math.max(0, k.arg ?? 1);
       else if (k.name === 'tab') push({ type: 'tab', ...lookOf(src, state.c), keep: { r: snap(state) } });
       else if (k.name === 'line' || k.name === 'page') push({ type: 'break', page: k.name === 'page', ...lookOf(src, state.c), keep: { r: snap(state) } });
-      else if (CHARS[k.name]) add(CHARS[k.name]);
+      else if (Object.hasOwn(CHARS, k.name)) add(CHARS[k.name]);
       else if (k.name === 'par') ended({ p: psnap(state), pn: state.pn });
       else if (['chpgn', 'chdate', 'chtime', 'chftn', 'sectnum', 'bin'].includes(k.name)) kept(k, 'Field');
       else apply(state, k.name, s.slice(k.start, k.end));

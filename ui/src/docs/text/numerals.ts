@@ -80,7 +80,9 @@ export const pnNumber = (words: string[]): NumberAs => PN[words.find((w) => w.st
 /** OpenDocument's `style:num-format`: `1`, `a`, `I` and so on, or the first few numbers written out. */
 const ODF: Record<string, NumberAs> = { 1: 'dec', a: 'lcltr', A: 'ucltr', i: 'lcrm', I: 'ucrm', '': 'none', '一': 'han', '壹': 'legaltc', '甲': 'stem', '子': 'branch', '甲子': 'ganzhi', '１': 'wide', '①': 'circle' };
 export function odfNumber(format: string): NumberAs {
-  const [first = '', second = ''] = format.split(/\s*[,、，]\s*/);
+  // The attribute comes from the file and only its first two signs are read, so it is cut before it is taken apart:
+  // splitting at spaces around commas takes a long run of spaces again from every one of them.
+  const [first = '', second = ''] = format.slice(0, 40).split(/\s*[,、，]\s*/);
   if (first === '壹' && second === '贰') return 'legalsc';
   return Object.hasOwn(ODF, first) ? ODF[first] : 'dec';
 }

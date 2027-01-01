@@ -167,6 +167,13 @@ const EDITS: Record<string, Edit> = {
   'a list turned on': { does: (m) => { named(m, 'last').list = { kind: 'bullet', level: 0 }; } },
   'a list turned off': { does: (m) => { named(m, 'third').list = null; }, docx: /numPr|ilvl|numId|^<\/?w:pPr>/, odt: /text:list/, rtf: /^\\(fi-360|li1440|pn.*|\*|f0|tab)$|^[b.]$/ },
   'a link sent elsewhere': { does: (m) => { const p = named(m, 'alpha'); const at = plainText(p).indexOf('linked'); format(m, p.id, at, at + 6, { link: 'https://example.com/' }); }, docx: /w:anchor="top"/, odt: /xlink:href="https:\/\/example.org\/"/, rtf: /^[.org]$/ },
+  'italic, underline, strike and highlight': { does: (m) => format(m, named(m, 'alpha').id, 0, 5, { italic: true, underline: true, strike: true, highlight: 'FFFF00' }) },
+  'a link taken off': { does: (m) => { const p = named(m, 'alpha'); const at = plainText(p).indexOf('linked'); format(m, p.id, at, at + 6, { link: '' }); } },
+  'a picture described anew': { does: (m) => { (picture(m) as unknown as { alt: string }).alt = 'a new description'; }, docx: /docPr/ },
+  'a list level deeper': { does: (m) => { const p = named(m, 'third'); p.list = { ...p.list!, level: 1 }; delete p.list.indent; } },
+  'a list of the other kind': { does: (m) => { const p = named(m, 'third'); p.list = { kind: 'bullet', level: 0 }; }, rtf: /^\\(f0|pn.*|\*)$|^[b.]$/ },
+  'a line break and a tab put in': { does: (m) => { const p = named(m, 'last'); insert(m, p.id, 2, { type: 'break', page: false }); insert(m, p.id, 1, { type: 'tab' }); } },
+  'a page break in the middle': { does: (m) => { split(m, named(m, 'alpha').id, 3).pageBreakBefore = true; } },
   'a picture made larger': { does: (m) => { picture(m).width = 40; picture(m).height = 40; }, docx: /extent/, odt: /draw:frame/, rtf: /^\\pic[wh]goal150$/ },
 };
 
@@ -175,7 +182,9 @@ const DOCS = { docx: { make: docx, rest: DOCX_REST }, odt: { make: odt, rest: OD
 for (const [kind, { make, rest }] of Object.entries(DOCS) as [keyof typeof DOCS, (typeof DOCS)['docx']][]) {
   describe(`a full ${kind} keeps everything an edit does not touch`, () => {
     it('saves the very same file with nothing changed', () => {
-      expect(Array.from(save(open(make(), `a.${kind}`)))).toEqual(Array.from(make()));
+      // One made file: a package is stamped with the time it was made, so two makings of it may differ.
+      const file = make();
+      expect(Array.from(save(open(file, `a.${kind}`)))).toEqual(Array.from(file));
     });
     for (const [what, edit] of Object.entries(EDITS)) {
       // Rich text tables are kept as they are and have no rows or cells to edit.

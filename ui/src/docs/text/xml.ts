@@ -11,7 +11,7 @@ const named = (w: What) => (typeof w === 'string' ? [w, w] : w);
 
 export const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (_, e: string) => {
   const n = e[0] === '#' ? (e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : NaN;
-  const c = e[0] === '#' ? (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : undefined) : NAMED[e];
+  const c = e[0] === '#' ? (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : undefined) : Object.hasOwn(NAMED, e) ? NAMED[e] : undefined;
   if (c === undefined) throw damaged(`it uses an entity that is not allowed (&${e};)`, `用咗唔准用嘅實體（&${e};）`);
   return c;
 });
