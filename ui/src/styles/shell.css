@@ -102,4 +102,4 @@
 .foot { flex: none; } .foot .work-row { padding: 6px 10px; }
 .tab-emoji { font-size: 1.15rem; line-height: 1; }
 /* A message stays clear of the buttons of a dialog, which stand at the bottom. */
-body:has(.onboarding, dialog[open], md-dialog[open], [role="dialog"], [role="alertdialog"]) .toast-host { bottom: auto; top: calc(16px + var(--edge-top)); }
+body:has(.onboarding, dialog[open], md-dialog[open], [role="dialog"]:not(.f-view), [role="alertdialog"]) .toast-host { bottom: auto; top: calc(16px + var(--edge-top)); }
