@@ -4,7 +4,7 @@ import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
 import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf, weigh, weighTag } from './xml';
 import { Clip, Command, Format, Item, ListKind, Result, ShapeName, SHAPES, TableChange, TextFormat, ParaUnits, around, clamp, fail, group, hex, length, number, rescaled, restyle, retext, said, sized, touched, unchanged } from './model';
 import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf, pageText, masterText, points } from './odp-read';
-import { forget, handOn, idsIn, rename, unshared } from './odp-ids';
+import { animated, forget, handOn, idsIn, ownIds, rename, unshared } from './odp-ids';
 
 const cm = (pt: number) => `${Math.round(length(pt) * 25400 / 72) / 10000}cm`;
 const MANIFEST = 'META-INF/manifest.xml';
@@ -455,6 +455,10 @@ export class Odp implements Format {
     else if (command.type === 'ungroup') {
       if (node.tag !== 'draw:g') throw fail('This is not a group.', '呢個唔係一組嘢。');
       const inner = elements(node).filter((e) => SHAPE_TAGS.has(e.tag));
+      // The ids of the group go with it: an animation would aim at nothing, and connectors and the reading order let go.
+      const gone = new Set([command.id, ...ownIds(node)]);
+      if (animated(page, gone)) throw said.groupMoves();
+      forget(page, gone);
       const z = attrOf(node, 'draw:z-index');
       // The parts stand where the group stood in the order, one on the other as before.
       if (z !== undefined) for (const e of inner) setAttr(e, 'draw:z-index', z);

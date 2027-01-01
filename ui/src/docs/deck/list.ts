@@ -1,6 +1,7 @@
 // The list of slides: small pictures drawn only when they come into sight, chosen one or several at a time, and put in
 // another order with the mouse, a finger that rests first, or the keyboard.
 import { nothing } from 'lit';
+import { guard } from 'lit/directives/guard.js';
 import { html } from '../../words';
 import { btn } from '../../c';
 import { tp } from '../../i18n';
@@ -14,7 +15,6 @@ export class SlideList {
   private rows: Row[] = [];
   private eye?: IntersectionObserver;
   private timer?: ReturnType<typeof setTimeout>;
-  private end = 0;
   private drag?: { id: number; x: number; y: number; from: number; on: boolean; to: number; touch: boolean; timer?: ReturnType<typeof setTimeout> };
   private host?: HTMLElement;
   private was = -1;
@@ -32,7 +32,7 @@ export class SlideList {
     if (desk.stale) { for (const r of this.rows) r.fresh = false; desk.stale = false; this.soon(0); }
   }
   /** The slide in front was changed. Its small picture follows when the hands rest. */
-  changed(): void { const r = this.rows[this.desk.at]; if (r) { r.fresh = false; r.label = ''; } this.soon(350); }
+  changed(): void { const r = this.rows[this.desk.at]; if (r) r.fresh = false; this.soon(350); }
   private soon(ms: number): void { clearTimeout(this.timer); this.timer = setTimeout(() => this.paint(), ms); }
   paint(): void {
     const { deck } = this.desk, until = Date.now() + 12;
@@ -49,16 +49,7 @@ export class SlideList {
   }
 
   /** The menu is asked for on slide `i`: for all that are chosen when it is one of them, otherwise for it alone. */
-  point(i: number): void { const { desk } = this; this.stop(); if (!desk.slides.has(i)) this.pick(i, { shiftKey: false, ctrlKey: false, metaKey: false }); else if (desk.chosen.length) desk.choose([]); }
-  private pick(i: number, e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): void {
-    const { desk } = this;
-    if (e.shiftKey) { const a = Math.min(this.end, i), b = Math.max(this.end, i); desk.slides = new Set(Array.from({ length: b - a + 1 }, (_, n) => a + n)); desk.go(i, true); return; }
-    if (e.ctrlKey || e.metaKey) {
-      if (desk.slides.has(i) && desk.slides.size > 1) { desk.slides.delete(i); desk.go(desk.slides.has(desk.at) ? desk.at : [...desk.slides][0], true); } else { desk.slides.add(i); desk.go(i, true); }
-      this.end = i; return;
-    }
-    this.end = i; desk.go(i);
-  }
+  point(i: number): void { const { desk } = this; this.stop(); if (!desk.slides.has(i)) desk.pick(i); else if (desk.chosen.length) desk.choose([]); }
   private key(e: KeyboardEvent): void {
     const { desk } = this, c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), take = () => { e.preventDefault(); e.stopPropagation(); }, last = desk.deck.count - 1;
     const columns = this.host ? getComputedStyle(this.host).gridTemplateColumns.split(' ').filter((s) => s.endsWith('px')).length || 1 : 1;
@@ -66,9 +57,9 @@ export class SlideList {
     if (step !== undefined && !e.altKey) {
       take();
       if (c && Math.abs(step) < Infinity && !e.shiftKey) { if (!desk.readOnly) { const list = [...desk.slides], a = Math.min(...list), b = Math.max(...list); if (step < 0 && a > 0) desk.moveSlides(a - 1); if (step > 0 && b < last) desk.moveSlides(b + 2); } }
-      else this.pick(Math.max(0, Math.min(last, desk.at + step)), { shiftKey: e.shiftKey, ctrlKey: false, metaKey: false });
+      else desk.pick(Math.max(0, Math.min(last, desk.at + step)), e.shiftKey ? 'upTo' : 'alone');
       this.show();
-    } else if (c && k === 'a') { take(); desk.slides = new Set(Array.from({ length: last + 1 }, (_, i) => i)); desk.draw(); }
+    } else if (c && k === 'a') { take(); desk.pickAll(); }
     else if (desk.readOnly) return;
     else if (e.key === 'Delete' || e.key === 'Backspace') { take(); desk.removeSlides(); this.show(); }
     else if (c && k === 'd') { take(); desk.copySlides(); this.show(); }
@@ -89,7 +80,7 @@ export class SlideList {
     const touch = e.pointerType === 'touch', d = (this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, from: i, on: false, to: i, touch } as NonNullable<SlideList['drag']>);
     if (touch) d.timer = setTimeout(() => { if (this.drag === d) { this.start(d); navigator.vibrate?.(15); this.redraw(); } }, REST);
   }
-  private start(d: NonNullable<SlideList['drag']>): void { d.on = true; if (!this.desk.slides.has(d.from)) this.pick(d.from, { shiftKey: false, ctrlKey: false, metaKey: false }); try { this.host?.setPointerCapture(d.id); } catch { /* no pointer to hold */ } }
+  private start(d: NonNullable<SlideList['drag']>): void { d.on = true; if (!this.desk.slides.has(d.from)) this.desk.pick(d.from); try { this.host?.setPointerCapture(d.id); } catch { /* no pointer to hold */ } }
   private move(e: PointerEvent): void {
     const d = this.drag;
     if (!d || d.id !== e.pointerId) return;
@@ -104,17 +95,22 @@ export class SlideList {
   private dropped = 0;
   private stop(): void { clearTimeout(this.drag?.timer); this.drag = undefined; }
 
+  /** One slide of the list. It is built again only when something of it has changed, as this is asked at every letter. */
+  private row(r: Row, i: number, last: number, d: SlideList['drag'], shape: string, slide: string, out: string): unknown {
+    const { desk } = this, on = desk.slides.has(i), now = i === desk.at, edge = d?.to === i ? 'before' : d?.to === last + 1 && i === last ? 'after' : '';
+    return guard([r.thumb, r.label, r.hidden, i, last, on, now, edge, shape, slide, out], () => html`<div role="option" class="deck-row ${on ? 'on' : ''} ${now ? 'now' : ''} ${r.hidden ? 'out' : ''} ${edge}"
+          tabindex=${now ? 0 : -1} aria-selected=${String(on)} aria-current=${now ? 'true' : nothing} aria-setsize=${last + 1} aria-posinset=${i + 1}
+          aria-label=${`${slide} ${i + 1}${r.label ? `: ${r.label}` : ''}${r.hidden ? `, ${out}` : ''}`}
+          @pointerdown=${(e: PointerEvent) => this.down(e, i)} @click=${(e: MouseEvent) => { if (Date.now() - this.dropped > 300) desk.pick(i, e.shiftKey ? 'upTo' : e.ctrlKey || e.metaKey ? 'also' : 'alone'); }}>
+          <span class="deck-n">${i + 1}</span><div class="deck-pic" style="aspect-ratio:${shape}">${r.thumb}</div></div>`);
+  }
   view(): unknown {
     this.sync(); this.follow();
-    const { desk } = this, { deck } = desk, d = this.drag?.on ? this.drag : undefined, shape = `${deck.width} / ${deck.height}`;
+    const { desk } = this, { deck } = desk, d = this.drag?.on ? this.drag : undefined, shape = `${deck.width} / ${deck.height}`, slide = tp('Slide', '投影片'), out = tp('left out of the show', '播放嗰陣唔出');
     return html`<aside class="deck-side-list" aria-label=${tp('Slides', '簡報')}>
       <div class="deck-list ${d ? 'moving' : ''}" role="listbox" aria-multiselectable="true" aria-orientation="vertical" aria-label=${tp('Slides', '投影片')} data-slides
         @keydown=${(e: KeyboardEvent) => this.key(e)} @pointermove=${(e: PointerEvent) => this.move(e)} @pointerup=${(e: PointerEvent) => this.up(e)} @pointercancel=${() => { this.stop(); this.redraw(); }}>
-        ${this.rows.map((r, i) => html`<div role="option" class="deck-row ${desk.slides.has(i) ? 'on' : ''} ${i === desk.at ? 'now' : ''} ${r.hidden ? 'out' : ''} ${d?.to === i ? 'before' : ''} ${d && d.to === this.rows.length && i === this.rows.length - 1 ? 'after' : ''}"
-          tabindex=${i === desk.at ? 0 : -1} aria-selected=${String(desk.slides.has(i))} aria-current=${i === desk.at ? 'true' : nothing} aria-setsize=${this.rows.length} aria-posinset=${i + 1}
-          aria-label=${`${tp('Slide', '投影片')} ${i + 1}${r.label ? `: ${r.label}` : ''}${r.hidden ? `, ${tp('left out of the show', '播放嗰陣唔出')}` : ''}`}
-          @pointerdown=${(e: PointerEvent) => this.down(e, i)} @click=${(e: MouseEvent) => { if (Date.now() - this.dropped > 300) this.pick(i, e); }}>
-          <span class="deck-n">${i + 1}</span><div class="deck-pic" style="aspect-ratio:${shape}">${r.thumb}</div></div>`)}
+        ${this.rows.map((r, i) => this.row(r, i, this.rows.length - 1, d, shape, slide, out))}
       </div>
       ${desk.readOnly ? nothing : btn(tp('New slide', '新投影片'), () => { desk.addSlide(); this.show(); }, { kind: 'tonal', icon: 'add' })}
     </aside>`;

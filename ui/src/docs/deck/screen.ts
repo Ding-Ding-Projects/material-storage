@@ -4,7 +4,7 @@ import { live } from 'lit/directives/live.js';
 import { html } from '../../words';
 import { icon, iconBtn, plain } from '../../c';
 import { tp } from '../../i18n';
-import type { Desk } from './desk';
+import { inField, type Desk } from './desk';
 import { SlideList } from './list';
 import { panel } from './panel';
 import { Stage } from './stage';
@@ -78,14 +78,14 @@ export class Screen {
   render(): void {
     const { desk } = this, s = desk.slide, n = desk.deck.count;
     this.stage.draw();
-    const note = (e: Event): void => { if (!desk.run({ type: 'notes', slide: desk.at, text: (e.target as HTMLTextAreaElement).value }, `notes ${desk.at} ${Math.floor(Date.now() / 4000)}`)) this.render(); };
+    const note = (e: Event): void => { if (!desk.note((e.target as HTMLTextAreaElement).value)) this.render(); };
     render(html`<div class="deck ${desk.side && !desk.readOnly ? 'sided' : ''}" data-deck>
       ${this.list.view()}
       <section class="deck-mid" aria-label=${tp('The slide', '張投影片')}>
         ${this.stage.el}
         <div class="deck-turner">${iconBtn('chevron_left', tp('Slide before', '上一張投影片'), () => desk.go(desk.at - 1), desk.at <= 0)}<span>${n ? tp(`Slide ${desk.at + 1} of ${n}`, `第 ${desk.at + 1} 張，共 ${n} 張`) : tp('No slides', '冇投影片')}</span>${iconBtn('chevron_right', tp('Next slide', '下一張投影片'), () => desk.go(desk.at + 1), desk.at >= n - 1)}</div>
         ${s ? html`<div class="deck-notes"><label for="deck-notes-${this.name}">${plain() ? nothing : icon('sticky_note_2')}<b>${tp('Notes for the speaker', '講者備註')}</b><small>${tp('Only you see them', '淨係你見到')}</small></label>
-          <textarea id="deck-notes-${this.name}" rows="3" data-no-draft ?readonly=${desk.readOnly} placeholder=${desk.readOnly ? '' : tp('What you want to say', '你想講乜')} .value=${live(this.composing ? this.host.querySelector<HTMLTextAreaElement>('.deck-notes textarea')!.value : s.notes.replace(/\v/g, '\n'))}
+          <textarea id="deck-notes-${this.name}" rows="3" data-no-draft ?readonly=${desk.readOnly} placeholder=${desk.readOnly ? '' : tp('What you want to say', '你想講乜')} .value=${live(this.composing ? this.host.querySelector<HTMLTextAreaElement>('.deck-notes textarea')!.value : inField(s.notes))}
             @compositionstart=${() => { this.composing = true; }} @compositionend=${(e: Event) => { this.composing = false; note(e); }} @input=${note}></textarea></div>` : nothing}
       </section>
       ${desk.side && !desk.readOnly ? panel(desk, () => { desk.side = false; desk.draw(); }) : nothing}

@@ -50,6 +50,9 @@ export class Deck {
   }
   /** Takes up one thing, to be put down with `paste`, also after the thing itself is gone. */
   clip(slide: number, id: string): Clip { return this.format.clip(slide, id); }
+  /** The step that `undo` takes back and the one that `redo` brings again, for those who keep something beside it. */
+  get last(): object | undefined { return this.pkg.last; }
+  get next(): object | undefined { return this.pkg.next; }
   get canUndo(): boolean { return this.pkg.canUndo; }
   get canRedo(): boolean { return this.pkg.canRedo; }
   undo(): boolean { const done = this.pkg.undo(); if (done) this.changed(); return done; }

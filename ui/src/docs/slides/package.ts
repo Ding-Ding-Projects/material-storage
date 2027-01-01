@@ -202,6 +202,9 @@ export class Package {
     if (data) this.parts.set(name, data); else this.parts.delete(name);
     this.forget(name);
   }
+  /** The step undo takes back, and the one redo brings again: the same object for as long as it is one step. */
+  get last(): object | undefined { return this.done[this.done.length - 1]; }
+  get next(): object | undefined { return this.undone[this.undone.length - 1]; }
   get canUndo(): boolean { return this.done.length > 0; }
   get canRedo(): boolean { return this.undone.length > 0; }
   undo(): boolean { return this.step(this.done, this.undone, 'before'); }

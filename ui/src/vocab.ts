@@ -130,9 +130,9 @@ function escapeRe(s: string): string {
 
 /** Replaces whole words and their simple plurals with the person's words. */
 export function applyVocabulary(text: string): string {
-  if (isSchoolMode()) return text;
+  // Asked for every label of every page, so the settings are read only when there are words to put in.
   const v = loadVocabulary();
-  if (!v) return text;
+  if (!v || isSchoolMode()) return text;
   if (!compiled) {
     const map = new Map<string, string>();
     for (const [k, val] of Object.entries(v.entries)) map.set(k.toLowerCase(), val);
@@ -148,9 +148,12 @@ export function applyVocabulary(text: string): string {
   });
 }
 
+let read: { raw: string; school: boolean } | undefined;
 function isSchoolMode(): boolean {
   try {
-    return JSON.parse(localStorage.getItem('material-storage.settings.v1') ?? '{}').schoolMode === true;
+    const raw = localStorage.getItem('material-storage.settings.v1') ?? '{}';
+    if (read?.raw !== raw) read = { raw, school: JSON.parse(raw).schoolMode === true };
+    return read.school;
   } catch {
     return false;
   }

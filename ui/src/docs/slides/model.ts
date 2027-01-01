@@ -140,6 +140,7 @@ export const said = {
   places: () => fail('The places of the layout, such as the title, cannot be kept together with other things.', '版面配置嘅位置，例如標題，唔可以同其他嘢綁埋。'),
   whole: () => fail('This kind of thing is copied only together with its whole slide.', '呢類嘢要連埋成張投影片先複製到。'),
   elsewhere: () => fail('This was copied from another presentation. That is not possible here yet.', '呢樣嘢係喺另一份簡報複製嘅，暫時未做到。'),
+  groupMoves: () => fail('This group has an animation, which would be lost if the group were taken apart.', '呢組嘢有動畫，拆開就會冇咗。'),
   size: () => fail('A slide can be from 1 to 56 inches on each side.', '投影片每邊可以由 1 吋到 56 吋。'),
 };
 export const sized = (n: number): number => { if (!Number.isFinite(n) || n < SIDE[0] || n > SIDE[1]) throw said.size(); return n; };

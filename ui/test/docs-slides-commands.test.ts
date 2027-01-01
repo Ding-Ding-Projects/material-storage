@@ -1,7 +1,7 @@
 // The commands the slide screen needs beyond text and places, in both formats, each read back from the saved file.
 import { describe, it, expect } from 'vitest';
 import { open, save, plainText, type Command, type Deck, type Item } from '../src/docs/slides';
-import { readZip } from '../src/tools/convert/archive';
+import { readZip, writeZip } from '../src/tools/convert/archive';
 import { idsTwice } from './docs-slides-ids';
 import { b, t, PNG, pptx, odp, odpParts, pptxParts } from './docs-slides-fixtures';
 
@@ -193,6 +193,36 @@ describe('what is refused', () => {
     const deck = open(pptx((p) => { p['ppt/slides/slide1.xml'] = b(t(p['ppt/slides/slide1.xml']).replace('</p:sld>', '<p:timing><p:tnLst><p:par><p:cTn id="1"><p:spTgt spid="4"/></p:cTn></p:par></p:tnLst></p:timing></p:sld>')); }));
     const id = deck.run({ type: 'addShape', slide: 0, shape: 'rect', box: { x: 0, y: 0, w: 9, h: 9 } }).id!;
     expect(() => deck.run({ type: 'group', slide: 0, ids: ['4', id] })).toThrow(/animation/);
+  });
+  const PARTS: Command[] = [{ type: 'addShape', slide: 0, shape: 'rect', box: { x: 10, y: 10, w: 40, h: 40 } }, { type: 'addShape', slide: 0, shape: 'rect', box: { x: 90, y: 10, w: 40, h: 40 } }];
+  /** A deck with two boxes kept together, and what `more` puts in the file beside them. */
+  const grouped = (kind: 'pptx' | 'odp', more: (id: string) => string) => {
+    const deck = open(kind === 'pptx' ? pptx() : odp(), 'a'), ids = deck.runAll(PARTS).map((r) => r.id!), id = deck.run({ type: 'group', slide: 0, ids }).id!;
+    const zip = readZip(save(deck)), part = kind === 'pptx' ? 'ppt/slides/slide1.xml' : 'content.xml', end = kind === 'pptx' ? '</p:sld>' : '</draw:page>';
+    zip[part] = b(t(zip[part]).replace(end, () => more(id) + end));
+    return { deck: open(writeZip(zip), 'a'), id, ids, part };
+  };
+  it.each([
+    ['pptx', 'does something to it', (id: string) => `<p:timing><p:tnLst><p:par><p:cTn id="1"><p:childTnLst><p:set><p:cBhvr><p:cTn id="2"/><p:tgtEl><p:spTgt spid="${id}"/></p:tgtEl></p:cBhvr></p:set></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`],
+    ['pptx', 'builds it', (id: string) => `<p:timing><p:bldLst><p:bldP spid="${id}" grpId="0"/></p:bldLst></p:timing>`],
+    ['odp', 'does something to it', (id: string) => `<anim:par xmlns:anim="a" xmlns:smil="s"><anim:set smil:targetElement="${id}"/></anim:par>`],
+    ['odp', 'waits for it', (id: string) => `<anim:par xmlns:anim="a" xmlns:smil="s"><anim:set smil:begin="0s; ${id}.click"/></anim:par>`],
+  ] as const)('does not take apart a group in a .%s when an animation %s', (kind, _what, more) => {
+    const { deck, id, part } = grouped(kind, more), was = t(readZip(save(deck))[part]);
+    expect(() => deck.run({ type: 'ungroup', slide: 0, id })).toThrow(/This group has an animation/);
+    expect(t(readZip(save(deck))[part])).toBe(was);
+    // Deleting it is meant, and takes the animation along.
+    deck.run({ type: 'delete', slide: 0, id });
+    expect(t(readZip(save(deck))[part])).not.toMatch(new RegExp(`spid="${id}"|Element="${id}"|${id}\\.click`));
+  });
+  it('lets a connector go when the group it was tied to is taken apart, and keeps the animations of others', () => {
+    const p = grouped('pptx', () => '<p:timing><p:tnLst><p:par><p:cTn id="1"><p:spTgt spid="4"/></p:cTn></p:par></p:tnLst></p:timing>');
+    const zip = readZip(save(p.deck)); zip[p.part] = b(t(zip[p.part]).replace('</p:spTree>', () => `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="90" name="c"/><p:cNvCxnSpPr><a:stCxn id="${p.id}" idx="0"/><a:endCxn id="4" idx="1"/></p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9" cy="9"/></a:xfrm><a:prstGeom prst="line"/></p:spPr></p:cxnSp></p:spTree>`));
+    const deck = open(writeZip(zip), 'a'); deck.run({ type: 'ungroup', slide: 0, id: p.id });
+    const xml = t(readZip(save(deck))[p.part]); expect(xml).not.toContain('stCxn'); expect(xml).toContain('<a:endCxn id="4"'); expect(xml).toContain('spTgt spid="4"');
+    const o = grouped('odp', (id) => `<draw:connector draw:id="c1" draw:start-shape="${id}" draw:start-glue-point="1" draw:end-shape="other" svg:x1="1cm" svg:y1="1cm" svg:x2="3cm" svg:y2="2cm"/>`);
+    o.deck.run({ type: 'ungroup', slide: 0, id: o.id });
+    const page = t(readZip(save(o.deck))[o.part]); expect(page).not.toMatch(/start-shape|start-glue/); expect(page).toContain('draw:end-shape="other"'); expect(page).not.toContain(`"${o.id}"`);
   });
   it('keeps the numbers of boxes apart when a picture of an .odp is put down twice', () => {
     const deck = open(odp()), id = deck.slide(0).items[2].id, clip = deck.clip(0, id);

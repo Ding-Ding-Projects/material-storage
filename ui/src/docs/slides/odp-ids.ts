@@ -15,6 +15,8 @@ function each(e: El, visit: (x: El) => void): void {
 /** The ids an element has itself. Glue points are numbered within their shape, so theirs are not ids of the file. */
 const own = (e: El) => (e.tag === 'draw:glue-point' ? [] : e.attrs.filter((a) => IDS.has(a.c)));
 
+export const ownIds = (e: El): string[] => own(e).map((a) => a.v);
+
 export function idsIn(e: El, out = new Set<string>()): Set<string> {
   each(e, (x) => { for (const a of own(x)) out.add(a.v); });
   return out;
@@ -65,6 +67,18 @@ export function rename(page: El, fresh: () => string, from: string | undefined, 
   });
 }
 
+/** What an animation does something to. */
+const aimOf = (e: El) => attrOf(e, 'smil:targetElement') ?? (e.name.startsWith('presentation:') ? attrOf(e, 'draw:shape-id') : undefined);
+/** What one time of an animation waits for. */
+const waitsFor = (time: string) => EVENT.exec(time)?.[2] ?? '';
+
+/** True when an animation does something to one of these things, or waits for it. */
+export function animated(page: El, ids: Set<string>): boolean {
+  let found = false;
+  each(page, (e) => { found ||= ids.has(aimOf(e) ?? '') || ['smil:begin', 'smil:end'].some((name) => !!attrOf(e, name)?.split(';').some((t) => ids.has(waitsFor(t)))); });
+  return found;
+}
+
 /**
  * What was taken out of a page takes with it the animations aimed at it and what waited for it to be
  * clicked; connectors and the reading order let go of it.
@@ -75,13 +89,13 @@ export function forget(e: El, gone: Set<string>): void {
   const kept: XNode[] = [];
   for (const k of e.kids) {
     if (!isEl(k)) { kept.push(k); continue; }
-    const aim = attrOf(k, 'smil:targetElement') ?? (k.name.startsWith('presentation:') ? attrOf(k, 'draw:shape-id') : undefined);
+    const aim = aimOf(k);
     if (aim !== undefined && gone.has(aim)) continue;
     let waits = false;
     for (const name of ['smil:begin', 'smil:end']) {
       const times = attrOf(k, name)?.split(';');
       if (!times) continue;
-      const left = times.filter((t) => !gone.has(EVENT.exec(t)?.[2] ?? ''));
+      const left = times.filter((t) => !gone.has(waitsFor(t)));
       if (left.length === times.length) continue;
       // With nothing left to start it, it never would.
       if (!left.length && name === 'smil:begin') waits = true;

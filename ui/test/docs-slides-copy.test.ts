@@ -258,6 +258,13 @@ describe('what grows faster than the file', () => {
     expect(svg.querySelectorAll('[data-id="91"]')).toHaveLength(500);
   });
 
+  it('names what stands in for a font that is not here, so the language of the page does not choose it', () => {
+    const deck = open(pptx()); deck.run({ type: 'format', slide: 0, id: deck.slide(0).items[0].id, format: { font: 'Nowhere Neue' } });
+    const fonts = [...draw(deck, 0).querySelectorAll<HTMLElement>('span')].map((s) => s.style.fontFamily);
+    expect(fonts.length).toBeGreaterThan(0);
+    expect(fonts[0]).toMatch(/^"Nowhere Neue"/);
+    for (const f of fonts) expect(f).toMatch(/Arial.*JhengHei.*sans-serif$/);
+  });
   it('reads a very long run of blanks in the times of an animation at once', () => {
     const deck = open(odpPage(`<draw:rect draw:id="r" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/><anim:par><anim:set smil:begin="${' '.repeat(200_000)}x"/></anim:par>`));
     const from = Date.now();

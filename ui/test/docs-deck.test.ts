@@ -7,6 +7,7 @@ import { canEdit, isSlides } from '../src/docs/engine';
 import { open, plainText, type Deck } from '../src/docs/slides';
 import { emptySlides } from '../src/docs/deck/empty';
 import { aligned, angleTo, offered, pulled, snapped } from '../src/docs/deck/geometry';
+import { clearVocabulary, saveVocabulary } from '../src/vocab';
 import { idsTwice } from './docs-slides-ids';
 import { odp, pptx } from './docs-slides-fixtures';
 
@@ -196,6 +197,63 @@ describe('the list of slides', () => {
   it('keeps the notes of each slide', () => {
     const d = many(), t = d.host.querySelector<HTMLTextAreaElement>('.deck-notes textarea')!; t.value = 'Say\nhello'; t.dispatchEvent(new InputEvent('input', { bubbles: true })); d.rows()[1].click();
     expect(d.host.querySelector<HTMLTextAreaElement>('.deck-notes textarea')!.value).toBe(''); expect(d.file().slide(0).notes).toBe('Say\nhello');
+  });
+  it('a stretch begins at the slide in front, however it came there', () => {
+    const on = (d: Ed): string => d.rows().map((r) => (r.getAttribute('aria-selected') === 'true' ? 'x' : '-')).join('');
+    const upTo = (d: Ed, i: number): void => { d.rows()[i].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); };
+    let d = many(); press(d.stage, 'PageDown'); press(d.stage, 'PageDown'); upTo(d, 3); expect(on(d)).toBe('--xx');
+    // Pulled the other way, it still begins where it began.
+    upTo(d, 1); expect(on(d)).toBe('-xx-'); press(d.rows()[1], 'ArrowUp', { shiftKey: true }); expect(on(d)).toBe('xxx-');
+    d = many(); d.host.querySelector<HTMLElement>('.deck-turner')!.querySelectorAll<HTMLElement>('button, md-icon-button')[1].click(); upTo(d, 2); expect(on(d)).toBe('-xx-');
+    d = many(); d.act('slide-new'); upTo(d, 2); expect(on(d)).toBe('-xx--');
+    d.e.undo(); upTo(d, 1); expect(on(d)).toBe('xx--');
+    d = many(); press(d.rows()[0], 'd', { ctrlKey: true }); upTo(d, 2); expect(on(d)).toBe('-xx--');
+    d = many(); d.rows()[2].click(); press(d.rows()[2], 'Delete'); upTo(d, 1); expect(on(d)).toBe('-xx');
+  });
+  it('undo and redo bring the slide they change to the front, and say so', () => {
+    const d = many(), now = (): number => d.rows().findIndex((r) => r.classList.contains('now')), says = (): string => d.host.querySelector('.deck-say')!.textContent!;
+    const t = d.host.querySelector<HTMLTextAreaElement>('.deck-notes textarea')!; t.value = 'Hi'; t.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    d.rows()[2].click(); choose(d); d.e.undo(); expect([now(), says()]).toEqual([0, 'Undone on slide 1']); expect(d.file().slide(0).notes).toBe('');
+    // What was chosen belongs to the slide that is no longer in front.
+    press(d.stage, 'Delete'); expect(order(d)).toBe('ABCD');
+    d.rows()[3].click(); d.e.redo(); expect([now(), says()]).toEqual([0, 'Done again on slide 1']); expect(d.file().slide(0).notes).toBe('Hi');
+    d.rows()[3].click(); press(d.rows()[3], 'Delete'); d.rows()[0].click(); d.e.undo(); expect([now(), order(d)]).toEqual([3, 'ABCD']); d.rows()[0].click(); d.e.redo(); expect([now(), order(d)]).toEqual([2, 'ABC']);
+  });
+  it('undo of a move follows the slide, and the open box stays its own', () => {
+    for (const bytes of [undefined, odp()]) {
+      const d = bytes ? edit(bytes, 'a.odp') : many(); if (bytes) for (const x of ['B', 'C', 'D']) { d.rows()[0].click(); d.act('slide-copy'); choose(d); press(d.stage, 'Enter'); d.words().dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteSoftLineBackward', bubbles: true, cancelable: true })); type(d, x); press(d.words(), 'Escape'); }
+      const first = order(d); d.rows()[2].click(); press(d.rows()[2], 'ArrowDown', { ctrlKey: true }); const moved = order(d); expect(moved).not.toBe(first);
+      choose(d); press(d.stage, 'Enter'); const mine = text(d.file(), 3, 0);
+      d.e.undo(); expect(order(d)).toBe(first); expect(d.rows()[2].classList.contains('now')).toBe(true);
+      type(d, 'XX'); expect(text(d.file(), 2, 0)).toBe(`${mine}XX`); expect(text(d.file(), 3, 0)).not.toContain('XX');
+    }
+  });
+  it('undo of words replaced on other slides shows one of them', () => {
+    const d = many(); d.rows()[0].click(); const hits = d.e.find.pieces(); const at = hits.findIndex((p) => p.text === 'C'); expect(at).toBeGreaterThan(-1);
+    d.e.find.replace([{ id: at, from: 0, to: 1, text: 'Z' }]); expect(order(d)).toBe('ABZD'); d.rows()[0].click(); d.e.undo(); expect(order(d)).toBe('ABCD'); expect(d.rows()[2].classList.contains('now')).toBe(true);
+  });
+  it('a letter costs the same with one slide as with many', () => {
+    // Every label asks for the words of the person, so the labels that are made again can be counted.
+    expect(saveVocabulary('{"version":1,"entries":{"qqq":"zzz"}}').ok).toBe(true);
+    try {
+      const cost = (n: number): number => {
+        const d = edit(); for (let i = 1; i < n; i++) d.act('slide-new'); choose(d); press(d.stage, 'Enter'); type(d, 'a');
+        const ask = vi.spyOn(Object.getPrototypeOf(localStorage) as Storage, 'getItem'); type(d, 'b'); const count = ask.mock.calls.length; ask.mockRestore(); return count;
+      };
+      const few = cost(2), lots = cost(40); expect(few).toBeGreaterThan(0); expect(lots).toBeLessThanOrEqual(few + 3);
+    } finally { clearVocabulary(); }
+  });
+});
+
+describe.each([['pptx', pptx()], ['odp', odp()]] as const)('notes with breaks inside a paragraph: %s', (kind, bytes) => {
+  it('keeps them where nobody wrote', () => {
+    const start = open(bytes, `a.${kind}`); start.run({ type: 'notes', slide: 0, text: 'one\vtwo\nthree\vfour' });
+    const d = edit(start.save(), `a.${kind}`), t = d.host.querySelector<HTMLTextAreaElement>('.deck-notes textarea')!, put = (v: string): string => { t.value = v; t.dispatchEvent(new InputEvent('input', { bubbles: true })); return d.file().slide(0).notes; };
+    expect(t.value).toBe('one\ntwo\nthree\nfour');
+    expect(put('one\ntwo\nthree\nfour!')).toBe('one\vtwo\nthree\vfour!');
+    expect(put('one\ntwo\nand\nthree\nfour!')).toBe('one\vtwo\nand\nthree\vfour!');
+    expect(put('onetwo\nand\nthree\nfour!')).toBe('onetwo\nand\nthree\vfour!');
+    expect(put('')).toBe('');
   });
 });
 

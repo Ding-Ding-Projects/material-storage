@@ -39,6 +39,13 @@ const POLYGONS: Record<string, number[]> = {
 export function frame(anchor: string, inset: number[]): HTMLElement {
   return div({ display: 'flex', flexDirection: 'column', justifyContent: anchor === 'middle' ? 'center' : anchor === 'bottom' ? 'flex-end' : 'flex-start', width: '100%', height: '100%', boxSizing: 'border-box', padding: `${inset[1]}px ${inset[2]}px ${inset[3]}px ${inset[0]}px`, lineHeight: '1.2' });
 }
+/**
+ * What stands in for a font that is not on this computer. They are named one by one, as the browser
+ * picks its plain sans-serif by the language of the page, and the lines of a deck would then break in
+ * other places in Cantonese than in English.
+ */
+export const STAND_IN = 'Arial, "Liberation Sans", "Microsoft JhengHei", "PingFang HK", "Noto Sans HK", "Noto Sans CJK HK", sans-serif';
+
 /** The lines themselves, each with its number. The sign of a list line is marked as not being part of the words. */
 export function write(box: HTMLElement, paras: Para[], wrap: boolean): void {
   paras.forEach((p, index) => {
@@ -50,7 +57,7 @@ export function write(box: HTMLElement, paras: Para[], wrap: boolean): void {
       const s = node('span', {}, HTML) as HTMLElement;
       s.textContent = text;
       const family = (r.font ?? '').split(',').map((f) => f.replace(/[^\p{L}\p{N} _-]/gu, '').trim()).filter(Boolean).map((f) => `"${f}"`);
-      Object.assign(s.style, { fontSize: `${r.size ?? 18}px`, color: r.color ?? '#000000', fontWeight: r.bold ? '700' : '400', fontStyle: r.italic ? 'italic' : 'normal', fontFamily: [...family, 'sans-serif'].join(', '), textDecoration: [r.underline ? 'underline' : '', r.strike ? 'line-through' : ''].join(' ').trim() || 'none' });
+      Object.assign(s.style, { fontSize: `${r.size ?? 18}px`, color: r.color ?? '#000000', fontWeight: r.bold ? '700' : '400', fontStyle: r.italic ? 'italic' : 'normal', fontFamily: [...family, STAND_IN].join(', '), textDecoration: [r.underline ? 'underline' : '', r.strike ? 'line-through' : ''].join(' ').trim() || 'none' });
       return s;
     };
     if (p.bullet && p.runs[0]) {
@@ -190,7 +197,7 @@ class Painter {
     const out: Element[] = [node('rect', { x, y, width: w, height: h, fill: '#80808022', stroke: '#808080', 'stroke-dasharray': '4 3' })];
     const url = item.picture ? this.deck.picture(item.picture) : undefined;
     if (url) out.push(this.image(item.picture!, url, { transform: `translate(${x} ${y}) scale(${w} ${h})`, opacity: 0.4 }));
-    const box = div({ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', textAlign: 'center', font: '14px sans-serif', color: '#444444', overflow: 'hidden' });
+    const box = div({ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', textAlign: 'center', font: `14px ${STAND_IN}`, color: '#444444', overflow: 'hidden' });
     box.textContent = label;
     out.push(this.area(x, y, w, h, box));
     return out;

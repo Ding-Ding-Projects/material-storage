@@ -228,11 +228,16 @@ function paint(pr: El, fill: string | null | undefined, line: { color: string; w
 const TABLE = 'http://schemas.openxmlformats.org/drawingml/2006/table';
 const WORDS = ['p:sp', 'p:pic', 'p:cxnSp'];
 
+/** What an animation names: a box it does something to or waits for, or one in the list of what is built. */
+const aimed = (ids: Set<string>) => (e: El): boolean => (e.tag === 'p:spTgt' || e.tag.startsWith('p:bld')) && ids.has(attrOf(e, 'spid') ?? '');
+/** True when an animation names one of these boxes, and would be lost with its number. */
+const animated = (root: El, ids: Iterable<string>): boolean => { const timing = child(root, 'p:timing'); return !!timing && !!find(timing, aimed(new Set(ids))); };
+
 /** A deleted box takes its animations and the ends of its connectors with it. */
 function forget(root: El, ids: Set<string>): void {
   const unhook = (e: El) => { e.kids = e.kids.filter((k) => !isEl(k) || (k.tag !== 'a:stCxn' && k.tag !== 'a:endCxn') || !ids.has(attrOf(k, 'id') ?? '')); for (const k of elements(e)) unhook(k); };
   unhook(root);
-  unanimate(root, (e) => ids.has(attrOf(e, 'spid') ?? '') && (e.tag === 'p:spTgt' || e.tag.startsWith('p:bld')));
+  unanimate(root, aimed(ids));
 }
 
 /** Take out the animations aimed at what `aims` names, and nothing that belongs to another box. */
@@ -398,7 +403,7 @@ export class Pptx implements Format {
     } else if (command.type === 'table') {
       this.changeTable(node, readSlide(this.pkg, ref).items.find((i) => i.id === command.id), command.cell, command.change);
     } else if (command.type === 'ungroup') {
-      return { id: this.apart(parent, node) };
+      return { id: this.apart(doc.root, parent, node) };
     } else if (command.type === 'delete') {
       remove(parent, node);
       this.release(ref.part, doc.root, node);
@@ -527,8 +532,7 @@ export class Pptx implements Format {
     if (found.length < 2 || items.length !== found.length || found.some((f) => !f.top)) throw fail('Choose two or more things first.', '先揀兩樣或者以上。');
     if (found.some((f) => phOf(f.node))) throw said.places();
     if (found.some((f) => f.node.tag === 'p:graphicFrame' || f.node.tag === 'mc:AlternateContent' || f.node.tag === 'p:contentPart')) throw fail('Tables, charts and objects cannot be kept together with other things.', '表格、圖表同物件唔可以同其他嘢綁埋。');
-    const timing = child(doc.root, 'p:timing');
-    if (timing && find(timing, (e) => e.tag === 'p:spTgt' && ids.includes(attrOf(e, 'spid') ?? ''))) throw fail('One of these has an animation, which would be lost if they were kept together.', '其中一樣有動畫，綁埋就會冇咗。');
+    if (animated(doc.root, ids)) throw fail('One of these has an animation, which would be lost if they were kept together.', '其中一樣有動畫，綁埋就會冇咗。');
     const b = around(items), id = newId(doc);
     const box = (tag: string, kind: 'off' | 'ext') => (kind === 'off' ? `<a:${tag} x="${emu(b.x)}" y="${emu(b.y)}"/>` : `<a:${tag} cx="${size(b.w)}" cy="${size(b.h)}"/>`);
     const made = el(`<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="Group ${id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>${box('off', 'off')}${box('ext', 'ext')}${box('chOff', 'off')}${box('chExt', 'ext')}</a:xfrm></p:grpSpPr></p:grpSp>`);
@@ -540,11 +544,15 @@ export class Pptx implements Format {
     return String(id);
   }
   /** A group taken apart again, each part where it was seen. Gives the first of them. */
-  private apart(parent: El, node: El): string {
+  private apart(root: El, parent: El, node: El): string {
     if (node.tag !== 'p:grpSp') throw fail('This is not a group.', '呢個唔係一組嘢。');
     const x = xfrmOf(node), at = readXfrm(x), off = child(x, 'a:chOff'), ext = child(x, 'a:chExt');
     const inner = elements(node).filter((e) => DRAWN.has(e.tag));
     if (at && (at.rot || at.flipH || at.flipV) || find(node, (e) => e.tag === 'a:grpFill') || inner.some((e) => e.tag === 'mc:AlternateContent' || e.tag === 'p:contentPart')) throw fail('This group is turned, mirrored or coloured as a whole, so it cannot be taken apart here.', '呢組嘢係成組轉咗、反轉咗或者上咗色，喺呢度拆唔開。');
+    // The number of the group goes with it: an animation would aim at nothing, and a connector lets go.
+    const gone = new Set([idOf(child(node, 'p:nvGrpSpPr')!)]);
+    if (animated(root, gone)) throw said.groupMoves();
+    forget(root, gone);
     const n = (e: El | undefined, name: string) => Number(attrOf(e, name)) / EMU || 0;
     for (const e of inner) {
       const own = readXfrm(xfrmOf(e));

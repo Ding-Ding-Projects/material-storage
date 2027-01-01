@@ -33,16 +33,34 @@ export function titleOf(s: Slide): string {
   const t = s.items.find((i) => isTitle(i) && plainText(i.text).trim()) ?? s.items.find((i) => plainText(i.text).trim());
   return t ? shortened(plainText(t.text), 80) : '';
 }
+/** A field of a page has one sign for every break, so those inside a paragraph are shown in it as new lines. */
+export const inField = (text: string): string => text.replace(/\r\n?|\v/g, '\n');
+/** What now stands in such a field, with the breaks inside a paragraph kept wherever nobody wrote. */
+export function outOfField(old: string, now: string): string {
+  const all = old.replace(/\r\n?/g, '\n'), was = inField(old), most = Math.min(was.length, now.length);
+  let a = 0, b = 0;
+  while (a < most && was[a] === now[a]) a++;
+  while (b < most - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
+  return all.slice(0, a) + now.slice(a, now.length - b) + all.slice(all.length - b);
+}
 /** Whole points and never a long tail of decimals. */
 const round = (n: number): number => Math.round(n * 100) / 100;
 
 /** Commands that leave what is kept, how many slides there are and their order as they were. */
 const SMALL = new Set<Command['type']>(['text', 'format', 'paragraph', 'list', 'move', 'resize', 'rotate', 'place', 'notes', 'look', 'describe', 'order', 'table', 'background', 'hide']);
 
+/** A slide by its place and by its own name, which it keeps when it is moved. */
+interface Spot { at: number; id: string }
+const sameSlide = (a: Spot, b: Spot): boolean => a.id === b.id && (!!a.id || a.at === b.at);
+
 export class Desk {
   at = 0;
   /** Slides chosen in the list. The one in front is always among them. */
   slides = new Set<number>([0]);
+  /** Where a stretch of slides begins: the slide in front, until a stretch is drawn from it. */
+  private from = 0;
+  /** Which slide was in front before and after each step of undo. */
+  private spots = new WeakMap<object, { before: Spot; after: Spot }>();
   chosen: string[] = [];
   cell?: Cell;
   typing?: Typing;
@@ -58,7 +76,7 @@ export class Desk {
   /** Changes whenever parts that are kept, or the slides themselves, may have changed. */
   shape = 0;
   private burst = 0; private last = 0;
-  private held?: { clips: Clip[]; text: string; slide: number; times: number };
+  private held?: { clips: Clip[]; text: string; slide: Spot; times: number };
   /** Draws the screen anew. Set by the screen. */
   draw: () => void = () => {};
   /** Said aloud by a screen reader. */
@@ -75,17 +93,28 @@ export class Desk {
   run(commands: Command | Command[], join?: string): Result[] | undefined {
     const list = Array.isArray(commands) ? commands : [commands];
     if (this.readOnly || !list.length) return undefined;
+    // A change may be on a slide that is not in front, as when words are replaced everywhere.
+    const on = list.flatMap((c) => ('slide' in c && SMALL.has(c.type) ? [c.slide] : [])), at = !on.length || on.includes(this.at) ? this.at : on[0];
+    const before = this.spot(at), last = this.deck.last;
     let out: Result[];
     try { out = this.deck.runAll(list, join); } catch (e) { this.ask.say((e as Error).message); return undefined; }
+    // Letters that join the step before them are on the slide it knows.
+    if (this.deck.last && this.deck.last !== last) this.spots.set(this.deck.last, { before, after: this.spot(at) });
     if (!list.every((c) => SMALL.has(c.type) && (!('slide' in c) || c.slide === this.at))) { this.stale = true; this.shape++; }
     this.onChange();
     return out;
   }
   private moved(back: boolean): void {
+    const step = back ? this.deck.last : this.deck.next;
+    if (!step) return;
+    // The slide the change is on comes to the front, so that it is seen, and what is chosen stays only on its own slide.
+    const seen = this.spot(this.at), to = this.spots.get(step)?.[back ? 'before' : 'after'] ?? seen, same = sameSlide(seen, to);
+    if (!same) { this.stop(); this.chosen = []; this.cell = undefined; this.tab = 'slide'; }
     const was = this.where, caret = this.typing?.range();
     if (!(back ? this.deck.undo() : this.deck.redo())) return;
     this.stale = true; this.shape++;
-    this.at = Math.min(this.at, Math.max(0, this.deck.count - 1)); this.slides = new Set([this.at]);
+    this.face(Math.min(to.at, Math.max(0, this.deck.count - 1)));
+    if (!same || to.at !== seen.at) this.tell(back ? tp(`Undone on slide ${this.at + 1}`, `喺第 ${this.at + 1} 張投影片復原咗`) : tp(`Done again on slide ${this.at + 1}`, `喺第 ${this.at + 1} 張投影片重做咗`));
     this.chosen = this.chosen.filter((id) => this.item(id));
     this.burst++;
     if (was && this.typing) {
@@ -98,18 +127,36 @@ export class Desk {
   redo(): void { this.settle(); this.moved(false); }
 
   // ---- Slides ----
-  go(index: number, keep = false): void {
+  private spot(at: number): Spot { return { at, id: at < this.deck.count ? this.deck.slide(at).id : '' }; }
+  /** The one place where another slide comes to the front, with the ones chosen and where a stretch begins. */
+  private face(at: number, slides: Iterable<number> = [at], from = at): void { this.at = at; this.slides = new Set(slides); this.from = from; }
+  /** The slides were added, moved or taken away, and this one is now in front. */
+  private led(at: number, slides?: Iterable<number>, from?: number): void {
+    this.face(at, slides, from);
+    const step = this.deck.last && this.spots.get(this.deck.last);
+    if (step) step.after = this.spot(at);
+  }
+  go(index: number, slides?: Iterable<number>, from?: number): void {
     const to = Math.max(0, Math.min(this.deck.count - 1, index));
-    if (to !== this.at) { this.stop(); this.chosen = []; this.cell = undefined; this.at = to; }
-    if (!keep) this.slides = new Set([to]);
+    if (to !== this.at) { this.stop(); this.chosen = []; this.cell = undefined; }
+    this.face(to, slides, from);
     this.draw();
   }
+  /** Chooses a slide alone, in or out of the ones chosen, or with all from the slide where the stretch begins. */
+  pick(i: number, how: 'alone' | 'also' | 'upTo' = 'alone'): void {
+    if (how === 'alone') this.go(i);
+    else if (how === 'upTo') { const a = Math.min(this.from, i), b = Math.max(this.from, i); this.go(i, Array.from({ length: b - a + 1 }, (_, n) => a + n), this.from); }
+    else if (this.slides.has(i) && this.slides.size > 1) { const left = [...this.slides].filter((s) => s !== i); this.go(left.includes(this.at) ? this.at : left[0], left); }
+    else this.go(i, [...this.slides, i]);
+  }
+  pickAll(): void { this.slides = new Set(Array.from({ length: this.deck.count }, (_, i) => i)); this.draw(); }
   addSlide(layout?: string): void {
     // The layout of a slide with a title and text is what most slides after the first have.
     const all = this.deck.layouts(), now = this.slide?.layout;
     const usual = layout ?? (this.at === 0 && all.length > 1 && now === all[0].id ? all[1].id : undefined);
+    this.settle();
     const r = this.run({ type: 'addSlide', at: this.deck.count ? this.at + 1 : 0, ...(usual ? { layout: usual } : {}) });
-    if (r) { this.go(r[0].slide ?? this.at + 1); this.tell(tp(`New slide ${this.at + 1}`, `新投影片 ${this.at + 1}`)); }
+    if (r) { this.stop(); this.chosen = []; this.cell = undefined; this.led(r[0].slide ?? this.at + 1); this.draw(); this.tell(tp(`New slide ${this.at + 1}`, `新投影片 ${this.at + 1}`)); }
   }
   copySlides(): void {
     const list = [...this.slides].sort((a, b) => a - b), last = list[list.length - 1];
@@ -117,7 +164,7 @@ export class Desk {
     this.stop();
     // Each copy comes out behind its slide and is then taken behind the last one chosen, in order.
     const r = this.run(list.flatMap((s, n): Command[] => [{ type: 'copySlide', slide: s }, { type: 'moveSlide', slide: s + 1, to: last + 1 + n }].slice(0, s + 1 === last + 1 + n ? 1 : 2) as Command[]));
-    if (r) { this.at = last + 1; this.chosen = []; this.slides = new Set(list.map((_, n) => last + 1 + n)); this.tell(tp(list.length === 1 ? 'Slide copied' : `${list.length} slides copied`, `複製咗 ${list.length} 張投影片`)); this.draw(); }
+    if (r) { this.chosen = []; this.led(last + 1, list.map((_, n) => last + 1 + n)); this.tell(tp(list.length === 1 ? 'Slide copied' : `${list.length} slides copied`, `複製咗 ${list.length} 張投影片`)); this.draw(); }
   }
   removeSlides(): void {
     if (!this.deck.count) return;
@@ -125,19 +172,19 @@ export class Desk {
     if (list.length >= this.deck.count) { this.ask.say(tp('A presentation needs at least one slide.', '簡報起碼要有一張投影片。')); return; }
     this.stop();
     if (!this.run(list.map((slide): Command => ({ type: 'deleteSlide', slide })))) return;
-    this.chosen = []; this.at = Math.min(list[list.length - 1], this.deck.count - 1); this.slides = new Set([this.at]);
+    this.chosen = []; this.led(Math.min(list[list.length - 1], this.deck.count - 1));
     this.tell(tp(list.length === 1 ? 'Slide removed' : `${list.length} slides removed`, `移除咗 ${list.length} 張投影片`)); this.draw();
   }
   /** Takes the chosen slides to stand before the one now at `to`, which may be one behind the last. */
   moveSlides(to: number): void {
     const list = [...this.slides].sort((a, b) => a - b), order = Array.from({ length: this.deck.count }, (_, i) => i);
     const rest = order.filter((i) => !this.slides.has(i)), before = rest.filter((i) => i < to).length;
-    const want = [...rest.slice(0, before), ...list, ...rest.slice(before)], front = want.indexOf(this.at), moves: Command[] = [];
+    const want = [...rest.slice(0, before), ...list, ...rest.slice(before)], front = want.indexOf(this.at), from = want.indexOf(this.from), moves: Command[] = [];
     for (let i = 0; i < want.length; i++) { const from = order.indexOf(want[i], i); if (from !== i) { moves.push({ type: 'moveSlide', slide: from, to: i }); order.splice(i, 0, ...order.splice(from, 1)); } }
     if (!moves.length) return;
     this.stop();
     if (!this.run(moves)) return;
-    this.at = front; this.slides = new Set(list.map((_, n) => before + n));
+    this.led(front, list.map((_, n) => before + n), from);
     this.tell(tp(`Now slide ${before + 1} of ${this.deck.count}`, `而家係第 ${before + 1} 張，共 ${this.deck.count} 張`)); this.draw();
   }
   hideSlides(hidden: boolean): void { if (this.run([...this.slides].map((slide): Command => ({ type: 'hide', slide, hidden })))) { this.stale = true; this.draw(); } }
@@ -181,14 +228,14 @@ export class Desk {
 
   // ---- Copies ----
   take(): string | undefined {
-    try { this.held = { clips: this.things.map((i) => this.deck.clip(this.at, i.id)), text: this.things.map((i) => plainText(i.text) || i.descr || nameOf(i)).join('\n').replace(/\v/g, '\n'), slide: this.at, times: 0 }; return this.held.text; }
+    try { this.held = { clips: this.things.map((i) => this.deck.clip(this.at, i.id)), text: this.things.map((i) => plainText(i.text) || i.descr || nameOf(i)).join('\n').replace(/\v/g, '\n'), slide: this.spot(this.at), times: 0 }; return this.held.text; }
     catch (e) { this.ask.say((e as Error).message); return undefined; }
   }
   /** Puts down what was taken. Given the words on the clipboard, only when nothing else was copied since. */
   put(text?: string): boolean {
     const h = this.held;
     if (!h?.clips.length || (text !== undefined && text.replace(/\r\n/g, '\n').trim() !== h.text.trim())) return false;
-    const by = h.slide === this.at ? 12 * ++h.times : 0;
+    const by = sameSlide(h.slide, this.spot(this.at)) ? 12 * ++h.times : 0;
     const r = this.run(h.clips.map((clip): Command => ({ type: 'paste', slide: this.at, clip, dx: by, dy: by })));
     if (r) this.choose(r.map((x) => x.id!));
     return true;
@@ -202,6 +249,8 @@ export class Desk {
     while (this.items.some((i) => Math.abs(i.x - x) < 4 && Math.abs(i.y - y) < 4) && x + w < W - 12 && y + h < H - 12) { x += 12; y += 12; }
     return { x: round(x), y: round(y), w: round(w), h: round(h) };
   }
+  /** The words for the speaker, as they now stand in their field. */
+  note(text: string): boolean { return !!this.run({ type: 'notes', slide: this.at, text: outOfField(this.slide?.notes ?? '', text) }, `notes ${this.at} ${Math.floor(Date.now() / 4000)}`); }
   add(command: Command, write = false): void { const id = this.run(command)?.[0].id; if (!id) return; this.choose([id]); if (write) this.write(id); }
   async picture(bytes: Uint8Array | null, name?: string): Promise<void> {
     if (!bytes) return;
