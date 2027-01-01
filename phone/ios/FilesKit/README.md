@@ -1,7 +1,7 @@
 # FilesKit
 
 Opens the locked files of a vault for the Files app of the iPhone, where a program gets very little memory.
-It is the second step of [the plan](../../../docs/FILES-APP-PLAN.md), and nothing uses it yet.
+It is the second step of [the plan](../../../docs/FILES-APP-PLAN.md). Only [the version for TestFlight](../TestFlight/README.md) uses it, and only for an example.
 
 | File | What it does |
 | --- | --- |

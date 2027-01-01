@@ -44,7 +44,11 @@ public class FilesPlacePlugin: CAPPlugin, CAPBridgedPlugin, UIGestureRecognizerD
                 }
             })
         }
-        choice("Add it · 加入") { _ = try await ExamplePlace.add(); return "Added. Look in Files, Browse.\n加咗。去「檔案」嘅「瀏覽」睇下。" }
+        choice("Add it · 加入") {
+            _ = try await ExamplePlace.add()
+            if await ExamplePlace.on() == true { return "Added. Look in Files, Browse.\n加咗。去「檔案」嘅「瀏覽」睇下。" }
+            return "Added, but iOS left it off. Open Files, Browse, tap the three dots, Edit, and switch on Material Storage.\n加咗，但係 iOS 未開佢。去「檔案」嘅「瀏覽」，撳三點，再撳「編輯」，開返 Material Storage。"
+        }
         choice("Take its key away · 收返條鎖匙") { try ExamplePlace.takeKey(); return "The key is gone. Files that were not opened yet must not open now.\n鎖匙冇咗。未開過嘅檔案而家應該開唔到。" }
         choice("Send the report · 傳送報告") { self.share(try await ExamplePlace.report()); return nil }
         choice("Remove it · 移除", .destructive) { try await ExamplePlace.remove(); return "Removed, with all its copies.\n移除咗，連埋所有副本。" }
@@ -64,7 +68,10 @@ public class FilesPlacePlugin: CAPPlugin, CAPBridgedPlugin, UIGestureRecognizerD
         try? await Task.sleep(nanoseconds: 4_000_000_000)
         if what == "menu" { menu(); return Self.tell("MENU SHOWN") }
         do {
-            let domain = try await ExamplePlace.add()
+            let first = try await ExamplePlace.add()
+            Self.tell("iOS has it switched on: \(await ExamplePlace.on() == true)")
+            // Nobody can switch it on here, so a trial with the right to do so asks for it.
+            let domain = what == "add" ? first : try await ExamplePlace.add { $0.testingModes = .alwaysEnabled }
             Self.tell("the location was added")
             guard let m = NSFileProviderManager(for: domain) else { return Self.tell("FAILED there is no manager for it") }
             let root = try await m.getUserVisibleURL(for: .rootContainer)

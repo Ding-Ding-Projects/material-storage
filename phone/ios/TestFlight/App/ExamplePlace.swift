@@ -6,12 +6,13 @@ import Foundation
 enum ExamplePlace {
     struct NoGroup: LocalizedError { var errorDescription: String? { "This version was signed without the shared folder. · 呢個版本簽名嗰陣冇咗共用資料夾。" } }
 
-    /// Takes the old example away and adds a new one, with a new key.
-    static func add() async throws -> NSFileProviderDomain {
+    /// Takes the old example away and adds a new one, with a new key. `change` is for trials only.
+    static func add(_ change: (NSFileProviderDomain) -> Void = { _ in }) async throws -> NSFileProviderDomain {
         try await remove()
         let run = UUID().uuidString.lowercased()
         try prepare(run)
         let domain = Place.domain(run)
+        change(domain)
         try await NSFileProviderManager.add(domain)
         return domain
     }
@@ -49,11 +50,15 @@ enum ExamplePlace {
         for d in try await NSFileProviderManager.domains() where Place.run(d) != nil { _ = try await NSFileProviderManager.remove(d, mode: .removeAll) }
     }
 
+    /// Whether the person has switched the location on in the Files app. iOS may leave a new one off. Nil without a location.
+    static func on() async -> Bool? { ((try? await NSFileProviderManager.domains()) ?? []).last { Place.run($0) != nil }?.userEnabled }
+
     /// The report with what the app itself sees, as a file that can be sent.
     static func report() async throws -> URL {
         let run = ((try? await NSFileProviderManager.domains()) ?? []).compactMap(Place.run).last ?? "none"
         let to = FileManager.default.temporaryDirectory.appendingPathComponent("report.txt")
-        try Data(Report.text(run, from: "the app · App 自己", Journal(run)).utf8).write(to: to)
+        let on = await on().map { $0 ? "yes" : "no" } ?? "there is no location · 冇加到位置"
+        try Data(Report.text(run, from: "the app · App 自己\nSwitched on in Files · 喺「檔案」開咗: \(on)", Journal(run)).utf8).write(to: to)
         return to
     }
 }

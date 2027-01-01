@@ -1,6 +1,6 @@
 # Material Storage in the Files app: the plan
 
-Nothing was built or run when this plan was written. Steps 1 and 2 are built since then, and what they proved wrong is corrected here. Paths are relative to the checkout. "Proposed" marks names and numbers chosen here.
+Nothing was built or run when this plan was written. Steps 1 to 3 and the example of step 5 are built since then, and what they proved wrong is corrected here. No real iPhone has run any of it yet. Paths are relative to the checkout. "Proposed" marks names and numbers chosen here.
 
 ## 1. The decision
 
@@ -80,13 +80,13 @@ Each step can be merged by itself. Steps 1 to 6 change nothing a user can see.
 - **Left for later:** the list of changes and deleted items that the system asks for comes with steps 6 and 8.
 
 ### Step 3. The second Xcode project, with an example vault only
-- **New in `phone/ios/TestFlight/`:** `TestFlight.xcodeproj` with a shared scheme, two entitlements files that contain only the App Group, `FilesPlacePlugin.swift`, `Files/` (the extension), one privacy manifest for the app and one for the extension, and the example vault.
-- **Targets:** `AppTestFlight` uses the same source files as the normal app by relative path, with bundle ID `dev.dingding.materialstorage`, product name `App` and the flag `FILES_PLACE`. `Files` has bundle ID `dev.dingding.materialstorage.files`.
+- **New in `phone/ios/TestFlight/`:** `TestFlight.xcodeproj` with a shared scheme, `App/` (`FilesPlacePlugin.swift`, `ExamplePlace.swift`), `Files/` (the extension and the example), `FilesTests/`, and for both the app and the extension an entitlements file that contains only the App Group and a privacy manifest. `make-example.mjs` makes the example with the core, and `core/test/files-example.test.mjs` opens it again.
+- **Targets:** `AppTestFlight` uses the same source files as the normal app by relative path, with bundle ID `dev.dingding.materialstorage`, product name `App` and the flag `FILES_PLACE`. `Files` has bundle ID `dev.dingding.materialstorage.files`. `FilesTests` runs inside the app and compiles the files of the extension itself, because a program cannot import an extension. It takes FilesKit from the app: Xcode refuses to link a static library twice, and a shared framework of it lacked libsodium (runs 53116094456 and 53116818630). So FilesKit is always static, and the test build sets `ENABLE_DEBUG_DYLIB=NO`.
 - **Extension Info.plist:** extension point `com.apple.fileprovider-nonui`, `NSExtensionFileProviderDocumentGroup`, and `NSExtensionFileProviderSupportsEnumeration` = true (https://developer.apple.com/documentation/bundleresources/information-property-list/nsextension/nsextensionfileprovidersupportsenumeration).
-- **Privacy reasons:** C617.1 for file details and E174.1 for free space (https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons).
+- **Privacy reasons:** C617.1 for file details in both parts. E174.1 for free space only in the extension, which looks before it downloads; the app does not ask for it (https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons).
 - **Shared file changed:** `phone/ios/App/App/CapacitorView.swift` only, with one plugin registration inside `#if FILES_PLACE`.
 - **New guard, `scripts/check-ios-targets.mjs`:** fails if the two apps' sources, resources or settings differ, or if `App.xcodeproj` mentions the flag, the group, libsodium or the extension.
-- **Free .ipa:** keep the PlugIns check (`phone-release.yml:127`). Add a search of the finished app for the group name and libsodium.
+- **Free .ipa:** keep the PlugIns check in `phone-release.yml`. The same script searches the finished app for the group name, libsodium and the reader. It leaves out the web pages, which have a libsodium of their own. In `files-engine.yml` the same search has to find all three in the TestFlight app, or it would prove nothing.
 - **Proof on GitHub's Mac:** both apps build. `phone/scripts/try-ios.sh` passes on both, so its personal re-signing is also tried on the new app. In the simulator, tests call the extension's classes directly. Adding the location in the simulator is tried and reported but does not decide the result, because one developer saw it refused there (https://developer.apple.com/forums/thread/710116).
 
 ### Step 4. Signing and sending
@@ -99,10 +99,14 @@ Each step can be merged by itself. Steps 1 to 6 change nothing a user can see.
 ### Step 5. First proof on the iPhone: a gate
 No account, vault, real key or moved file is involved. A hidden switch adds "Material Storage (example)" with:
 - `hello.txt` with known words
-- `big.bin`, 1 GiB, made from a few locked example objects read many times
+- `big.bin`, 1 GiB, and `big-2.bin`, 512 MiB, made from a few locked example objects read many times. There are two, because two have to open at once. The objects lie in the extension, 3.4 MB, so FilesKit knows one more kind of address: here, in a folder of its own program.
 - a folder with 5,000 entries
-- one 16 MiB range downloaded from an existing public release file of this project
-- `report.txt`: iOS version, whether the group and the shared key can be read, the extension's own measured memory (idle, listing, peak) and times. It does not use `os_proc_available_memory`, which returns 0 outside an app (https://developer.apple.com/documentation/os/os_proc_available_memory).
+- `from-the-internet.bin`, one 16 MiB range downloaded from an existing public release file of this project. It is not locked, because nothing locked is public there.
+- `report.txt`: iOS version, whether the group and the shared key can be read and if not the error number, the extension's own measured memory (idle, listing, peak), times, how many files opened at once and whether each SHA-256 was right. It is shown even without the group or the key, and the app can send it too. It does not use `os_proc_available_memory`, which returns 0 outside an app (https://developer.apple.com/documentation/os/os_proc_available_memory).
+
+**The hidden switch:** hold three fingers on the app for two seconds. A menu adds the example, takes its key away, sends the report or removes the example.
+
+**Built before the iPhone:** all of the above, with tests that call the extension's classes in the simulator: 5,000 entries in 26 pages, both large files at once with the right SHA-256, the range from GitHub, no key, a wrong or missing list, a stop, and refused changes. Memory in the simulator rose by 2 MB with both files open. That says nothing about the limit on a phone.
 
 **Pass:** everything opens, the hash is right, the peak is at most 14 MB (proposed margin) also with two files opening at once, removing the key stops new files, and removing the location removes its copies.
 
@@ -177,8 +181,8 @@ Old signing profiles become invalid. The workflow is expected to make new ones; 
 **D. Send and try the test version** (after step 4 is merged)
 1. GitHub, **Actions**, **TestFlight**, **Run workflow**, choose `files-test`.
 2. In App Store Connect, **TestFlight**, answer the encryption question if it is asked.
-3. Install it, turn on the example location, and look in **Files**, **Browse**. If it is missing, look for a switch for it in the list of locations.
-4. Open both files and the large folder, then send back `report.txt`.
+3. Install it, hold three fingers on the app for two seconds, tap **Add it**, and look in **Files**, **Browse**. If it is missing, look for a switch for it in the list of locations.
+4. Open `hello.txt`, the large folder, `from-the-internet.bin`, and `big.bin` and `big-2.bin` right after each other. Then hold three fingers again, tap **Take its key away**, and try a file that was not opened yet. At last tap **Send the report**, and **Remove it**.
 
 ## 6. Answers to the attack
 

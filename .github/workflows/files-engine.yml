@@ -129,12 +129,15 @@ jobs:
       - name: Does a pretend iPhone show the location
         if: matrix.app == 'paid'
         continue-on-error: true
-        timeout-minutes: 6
+        timeout-minutes: 12
         run: |
+          # iOS leaves a new location off until a person switches it on. Apple has a right for trials that does it without one.
+          # It is in this build only, never in the files that the app is made from.
+          cp phone/ios/TestFlight/App/App.entitlements "$RUNNER_TEMP/trial.entitlements"; /usr/libexec/PlistBuddy -c 'Add :com.apple.developer.fileprovider.testing-mode bool true' "$RUNNER_TEMP/trial.entitlements"
+          xcodebuild -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Debug -sdk iphonesimulator -destination "id=$PHONE" -derivedDataPath "$RUNNER_TEMP/sim" ENABLE_DEBUG_DYLIB=NO CODE_SIGN_ENTITLEMENTS="$RUNNER_TEMP/trial.entitlements" build
           app="$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app"; mkdir -p try; id=dev.dingding.materialstorage
-          codesign -d --entitlements - "$app" 2>&1 | tail -5 || true
           xcrun simctl install "$PHONE" "$app"
-          SIMCTL_CHILD_FILES_PLACE=add xcrun simctl launch --terminate-running-process --stdout="$PWD/try/place.txt" --stderr="$PWD/try/place.err" "$PHONE" "$id"
+          SIMCTL_CHILD_FILES_PLACE=trial xcrun simctl launch --terminate-running-process --stdout="$PWD/try/place.txt" --stderr="$PWD/try/place.err" "$PHONE" "$id"
           for i in $(seq 1 90); do grep -qE '^PLACE (DONE|FAILED)' try/place.txt && break; sleep 2; done; grep '^PLACE' try/place.txt || echo 'Nothing was heard.'
           xcrun simctl spawn "$PHONE" log show --last 4m --style compact --predicate 'process == "Files" OR (process CONTAINS "fileprovider" AND eventMessage CONTAINS[c] "materialstorage") OR (process == "pkd" AND eventMessage CONTAINS "materialstorage") OR (process == "runningboardd" AND eventMessage CONTAINS "materialstorage.files")' > try/system.txt 2>&1 || true
           wc -l try/system.txt; grep -iE 'error|fail|den(y|ied)|crash|exit|refus|invalid' try/system.txt | cut -c1-400 | head -40
