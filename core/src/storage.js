@@ -136,12 +136,16 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'face.password': async ({ password } = {}) => { need(); try { openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; } return {}; },
   };
   async function forgetMe() { await kv.delete('me'); }
-  const kept = keptAccounts({ platform, kv, cost, hostOf, begin: (o, h) => begin(o, h), me: () => me, tell: () => tellState(), clear: (v) => Promise.all([noteSafe(v), kv.delete(seenSafe.at('places', v)), kv.delete(seenSafe.at('damaged', v)), kv.delete(tgKept.at('session', v))]) });
+  const kept = keptAccounts({ platform, kv, cost, hostOf, begin: (o, h) => begin(o, h), me: () => me, tell: () => tellState(), clear: (v, gone) => Promise.all([noteSafe(v), kv.delete(seenSafe.at('places', v)), gone && forgetDamaged(v), kv.delete(tgKept.at('session', v))]) });
   // Accounts that were safe elsewhere when they signed out here, and when that was. Only the numbers of their storages stand in it.
   const SAFE = 'safe when left';
   async function noteSafe(v, at) { const { [v]: was, ...rest } = (await kv.get(SAFE)) ?? {}; if (at || was) await kv.set(SAFE, at ? { ...rest, [v]: at } : rest); }
-  /** Whether the last answer to "can the app go" found nothing missing for this account, and nothing changed since. */
-  const stillSafe = (who) => !!who.safe && !!vault && who.safe.stamp === vault.tree.stamp && who.safe.rev === who.record.rev;
+  /** Whether the last answer to "can the app go" found nothing missing for this account, and nothing changed since: no file, no
+   *  setting, and every part is still at the places that counted, with none of them found damaged. */
+  function stillSafe({ safe, record }) {
+    if (!safe || !vault || safe.stamp !== vault.tree.stamp || safe.rev !== record.rev) return false;
+    const less = vault.without(safe.good); return !less.parts && !less.lists && !vault.damaged(safe.out).parts;
+  }
   /** The other accounts whose files are on this device: put away behind a face, or living on this device and signed out. */
   async function others() {
     const safe = (await kv.get(SAFE)) ?? {}, list = new Map(kept.facts().map((x) => [x.vault, x.email]));
@@ -453,7 +457,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // The names of the places say whose accounts and folders they are, so this is locked like the rest.
   const seenSafe = drawer('safe-at');
   /** Which parts were found damaged at which place. It outlives a start, or the place would count as good again. */
-  const damagedBook = (who) => { const read = async () => (me === who && who.vk ? (await seenSafe.get('damaged', true)) ?? {} : Promise.reject(new AccountError('signed-out', 'Sign in first.'))); return { read, change: (id, name, on) => seenSafe.inLine(async () => { const l = await read(), names = new Set(l[id] ?? []); if (on) names.add(name); else names.delete(name); if (names.size) l[id] = [...names]; else delete l[id]; if (me === who) await seenSafe.put('damaged', l, true); }) }; };
+  const owed = new Map(), owedOf = (v) => owed.get(v) ?? owed.set(v, new Map()).get(v);
+  /** Only when the files themselves are gone from here. As long as they stay, a place with a damaged part must not count as good. */
+  const forgetDamaged = (v) => { owed.delete(v); return kv.delete(seenSafe.at('damaged', v)); };
+  const damagedBook = (who) => { const read = async () => (me === who && who.vk ? (await seenSafe.get('damaged', true)) ?? {} : Promise.reject(new AccountError('signed-out', 'Sign in first.'))); return { owed: owedOf(who.vault), read, change: (id, name, on) => seenSafe.inLine(async () => { const l = await read(), names = new Set(l[id] ?? []); if (on) names.add(name); else names.delete(name); if (names.size) l[id] = [...names]; else delete l[id]; if (me === who) await seenSafe.put('damaged', l, true); }) }; };
   // ---- Telegram ----
   const extraOnly = () => { if (!places.some((p) => !p.extra && !p.away)) throw new PlaceError('Connect another place first. This one only takes an extra copy.', { code: 'extra' }); };
   const tgKept = drawer('telegram'), telegram = telegramOps({ need: () => { need(); extraOnly(); }, config, keep: tgKept, places: () => me?.data?.places ?? [], wasm: platform.telegramWasm, load: platform.telegram, device: 'Material Storage', system: { windows: 'Windows', linux: 'Linux', iPhone: 'iPhone', Android: 'Android' }[platform.kind] ?? 'browser', socket: () => vpn.socket(), way: () => vpn.way, tell: () => tellState(),
@@ -570,15 +577,15 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async signOut({ wipe = true, forget = false } = {}) {
       // Only who leaves for good leaves the account at Telegram too. What is put away keeps that sign-in, locked like the rest.
       if (me && !me.hold && wipe && (forget || !me.face || !platform.guard) && (me.data.places ?? []).some((p) => p.kind === 'telegram')) await Promise.race([telegram.forget().catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))]); telegram.stop();
-      if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
-      const who = me, safe = stillSafe(who), { host, session, vault: v } = who, stays = !forget && !!who.face && !!platform.guard; await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {});
+      if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await vault?.settled(); if (!me) return {};
+      const who = me, { host, session, vault: v } = who, stays = !forget && !!who.face && !!platform.guard, gone = !stays && wipe && host.kind !== 'device' && !!platform.wipe; await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {});
       // First it is put away. If that fails, such as without room, nobody is signed out and nothing is lost.
       if (stays) try { await putAway(who); } catch (e) { soon(200); throw e; } else if (host.kind !== 'device') await host.signOut(session).catch(() => {});
-      code?.stop.abort(); code = null; me = null; wakeUp(); vault = null; places = []; live = false; trouble.clear(); copied.clear(); forgetCopies(); if (!stays) for (const k of ['places', 'damaged']) await kv.delete(seenSafe.at(k, v));
-      vpn.stop(); await who.binding; await noteSafe(v, safe ? now() : undefined).catch(() => {}); await forgetMe(); if (!stays) { if (!kept.bound()) await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (wipe && host.kind !== 'device') await platform.wipe?.(v); } tellState(); return {};
+      const safe = stillSafe(who); code?.stop.abort(); code = null; me = null; wakeUp(); vault = null; places = []; live = false; trouble.clear(); copied.clear(); forgetCopies(); if (!stays) await kv.delete(seenSafe.at('places', v));
+      vpn.stop(); await who.binding; await noteSafe(v, safe ? now() : undefined).catch(() => {}); await forgetMe(); if (!stays) { if (!kept.bound()) await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (gone) { await platform.wipe(v); await forgetDamaged(v); } } tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); telegram.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); holdCopies(); me.hold = true; me.safe = undefined; vpn.stop(); await remember(); if (me.face === 'bound') me.google = undefined; me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); telegram.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await vault?.settled(); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); holdCopies(); me.hold = true; me.safe = undefined; vpn.stop(); await remember(); if (me.face === 'bound') me.google = undefined; me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js');
       // The host said that the password is another one now, so the old one opens nothing here any more. When it only refused this
@@ -600,7 +607,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     /** What many picked files and folders are together. */
     about: ({ ids }) => { need(); return together(ids); },
     /** Can the app go from this device without losing anything, and what is needed to get in again? */
-    leave: ({ fresh = true } = {}) => { need(); return canLeave({ now, patience, me: () => me, need, vault: () => vault, places: () => places, look, sync: syncNow, going: () => going, trouble, work, recordAt, others, drafts: draftList, safe: (yes) => { me.safe = yes ? { stamp: vault.tree.stamp, rev: me.record.rev } : undefined; }, copied: (p) => copied.get(p.id) === me.record.rev, chats: async () => (await chatList()).length, downloads: async () => (await webList()).filter((x) => x.state !== 'done').length, face: () => !!me.face }, fresh); },
+    leave: ({ fresh = true } = {}) => { need(); return canLeave({ now, patience, me: () => me, need, vault: () => vault, places: () => places, look, sync: syncNow, going: () => going, trouble, work, recordAt, others, drafts: draftList, safe: (at) => { me.safe = at && { ...at, stamp: vault.tree.stamp, rev: me.record.rev }; }, copied: (p) => copied.get(p.id) === me.record.rev, chats: async () => (await chatList()).length, downloads: async () => (await webList()).filter((x) => x.state !== 'done').length, face: () => !!me.face }, fresh); },
     /** The person says that the recovery key is at hand, or that it is not. Only the day is written down, never the key. */
     'key.have': async ({ yes }) => { need(); await change((d) => ({ ...d, key: yes ? newKeyNote(me, 'said', now()) : undefined })); soon(100); return {}; },
     /** Looks whether this text is the recovery key. It is looked at here and forgotten. */
@@ -821,7 +828,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    follow, async close() { webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); let late; await Promise.race([writing, new Promise((ok) => { late = setTimeout(ok, 5000); })]); clearTimeout(late); await platform.drive?.unmount().catch(() => {}); }, // what is being saved is finished first, but a host that never answers does not hold it up
+    follow, async close() { webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); let late; await Promise.race([Promise.all([writing, vault?.settled()]), new Promise((ok) => { late = setTimeout(ok, 5000); })]); clearTimeout(late); await platform.drive?.unmount().catch(() => {}); }, // what is being saved is finished first, but a host that never answers does not hold it up
   };
 }
 /** Errors keep their plain words on the way to the page. */

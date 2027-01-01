@@ -21,7 +21,8 @@ export function nameTrouble(name) {
   return '';
 }
 
-/** `book` keeps what was found damaged at the places, also over a start: { read() -> { place: [names] }, change(place, name, on) }. */
+/** `book` keeps what was found damaged at the places, also over a start: { read() -> { place: [names] }, change(place, name, on), owed }.
+ *  `owed`: a Map of what could not be written down yet. Whoever opens the vault again hands it in again, so none of that is forgotten. */
 export async function openVault({ vk, dev, local, places = [], copies = 2, now = Date.now, emit = () => {}, book }) {
   const keys = vaultKeys(vk), tree = createTree(dev, now), seen = new Set(), sizes = new Map(), at = new Map();
   let seq = 0, snap = {}, ops = [], lists = 0, turn = Promise.resolve();
@@ -60,11 +61,15 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   // until it was sent again and read back. That a list leaves it out is not enough: lists of a registry are late, and the bad one may be named
   // again. It is written down, so a start does not turn it into a good one.
   const doubts = new Map(); let writing = Promise.resolve(), written = 0; // place -> Map(name -> { n, at }): how often it was tried to mend it, and when last
-  const worn = (p, n) => doubts.get(p.id)?.get(n), write = (id, n, on) => { marks++; written++; if (book) writing = writing.then(() => book.change(id, n, on)).catch(() => {}); };
+  const worn = (p, n) => doubts.get(p.id)?.get(n);
+  // Writing it down can fail, such as on a full disk. Then it stays owed: it counts all the same, and is tried again each time the book is used.
+  const owed = book?.owed ?? new Map(), write = (id, n, on) => { marks++; written++; if (book) { owed.set(`${id}\n${n}`, { id, n, on }); later(); } }; let queued = false;
+  async function noteDown() { for (const wait of [40, 250, 0]) try { for (const [k, x] of owed) { await book.change(x.id, x.n, x.on); if (owed.get(k) === x) owed.delete(k); } return; } catch { if (wait) await new Promise((ok) => setTimeout(ok, wait)); } }
+  function later() { if (queued) return; queued = true; writing = writing.then(() => { queued = false; return noteDown(); }); }
   const doubt = (p, n) => { if (!current(p)) return; gone(p, n); if (worn(p, n)) return; (doubts.get(p.id) ?? doubts.set(p.id, new Map()).get(p.id)).set(n, { n: 0, at: 0 }); write(p.id, n, true); };
   const forgive = (p, n) => { if (doubts.get(p.id)?.delete(n)) write(p.id, n, false); };
-  /** What is written down, also by another window. */
-  async function recall() { if (!book) return; let l, n; do { await writing; n = written; l = await book.read().catch(() => null); } while (n !== written); if (!l) return; for (const id of doubts.keys()) if (!l[id]) doubts.delete(id); for (const [id, names] of Object.entries(l)) { const was = doubts.get(id); doubts.set(id, new Map(names.map((n) => [n, was?.get(n) ?? { n: 0, at: 0 }]))); for (const n of names) if (at.get(id)?.delete(n)) marks++; } }
+  /** What is written down, also by another window, and what is still owed. False when the book cannot be read. */
+  async function recall() { if (!book) return true; let l, n; if (owed.size) later(); do { await writing; n = written; l = await book.read().catch(() => null); } while (n !== written); if (!l) return false; for (const { id, n, on } of owed.values()) { const s = new Set(l[id] ?? []); if (on) s.add(n); else s.delete(n); l = { ...l, [id]: [...s] }; } for (const id of doubts.keys()) if (!l[id]) doubts.delete(id); for (const [id, names] of Object.entries(l)) { const was = doubts.get(id); doubts.set(id, new Map(names.map((n) => [n, was?.get(n) ?? { n: 0, at: 0 }]))); for (const n of names) if (at.get(id)?.delete(n)) marks++; } return true; }
   const opens = (n, b) => { try { open(keys.obj, n, b); return true; } catch (e) { if (e instanceof Damaged) return false; throw e; } };
   /** The whole part from the first of these places that has a good one. One that turns out to be damaged is remembered. */
   async function good(n, from, signal) { let last; for (const p of from) if (has(p, n)) try { const b = await p.get(n, 0, sizes.get(n), { signal }); if (opens(n, b)) return { b }; doubt(p, n); last = new Damaged(); } catch (e) { signal?.throwIfAborted(); last = e; } return { last }; }
@@ -456,11 +461,13 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     },
     /** Parts and lists that are damaged at these places and were not mended yet, and at which ones. */
     damaged(ids) { const packs = new Set(tree.packs()), at = [], all = new Set(); for (const id of ids) { const l = [...doubts.get(id)?.keys() ?? []].filter((n) => packs.has(n) || (seen.has(n) && !covered(n))); if (l.length) at.push(id); for (const n of l) all.add(n); } return { parts: all.size, places: at }; },
+    /** Waits until what was found damaged is written down, as far as that works. */
+    settled: async () => { await recall(); },
     /** Somebody asked for it, so what could not be mended is tried again now. */
     hurry() { for (const l of doubts.values()) for (const d of l.values()) d.n = 0; },
     holds: (place, name) => (place === 'here' ? here.has(name) : !!at.get(place)?.has(name)),
     /** Lets go of contents on this device that are safe elsewhere. Gives the bytes freed. */
-    makeRoom: (keep = 0) => talking(() => inLine(async () => { await recall(); let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; const firm = places.filter((x) => !x.extra); if (firm.some((x) => worn(x, n)) || firm.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, firm.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),
+    makeRoom: (keep = 0) => talking(() => inLine(async () => { if (!(await recall())) return 0; let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; const firm = places.filter((x) => !x.extra); if (firm.some((x) => worn(x, n)) || firm.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, firm.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),
     /** Reads every part at every place again and says what does not open. `unread`: the place did not answer, so nothing is known about that part.
      *  `lost`: no good one is known, here or at another place. */
     async verify({ onPart = () => {}, deep = true } = {}) {

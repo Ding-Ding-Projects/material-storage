@@ -62,7 +62,7 @@ export async function canLeave(o, fresh) {
     if (remote) why.push({ code: 'host' }); else { if (!good.length) { /* said above */ } else if (!doors.length) why.push({ code: 'door' }); else if (!open.length) why.push({ code: 'record', places: ids(doors) }); if (!key) why.push({ code: 'key' }); }
   }
   // This account could go. Signed out right after this, that is remembered of it for a while.
-  o.safe(!why.length);
+  o.safe(why.length ? undefined : { good: ids(good), out: ids(out) });
   // Everything of the other accounts here goes with the app too, and nobody can look into those while they are locked.
   const left = others.filter((x) => !(x.safe > o.now() - KEPT)); if (left.length) why.push({ code: 'kept', n: left.length, accounts: left.map((x) => x.email) });
   const whole = vault.without(ids(good)).whole, first = host ? [] : whole.filter((id) => open.some((p) => p.id === id)).slice(0, 1);

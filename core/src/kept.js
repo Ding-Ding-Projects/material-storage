@@ -70,7 +70,8 @@ export function keptAccounts({ platform, kv, cost, hostOf, begin, me, tell, clea
       /** Takes it off this device, with everything of it that was not sent. */
       'kept.forget': async ({ vault } = {}) => {
         const e = need(vault); await save(list.filter((x) => x !== e)); if (!list.some((x) => x.face === 'bound')) await Promise.resolve(platform.guard?.drop()).catch(() => {});
-        if (e.host.kind !== 'device') await platform.wipe?.(e.vault); await clear?.(e.vault); tell(); return {};
+        // An account that lives on this device keeps its files, so what is known about their copies stays as well.
+        const gone = e.host.kind !== 'device' && !!platform.wipe; if (gone) await platform.wipe(e.vault); await clear?.(e.vault, gone); tell(); return {};
       },
     },
   };

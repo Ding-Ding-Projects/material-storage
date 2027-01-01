@@ -14,7 +14,7 @@ import { registryStandIn } from './registry-stand-in.mjs';
 
 const PW = 'purple otters dance 41', cost = { ops: 2, mem: 64 << 20 }, secret = { put: async (t) => Buffer.from(t).toString('base64'), get: async (t) => Buffer.from(t, 'base64').toString() }, open = [];
 test.afterEach(async () => { for (const x of open.splice(0).reverse()) await x.close?.(); });
-async function app(config, dir = mkdtempSync(join(tmpdir(), 'ms-damaged-'))) { const news = [], s = await createStorage(nodePlatform({ dir, secret, name: 'Phone', config }), { cost, emit: (n, v) => news.push([n, v]) }); open.push(s); return Object.assign(s, { dir, checked: async () => { const { id } = await s.call('check'); for (let i = 0; i < 200; i++) { const w = (await s.call('work')).find((x) => x.id === id); if (w?.ended) break; await new Promise((ok) => setTimeout(ok, 20)); } return news.filter(([n]) => n === 'checked').at(-1)?.[1]; } }); }
+async function app(config, dir, { dir: own, ...more } = {}) { dir ??= own ?? mkdtempSync(join(tmpdir(), 'ms-damaged-')); const news = [], s = await createStorage(nodePlatform({ dir, secret, name: 'Phone', config, ...more }), { cost, emit: (n, v) => news.push([n, v]) }); open.push(s); return Object.assign(s, { dir, checked: async () => { const { id } = await s.call('check'); for (let i = 0; i < 200; i++) { const w = (await s.call('work')).find((x) => x.id === id); if (w?.ended) break; await new Promise((ok) => setTimeout(ok, 20)); } return news.filter(([n]) => n === 'checked').at(-1)?.[1]; } }); }
 const src = (b) => bytesSource(b), packs = (p) => [...p.m.keys()].filter((n) => n[0] === 'p'), flip = (b) => { const c = Buffer.from(b); c[c.length >> 1] ^= 1; return c; };
 const vaultAt = async (places, o = {}) => { const v = await openVault({ vk: newVaultKey(), dev: 'aaa', local: memoryPlace('local'), places, copies: 1, ...o }); return v; };
 
@@ -70,4 +70,53 @@ test('a place that does not answer is no damage', async () => {
 
 test('a damaged list of changes is mended too', async () => {
   const p = memoryPlace('p'), v = await vaultAt([p]); await v.add(ROOT, 'a.bin', src(random(1000))); await v.sync(); const n = [...p.m.keys()].find((x) => x[0] === 'l'), good = p.m.get(n); p.m.set(n, flip(good)); assert.equal((await v.verify()).length, 1); assert.ok(v.without(['p']).lists); await v.sync(); assert.deepEqual(Buffer.from(p.m.get(n)), Buffer.from(good)); assert.equal(v.damaged(['p']).parts, 0);
+});
+
+// ---- Over signing out, another account and a book that cannot be written ----
+const guard = () => ({ on: async () => ({ yes: true, bound: true }), ask: async () => ({ yes: true }), seal: async ({ text }) => Buffer.from(text).toString('base64'), open: async ({ box }) => ({ yes: true, text: Buffer.from(box, 'base64').toString() }), drop: async () => {} });
+const HERE = { kind: 'device' }, FIRST = { email: 'a@b.co', password: PW, host: HERE };
+/** An account on this device with one file, whose only copy at the registry was good and is damaged now. The place takes nothing. `before` runs while all is still well. */
+async function hurtApp({ more, before } = {}) {
+  const d = await registryStandIn(); open.push(d); const config = { docker: { registry: d.base, hub: d.base, gap: 0 } }, a = await app(config, undefined, more), bytes = random(300_000);
+  await a.call('create', FIRST); const { id } = await a.call('write', { name: 'photo.bin', bytes }); await a.call('copies', { n: 1 }); await a.call('place.docker', { user: 'sam', token: 'a token' }); await a.call('sync'); await a.call('key.have', { yes: true }); await a.call('sync'); await before?.(a);
+  const part = packs({ m: await a.vault.places[0].list() })[0], sha = [...d.tags.keys()].find((t) => t.startsWith(`${part}.`)).split('.')[2]; d.blobs.set(sha, flip(d.blobs.get(sha))); d.is.closed = true; assert.equal((await a.checked()).bad, 1); await a.call('sync').catch(() => {});
+  const dot = async () => (await a.call('item', { id })).stand.dot, reads = async () => Buffer.from(await a.call('read', { id })).equals(Buffer.from(bytes));
+  /** Nothing counts while the place refuses, and once it takes the part again all is well, with the file whole all the time. */
+  const holds = async (what) => {
+    await a.call('sync').catch(() => {}); assert.notEqual(await dot(), 'up', what); assert.equal((await a.call('leave')).yes, false, what); assert.equal((await a.call('makeRoom', { keep: 0 })).freed, 0, what);
+    d.is.closed = false; await a.call('sync'); assert.equal(await dot(), 'up', what); assert.ok((await a.call('makeRoom', { keep: 0 })).freed > 0, what); assert.ok(await reads(), what);
+  };
+  return Object.assign(a, { d, config, id, dot, reads, holds });
+}
+
+test('what was found damaged is still known after signing out and in, because the files stayed here', async () => {
+  const a = await hurtApp(); await a.call('signOut'); await a.call('signIn', FIRST); await a.holds('place still refuses');
+  const b = await hurtApp(); await b.call('signOut'); b.d.is.closed = false; await b.call('signIn', FIRST); await b.call('sync'); assert.equal(await b.dot(), 'up'); assert.ok((await b.call('makeRoom', { keep: 0 })).freed > 0); assert.ok(await b.reads(), 'mended before anything was freed');
+});
+
+test('the same when an account behind a face is taken off the list: its files stay here as well', async () => {
+  const a = await hurtApp({ more: { guard: guard() } }); await a.call('face.on'); await a.call('signOut'); assert.equal((await a.call('state')).kept.length, 1); await a.call('kept.forget'); assert.equal((await a.call('state')).kept.length, 0); await a.call('signIn', FIRST); await a.holds('after kept.forget');
+});
+
+test('a yes from before does not count any more once a part was found damaged, also not in another account', async () => {
+  for (const hurt of [true, false]) {
+    const a = await hurtApp({ before: async (x) => { assert.equal((await x.call('leave')).yes, true); } }); if (!hurt) { a.d.is.closed = false; await a.call('sync'); } await a.call('signOut');
+    const e = await registryStandIn(); open.push(e); Object.assign(a.config.docker, { registry: e.base, hub: e.base }); await a.call('create', { ...FIRST, email: 'second@b.co' }); await a.call('place.docker', { user: 'sam', token: 'a token' }); await a.call('sync'); await a.call('key.have', { yes: true }); await a.call('sync');
+    const r = await a.call('leave'); assert.deepEqual([r.yes, r.why.map((w) => [w.code, w.accounts]), r.others.map((x) => x.email)], hurt ? [false, [['kept', ['a@b.co']]], []] : [true, [], ['a@b.co']], hurt ? 'damaged' : 'mended again'); await a.close();
+  }
+});
+
+test('a damaged part that could not be written down counts all the same, also over a lock and a sign-out, and is written later', async () => {
+  for (const [what, go] of [['a round', async () => {}], ['a lock', async (a) => { await a.call('lock'); await a.call('unlock', { password: PW }); }], ['a sign-out', async (a) => { await a.call('signOut'); await a.call('signIn', FIRST); }]]) {
+    const dir = mkdtempSync(join(tmpdir(), 'ms-damaged-')), { kv } = nodePlatform({ dir, secret }); let full = true, tried = 0;
+    const a = await hurtApp({ more: { dir, kv: { ...kv, set: async (k, v) => { if (full && k.endsWith(' damaged')) { tried++; throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' }); } return kv.set(k, v); } } } });
+    assert.ok(tried > 1, 'tried again'); assert.deepEqual(await kv.keys('safe-at').then((l) => l.filter((k) => k.endsWith(' damaged'))), []); await go(a); assert.notEqual(await a.dot(), 'up', what); assert.equal((await a.call('makeRoom', { keep: 0 })).freed, 0, what);
+    full = false; await a.call('sync').catch(() => {}); assert.equal((await kv.keys('safe-at')).filter((k) => k.endsWith(' damaged')).length, 1, `written after ${what}`); await a.holds(what); await a.close();
+  }
+});
+
+test('a write that fails once loses nothing, and a book that cannot be read frees nothing', async () => {
+  let l = {}, fail = 1, blind = false; const book = { read: async () => { if (blind) throw new Error('EIO'); return structuredClone(l); }, change: async (id, n, on) => { if (fail-- > 0) throw new Error('EPERM'); const s = new Set(l[id]); if (on) s.add(n); else s.delete(n); l[id] = [...s]; } };
+  const p = memoryPlace('p'), v = await vaultAt([p], { book }), id = await v.add(ROOT, 'a.bin', src(random(300_000))); await v.sync(); blind = true; assert.equal(await v.makeRoom(), 0); blind = false; const [n] = packs(p), put = p.put; p.m.set(n, flip(p.m.get(n))); p.put = async () => { throw new PlaceError('No.', { only: true }); };
+  await v.verify(); await v.sync(); assert.notEqual(v.stand(id).s, 'safe'); assert.deepEqual(l, { p: [n] }); assert.equal(await v.makeRoom(), 0); p.put = put; fail = 1; v.hurry(); await v.sync(); assert.equal(v.stand(id).s, 'safe'); await v.settled(); assert.deepEqual(l, { p: [] }); assert.ok(await v.makeRoom() > 0);
 });
