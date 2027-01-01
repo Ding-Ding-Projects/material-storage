@@ -1,0 +1,88 @@
+name: Vault phones
+on: { push: { branches: [work/vault-look] } }
+env:
+  # When called, this is the run number of the release, so the versionCode of Android and the build number of
+  # Apple keep rising past every one published before.
+  BUILD_NUMBER: ${{ github.run_number }}
+  # Public names, not secrets: which Firebase project and which GitHub sign-in are meant.
+  FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+  FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+  GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+  TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+  TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Fetch what the build needs
+        run: |
+          npm ci --no-audit --no-fund
+          (cd phone && npm ci --no-audit --no-fund)
+          node scripts/config.mjs
+      # Without a key of the owner the app is signed with a throwaway one, kept so that updates install over each other.
+      - uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: phone-trial-key-1 }
+      - name: Make sure there is a trial key
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000
+      - name: Build the app that tries itself
+        run: |
+          VITE_TRY=vault npm run build --workspace ui
+          cd phone && npm run sync -- android && cd android && ./gradlew --no-daemon -q assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/try.apk"
+      - name: Start a pretend phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"; image='system-images;android-35;google_apis;x86_64'
+          yes | "$tools/sdkmanager" --install "$image" emulator platform-tools > /dev/null || true
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_7
+          "$ANDROID_HOME/platform-tools/adb" start-server
+          "$ANDROID_HOME/emulator/emulator" -accel-check || true; ls -l /dev/kvm || true
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/phone.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          up=$!
+          for i in $(seq 1 90); do
+            kill -0 "$up" 2> /dev/null || break
+            [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && { echo "The phone is up after $((i * 4)) s."; exit 0; }
+            sleep 4
+          done
+          tail -40 "$RUNNER_TEMP/phone.log"; "$ANDROID_HOME/platform-tools/adb" devices; exit 1
+      - name: Let the vault try itself
+        timeout-minutes: 25
+        run: timeout -k 10 1300 node phone/scripts/try-vault.mjs android "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: vault-android, path: '${{ runner.temp }}/try', if-no-files-found: ignore }
+  ios-try:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - name: Fetch what the build needs
+        run: |
+          npm ci --no-audit --no-fund
+          (cd phone && npm ci --no-audit --no-fund)
+          node scripts/config.mjs
+          xcodebuild -version
+      - name: Build the app that tries itself
+        run: |
+          VITE_TRY=vault npm run build --workspace ui
+          (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" build
+      - name: Let the app try itself
+        timeout-minutes: 50
+        run: node phone/scripts/try-vault.mjs ios "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)" try
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: vault-ios, path: try, if-no-files-found: ignore }
