@@ -231,6 +231,9 @@ extension Fetcher: URLSessionDataDelegate {
     }
     public func urlSession(_: URLSession, dataTask t: URLSessionDataTask, didReceive data: Data) {
         guard let job = job(t), job.refused == nil, let file = job.file else { return }
+        // While this is written nothing more is taken from the connection. Otherwise a slow disk lets a whole part pile up in memory.
+        t.suspend()
+        defer { t.resume() }
         do {
             guard file.size + data.count <= job.size ?? 65_536 else { throw Trouble.damaged }
             // What comes may lie in several parts of the memory. They are not joined first.

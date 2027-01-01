@@ -39,10 +39,21 @@ let fetcher = Fetcher(rules), opener = Opener(index, fetcher), start = memory().
 let first = out.appendingPathComponent("first")
 try await opener.open(index.item(files[0].id), to: first)
 let warm = memory(), began = Date()
+/// Shows where memory goes up: a line for each time that it was more than ever, and what it was while the file grew.
+let watch = Task.detached {
+    var most = 0, n = 0
+    while !Task.isCancelled {
+        let m = memory().now
+        if m > most + 524_288 || n % 200 == 0 { print("  \(String(format: "%.2f", Date().timeIntervalSince(began))) s: \(m)"); most = max(m, most) }
+        n += 1
+        try await Task.sleep(nanoseconds: 10_000_000)
+    }
+}
 try await withThrowingTaskGroup(of: Void.self) { g in
     for (n, f) in files.dropFirst().enumerated() { g.addTask { try await opener.open(index.item(f.id), to: out.appendingPathComponent("opened \(n)")) } }
     try await g.waitForAll()
 }
+watch.cancel()
 let seconds = Date().timeIntervalSince(began), peak = memory().most
 for (n, f) in files.dropFirst().enumerated() {
     let file = out.appendingPathComponent("opened \(n)")
