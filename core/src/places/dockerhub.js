@@ -42,10 +42,10 @@ export function dockerPlace({ user, repo = DOCKER_REPO, token, fetch = (...a) =>
     }
   }
   // Quay.io answers a list of tags from a note that can be two minutes old. So each list asks for pages of another length, which
-  // it has no note of, and what this device just sent or took away counts whatever the list says.
+  // it has no note of (never more than the 50 that it gives at once), and what this device just sent or took away counts whatever the list says.
   const mine = new Map();
   async function load(signal) {
-    const all = new Set(); let path = `tags/list?n=${quay ? 60 + (Math.floor(now() / 4000) % 41) : 1000}`;
+    const all = new Set(); let path = `tags/list?n=${quay ? 30 + (Math.floor(now() / 6000) % 21) : 1000}`;
     while (path) { const r = await call(path, { signal, ok: [404] }); if (r.status === 404) break; for (const x of (await r.json()).tags ?? []) all.add(x); const next = /<([^>]+)>;\s*rel="?next/.exec(r.headers.get('link') ?? '')?.[1]; path = next ? new URL(next, registry).href : ''; }
     for (const [x, w] of mine) if (w.at < now() - 300_000) mine.delete(x); else if (w.there) all.add(x); else all.delete(x);
     tags.clear(); record = null;
