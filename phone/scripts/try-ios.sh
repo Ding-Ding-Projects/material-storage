@@ -14,6 +14,10 @@ personal() { # folder, version
 }
 personal "$out/signed-1" 1
 phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.entries(d).filter(([k])=>/iOS/.test(k)).sort().reverse().flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name));console.log(l[0].udid)')
+# Runs something, but not for longer than so many seconds.
+within() { s=$1; shift; "$@" & w=$!; ( sleep "$s"; kill "$w" ) > /dev/null 2>&1 & k=$!; r=0; wait "$w" || r=$?; kill "$k" 2> /dev/null || true; return "$r"; }
+# These computers sometimes switch the pretend iPhone off by themselves. What is on it stays, so it is switched on again.
+awake() { xcrun simctl list devices booted | grep -q "$phone" && return 0; echo "$(date +%T) the pretend iPhone went off, switching it on again"; xcrun simctl boot "$phone" || true; within 540 xcrun simctl bootstatus "$phone" > /dev/null; }
 echo "$(date +%T) starting $phone"; xcrun simctl boot "$phone"
 xcrun simctl list runtimes; xcrun simctl list devices booted
 # The first start of a new one takes about six minutes on these computers.
@@ -22,9 +26,9 @@ echo "$(date +%T) it is up"; xcrun simctl install "$phone" "$out/signed-1/App.ap
 # A small picture goes into the log as text too, so it can be seen where files of a run cannot be fetched.
 # A picture is only to look at: a slow computer that cannot make one says nothing about the app.
 look() { snap "$1" || echo "No picture of $1 this time."; }
-snap() { xcrun simctl io "$phone" screenshot "$out/$1.png" 2> /dev/null || return 1; sips -Z 420 -s format jpeg -s formatOptions 45 "$out/$1.png" --out "$out/$1.jpg" > /dev/null || return 1; echo "PICTURE $1 $(base64 -i "$out/$1.jpg" | tr -d '\n')"; }
+snap() { within 90 xcrun simctl io "$phone" screenshot "$out/$1.png" 2> /dev/null || return 1; sips -Z 420 -s format jpeg -s formatOptions 45 "$out/$1.png" --out "$out/$1.jpg" > /dev/null || return 1; echo "PICTURE $1 $(base64 -i "$out/$1.jpg" | tr -d '\n')"; }
 run() { # what, seconds, log
-  echo "$(date +%T) opening the app"
+  awake; echo "$(date +%T) opening the app"
   xcrun simctl launch --terminate-running-process --stdout="$PWD/$out/$3" --stderr="$PWD/$out/$3.err" "$phone" "$id"
   i=0; while [ "$i" -lt "$2" ]; do
     if grep -q "TRY FAILED" "$out/$3" "$out/$3.err" 2>/dev/null; then grep -h "TRY" "$out/$3" "$out/$3.err"; look failed; exit 1; fi
@@ -34,7 +38,7 @@ run() { # what, seconds, log
 }
 run 'FIRST DONE' 780 first.txt; look 1-files
 # The renewal: signed again and put over the app that is there. Its files and its sign-in have to be there afterwards.
-xcrun simctl terminate "$phone" "$id" || true; personal "$out/signed-2" 2; xcrun simctl install "$phone" "$out/signed-2/App.app"; rm -rf "$out/signed-1" "$out/signed-2"; echo "$(date +%T) signed again and put over the first one"
+xcrun simctl terminate "$phone" "$id" || true; personal "$out/signed-2" 2; awake; xcrun simctl install "$phone" "$out/signed-2/App.app"; rm -rf "$out/signed-1" "$out/signed-2"; echo "$(date +%T) signed again and put over the first one"
 # The sheet for sharing stays open until a person closes it, so it is only looked at.
 run 'SECOND DONE' 600 second.txt; sleep 8; look 2-sheet
 echo "The app works on this iPhone."
