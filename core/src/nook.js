@@ -67,7 +67,7 @@ export function createNook(h) {
   async function look() { const k = at(); if (rowOf !== k) { row = (await kv.get(k)) ?? {}; rowOf = k; } const f = field(); if (row.id && f?.id !== row.id && draft?.id !== row.id) { await wipe(row.id); row = {}; await kv.delete(k); } return row; }
   /** One at a time, each on what the last one left. */
   const keep = (f) => { const r = noting.then(async () => { await look(); row = { ...row, ...f(row) }; for (const k of Object.keys(row)) if (row[k] === undefined) delete row[k]; await kv.set(at(), row); return row; }); noting = r.catch(() => {}); return r; };
-  const wipe = async (id) => { await platform.wipe?.(id); };
+  const wipe = async (id) => { await platform.wipe?.(id); await Promise.resolve().then(() => platform.face?.drop({ id })).catch(() => {}); };
 
   // ---- Opening ----
   const places = () => h.vault().places.filter((p) => p.kind !== 'radicle'), firm = (v = h.vault()) => v.places.filter((p) => p.kind !== 'radicle' && !p.extra && !p.reads);
@@ -139,8 +139,12 @@ export function createNook(h) {
     await write((x) => { const kdf = kind === 'password' ? newKdf(undefined, cost) : undefined, shut = nextRecord(x.shut, nk, { kdf, ...(kdf ? { passwordKey: passwordKeys(code, kdf).key } : {}) }); if (!kdf) { delete shut.slots.password; delete shut.kdf; } return { ...x, kind, shut }; });
     if (kind === 'password') await keep(() => ({ pin: undefined, left: undefined, next: undefined }));
   }
-  const canFace = () => !!platform.guard;
-  async function face(nk, why) { if (!canFace()) return { yes: false, why: 'none' }; const r = await platform.guard.on({ why, only: true }); if (!r.yes) return r; if (!r.bound) return { yes: false, why: 'none' }; const box = await Promise.resolve().then(() => platform.guard.seal({ text: b64(nk), only: true })).catch(() => null); if (!box) return { yes: false, why: 'none' }; await keep(() => ({ guard: box })); told(); return { yes: true }; }
+  /** A face or a finger that the device knows today. It keeps the key itself, or locks it: `box` is what there is to keep here. */
+  const canFace = () => !!platform.face, noFace = () => { const id = row?.id ?? field()?.id; if (row?.guard && id) void Promise.resolve().then(() => platform.face?.drop({ id })).catch(() => {}); return { guard: undefined }; };
+  async function face(nk, why) {
+    if (!canFace()) return { yes: false, why: 'none' }; const r = await Promise.resolve().then(() => platform.face.keep({ id: field().id, text: b64(nk), why })).catch(() => ({ yes: false, why: 'none' })); if (!r.yes) return { yes: false, why: r.why };
+    await keep(() => ({ guard: r.box })); told(); return { yes: true };
+  }
 
   // ---- Sending without the key, and ending a move ----
   /** Writes down what is still on its way, so that it goes on while the door is closed. */
@@ -219,9 +223,9 @@ export function createNook(h) {
     },
     'nook.open': async ({ code }) => { h.need(); if (!field()) throw none(); await enter(await byCode(String(code ?? ''))); return {}; },
     /** The way back in, and the first time on a device that has no PIN yet. */
-    'nook.recover': async ({ sheet, code, kind = field()?.kind }) => { h.need(); if (!field()) throw none(); const nk = bySheet(sheet); checkCode(kind, code); await look(); await keep(() => ({ guard: undefined, left: undefined, next: undefined })); await setCode(nk, kind, String(code)); await enter(nk); return {}; },
-    'nook.face': async ({ why } = {}) => { h.need(); const r = await look(); if (!r.guard || !canFace()) return { yes: false, why: 'none' }; const a = await platform.guard.open({ box: r.guard, why, only: true }); if (!a.yes) { if (['gone', 'new'].includes(a.why)) { await keep(() => ({ guard: undefined })); told(); } return { yes: false, why: a.why }; } try { await enter(unb64(a.text)); } catch { await keep(() => ({ guard: undefined })); return { yes: false, why: 'gone' }; } await keep(() => ({ left: undefined, next: undefined })); return { yes: true }; },
-    'nook.faceOn': ({ why } = {}) => face(needOpen().nk, why), 'nook.faceOff': async () => { needOpen(); await keep(() => ({ guard: undefined })); told(); return {}; },
+    'nook.recover': async ({ sheet, code, kind = field()?.kind }) => { h.need(); if (!field()) throw none(); const nk = bySheet(sheet); checkCode(kind, code); await look(); await keep(() => ({ ...noFace(), left: undefined, next: undefined })); await setCode(nk, kind, String(code)); await enter(nk); return {}; },
+    'nook.face': async ({ why } = {}) => { h.need(); const r = await look(); if (!r.guard || !canFace()) return { yes: false, why: 'none' }; const a = await Promise.resolve().then(() => platform.face.open({ id: field().id, box: r.guard, why })).catch(() => ({ yes: false, why: 'no' })); if (!a.yes) { if (['gone', 'new'].includes(a.why)) { await keep(noFace); told(); } return { yes: false, why: a.why }; } try { await enter(unb64(a.text)); } catch { await keep(noFace); return { yes: false, why: 'gone' }; } await keep(() => ({ left: undefined, next: undefined })); return { yes: true }; },
+    'nook.faceOn': ({ why } = {}) => face(needOpen().nk, why), 'nook.faceOff': async () => { needOpen(); await keep(noFace); told(); return {}; },
     'nook.shut': async () => { void shut(); return {}; },
     'nook.touch': () => { if (isOpen()) n.last = now(); return {}; },
     /** The app was left. `busy` while a picker or the camera of the phone lies over it. */

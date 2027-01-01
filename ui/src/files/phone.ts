@@ -19,7 +19,9 @@ export async function put(from: Blob | Uint8Array, net = false): Promise<string>
 }
 const bytesOf = async (path: string, size: number): Promise<Blob> => (size ? (await fetch(cap().convertFileSrc(path))).blob() : new Blob([]));
 
-export async function about(): Promise<{ kind: string; name: string; biometric: boolean }> { const kind = cap().getPlatform(), r = await ask('about').catch(() => ({})); return { kind, name: r.name ?? (kind === 'ios' ? 'iPhone' : 'Android'), biometric: !!r.biometric }; }
+/** The private vault has a part of its own on the phone: a key that only a face or a finger opens, and a cover over the list of open apps. */
+export const vaultAsk = (what: 'about' | 'keep' | 'open' | 'drop' | 'cover' | 'seen', o: object = {}): Promise<any> => cap().nativePromise('Vault', what, o);
+export async function about(): Promise<{ kind: string; name: string; biometric: boolean; vault: string }> { const kind = cap().getPlatform(), r = await ask('about').catch(() => ({})), v = await vaultAsk('about').catch(() => ({})); return { kind, name: r.name ?? (kind === 'ios' ? 'iPhone' : 'Android'), biometric: !!r.biometric, vault: String(v.way ?? '') }; }
 const unbase64 = (s: string): Uint8Array => { const t = atob(s), b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i); return b; };
 /** Files of the app itself: written beside their name first, so a phone that switches off never leaves half of one. */
 async function keep(op: string, o: any): Promise<unknown> {
@@ -60,6 +62,7 @@ export async function answer(_n: number, op: string, o: any): Promise<Answer> {
     if (op === 'seal') return [{ value: (await ask('seal', o)).box }, []];
     if (op === 'open') return [{ value: (await ask('open', o)).text }, []];
     if (op.startsWith('pick.')) { const v = await picked(op, o); return [{ value: v }, v instanceof ArrayBuffer ? [v] : []]; }
+    if (op.startsWith('face.')) return [{ value: await vaultAsk(op.slice(5) as 'keep', { ...o, other: tp('Use the PIN or password', '用 PIN 或者密碼') }) }, []];
     if (op.startsWith('keep.')) { const v = await keep(op, o); return [{ value: v }, v instanceof ArrayBuffer ? [v] : []]; }
     if (op.startsWith('pve.')) { const r = await cap().nativePromise('Proxmox', op.slice(4), o.data ? { ...o, data: base64(o.data) } : o); for (const k of ['der', 'data']) if (r?.[k]) r[k] = unbase64(r[k]); return [{ value: r ?? {} }, r?.data ? [r.data.buffer] : []]; }
     if (op !== 'request') throw new Error('Unknown question.');
@@ -87,7 +90,7 @@ async function take(): Promise<void> {
   } finally { taking = false; }
 }
 export function start(): void {
-  if (import.meta.env.VITE_TRY) void import('./try-phone').then((x) => x.start());
+  if (import.meta.env.VITE_TRY) void (import.meta.env.VITE_TRY === 'vault' ? import('./try-vault') : import('./try-phone')).then((x) => x.start());
   document.documentElement.dataset.phone = cap().getPlatform();
   void import('./away').then((a) => a.start());
   cap().addListener?.('Storage', 'arrived', () => void take()); void take();

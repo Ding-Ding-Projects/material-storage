@@ -8,6 +8,7 @@ class StorageViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(PickPlugin())
         bridge?.registerPluginInstance(WorkPlugin())
         bridge?.registerPluginInstance(ProxmoxPlugin())
+        bridge?.registerPluginInstance(VaultPlugin())
         #if FILES_PLACE
         bridge?.registerPluginInstance(FilesPlacePlugin())
         #endif

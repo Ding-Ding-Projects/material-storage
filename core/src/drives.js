@@ -17,7 +17,7 @@ import { createStorage, sharedParts } from './storage.js';
 const SECRET = ['token', 'secret', 'password', 'refresh', 'key'], IDLE = 5 * 60_000, GONE = 400 * 86_400_000, ROOM = 190_000;
 const NONE = { v: 1, list: [], gone: [] };
 /** What goes to the engine of the account, whichever drive is shown. */
-const ACCOUNT = /^(create|signIn|recover|fromPlace|askMail|changePassword|rehost|settings|renameDevice|dropDevice|formats|openLink|liveHost|(host|vpn|google|face|github|lasting|telegram|draft|chat|chats|nook|proxmox)(\..+)?)$/;
+const ACCOUNT = /^(create|signIn|recover|fromPlace|askMail|changePassword|rehost|settings|renameDevice|dropDevice|formats|openLink|liveHost|(host|vpn|google|face|github|lasting|telegram|draft|chat|chats|nook|proxmox|ssh)(\..+)?)$/;
 const CALM = /^(files|sent|place|checked|trouble|web)$/;
 
 // ---- The list of drives inside the account record ----
@@ -60,6 +60,8 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     owns: (place, name) => box.list.some((d) => uses(d, place) && namesOf(d).read(name)),
     shareParts: (place, drive) => everyone().filter((d) => d.id !== drive).flatMap((d) => (d.data.shares ?? []).filter((s) => !s.live && s.place === place).flatMap(sharedParts)),
     shares: sharesOf,
+    /** The files that are on the screen, for what belongs to the account and takes a file of any drive. */
+    shown: () => { const s = shown && open.get(shown)?.s; return s?.vault && !s.me?.hold ? s.vault : undefined; },
     /** A drive whose files go into the private vault or come out of it. `null` while it cannot be opened, nothing when it is gone. */
     async other(id) { const d = entry(id); if (!d || d.leaving) return undefined; if (d.aside) return null; const s = await engine(id).catch(() => null); return s?.vault && !s.me?.hold ? s.inside.side : null; },
   };
