@@ -2,15 +2,15 @@
 import { WORDS } from './words.mjs';
 /** What each board needs from the app. `own` means it can be built from the pages alone. */
 const NEEDS = {
-  Main: ['home-lately, home-twins, home-add, nav-bottom-bar, nav-title-find, safe-line', 'The head, the line, Lately with picking, Shared now, Tidy up. Take away the tab row, the greeting card, the card for copies and the Photos card.', 'The time of the last check at each place, as `safety.ts` has it'],
+  Main: ['home-lately, home-twins, places-room, home-add, nav-bottom-bar, nav-title-find, safe-line', 'The head, the line, Lately with picking, Shared now, Tidy up. Make room shows first what goes and what stays. Take away the tab row, the greeting card, the card for copies and the Photos card.', 'The time of the last check at each place, as `safety.ts` has it'],
   HomeSending: ['safe-line, work-bar', 'The ring on Home, which has words for a screen reader. The strip for other work has no figure, so one share on the page answers whether the files are finished. The list ends above it.', 'Share and time left from the sender. Other work counted apart from sending'],
   HomeNeeds: ['safe-line, place-menu', 'The red mark on Home on every page. The card stands once after the update and is kept in Help.', 'own'],
-  More: ['nav-more, catalog, nav-page-menu, shell-context-menu', 'A page at its own address. Groups remember whether they are open. The search knows old names and both languages.', 'own'],
+  More: ['nav-more, catalog, nav-page-menu, shell-context-menu', 'A page at its own address. Groups remember whether they are open. The search goes through every page, every tool and every setting, and knows old names and both languages.', 'own'],
   MoreComputer: ['page-drives, page-host, page-data, tool-machines-*', 'The sentence that says why. Send the link to my computer on each of these pages.', 'own'],
   OpenPages: ['nav-tabs, nav-tab-menu, tabs-*', 'The stored tabs as a list. Pin, close, order, lock, groups and layouts from the dots of a page, and the same for many.', 'own'],
   RightNow: ['activity, work-bar', 'Search, chips, picking. Stop asks first. The last ten actions with Undo until the app closes, but only those that can be undone.', 'Undo for the actions of part 8 of the arrangement'],
   Files: ['files-*, recent, starred, bin', 'Tiles, tool row, rows of 64 with the state in words.', 'own'],
-  Folder: ['files-folder, files-path, files-filters, files-header-more', 'Filters as chips, the path sheet, the menu of the folder.', 'Filter by place and by safe or not'],
+  Folder: ['files-folder, files-path, files-filters, files-header-more', 'Filters as chips, the path sheet, the menu of the folder. Export asks for the kind, as `askExport` does, for a folder as for a file. Paste stands in the menu only while something is copied.', 'Filter by place and by safe or not'],
   FolderFilter: ['files-filters, files-sort', 'One sheet for filters, one for sorting, the same for list and tiles. The button counts.', 'The same as above'],
   Picking: ['select-*', 'Long press of 450 ms with pointer events, drag over rows, scroll near the edge, drag on the ticks. When the head grows, the page scrolls by the same amount so that the row under the finger stays. Picks outlive search and filters. One button, Pick by, opens kind, date, state and the others instead, so the list starts where it stood before. Save, hand over, pack and copy a link have no Undo.', 'own'],
   PickingMore: ['select-bar, item-*', 'The groups of the menu of one file, for many.', 'Send first, keep and let go. Tags by group, because `mark` sets one value for all'],
@@ -21,16 +21,22 @@ const NEEDS = {
   Twins: ['home-twins', 'Pick by rule, search. The sentence about room and the warning when every copy is picked stay from today.', 'own'],
   Bin: ['bin, bin-restore, bin-forget, bin-empty', 'Put back and Delete forever in the bar. The two keys and the held button of today stay and come after the question.', 'The day an item was binned, if it is not kept yet'],
   BinMenu: ['bin-restore, bin-forget', 'A file in the bin never gets the menu of other files.', 'own'],
-  Sideways: ['nav-bottom-bar', 'The phone arrangement also for a height up to 500 px with a coarse pointer. Safe areas left and right.', 'own'],
-  FilesTablet: ['shell-side-list', 'The list at the side stays, with Add on top. Back, the path and the dots of the folder stand in the head. It gains the line and the one bar for picks.', 'own'],
-  FileMenu: ['menu-shell, item-*', 'A sheet from the foot. Opening it does not pick the file. No focus in the search by itself.', 'Keep on this phone must be remembered, and Make room must respect it'],
+  Sideways: ['nav-bottom-bar', 'The phone arrangement also for a height up to 500 px with a coarse pointer. Safe areas left and right. While picking, count and actions share one row. Menus have two columns.', 'own'],
+  FilesTablet: ['shell-side-list', 'The list at the side stays, with Add on top. Back, the path and the dots of the folder stand in the head. It gains the line and the one bar for picks. More stands at the end of the list and the face in the head, so every page can be reached.', 'own'],
+  FileMenu: ['menu-shell, item-*', 'A sheet from the foot. Opening it does not pick the file. The bin stays at the foot, also with a group open. No focus in the search by itself.', 'Keep on this phone must be remembered, and Make room must respect it'],
   FolderMenu: ['item-colour, item-new-tab', 'The same menu. Folder colour and Keep in Open pages stand only here, Download as another kind only for files. The search of the menu still finds them and says for what they are.', 'own'],
   InfoSafe: ['details-*, item-details, delete-safe', 'The word Details becomes More info everywhere. It opens over an open file.', 'Places that hold all parts of this file and its entry'],
   InfoNot: ['details-copies, delete-safe', 'The same sheet with the share that was sent.', 'The same as above'],
   InfoFolder: ['details-*, delete-safe', 'A folder speaks for the files inside it, with their number and how many are safe.', 'The count of files and of unsafe files below a folder. The line branch has it as `stand.files` and `stand.open`'],
-  InfoMany: ['details-panel', 'One sheet for a folder and for many picked.', 'The sum and the files that are not safe'],
+  InfoMany: ['details-panel', 'How many are picked, how large they are, how many are safe, and the names of those that are not. A folder has a sheet of its own.', 'The sum and the files that are not safe'],
   ViewPicture: ['viewer-picture, viewer-take', 'Swipe, two fingers, pull down. The arrows stay.', 'own'],
   ViewText: ['viewer-text', 'Count, next, previous.', 'own'],
+  ViewVideo: ['viewer-media, viewer-take', 'Own buttons of 48 px under the picture: 10 s back, Play, 10 s on, Turn, and the slider. Every file opens in a viewer, never in its menu.', 'own'],
+  ViewSound: ['viewer-media', 'The same row of buttons.', 'own'],
+  ViewPdf: ['viewer-pdf', 'Pages drawn by the app, with a list of pages. An `iframe` may show only the first page on an iPhone.', 'own'],
+  ViewSheet: ['viewer-sheet', 'The first row and column stay. Search marks cells. Change opens the editor.', 'own'],
+  ViewArchive: ['viewer-archive', 'A search over the names.', 'own'],
+  ViewMail: ['viewer-mail', 'Search in the text. Nothing is fetched from the internet.', 'own'],
   Search: ['search-page, palette', 'One page instead of the palette and the old search page. Last searches stay on this phone.', 'own'],
   SearchAll: ['palette, palette-actions', 'Groups with counts, switches in the results, old names.', 'Tags, notes and folders in the search, with a pattern too'],
   SearchFiles: ['search-page, files-filters', 'No end at 80 files. The whole bar for picks.', 'The same as above'],
@@ -49,15 +55,16 @@ const NEEDS = {
   SharedLive: ['shared-live', 'One page instead of a tall row: time left, more time, orders, requests for time, keep packed, held back, stop, take off the list.', '**New on a phone.** Reading and steering a live link that runs on another computer. Today `shareMore` is refused when the link runs on another device'],
   SharedStop: ['shared-link', 'The question names how many. No Undo.', 'own'],
   Settings: ['page-settings, settings-*', 'A list first. Connection becomes two sections. Old addresses lead to the new ones.', 'own'],
-  SettingsLock: ['face-id, account-password', 'Takes the switch from the Face ID branch.', 'The check of the recovery key'],
-  LockScreen: ['lock-screen, face-id', 'As the Face ID branch has it.', 'own'],
+  SettingsLock: ['face-id, account-password', 'Takes the switch from the Face ID branch, but its sentence must change: that branch still says that it asks when the app opens and when you come back. The times are those of `files-idle`.', 'The check of the recovery key'],
+  LockScreen: ['lock-screen, face-id', 'Locked by hand or after a time. Face ID never asks by itself here, so its button waits for a press.', 'own'],
+  SignedOut: ['lock-screen, face-id, account-signout', 'The only screen on which Face ID asks by itself, once. The owner made this rule on the Face ID branch.', 'A way to sign in with Face ID after signing out, if the key may stay on the phone for it'],
   Account: ['account-*', 'Search and picking for devices. Rename this device stays at its own row. It asks before taking one off, and signing out asks in a sheet, as today.', '**New.** Taking off and locking other devices. Today only a new password locks them out'],
   Tools: ['page-tools', 'What works on a phone first.', 'own'],
-  ToolApi: ['tool-api-*', 'The button with the name of the part. The same for game servers, models and the web builder. Sending anything but GET from a pick asks first, with the list of those requests.', 'own'],
+  ToolApi: ['tool-api-*', 'The button with the name of the part. The same for Minecraft servers, models and the web builder. Sending anything but GET from a pick asks first, with the list of those requests.', 'own'],
   Codes: ['page-authenticator', 'Search, picking, export before removing. The message after saving says where the file is and opens it.', 'Saving as a locked file'],
   Empty: ['files-empty, personal-onboarding', 'Says where files are until a place is connected.', 'own'],
   Offline: ['safe-line', 'The line of the other branch.', 'own'],
-  UploadFailed: ['safe-sheet, safe-line', 'The reason in words, and its own button.', 'The last reason for each file'],
+  UploadFailed: ['safe-sheet, safe-line', 'The reason in words, and its own button. The button in the line tries everything again.', 'The last reason for each file'],
   Notices: ['notifications, notice-rules', 'What reaches me at the top, Undo for dismissing.', 'own'],
   LargeText: ['all', 'Text up to a third larger at 360 wide. Nothing scrolls sideways.', 'own'],
   Plain: ['shell-menu-bar', 'The same order without icons and glass. The dots are the word More.', 'own'],
@@ -108,7 +115,7 @@ An end, a password, opening only once and a count of openings for links at a sto
 
 ## Not drawn
 
-The sheet for a name that exists already, the sign-in pages, the offer of Face ID after signing in, the viewer for video, sound, PDF, archives and mail, downloads, VPN, drives, the host, history, updates, help, appearance, motion, the part editor, the lock wizard, the web builder, models and game servers. They keep what they hold today and take the frame of these boards: head, search, one column, sheets, the bar for picks. The editors have their own phone boards in \`design/material-docs\`.
+The sheet for a name that exists already, the sign-in pages, the offer of Face ID after signing in, the viewer for slides, fonts and other rare kinds, downloads, VPN, drives, the host, history, updates, help, appearance, motion, the part editor, the lock wizard, the web builder, models and game servers. They keep what they hold today and take the frame of these boards: head, search, one column, sheets, the bar for picks. The editors have their own phone boards in \`design/material-docs\`.
 
 ## To be tried on a real iPhone
 

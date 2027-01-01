@@ -103,7 +103,7 @@ The greeting shrinks to one line. The card for copies is replaced by the line, w
 - Sort sheet: name, date, size, type, each both ways, the same for list and grid.
 - Filter sheet: kind, date, place, safe or not yet, tag, starred, shared. Above the button: "Show 38".
 - Path: the back arrow and the folder name. Pressing the name opens the whole path as a sheet.
-- The folder's own actions are the dots in the head, with Paste, Export this folder and More info.
+- The folder's own actions are the dots in the head, with Export this folder (the kind is asked first), More info, and Paste here only while something is copied.
 
 ### Photos
 - Three across, month heads that stick, and a calendar button in the tool row to jump to a month. Nothing lies over the pictures.
@@ -142,7 +142,7 @@ Files another app shares use the same sheet.
 ## 6. Opening a file, and its menu
 
 ### Opening
-- A tap opens it. Images, video, sound, PDF, text and the rest use the viewer. Documents, sheets and slides use the editor with its own phone screens (`PhoneDocument`, `PhoneSheet`, `PhoneSlides`).
+- A tap opens it. Images, video, sound, PDF, text, sheets, archives and mail open in the viewer, never in their menu. The eight most common kinds have a board each (`ViewPicture` to `ViewMail`). Documents, sheets and slides use the editor with its own phone screens (`PhoneDocument`, `PhoneSheet`, `PhoneSlides`).
 - Viewer head: back, name, **Share**, dots. Size and "3 of 40" stand below the name.
 - Viewer foot, for that kind only. Pictures: smaller, larger, turn, slides. Text: search, change. Tables: search, sheets.
 - Swipe for the next one, two fingers to enlarge, one finger to move an enlarged picture, pull down to close. The arrows stay. **New**
@@ -199,7 +199,7 @@ One screen, also in Settings, Data and at the foot of Uploads. The answer is **Y
 
 - **Files are not everything.** These live only in this phone's storage: authenticator codes, writer pages, drawings, API collections, support tickets, history, locks and kept colours. Most settings travel with the account. Saying Yes because the files are safe would cost somebody their sign-in codes. With codes present the answer is Not yet until they are exported or the person says they can go.
 - The app cannot know whether the recovery key was kept. It asks, and offers **Try my key**, a check on this phone that sends nothing. **Engine**
-- When the wish is only for space, the screen offers **Make room on this phone** first.
+- When the wish is only for space, the screen offers **Make room on this phone** first. It shows what goes and what stays, lets go only files that are safe, and asks once.
 - The words never say "delete" on a button that deletes nothing.
 
 ## 7. Picking many
@@ -265,7 +265,7 @@ Undo is a message above the bar for 10 s, and only where the app can keep that w
 | Chats, writer pages, drawings: export, delete many | **new** | Delete is carried out after the 10 s, so Undo works |
 | Base64 and converter: save all | partly new | Nothing to undo |
 | API: runs and history, pick and export | **new** | Clear asks first |
-| Game servers: start, stop many | **new** | The opposite. Stop asks when players are in |
+| Minecraft servers: start, stop many | **new** | The opposite. Stop asks when players are in |
 | Open pages: close, pin, lock | **new** | Reopen closed |
 
 An action that cannot be undone says so before, in one sentence. A link is never stopped "in 10 seconds" with an Undo: if the app closes meanwhile, it would stay open.
@@ -282,7 +282,7 @@ Opened from the field on Home, the magnifier elsewhere, or More. It joins the co
 - "Show all 214 files" instead of an end at 80.
 - Settings that are a switch can be turned in the result.
 - Old names lead to new places: "tabs", "details", "right click", "command palette", "New".
-- New entries are needed for parts inside pages, because some are four taps deep: each section of API, Models, Game servers and the web builder, the accessibility panel, quiet hours, and what the item menu does.
+- New entries are needed for parts inside pages, because some are four taps deep: each section of API, Models, Minecraft servers and the web builder, the accessibility panel, quiet hours, and what the item menu does.
 - One honest line: "Words inside files are not searched."
 
 ### Lists with a field of their own
@@ -318,7 +318,7 @@ Settings with only a few rows (sound, name, school) get no field of their own. T
 ## 10. Settings, lock and the other pages
 
 - **Settings** opens as a list of sections with the search on top, not on Connection. "Connection" splits in two: **Opening and locking** (Face ID, password, lock by itself, recovery key) and **Places and sending** (places, copies, downloads, VPN). Other sections keep their names.
-- The Face ID switch stands first in Opening and locking, and again on Account. The offer after sign-in and the lock screen stay as the Face ID branch has them: it asks by itself, the password stands below, "Still working" shows no file name.
+- The Face ID switch stands first in Opening and locking, and again on Account. The offer after sign-in stays as the Face ID branch has it. Face ID asks by itself only after the person signed out (`SignedOut`), never because the app was opened or came back. On an ordinary lock screen (`LockScreen`) its button waits for a press, the password stands below, and "Still working" shows no file name. The times of "lock by itself" say when the files lock. Until then the person comes back straight to the files and nothing asks. The code and the sentence of that branch still ask by themselves on opening and have to follow.
 - Pages with a list and details (History, Help, Motion, Notifications) open the details as a page or sheet, not under the list. Notification rules and quiet hours move to the top of that page behind "What reaches me".
 - Rows of many sub-tabs become one button with the name of the part and a list: API (7), game server (9), models, web builder.
 - The web builder shows the page, with Parts, Layers and Settings as sheets. Select picks several elements. The element menu opens from dots.
@@ -384,7 +384,7 @@ Short forms: **H** Home, **F** My files, **A** Add, **P** Photos, **M** More, **
 | item-send | Dots, Send another way, Send to another app | 3 |
 | item-download | Dots, Save to phone; bar | 2 |
 | item-download-as | Dots, Send another way, Download as | 3 |
-| item-export | Dots, Send another way, Export | 3 |
+| item-export | Dots, Send, convert or pack, Export: as it is, Zip, 7z, Tar and six more kinds | 3 |
 | item-rename | Dots, Rename. Many: bar, More | 2 |
 | item-move | Dots, Move; bar | 2 |
 | item-copy-to | Dots, Copy, Copy to | 3 |
@@ -428,7 +428,7 @@ Short forms: **H** Home, **F** My files, **A** Add, **P** Photos, **M** More, **
 | viewer-sheet | Viewer, or the editor once merged | 1 |
 | viewer-office | Viewer, or the editor once merged | 1 |
 | viewer-slides | Viewer, or the editor once merged | 1 |
-| viewer-archive | Viewer, with search | 1 |
+| viewer-archive | Viewer, with search over the names | 1 |
 | viewer-mail | Viewer, with search | 1 |
 | viewer-other | Viewer | 1 |
 | viewer-take | Viewer head: Share, dots | 2 |
@@ -443,7 +443,7 @@ Short forms: **H** Home, **F** My files, **A** Add, **P** Photos, **M** More, **
 | places-send | Uploads sheet; Storage places, Send now | 3 |
 | places-check | Storage places, dots | 3 |
 | places-copies | Storage places, Copies of every file | 3 |
-| places-room | H, Tidy up, Make room; S, Data | 1 |
+| places-room | H, Tidy up, Make room, which shows first what goes; S, Data | 2 |
 | place-menu | Storage places, dots. Connect again is a button on the card | 3 |
 | place-connect | A, Connect a storage place | 2 |
 | place-connect-computer | Same sheet, under Needs a computer | 2 |
@@ -571,9 +571,9 @@ Short forms: **H** Home, **F** My files, **A** Add, **P** Photos, **M** More, **
 | shared-bulk-bar | In place of the bottom bar | 0 |
 | shared-search-box | Top of every list | 0 |
 | shared-export | Sheet from any Export | 1 |
-| tool-converter | M, Tools, tool | 3 |
+| tool-converter | M, Tools, File converter | 3 |
 | tool-base64 | M, Tools, tool; Files and History get search and Save all | 3 |
-| tool-types | M, Tools, tool | 3 |
+| tool-types | M, Tools, Make types. Search also by "types", "schema", "interface" | 3 |
 | tool-json | M, Tools, tool | 3 |
 | tool-web-home | M, Tools, tool | 3 |
 | tool-web-build | In a site, Build. Q | 4, Q |
@@ -632,11 +632,11 @@ All 390 by 844, English with Cantonese as the existing boards do it, with workin
 17. Shared, with the question before stopping, sharing straight from a computer, and the page of such a link
 18. Storage places
 19. Bin, and the menu of a file in it
-20. Viewer: picture, text with search
+20. Viewer: picture, text with search, video, sound, PDF, sheet, archive and mail
 21. Move to, with Paste strip
 22. Tags and rename for many, with preview
 23. Settings, and Opening and locking with Face ID
-24. Lock screen
+24. Lock screen, and after signing out
 25. Turned sideways
 26. Large text, dark, and the plain look
 

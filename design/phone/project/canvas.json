@@ -338,6 +338,66 @@
       "is_interactive": true,
       "radius": 36
     },
+    "ViewVideo.dc.html": {
+      "x": 1608,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "A video open",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "ViewSound.dc.html": {
+      "x": 0,
+      "y": 2892,
+      "w": 390,
+      "h": 844,
+      "title": "A sound open",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "ViewPdf.dc.html": {
+      "x": 804,
+      "y": 2892,
+      "w": 390,
+      "h": 844,
+      "title": "A PDF open",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "ViewSheet.dc.html": {
+      "x": 1608,
+      "y": 2892,
+      "w": 390,
+      "h": 844,
+      "title": "A sheet open",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "ViewArchive.dc.html": {
+      "x": 0,
+      "y": 3856,
+      "w": 390,
+      "h": 844,
+      "title": "An archive open",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "ViewMail.dc.html": {
+      "x": 804,
+      "y": 3856,
+      "w": 390,
+      "h": 844,
+      "title": "A mail open",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
     "Search.dc.html": {
       "x": 0,
       "y": 0,
@@ -538,8 +598,18 @@
       "is_interactive": true,
       "radius": 36
     },
-    "Account.dc.html": {
+    "SignedOut.dc.html": {
       "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "After signing out",
+      "page": "settings",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Account.dc.html": {
+      "x": 804,
       "y": 964,
       "w": 390,
       "h": 844,
@@ -679,6 +749,12 @@
     "InfoMany.dc.html",
     "ViewPicture.dc.html",
     "ViewText.dc.html",
+    "ViewVideo.dc.html",
+    "ViewSound.dc.html",
+    "ViewPdf.dc.html",
+    "ViewSheet.dc.html",
+    "ViewArchive.dc.html",
+    "ViewMail.dc.html",
     "Search.dc.html",
     "SearchAll.dc.html",
     "SearchFiles.dc.html",
@@ -699,6 +775,7 @@
     "Settings.dc.html",
     "SettingsLock.dc.html",
     "LockScreen.dc.html",
+    "SignedOut.dc.html",
     "Account.dc.html",
     "Tools.dc.html",
     "ToolApi.dc.html",
@@ -724,7 +801,7 @@
       "x": 414,
       "y": 0,
       "w": 300,
-      "text": "The first screen. One line says that every file is safe, the last files stand right below, Add is under the thumb.\n\nTry: the dots of a file, Select, a long press on a row and drag, Add, the line, the search.\n\nNot built: everything here. The app still draws the tab row and the cards.",
+      "text": "The first screen. One line says that every file is safe, the last files stand right below, Add is under the thumb.\n\nTry: the dots of a file, Select, a long press on a row and drag, Add, the line, the search. Press a video, a sound or a sheet: each opens in its own viewer. Make room shows first what goes.\n\nNot built: everything here. The app still draws the tab row and the cards.",
       "fill": "blue",
       "size": "s",
       "page": "start"
@@ -742,7 +819,7 @@
       "x": 2022,
       "y": 0,
       "w": 300,
-      "text": "A place turned the sign-in down. The line says so, the button is in it, and Home wears a red mark on every page. Below it the card that stands once after the update.\n\nTry: Fine takes the card away, Connect again opens the places.\n\nNot built: the card and the mark.",
+      "text": "A place turned the sign-in down. The line says so, the button is in it, and Home wears a red mark on every page. What was not sent waits, nothing pretends to be on its way. Below it the card that stands once after the update.\n\nTry: Fine takes the card away, Connect again opens the places.\n\nNot built: the card and the mark.",
       "fill": "blue",
       "size": "s",
       "page": "start"
@@ -751,7 +828,7 @@
       "x": 414,
       "y": 964,
       "w": 300,
-      "text": "A page with eight tiles and six groups that say what is in them. It replaces the sheet with 47 rows.\n\nTry: open a group, search for \"tabs\" or \"VPN\", press About this page.\n\nNot built. Pages without a board say so.",
+      "text": "A page with eight tiles and six groups that say what is in them. It replaces the sheet with 47 rows.\n\nThe search goes through every page, every tool and every setting, also by old names.\n\nTry: open a group, search for \"tabs\", \"base64\", \"types\" or \"text size\", press About this page.\n\nNot built. Pages without a board say so.",
       "fill": "blue",
       "size": "s",
       "page": "start"
@@ -778,7 +855,7 @@
       "x": 414,
       "y": 1928,
       "w": 300,
-      "text": "All work except sending, with a search, chips for the state and picking many to pause, go on or stop. Stop asks first, because half a Zip cannot be brought back.\n\nTry: the chips, pause a piece, Select and Stop.\n\nNot built: search, picking and Undo here.",
+      "text": "All work except sending, running, paused and finished apart, with a search, chips for the state and picking many to pause, go on or stop. Stop asks first, because half a Zip cannot be brought back.\n\nTry: the chips, pause a piece, Select and Stop.\n\nNot built: search, picking and Undo here.",
       "fill": "blue",
       "size": "s",
       "page": "start"
@@ -804,7 +881,7 @@
       "x": 1218,
       "y": 0,
       "w": 300,
-      "text": "Filters in use stand below the tool row, each with a cross. The name in the head opens the path, the dots hold what belongs to the folder.\n\nTry: take a filter away, press Holidays, press the dots.\n\nNot built.",
+      "text": "Filters in use stand below the tool row, each with a cross. The name in the head opens the path, the dots hold what belongs to the folder. Export asks what it should become.\n\nTry: take a filter away, press Holidays, press the dots, Export this folder. Paste here stands in the dots only after something was copied.\n\nNot built.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -822,7 +899,7 @@
       "x": 414,
       "y": 964,
       "w": 300,
-      "text": "The bar below turns into what can be done with the picks. Search, sort and filters keep working and a pick that is out of view is still counted.\n\nTry: drag down the column of ticks, Pick by, Move, Bin and Undo, the title for all picks. Save has no Undo, because a file that left the app cannot be taken back.\n\nNot built: drag, Pick by, and picks that outlive a search.",
+      "text": "The bar below turns into what can be done with the picks. Search, sort and filters keep working and a pick that is out of view is still counted. What is not safe keeps its colour when it is picked. With nothing picked the buttons rest.\n\nTry: drag down the column of ticks, Pick by, Move, Bin and Undo, the title for all picks. Save has no Undo, because a file that left the app cannot be taken back.\n\nNot built: drag, Pick by, and picks that outlive a search.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -876,7 +953,7 @@
       "x": 414,
       "y": 2892,
       "w": 300,
-      "text": "Choose what to keep and the rest is picked in one press. When every copy of a file is picked, a warning says so. Nothing goes before you press Bin, and Undo brings it back.\n\nTry: the oldest, Pick all the others, tick every copy, Bin, Undo.\n\nNot built: picking by rule and the search.",
+      "text": "Choose what to keep and the rest is picked in one press. The page opens with nothing picked. When every copy of a file is picked, a warning says so. Nothing goes before you press Bin, and Undo brings it back.\n\nTry: the oldest, Pick all the others, tick every copy, Bin, Undo.\n\nNot built: picking by rule and the search.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -903,7 +980,7 @@
       "x": 868,
       "y": 3856,
       "w": 300,
-      "text": "Turned sideways the five buttons stand at the left and the page keeps its height. Today this width gets the arrangement of a computer.\n\nTry: scroll, Select, Add.\n\nNot built: the rule for a low window.",
+      "text": "Turned sideways the five buttons stand at the left and the page keeps its height. While picking, what can be done stands in one row with the count. Menus have two columns, so the bin is in sight. Today this width gets the arrangement of a computer.\n\nTry: Select, the dots of a file, Add.\n\nNot built: the rule for a low window.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -912,7 +989,7 @@
       "x": 2102,
       "y": 3856,
       "w": 300,
-      "text": "A tablet keeps its list at the side, with Add on top of it. The head has back, the path behind the name and the dots of the folder. It gains the line, the search in the folder and the same bar for picks.\n\nTry: Add, the name of the folder, the dots at the top, Select, list instead of tiles.\n\nNot built.",
+      "text": "A tablet keeps its list at the side, with Add on top of it and More at its end, which leads to every other page. The head has back, the path behind the name, the dots of the folder and your account. It gains the line, the search in the folder and the same bar for picks.\n\nTry: Add, the name of the folder, the dots at the top, Select, list instead of tiles.\n\nNot built.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -974,7 +1051,7 @@
       "x": 2022,
       "y": 964,
       "w": 300,
-      "text": "The size of all and how many are safe. One press shows those that are not.\n\nTry: Show the 3 that are not, Send these first and Undo.\n\nNot built.",
+      "text": "How many are picked comes first, then their size and how many are safe. Those that are not safe are named, with one button to send them first.\n\nTry: Send these first and Undo. Close it, pick others, then More and More info: the numbers follow.\n\nNot built.",
       "fill": "blue",
       "size": "s",
       "page": "file"
@@ -993,6 +1070,60 @@
       "y": 1928,
       "w": 300,
       "text": "Search in the file, with a count and the next match.\n\nTry: type another word, press up and down.\n\nNot built: next and previous in this form.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-ViewVideo": {
+      "x": 2022,
+      "y": 1928,
+      "w": 300,
+      "text": "A press on a video plays it here. The menu stays behind the dots. This one is still on its way to GitHub, and the phone plays its own copy.\n\nTry: Play, the slider, 10 s back, Turn.\n\nNot built: buttons of this size. The app shows the controls of the browser today.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-ViewSound": {
+      "x": 414,
+      "y": 2892,
+      "w": 300,
+      "text": "The same buttons as for a video, in the same places.\n\nTry: Play, the slider, the name for More info.\n\nNot built in this form.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-ViewPdf": {
+      "x": 1218,
+      "y": 2892,
+      "w": 300,
+      "text": "Pages below each other. The number of the page is a button that opens the list of pages.\n\nTry: scroll, Pages, Larger, Turn.\n\nNot built: the list of pages. The app hands a PDF to the browser today, and whether an iPhone shows every page that way is still to be tried.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-ViewSheet": {
+      "x": 2022,
+      "y": 2892,
+      "w": 300,
+      "text": "The first column stays while the table moves sideways in its own frame. Search marks the cells and counts them.\n\nTry: type \"food\", the second sheet, Change.\n\nNot built: search in a table. Change opens the sheet editor, which has phone boards of its own.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-ViewArchive": {
+      "x": 414,
+      "y": 3856,
+      "w": 300,
+      "text": "What is inside, with sizes and a search, without unpacking anything.\n\nTry: type \"jpg\", then the dots for Download as another kind.\n\nNot built: search in the list.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-ViewMail": {
+      "x": 1218,
+      "y": 3856,
+      "w": 300,
+      "text": "Who wrote it and when, the text with a search, and the names of what came with it. Pictures from the internet are not fetched.\n\nTry: search for \"room\", press the arrows.\n\nNot built: search in a mail.",
       "fill": "blue",
       "size": "s",
       "page": "file"
@@ -1018,7 +1149,7 @@
       "x": 1218,
       "y": 0,
       "w": 300,
-      "text": "Files, pages, settings, tools and actions in one list, with chips to look at one kind. A switch can be turned in the result.\n\nTry: the chips, then \"face\" for the Face ID switch, then \"tabs\".\n\nNot built: tags and notes in the search, switches in the results.",
+      "text": "Files, pages, settings, tools and actions in one list, with chips to look at one kind. A switch can be turned in the result, and a file has the same dots as in every other list. The line about safety stands here only until something is typed, so the first result is near the top.\n\nTry: the chips, the dots of a file, then \"face\" for the Face ID switch, then \"tabs\".\n\nNot built: tags and notes in the search, switches in the results.",
       "fill": "blue",
       "size": "s",
       "page": "search"
@@ -1062,7 +1193,7 @@
       "x": 2022,
       "y": 0,
       "w": 300,
-      "text": "Everything that is on its way, what waits and what is finished, as files and never as parts.\n\nTry: the chips, the search, Pause on this phone, Select.\n\nNot built: search, chips, pausing one phone, sending some first. They need work in the engine.",
+      "text": "Everything that is on its way, what waits and what is finished, as files and never as parts. One row of chips. Not sent and Try all again appear only when something failed.\n\nTry: the chips, the search, Pause on this phone, Select.\n\nNot built: search, chips, pausing one phone, sending some first. They need work in the engine.",
       "fill": "blue",
       "size": "s",
       "page": "adding"
@@ -1116,7 +1247,7 @@
       "x": 2022,
       "y": 1928,
       "w": 300,
-      "text": "One row for each place with its state in words. Connect again is a button in the line, everything else is behind the dots.\n\nTry: Connect again, the dots, Select and then Rest, Copies of every file.\n\nNot built: search and picking many. Taking places away stays one at a time.",
+      "text": "One row for each place with its state in words. Connect again is a button in the line, everything else is behind the dots. Once it is connected, Home loses its red mark.\n\nTry: Connect again, the dots, Select and then Rest, Copies of every file.\n\nNot built: search and picking many. Taking places away stays one at a time.",
       "fill": "blue",
       "size": "s",
       "page": "adding"
@@ -1186,7 +1317,7 @@
       "x": 414,
       "y": 0,
       "w": 300,
-      "text": "A list of sections with one search on top that covers every setting. What was Connection is now two sections.\n\nTry: type \"face\", \"dark\" or \"sounds\" and turn the switch in the result.\n\nNot built: the list, switches in results, and the choice for the fourth place in the bar.",
+      "text": "A list of sections with one search on top that covers every setting. What was Connection is now two sections.\n\nTry: type \"face\", \"larger text\", \"editor\" or \"sounds\". A switch can be turned in the result.\n\nNot built: the list, switches in results, and the choice for the fourth place in the bar.",
       "fill": "blue",
       "size": "s",
       "page": "settings"
@@ -1195,7 +1326,7 @@
       "x": 1218,
       "y": 0,
       "w": 300,
-      "text": "Face ID stands first. How strong it is, when the app locks by itself, the password and the recovery key follow.\n\nTry: How strong is it?, Recovery key, the times.\n\nFace ID is being built on another branch, the page around it is not.",
+      "text": "Face ID stands first. By the rule of the Face ID branch it asks by itself only after signing out, never because the app was opened again. So the times say when the files lock, and after that the button on the lock screen waits for a press.\n\nTry: How strong is it?, Recovery key, the times.\n\nFace ID is being built on another branch, the page around it is not.",
       "fill": "blue",
       "size": "s",
       "page": "settings"
@@ -1204,13 +1335,22 @@
       "x": 2022,
       "y": 0,
       "w": 300,
-      "text": "Face ID asks by itself, the password stands below. Work that goes on shows a share and no file name.\n\nTry: Open with Face ID, then both answers.\n\nBeing built on the Face ID branch.",
+      "text": "The files were locked by hand or after a time. Face ID does not ask by itself here: its button waits for a press, and the password stands below. Work that goes on shows a share and no file name.\n\nTry: Open with Face ID, then both answers. Sign out leads to the next board.\n\nBeing built on the Face ID branch.",
+      "fill": "blue",
+      "size": "s",
+      "page": "settings"
+    },
+    "note-SignedOut": {
+      "x": 414,
+      "y": 964,
+      "w": 300,
+      "text": "The one case in which Face ID asks by itself: after the person signed out. It asks once. After a no the button waits, and the password works at any time.\n\nTry: That did not work, then the button. It saw me leads to Home.\n\nNot built: this rule. The Face ID branch has it in its plan.",
       "fill": "blue",
       "size": "s",
       "page": "settings"
     },
     "note-Account": {
-      "x": 414,
+      "x": 1218,
       "y": 964,
       "w": 300,
       "text": "Who you are, Lock now, Face ID and every phone and computer with a search.\n\nTry: the pencil of this phone, Select, pick two devices, Take off. It asks first. The dots, Sign out.\n\nNot built: search, taking off and locking other devices, many at once.",
@@ -1230,7 +1370,7 @@
       "x": 414,
       "y": 0,
       "w": 300,
-      "text": "What works on a phone comes first, what needs a host stands below with one sentence.\n\nTry: search for \"json\" or \"sign-in\".\n\nNot built: this order. Tools without a board say so.",
+      "text": "What works on a phone comes first, what needs a host stands below with one sentence. Every tool has the name it has in the app.\n\nTry: search for \"json\", \"types\" or \"sign-in\".\n\nNot built: this order. Tools without a board say so.",
       "fill": "blue",
       "size": "s",
       "page": "tools"
@@ -1239,7 +1379,7 @@
       "x": 1218,
       "y": 0,
       "w": 300,
-      "text": "Seven tabs side by side do not fit. One button names the part and opens the list. The requests come first, each can be sent from the list.\n\nTry: Part, Send, then Select, All and Run. Requests that change something ask first, and nothing that was sent offers Undo.\n\nNot built. The same button serves game servers, models and the web builder.",
+      "text": "Seven tabs side by side do not fit. One button names the part and opens the list. The requests come first, each can be sent from the list.\n\nTry: Part, Send, then Select, All and Run. Requests that change something ask first, and nothing that was sent offers Undo.\n\nNot built. The same button serves Minecraft servers, models and the web builder.",
       "fill": "blue",
       "size": "s",
       "page": "tools"
@@ -1283,7 +1423,7 @@
       "x": 2022,
       "y": 0,
       "w": 300,
-      "text": "What failed comes first, with the reason in words and its own button. One press tries everything again.\n\nTry: Try again, Needs you, Select.\n\nNot built: the reason per file and many at once.",
+      "text": "What failed comes first, with the reason in words and its own button. One press tries everything again, and the line, the row and the mark on Home follow.\n\nTry: Try again in the red line, Not sent, Select.\n\nNot built: the reason per file and many at once.",
       "fill": "blue",
       "size": "s",
       "page": "trouble"
@@ -1292,7 +1432,7 @@
       "x": 414,
       "y": 964,
       "w": 300,
-      "text": "What reaches me stands at the top instead of at the end. Dismissing has an Undo.\n\nTry: What reaches me, Needs you, Select and Dismiss.\n\nNot built: picking many, Undo.",
+      "text": "What reaches me stands at the top instead of at the end. Long ones wrap, so the time in them is always there. Dismissing has an Undo.\n\nTry: What reaches me, Needs you, Select and Dismiss.\n\nNot built: picking many, Undo.",
       "fill": "blue",
       "size": "s",
       "page": "trouble"
@@ -1301,7 +1441,7 @@
       "x": 1188,
       "y": 964,
       "w": 300,
-      "text": "Text a third larger on a narrow phone. Rows grow, the tool row wraps, nothing scrolls sideways and nothing is cut off.\n\nTry: Filter, the dots, Select.\n\nNot built.",
+      "text": "Text a third larger on a narrow phone. Rows grow, the tool row wraps, nothing scrolls sideways and nothing is cut off. In the menu the whole name stands, with its ending.\n\nTry: Filter, the dots, Select.\n\nNot built.",
       "fill": "blue",
       "size": "s",
       "page": "trouble"
