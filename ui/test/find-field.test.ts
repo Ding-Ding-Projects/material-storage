@@ -5,7 +5,7 @@ import { inside } from './inside';
 
 beforeAll(async () => {
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: /max-width: 700px/.test(q), media: q, addEventListener() {}, removeEventListener() {} }));
-  await inside(); const root = document.createElement('div'); root.id = 'app'; document.body.append(root); location.hash = '#/files'; (await import('../src/shell')).startShell(root);
+  await inside(); const root = document.createElement('div'); root.id = 'app'; document.body.append(root); location.hash = '#/home'; (await import('../src/shell')).startShell(root);
 });
 it('opens the search page and keeps the cursor in the field', async () => {
   const field = await vi.waitFor(() => { const e = document.querySelector<HTMLInputElement>('#find'); if (!e) throw new Error('no field'); return e; }, { timeout: 15_000 });

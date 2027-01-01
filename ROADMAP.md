@@ -15,7 +15,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
 - [x] The sign-in forms of the released app at the real Firebase, on Windows and Linux: new account, restart, second clean device, wrong password, no connection, new password, signing out, and deleting it again (`scripts/firebase-forms.mjs`). The mail for a forgotten password needs a real mailbox and was not tried
 - [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md)). The engine is built and tried against stand-ins of Google, Drive and Firebase; its buttons, the names from Google and a real try are missing
-- [ ] Several accounts inside one sign-in, each with its own storage places, files, key and drive letter, so that none sees another's
+- [ ] Several accounts inside one sign-in ([the plan](docs/INNER-ACCOUNTS.md)), each with its own storage places, files, key and drive letter, so that none sees another's
 - [ ] "Delete my account" inside the app. The App Store asks for it
 - [ ] The iPhone app in the App Store: signing and sending from GitHub Actions, and Sign in with Apple beside Google, once there is an Apple Developer membership
 - [x] Recovery key, at both kinds of host
