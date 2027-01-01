@@ -4,7 +4,7 @@
 // method are typed by the browser itself, and read back when they are done.
 import { tp } from '../../i18n';
 import { encodeBase64 } from '../../tools/bytes';
-import { Block, DocModel, Inline, Look, Paragraph, Table, Text, addColumn, addRow, drop, find, format, gridColumn, insert, insertAfter, join, joinAll, length, listMarks, newTable, paragraph, paragraphsOf, remove, removeColumn, removeRow, safeLink, split } from './model';
+import { Block, DocModel, Inline, Look, Paragraph, Table, Text, addColumn, addRow, drop, find, format, gridColumn, insert, insertAfter, join, joinAll, length, listMarks, newTable, paragraph, paragraphsOf, remove, removeColumn, removeRow, safeLink, seen, split } from './model';
 import { sniff } from './picture';
 import { DocError } from './limits';
 
@@ -37,7 +37,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
   return e;
 };
 /** A copy for undo. Picture bytes are never changed, so they are shared. */
-const clone = <T>(v: T): T => (Array.isArray(v) ? v.map(clone) : v && typeof v === 'object' && !(v instanceof Uint8Array) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)])) : v) as T;
+const clone = <T>(v: T): T => (Array.isArray(v) ? v.map(clone) : v && typeof v === 'object' && !(v instanceof Uint8Array) ? Object.isFrozen(v) ? v : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)])) : v) as T;
 // The kept properties of a run can be large and are shared, so they are told apart by being the same ones.
 const alike = (a: Inline, b: Inline) => a.type === 'text' && b.type === 'text' && a.keep?.r === b.keep?.r && a.keep?.run === b.keep?.run && a.keep?.link?.key === b.keep?.link?.key && a.keep?.spans?.at(-1)?.key === b.keep?.spans?.at(-1)?.key && JSON.stringify({ ...a, text: '', keep: 0 }) === JSON.stringify({ ...b, text: '', keep: 0 });
 const based = new WeakMap<Uint8Array, string>();
@@ -111,8 +111,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     return node;
   }
 
-  function blockNodes(blocks: Block[]): Node[] {
-    const marks = listMarks(blocks);
+  function blockNodes(blocks: Block[], marks: Map<number, string>): Node[] {
     return blocks.map((b) => {
       if (b.type === 'paragraph') return paragraphNode(b, marks.get(b.id) ?? '');
       if (b.type === 'kept') {
@@ -124,12 +123,15 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       }
       const table = el('table', { 'data-id': String(b.id), style: 'border-collapse:collapse;width:100%' });
       const body = table.appendChild(el('tbody'));
-      for (const row of b.rows) {
+      for (const row of seen(b)) {
         const tr = body.appendChild(el('tr'));
-        for (const cell of row.cells) {
-          const td = tr.appendChild(el('td', { style: 'border:1px solid;padding:4px;vertical-align:top' }));
+        for (const { cell, span, down, hidden } of row) {
+          const td = tr.appendChild(el('td', cell ? { style: 'border:1px solid;padding:4px;vertical-align:top' } : { contenteditable: 'false' }));
+          if (span > 1) td.colSpan = span;
+          if (down > 1) td.rowSpan = down;
+          if (hidden) td.hidden = true;
           // One at a time: very many at once are more than a call can take.
-          for (const n of blockNodes(cell.blocks)) td.append(n);
+          if (cell) for (const n of blockNodes(cell.blocks, marks)) td.append(n);
         }
       }
       return table;
@@ -139,7 +141,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   const node = (id: number) => page.querySelector<HTMLElement>(`[data-id="${id}"]`);
   function draw(caret?: Point | null) {
     const all = document.createDocumentFragment();
-    for (const n of blockNodes(model.blocks)) all.append(n);
+    for (const n of blockNodes(model.blocks, listMarks(model.blocks, model.kind))) all.append(n);
     page.replaceChildren(all);
     if (caret) place(caret.id, caret.offset);
   }
@@ -150,6 +152,9 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     box.replaceWith(paragraphNode(paragraphAt(caret.id), box.getAttribute('data-number') ?? ''));
     place(caret.id, caret.offset);
   }
+
+  /** The paragraphs that are seen: not those of cells covered by a tall one. */
+  const shown = () => Array.from(page.querySelectorAll<HTMLElement>(PARA)).filter((e) => !e.closest('td[hidden]'));
 
   /** The node and offset in the page of a place in a paragraph. */
   function spot(box: HTMLElement, offset: number): [Node, number] {
@@ -199,7 +204,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     const box = e?.closest<HTMLElement>(PARA);
     if (box && page.contains(box)) return { id: Number(box.dataset.id), offset: before(box, container, offset) };
     const range = document.createRange();
-    const boxes = Array.from(page.querySelectorAll<HTMLElement>(PARA));
+    const boxes = shown();
     if (!boxes.length) return null;
     range.setStart(container, offset);
     range.collapse(true);
@@ -224,7 +229,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   const paragraphAt = (id: number) => find(model, id)!.block as Paragraph;
   const total = (p: Paragraph) => p.inlines.reduce((n, i) => n + length(i), 0);
 
-  const order = () => Array.from(page.querySelectorAll<HTMLElement>(PARA), (e) => Number(e.dataset.id));
+  const order = () => shown().map((e) => Number(e.dataset.id));
   /** Every paragraph the selection touches, with the stretch of it that is selected. */
   function touched(): { id: number; from: number; to: number }[] {
     const s = selection();
@@ -238,11 +243,11 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   const inside = (t: Table): number[] => t.rows.flatMap((r) => r.cells.flatMap((c) => c.blocks.flatMap((b) => (b.type === 'paragraph' ? [b.id] : b.type === 'table' ? inside(b) : []))));
   /** Takes out the tables that the selection covers from end to end. */
   function dropTables(list: Block[], all: ReturnType<typeof touched>, whole: number) {
-    const ids = new Set(all.map((t) => t.id)), a = all[0], z = all[all.length - 1];
+    const ids = new Set(all.map((t) => t.id)), a = all[0], z = all[all.length - 1], there = new Set(order());
     for (let i = list.length - 1; i >= 0; i--) {
       const b = list[i];
       if (b.type !== 'table') continue;
-      const own = holds(b) ? [] : inside(b), hasA = own.includes(a.id), hasB = own.includes(z.id);
+      const own = holds(b) ? [] : inside(b).filter((id) => there.has(id)), hasA = own.includes(a.id), hasB = own.includes(z.id);
       const covered = own.length && own.every((id) => ids.has(id)) && !(hasA && hasB)
         && (!hasA || (own[0] === a.id && a.from === 0)) && (!hasB || (own[own.length - 1] === z.id && z.to === whole));
       if (covered) drop(model, list, i); else for (const r of b.rows) for (const c of r.cells) dropTables(c.blocks, all, whole);

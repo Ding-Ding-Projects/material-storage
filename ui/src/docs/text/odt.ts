@@ -1,5 +1,5 @@
 // OpenDocument text. The same rule as for Word: only changed blocks of content.xml are written again.
-import { Align, Block, Cell, DocModel, Inline, Look, Paragraph, Picture, Row, Table, print, safeLink, sealed, tableWidth, unchanged } from './model';
+import { Align, Block, Cell, DocModel, Inline, Level, Look, Numbers, Paragraph, Picture, Row, Table, print, safeLink, sealed, tableWidth, unchanged } from './model';
 import { damaged, DocError, LIMITS, tooBig } from './limits';
 import { Wrap, wrapped } from './wraps';
 import { part, readZip, writeZip, Zip } from './zip';
@@ -17,7 +17,7 @@ type Props = Record<string, string>;
 interface Style { el: El; master?: string; parent: string; text: Props; para: Props }
 interface Common { master?: string; parent: string }
 interface Unit { src: string; before: string; ids: number[]; style: string }
-interface Source { zip: Zip; text: string; head: string; tail: string; auto: Map<string, Style>; common: Map<string, Common>; masters: Map<string, string | undefined>; lists: Map<string, string[]>; units: Unit[]; hrefs: Set<string>; spaces: number; slots: number; repeated: number }
+interface Source { zip: Zip; text: string; head: string; tail: string; auto: Map<string, Style>; common: Map<string, Common>; masters: Map<string, string | undefined>; lists: Map<string, Level[]>; chains: Map<string, string>; units: Unit[]; hrefs: Set<string>; spaces: number; slots: number; repeated: number }
 
 /** A span or link around a piece of text. `under` is how many spans stood outside a link. */
 interface Span { key: number; name: string; open: string }
@@ -51,8 +51,8 @@ export function openOdt(bytes: Uint8Array, name: string, zip = readZip(bytes)): 
   const text = xmlText(data, 'content.xml'), root = parseXml(text, 'content.xml');
   const body = kid(kid(root, 'office:body'), 'office:text');
   if (!body) throw new DocError('This OpenDocument file is not a text document.', '呢個 OpenDocument 檔唔係文字文件。');
-  const source: Source = { zip, text, head: '', tail: '', auto: new Map(), common: new Map(), masters: new Map(), lists: new Map(), units: [], hrefs: new Set(), spaces: 0, slots: 0, repeated: 0 };
-  const lists = (e: El | undefined) => { for (const l of e?.kids ?? []) if (l.name === 'text:list-style') source.lists.set(l.at['style:name'], l.kids.map((v) => (v.name === 'text:list-level-style-number' ? 'number' : 'bullet'))); };
+  const source: Source = { zip, text, head: '', tail: '', auto: new Map(), common: new Map(), masters: new Map(), lists: new Map(), chains: new Map(), units: [], hrefs: new Set(), spaces: 0, slots: 0, repeated: 0 };
+  const lists = (e: El | undefined) => { for (const l of e?.kids ?? []) if (l.name === 'text:list-style') source.lists.set(l.at['style:name'], levelsOf(l)); };
   const sheet = part(zip, 'styles.xml');
   if (sheet) {
     const top = parseXml(xmlText(sheet, 'styles.xml'), 'styles.xml');
@@ -69,7 +69,7 @@ export function openOdt(bytes: Uint8Array, name: string, zip = readZip(bytes)): 
     const before = text.slice(at, e.start);
     at = e.end;
     const items: Block[] = [];
-    if (e.name === 'text:list' && flatten(model, text, e, 0, e.at['text:style-name'] ?? '', [], items)) {
+    if (e.name === 'text:list' && flatten(model, text, e, 0, e.at['text:style-name'] ?? '', [], items, chainOf(source, e))) {
       const unit = source.units.length;
       source.units.push({ src: slice(text, e), before, ids: items.map((b) => b.id), style: e.at['text:style-name'] ?? '' });
       for (const b of items) b.keep!.unit = unit;
@@ -92,8 +92,44 @@ function notes(zip: Zip, content: string): string[] {
 
 const openTag = (s: string, e: El) => s.slice(e.start, e.open).replace(/\/>$/, '>');
 
+const NUMFORMATS: Record<string, Level['as']> = { 1: 'dec', a: 'lcltr', A: 'ucltr', i: 'lcrm', I: 'ucrm', '': 'none' };
+/** The levels of a list style. A level may show the numbers of the levels above it in front of its own. */
+function levelsOf(style: El): Level[] {
+  const out: Level[] = [];
+  for (const v of style.kids) {
+    const i = Number(v.at['text:level']) - 1;
+    if (!(i >= 0 && i < 9)) continue;
+    if (v.name !== 'text:list-level-style-number') { out[i] = { as: 'blt', text: (v.at['text:bullet-char'] ?? '').slice(0, 8), start: 1 }; continue; }
+    const shows = Math.min(i + 1, Math.max(1, Math.floor(Number(v.at['text:display-levels'] ?? 1)) || 1));
+    const numbers = Array.from({ length: shows }, (_, k) => `%${i + 2 - shows + k}`).join('.');
+    const words = (name: string) => (v.at[name] ?? '').slice(0, LIMITS.font);
+    out[i] = { as: NUMFORMATS[v.at['style:num-format'] ?? ''] ?? 'dec', text: `${words('style:num-prefix')}${numbers}${words('style:num-suffix')}`, start: Math.min(32767, Math.max(0, Math.floor(Number(v.at['text:start-value'] ?? 1)) || 0)) };
+  }
+  return out;
+}
+/**
+ * Which count a list belongs to: its own, unless it says it carries on another one. Lists are met in reading order.
+ * Under `style <name>` and `id <id>` the counts met so far are remembered.
+ */
+function chainOf(src: Source, list: El): string {
+  const style = list.at['text:style-name'] ?? '', on = list.at['text:continue-list'];
+  const chain = (on ? src.chains.get(`id ${on}`) : list.at['text:continue-numbering'] === 'true' ? src.chains.get(`style ${style}`) : undefined) ?? `list ${list.start}`;
+  src.chains.set(`style ${style}`, chain);
+  if (list.at['xml:id']) src.chains.set(`id ${list.at['xml:id']}`, chain);
+  return chain;
+}
+/** One frozen record for each count and style, shared by its paragraphs. */
+const records = new WeakMap<Level[], Map<string, Numbers>>();
+function numbersOf(src: Source, chain: string, style: string, levels: Level[]): Numbers {
+  let of = records.get(levels);
+  if (!of) records.set(levels, (of = new Map()));
+  let held = of.get(chain);
+  if (!held) of.set(chain, (held = Object.freeze({ key: chain, levels })));
+  return held;
+}
+
 /** A list becomes its paragraphs, each with its level. False when it holds something that is not a list item. */
-function flatten(model: DocModel, s: string, list: El, level: number, style: string, above: string[], out: Block[]): boolean {
+function flatten(model: DocModel, s: string, list: El, level: number, style: string, above: string[], out: Block[], chain: string): boolean {
   if (list.at['text:style-name']) style = list.at['text:style-name'];
   const lists = [...above, openTag(s, list)];
   return list.kids.every((item) => {
@@ -103,10 +139,14 @@ function flatten(model: DocModel, s: string, list: El, level: number, style: str
       // Only the first paragraph of an item begins it; the others carry it on.
       const cont = inside;
       inside = true;
-      if (k.name === 'text:list') return flatten(model, s, k, level + 1, style, lists, out);
+      if (k.name === 'text:list') return flatten(model, s, k, level + 1, style, lists, out, chain);
       if (k.name !== 'text:p' && k.name !== 'text:h') return false;
       const p = paragraphOf(model, s, k, '');
-      p.list = { level, kind: (source(model).lists.get(style)?.[level] ?? 'bullet') as 'bullet' };
+      const levels = source(model).lists.get(style);
+      p.list = { level, kind: (levels?.[level]?.as ?? 'blt') === 'blt' ? 'bullet' : 'number' };
+      if (levels) p.keep!.num = numbersOf(source(model), chain, style, levels);
+      const start = Number(item.at['text:start-value']);
+      if (!cont && start >= 0) p.keep!.start = Math.min(32767, Math.floor(start));
       Object.assign(p.keep!, { lists, cont, item: cont ? undefined : openTag(s, item) });
       p.keep!.was.list = { ...p.list };
       out.push(sealed(p));
@@ -333,7 +373,7 @@ class Extra {
     return name;
   }
   list(kind: 'bullet' | 'number', old: string): string {
-    if (old && (this.s.lists.get(old)?.[0] ?? 'bullet') === kind) return old;
+    if (old && (this.s.lists.get(old)?.[0]?.as ?? 'blt') === 'blt' === (kind === 'bullet')) return old;
     let name = this.cache.get(`list|${kind}`);
     if (!name) {
       name = this.fresh('MsL');
@@ -569,7 +609,7 @@ function listXml(run: Paragraph[], extra: Extra): string {
   };
   const kind = run[0].list!.kind;
   // A list that already reads as the kind wanted keeps its style, or its lack of one.
-  const style = unit && kind === (extra.s.lists.get(unit.style)?.[0] ?? 'bullet') ? unit.style : extra.list(kind, unit?.style ?? '');
+  const style = unit && (kind === 'bullet') === ((extra.s.lists.get(unit.style)?.[0]?.as ?? 'blt') === 'blt') ? unit.style : extra.list(kind, unit?.style ?? '');
   return (unit?.before ?? '') + nest(0, style);
 }
 

@@ -1,6 +1,6 @@
 // Word documents. Only the body of the main part is ever written again, and in it only the blocks that were changed;
 // an edited paragraph keeps every property and mark that the editor has no name for.
-import { Block, Cell, DocModel, Inline, List, Look, Paragraph, Picture, Row, Table, print, safeLink, sealed, tableWidth, unchanged } from './model';
+import { Block, Cell, DocModel, Inline, Level, List, Numbers, Look, Paragraph, Picture, Row, Table, print, safeLink, sealed, tableWidth, unchanged } from './model';
 import { damaged, DocError, LIMITS } from './limits';
 import { Wrap, wrapped } from './wraps';
 import { part, readZip, writeZip, Zip } from './zip';
@@ -19,7 +19,7 @@ const PPR = order('pStyle keepNext keepLines pageBreakBefore framePr widowContro
 
 interface Rel { type: string; target: string; external: boolean }
 interface Style { heading: number; numId?: string; level: number }
-interface Source { zip: Zip; main: string; dir: string; text: string; head: string; tail: string; rels: Map<string, Rel>; styles: Map<string, Style>; nums: Map<string, string[]>; slots: number }
+interface Source { zip: Zip; main: string; dir: string; text: string; head: string; tail: string; rels: Map<string, Rel>; styles: Map<string, Style>; nums: Map<string, Numbers>; slots: number }
 
 const val = (e: El | undefined) => e?.at['w:val'];
 const on = (e: El | undefined) => (e ? !['0', 'false', 'off', 'none'].includes(val(e) ?? '') : undefined);
@@ -58,15 +58,7 @@ export function openDocx(bytes: Uint8Array, name: string, zip = readZip(bytes)):
     source.styles.set(id, { heading: h ? +h[1] : outline < 6 ? outline + 1 : 0, numId: val(kid(numPr, 'w:numId')), level: Number(val(kid(numPr, 'w:ilvl')) ?? 0) });
   }
   const numbering = side('numbering', 'numbering.xml');
-  if (numbering) {
-    const top = parseXml(numbering.text, numbering.name), abstract = new Map<string, string[]>();
-    for (const a of top.kids) if (a.name === 'w:abstractNum') {
-      const levels: string[] = [];
-      for (const l of a.kids) if (l.name === 'w:lvl') levels[Number(l.at['w:ilvl'])] = val(kid(l, 'w:numFmt')) ?? 'decimal';
-      abstract.set(a.at['w:abstractNumId'], levels);
-    }
-    for (const n of top.kids) if (n.name === 'w:num') source.nums.set(n.at['w:numId'], abstract.get(val(kid(n, 'w:abstractNumId')) ?? '') ?? []);
-  }
+  if (numbering) readNumbering(source, parseXml(numbering.text, numbering.name));
   const model: DocModel = { kind: 'docx', name, blocks: [], notes: notes(zip, source), nextId: 1, source };
   const kids = body.kids.filter((k, i) => !(k.name === 'w:sectPr' && i === body.kids.length - 1));
   const read = blocksOf(model, text, kids, body.open, 0);
@@ -74,6 +66,49 @@ export function openDocx(bytes: Uint8Array, name: string, zip = readZip(bytes)):
   source.head = text.slice(0, body.open);
   source.tail = text.slice(read.at);
   return model;
+}
+
+const FORMATS: Record<string, Level['as']> = { decimal: 'dec', decimalZero: 'dec0', lowerLetter: 'lcltr', upperLetter: 'ucltr', lowerRoman: 'lcrm', upperRoman: 'ucrm', bullet: 'blt', none: 'none' };
+const counted = (v: string | undefined, usual: number) => Math.min(32767, Math.max(0, Math.floor(Number(v ?? usual)) || 0));
+function levelOf(l: El, i: number): Level {
+  const restart = val(kid(l, 'w:lvlRestart'));
+  return {
+    as: FORMATS[val(kid(l, 'w:numFmt')) ?? 'decimal'] ?? 'dec', text: (kid(l, 'w:lvlText') ? val(kid(l, 'w:lvlText')) ?? '' : `%${i + 1}.`).slice(0, LIMITS.font),
+    start: counted(val(kid(l, 'w:start')), 1), ...(restart !== undefined && { restart: counted(restart, 0) }), ...(on(kid(l, 'w:isLgl')) && { legal: true }),
+  };
+}
+/** The levels given inside an abstract list or an override, laid over those given. */
+function levelsOf(e: El, levels: Level[]): Level[] {
+  for (const l of e.kids) { const i = Number(l.at['w:ilvl']); if (l.name === 'w:lvl' && i >= 0 && i < 9) levels[i] = levelOf(l, i); }
+  return levels;
+}
+const plainLevels = (): Level[] => Array.from({ length: 9 }, (_, i) => ({ as: 'dec', text: `%${i + 1}.`, start: 1 }));
+
+/** Lists made from one abstract list count on together. One may take its levels from a list style. */
+function readNumbering(source: Source, top: El) {
+  const abstract = new Map<string, El>(), styled = new Map<string, El>(), read = new Map<string, Level[]>();
+  for (const a of top.kids) if (a.name === 'w:abstractNum') {
+    abstract.set(a.at['w:abstractNumId'], a);
+    const style = val(kid(a, 'w:styleLink'));
+    if (style) styled.set(style, a);
+  }
+  for (const n of top.kids) if (n.name === 'w:num') {
+    const id = val(kid(n, 'w:abstractNumId')) ?? '';
+    let levels = read.get(id);
+    if (!levels) {
+      const own = abstract.get(id), link = val(kid(own, 'w:numStyleLink'));
+      const from = link ? styled.get(link) ?? own : own;
+      read.set(id, (levels = from ? levelsOf(from, plainLevels()) : plainLevels()));
+    }
+    const starts: Record<number, number> = {};
+    for (const o of n.kids) if (o.name === 'w:lvlOverride') {
+      const i = Number(o.at['w:ilvl']), start = val(kid(o, 'w:startOverride'));
+      if (!(i >= 0 && i < 9)) continue;
+      if (start !== undefined) starts[i] = counted(start, 1);
+      if (kid(o, 'w:lvl')) levels = levelsOf(o, levels.slice());
+    }
+    source.nums.set(n.at['w:numId'], Object.freeze({ key: `word ${id}`, levels, ...(Object.keys(starts).length && { from: { id: n.at['w:numId'], starts } }) }));
+  }
 }
 
 function notes(zip: Zip, s: Source): string[] {
@@ -103,7 +138,7 @@ function blocksOf(model: DocModel, s: string, kids: El[], from: number, depth: n
 function block(model: DocModel, s: string, e: El, before: string, depth: number): Block {
   if (e.name === 'w:p') return paragraphOf(model, s, e, before);
   if (e.name === 'w:tbl' && fits(model.source, e, depth)) return tableOf(model, s, e, before, depth + 1);
-  const words = every(e, 'w:t').map((t) => textOf(s, t)).join('');
+  const words = said(s, e);
   return sealed({ type: 'kept', id: model.nextId++, label: e.name === 'w:tbl' ? 'Table' : words || e.name === 'w:sdt' ? 'Content control' : '', text: words, keep: { src: slice(s, e), before } });
 }
 
@@ -129,19 +164,19 @@ function propsOf(source: Source, pPr: El | undefined) {
   const numPr = kid(pPr, 'w:numPr');
   const numId = val(kid(numPr, 'w:numId')) ?? style?.numId;
   const level = Math.min(8, Math.max(0, Math.floor(Number(val(kid(numPr, 'w:ilvl')) ?? style?.level ?? 0)) || 0));
-  const list: List | null = numId && numId !== '0' ? { kind: source.nums.get(numId)?.[level] === 'bullet' ? 'bullet' : 'number', level } : null;
+  const list: List | null = numId && numId !== '0' ? { kind: source.nums.get(numId)?.levels[level]?.as === 'blt' ? 'bullet' : 'number', level } : null;
   const jc = val(kid(pPr, 'w:jc')) ?? '';
   const align = ({ left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', both: 'justify' } as const)[jc as 'left'] ?? '';
-  return { heading: outline < 6 ? outline + 1 : style?.heading ?? 0, list, align, pageBreakBefore: !!on(kid(pPr, 'w:pageBreakBefore')), numId, styleList: !!style?.numId };
+  return { heading: outline < 6 ? outline + 1 : style?.heading ?? 0, list, align, pageBreakBefore: !!on(kid(pPr, 'w:pageBreakBefore')), numId, styleList: !!style?.numId, num: list ? source.nums.get(numId!) : undefined };
 }
 
 const tag = (s: string, e: El) => s.slice(e.start, e.open).replace(/\/>$/, '>');
-const kept = (s: string, xml: string, label: string, e: El, link?: string): Inline => ({ type: 'kept', label, text: ['w:del', 'w:moveFrom'].includes(e.name) ? '' : every(e, 'w:t').map((t) => textOf(s, t)).join(''), keep: { xml }, ...(link !== undefined && { link }) });
+const kept = (s: string, xml: string, label: string, e: El, link?: string): Inline => ({ type: 'kept', label, text: ['w:del', 'w:moveFrom'].includes(e.name) ? '' : said(s, e), keep: { xml }, ...(link !== undefined && { link }) });
 const LABEL: Record<string, string> = { 'w:ins': 'Tracked insertion', 'w:moveTo': 'Tracked insertion', 'w:del': 'Tracked deletion', 'w:moveFrom': 'Tracked deletion', 'w:commentRangeStart': 'Comment', 'w:commentRangeEnd': 'Comment', 'w:commentReference': 'Comment', 'w:footnoteReference': 'Footnote', 'w:endnoteReference': 'Endnote', 'w:fldSimple': 'Field', 'w:sdt': 'Content control', 'w:object': 'Embedded object', 'w:pict': 'Drawing', 'w:drawing': 'Drawing', 'm:oMath': 'Formula', 'm:oMathPara': 'Formula', 'mc:AlternateContent': 'Drawing', 'w:sym': 'Symbol' };
 
 function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragraph {
   const source = model.source as Source, pPr = kid(p, 'w:pPr');
-  const { numId, styleList, ...props } = propsOf(source, pPr);
+  const { numId, styleList, num, ...props } = propsOf(source, pPr);
   const inlines: Inline[] = [];
   const children = p.kids.filter((k) => k !== pPr);
   const fld = (e: El, type: string) => every(e, 'w:fldChar').filter((f) => f.at['w:fldCharType'] === type).length;
@@ -163,7 +198,7 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
       const j = closes[i];
       if (j !== undefined) {
         const whole = children.slice(i, j + 1);
-        inlines.push({ type: 'kept', label: 'Field', text: whole.flatMap((e) => every(e, 'w:t')).map((t) => textOf(s, t)).join(''), keep: { xml: s.slice(c.start, children[j].end) } });
+        inlines.push({ type: 'kept', label: 'Field', text: whole.map((e) => said(s, e)).join(''), keep: { xml: s.slice(c.start, children[j].end) } });
         i = j;
         continue;
       }
@@ -184,7 +219,7 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
     }
     inlines.push(kept(s, slice(s, c), LABEL[c.name] ?? '', c));
   }
-  return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, open: tag(s, p), pPr: pPr ? slice(s, pPr) : '', sect: ((x) => (x ? slice(s, x) : ''))(kid(pPr, 'w:sectPr')), was: { ...props }, numId, styleList } });
+  return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, open: tag(s, p), pPr: pPr ? slice(s, pPr) : '', sect: ((x) => (x ? slice(s, x) : ''))(kid(pPr, 'w:sectPr')), was: { ...props }, numId, styleList, num } });
 }
 
 function run(model: DocModel, s: string, r: El, out: Inline[]) {
@@ -215,6 +250,13 @@ function picture(source: Source, s: string, d: El, raw: string): Picture {
   const info = data && sniff(data);
   const shown = { width: Math.round(Number(extent?.at.cx ?? 0) / EMU) || info?.width || 100, height: Math.round(Number(extent?.at.cy ?? 0) / EMU) || info?.height || 100, alt: doc?.at.descr ?? '' };
   return { type: 'image', data: info ? data! : null, mime: info?.mime ?? '', ...shown, ...(rel?.external && { remote: rel.target.slice(0, 500) }), keep: { r: raw, xml: slice(s, d), was: shown } };
+}
+
+/** The words an element shows. Of two forms of one thing (a text box and its older drawing) only one is read. */
+function said(s: string, e: El): string {
+  if (e.name === 'w:t') return textOf(s, e);
+  const one = e.name === 'mc:AlternateContent' ? kid(e, 'mc:Choice') ?? kid(e, 'mc:Fallback') : undefined;
+  return (one ? [one] : e.kids).map((k) => said(s, k)).join('');
 }
 
 /** What a wrapper holds its rows or cells in. */
@@ -349,8 +391,8 @@ class Extra {
   }
   list(list: List, old?: string): string {
     // The paragraph's own list still serves when its level there is of the kind asked for.
-    if (old && this.s.nums.has(old) && (this.s.nums.get(old)![list.level] === 'bullet') === (list.kind === 'bullet')) return old;
-    let id = this.lists.get(list.kind) ?? (list.kind === 'bullet' ? [...this.s.nums].find(([, l]) => l[0] === 'bullet')?.[0] : undefined);
+    if (old && this.s.nums.has(old) && (this.s.nums.get(old)!.levels[list.level]?.as === 'blt') === (list.kind === 'bullet')) return old;
+    let id = this.lists.get(list.kind) ?? (list.kind === 'bullet' ? [...this.s.nums].find(([, n]) => n.levels[0].as === 'blt')?.[0] : undefined);
     if (!id) {
       const { name, text } = this.sidePart('numbering');
       const next = (re: RegExp) => highest(text, re) + 1;

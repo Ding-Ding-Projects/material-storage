@@ -18,6 +18,13 @@ export type Inline = Text | Break | Tab | Picture | KeptInline;
 /** How the file writes a list's numbers: the kind, the words before and after, and the first number. */
 export interface ListMark { as: 'dec' | 'lcltr' | 'ucltr' | 'lcrm' | 'ucrm' | 'blt' | 'none'; before: string; after: string; start: number }
 /** `mark` and `indent` (twips) are read from lists that say them on the paragraph, and are kept with it. */
+export interface Level { as: ListMark['as'] | 'dec0'; text: string; start: number; restart?: number; legal?: boolean }
+/**
+ * How the file numbers a list, level by level; `%1` in `text` stands for the number of the first level. Lists with one
+ * `key` count on together, and `from` holds numbers that start again where `from.id` is first met. It is only read, and
+ * is kept frozen on the paragraph (`keep.num`), with `keep.start` for an item that says its own number.
+ */
+export interface Numbers { key: string; levels: Level[]; from?: { id: string; starts: Record<number, number> } }
 export interface List { kind: 'bullet' | 'number'; level: number; mark?: ListMark; indent?: number }
 export interface Paragraph { type: 'paragraph'; id: number; heading: number; list: List | null; align: Align; pageBreakBefore: boolean; inlines: Inline[]; keep?: Keep }
 /** `span` columns wide and `down` rows tall; `skip` is the grid columns in front that no cell of this row holds. */
@@ -66,23 +73,59 @@ export const newTable = (model: DocModel, rows: number, cols: number): Table => 
 });
 
 const ROMAN: [number, string][] = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
-function numeral(as: ListMark['as'], n: number): string {
+function numeral(as: Level['as'], n: number): string {
   let out = String(n);
-  if (as === 'lcltr' || as === 'ucltr') out = String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.min(5, Math.floor((n - 1) / 26) + 1));
-  else if ((as === 'lcrm' || as === 'ucrm') && n < 4000) { let left = n; out = ''; for (const [v, t] of ROMAN) while (left >= v) { out += t; left -= v; } }
+  if (as === 'none' || as === 'blt') return '';
+  if (as === 'dec0') return out.padStart(2, '0');
+  if (as === 'lcltr' || as === 'ucltr') out = n < 1 ? out : String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.min(5, Math.floor((n - 1) / 26) + 1));
+  else if ((as === 'lcrm' || as === 'ucrm') && n > 0 && n < 4000) { let left = n; out = ''; for (const [v, t] of ROMAN) while (left >= v) { out += t; left -= v; } }
   return as === 'ucltr' || as === 'ucrm' ? out.toUpperCase() : out;
 }
-/** The number or bullet in front of each list paragraph among some blocks. */
-export function listMarks(blocks: Block[]): Map<number, string> {
-  const out = new Map<number, string>(), numbers: number[] = [];
-  for (const b of blocks) {
-    if (b.type !== 'paragraph' || !b.list) { numbers.length = 0; continue; }
-    const { level, kind, mark } = b.list;
-    numbers.length = level + 1;
-    const n = (numbers[level] = (numbers[level] ?? (mark?.start ?? 1) - 1) + 1);
-    // The middle dot is how a symbol font's bullet is read.
-    out.set(b.id, mark?.as === 'none' ? '' : kind === 'bullet' ? `${!mark?.before || mark.before === '\u00b7' ? '•' : mark.before} ` : mark ? `${mark.before}${numeral(mark.as, n)}${mark.after} ` : `${n}. `);
-  }
+// The middle dot and the private letters are how a symbol font's bullet is read.
+const bullet = (t?: string) => (!t || /^[\u00b7\ue000-\uf8ff]/.test(t) ? '•' : t);
+/**
+ * The number or bullet in front of each list paragraph of a document, counted in reading order through its tables.
+ * A list whose numbering the file gives is counted as the file says. One without starts again after a paragraph that
+ * is not in a list, except in Word, where the lists that a save makes count on.
+ */
+export function listMarks(blocks: Block[], kind: Kind = 'odt'): Map<number, string> {
+  const out = new Map<number, string>(), counts = new Map<string, (number | undefined)[]>(), begun = new Set<string>();
+  let runs = 0;
+  const walk = (list: Block[]) => {
+    let prev: { key: string; num?: Numbers; mark?: string } | undefined;
+    for (const b of list) {
+      if (b.type !== 'paragraph' || !b.list) {
+        prev = undefined;
+        if (b.type === 'table') for (const r of b.rows) for (const c of r.cells) walk(c.blocks);
+        continue;
+      }
+      const { level, mark } = b.list, dot = b.list.kind === 'bullet';
+      // A further paragraph of one item has no number of its own.
+      if (b.keep?.cont && prev) { out.set(b.id, ''); continue; }
+      const fits = (n?: Numbers) => (n?.levels[level] && (n.levels[level].as === 'blt') === dot ? n : undefined);
+      // A paragraph put into a list is written with the one above it; Word gives it a list of its own.
+      const num = fits(b.keep?.num) ?? (kind === 'odt' ? fits(prev?.num) : undefined);
+      const sign = mark ? `${mark.as} ${mark.before} ${mark.after}` : '';
+      const key = num ? num.key : kind === 'docx' ? `new ${b.list.kind}` : prev && !prev.num && prev.mark === sign ? prev.key : `run ${++runs}`;
+      prev = { key, num, mark: sign };
+      let held = counts.get(key);
+      if (!held) counts.set(key, (held = []));
+      // Rich text's continuation has no number and is not counted.
+      if (mark?.as === 'none') { out.set(b.id, ''); continue; }
+      const from = num?.from, once = from && `${from.id} ${level}`;
+      if (from && Object.prototype.hasOwnProperty.call(from.starts, level) && !begun.has(once!)) { begun.add(once!); held[level] = from.starts[level] - 1; }
+      if (b.keep?.start !== undefined) held[level] = b.keep.start - 1;
+      if (num) for (let i = 0; i < level; i++) held[i] ??= num.levels[i]?.start ?? 1;
+      const n = (held[level] = (held[level] ?? (num?.levels[level].start ?? mark?.start ?? 1) - 1) + 1);
+      for (let d = level + 1; d < held.length; d++) { const r = num?.levels[d]?.restart; if (r === undefined || level < r) held[d] = undefined; }
+      const own = num?.levels[level];
+      const text = own
+        ? dot ? bullet(own.text) : own.text.replace(/%([1-9])/g, (_, k) => { const l = num!.levels[k - 1]; return l ? numeral(own.legal ? 'dec' : l.as, held![k - 1] ?? l.start) : ''; })
+        : dot ? bullet(mark?.before) : mark ? `${mark.before}${numeral(mark.as, n)}${mark.after}` : `${n}.`;
+      out.set(b.id, text && `${text} `);
+    }
+  };
+  walk(blocks);
   return out;
 }
 
@@ -158,7 +201,7 @@ export function split(model: DocModel, id: number, offset: number): Paragraph {
   if (p.keep) {
     // A section ends at the last of the two. What starts a page style, a list item's number and the paragraph's own
     // identity stay with the first.
-    next.keep = { ...p.keep, src: undefined, before: '', after: p.keep.after, print: undefined, copy: true, item: undefined, cont: false, ...(p.keep.starts && { starts: false }) };
+    next.keep = { ...p.keep, src: undefined, before: '', after: p.keep.after, print: undefined, copy: true, item: undefined, cont: false, start: undefined, ...(p.keep.starts && { starts: false }) };
     p.keep = { ...p.keep, sect: '', after: '', noPar: false, print: undefined };
   }
   list.splice(index + 1, 0, next);
@@ -252,6 +295,44 @@ function fill(row: Row, x: number, cell: Cell) {
 function stretch(row: Row, x: number, by: number) {
   const next = places(row).find((c) => c.start > x);
   if (next) next.cell.skip = Math.max(0, (next.cell.skip ?? 0) + by); else row.skip = Math.max(0, (row.skip ?? 0) + by);
+}
+
+/** One place in a drawn row: a cell, or `span` columns that no cell holds. `hidden` is covered by a tall cell above. */
+export interface Seen { cell?: Cell; span: number; down: number; hidden?: boolean }
+const merging = (c: Cell): string => /<w:vMerge\b[^<>]*\/>/.exec(c.keep?.tcPr ?? '')?.[0] ?? '';
+/** Word gives each row of a tall cell a cell of its own. One that holds nothing is covered by the cell above. */
+const blank = (c: Cell) => c.blocks.every((b) => b.type === 'paragraph' && b.inlines.every((i) => (i.type === 'text' ? !i.text : i.type === 'kept' && !i.label && !i.text)));
+/** A table as it is seen, so that a merged cell covers its columns and rows and the others stay in their own. */
+export function seen(table: Table): Seen[][] {
+  // Per grid column, the row up to which a tall cell covers it.
+  const until: number[] = [];
+  const open = new Map<number, { item: Seen; row: number }>();
+  const continues = (c: Cell) => !c.keep?.copy && merging(c) !== '' && !merging(c).includes('restart');
+  let above = new Set<number>();
+  return table.rows.map((row, r) => {
+    const out: Seen[] = [], merged = new Set<number>(), next = table.rows[r + 1];
+    let end = 0;
+    const carried = new Set(next ? places(next).filter((p) => continues(p.cell)).map((p) => p.start) : []);
+    for (const { cell, start, end: after } of places(row)) {
+      for (let x = end, run = 0; x < start; x++) {
+        if ((until[x] ?? 0) <= r) run++;
+        if (run && (x + 1 === start || (until[x + 1] ?? 0) > r)) { out.push({ span: run, down: 1 }); run = 0; }
+      }
+      end = after;
+      const item: Seen = { cell, span: after - start, down: Math.max(1, Math.min(cell.down ?? 1, table.rows.length - r)) };
+      const tag = merging(cell), copy = !!cell.keep?.copy;
+      // The same rule as the writer's, for the cells of a row that was added.
+      const on = above.has(start) && (copy ? carried.has(start) : !!tag && !tag.includes('restart'));
+      if (on || (tag && !copy)) merged.add(start);
+      const top = open.get(start);
+      if (on && top && top.row === r - 1 && top.item.span === item.span && blank(cell)) { top.item.down++; top.row = r; item.hidden = true; }
+      else if (merged.has(start)) open.set(start, { item, row: r });
+      if (item.down > 1) for (let x = start; x < after; x++) until[x] = r + item.down;
+      out.push(item);
+    }
+    above = merged;
+    return out;
+  });
 }
 
 const emptyCell = (model: DocModel, like?: Cell): Cell => ({ blocks: [paragraph(model)], ...((like?.span ?? 1) > 1 && { span: like!.span }), keep: like?.keep && { ...like.keep, copy: true } });

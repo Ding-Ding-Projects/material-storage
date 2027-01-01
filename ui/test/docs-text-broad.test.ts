@@ -3,7 +3,7 @@
 // the few that the edit itself takes away.
 import { describe, it, expect } from 'vitest';
 import { writeZip } from '../src/tools/convert/archive';
-import { open, save, plainText, format, insert, remove, split, join, joinAll, insertAfter, drop, paragraph, newTable, addRow, addColumn, removeRow, removeColumn, DocModel, Paragraph, Table } from '../src/docs/text';
+import { open, save, mount, plainText, format, insert, remove, split, join, joinAll, insertAfter, drop, paragraph, newTable, addRow, addColumn, removeRow, removeColumn, DocModel, Paragraph, Table } from '../src/docs/text';
 import { readZip } from '../src/docs/text/zip';
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -22,10 +22,18 @@ const SDT = (x: string, id: number) => `<w:sdt><w:sdtPr><w:id w:val="${id}"/></w
 const DRAWING = `<w:drawing><wp:inline distT="7" xmlns:wp="${A}/wordprocessingDrawing" xmlns:a="${A}/main" xmlns:r="${R}"><wp:extent cx="95250" cy="95250"/><wp:docPr id="1" name="p" descr="dot" title="kept"/><a:graphic><a:graphicData><a:blip r:embed="rId5"/></a:graphicData></a:graphic></wp:inline></w:drawing>`;
 const DOCX_FIRST = `<w:p w14:paraId="0A"><w:pPr><w:keepNext/><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs><w:spacing w:before="120"/><w:jc w:val="both"/><w:rPr><w:i/></w:rPr></w:pPr><w:bookmarkStart w:id="9" w:name="top"/><w:r w:rsidR="00AA"><w:rPr><w:kern w:val="3"/><w:lang w:val="en-CA"/></w:rPr><w:t>alpha</w:t><w:tab/><w:br w:type="textWrapping" w:clear="all"/><w:t>beta</w:t></w:r><w:hyperlink w:anchor="top" w:tooltip="tip" w:history="1">${run('linked')}</w:hyperlink><w:bookmarkEnd w:id="9"/><w:commentRangeStart w:id="2"/>${run('noted')}<w:commentRangeEnd w:id="2"/><w:r><w:commentReference w:id="2"/></w:r><w:r><w:footnoteReference w:id="4"/></w:r><w:fldSimple w:instr=" PAGE ">${run('3')}</w:fldSimple><w:ins w:id="5">${run('added')}</w:ins><w:del w:id="6"><w:r><w:delText>struck</w:delText></w:r></w:del>${SDT(run('inside'), 20)}<w:r>${DRAWING}</w:r></w:p>`;
 const DOCX_TABLE = `<w:tbl><w:tblPr><w:tblStyle w:val="Grid"/></w:tblPr><w:tblGrid><w:gridCol w:w="100"/><w:gridCol w:w="100"/><w:gridCol w:w="100"/></w:tblGrid><w:tr w14:paraId="1A"><w:trPr><w:cantSplit/></w:trPr>${TC('h1')}${TC('h2')}${TC('h3')}</w:tr><w:bookmarkStart w:id="30" w:name="rows"/>${SDT(`<w:tr>${TC('a1')}${SDT(TC('a2'), 22)}${TC('a3')}</w:tr>`, 21)}<w:bookmarkEnd w:id="30"/><w:customXml w:element="e"><w:tr>${TC('b1')}${TC('wide', '<w:tcPr><w:gridSpan w:val="2"/><w:vAlign w:val="center"/></w:tcPr>')}</w:tr></w:customXml><w:tr>${TC('c1')}${TC('c2')}${TC('c3')}</w:tr></w:tbl>`;
+// Content the page draws in a way of its own: a tall merged cell, a text box in its two forms, and raised letters.
+const DOCX_TALL = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="100"/><w:gridCol w:w="100"/></w:tblGrid><w:tr>${TC('tall', '<w:tcPr><w:vMerge w:val="restart"/></w:tcPr>')}${TC('t1')}</w:tr><w:tr>${TC('', '<w:tcPr><w:vMerge/></w:tcPr>')}${TC('t2')}</w:tr></w:tbl>`;
+const BOX = '<w:txbxContent><w:p><w:r><w:t>Call us</w:t></w:r></w:p></w:txbxContent>';
+const DOCX_BOX = `<w:p><w:r><mc:AlternateContent xmlns:mc="urn:mc"><mc:Choice Requires="wps"><w:drawing><wps:txbx xmlns:wps="urn:wps">${BOX}</wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict><v:textbox xmlns:v="urn:v">${BOX}</v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+const DOCX_POWER = `<w:p>${run('power ')}${run('2', '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>')}${run(' and ')}${run('2', '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>')}</w:p>`;
 const DOCX_REST = [
   WP('second', '<w:pPr><w:pStyle w:val="Quote"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>'),
   WP('third'),
   DOCX_TABLE,
+  DOCX_TALL,
+  DOCX_BOX,
+  DOCX_POWER,
   SDT(WP('boxed'), 23),
   WP('section end', '<w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:pPr>'),
   WP('last'),
@@ -35,6 +43,7 @@ const docx = () => writeZip({
   'word/document.xml': enc(`<w:document xmlns:w="${W}" xmlns:w14="urn:w14" xmlns:r="${R}"><w:body>${DOCX_FIRST}${DOCX_REST.join('')}<w:sectPr><w:pgMar w:top="1"/></w:sectPr></w:body></w:document>`),
   'word/_rels/document.xml.rels': enc(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId5" Type="${R}/image" Target="media/a.png"/></Relationships>`),
   'word/media/a.png': PNG,
+  'word/numbering.xml': enc(`<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="(%1)"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`),
   'word/footnotes.xml': enc(`<w:footnotes xmlns:w="${W}"/>`),
   'custom/item.bin': enc('opaque'),
 });
@@ -47,6 +56,8 @@ const ODT_REST = [
   '<text:list text:style-name="L1" xml:id="l1"><text:list-item text:start-value="4"><text:p text:style-name="P2">second</text:p></text:list-item></text:list>',
   '<text:p text:style-name="P2">third</text:p>',
   `<table:table table:name="T" table:style-name="ta"><table:table-column table:style-name="co" table:number-columns-repeated="3"/><table:table-header-rows><table:table-row table:style-name="ro">${cell('h1')}${cell('h2')}${cell('h3')}</table:table-row></table:table-header-rows><table:table-row>${cell('a1')}${cell('a2')}${cell('a3')}</table:table-row><table:table-row>${cell('b1')}${cell('wide', ' table:number-columns-spanned="2"')}<table:covered-table-cell><text:p>hidden</text:p></table:covered-table-cell></table:table-row><table:table-row>${cell('c1')}${cell('c2')}${cell('c3')}</table:table-row></table:table>`,
+  `<table:table><table:table-column table:number-columns-repeated="2"/><table:table-row>${cell('tall', ' table:number-rows-spanned="2"')}${cell('t1')}</table:table-row><table:table-row><table:covered-table-cell/>${cell('t2')}</table:table-row></table:table>`,
+  '<text:p>power <text:span text:style-name="Sup">2</text:span> and <text:span text:style-name="Sup">2</text:span></text:p>',
   '<text:section text:name="S"><text:p>boxed</text:p></text:section>',
   '<text:p text:style-name="M">section end</text:p>',
   '<text:p>last</text:p>',
@@ -69,6 +80,7 @@ const RTF_REST = [
   '{\\pntext\\f0 b.\\tab}third\\par\r\n',
   '\\trowd\\trgaph70\\clbrdrt\\brdrs\\cellx1000\\pard\\intbl h1\\cell\\row\r\n',
   '\\pard\\tx200 boxed\\par\r\n',
+  '\\pard power \\super 2\\nosupersub  and \\super 2\\nosupersub\\par\r\n',
   '\\sect\\sectd\\lndscpsxn\\pard section end\\par\r\n',
   'last\\par\r\n',
 ];
@@ -101,10 +113,24 @@ const firstWords = (p: Paragraph) => p.inlines.find((i) => i.type === 'text') as
 const picture = (m: DocModel) => named(m, 'alpha').inlines.find((i) => i.type === 'image') as { width: number; height: number };
 
 /** An edit, and for each kind of file what it is allowed to take away. */
+/** For each letter, whether rich text shows it raised. */
+const raised = (rtf: string) => {
+  const stack: boolean[] = [], out: string[] = [];
+  let up = false;
+  for (const m of rtf.slice(rtf.search(/power/i) - 60).matchAll(/\\(super|nosupersub|plain)(?![a-z])|\\[a-z]+-?\d* ?|[{}]|[^\\{}\r\n]/g)) {
+    if (m[1]) up = m[1] === 'super';
+    else if (m[0] === '{') stack.push(up);
+    else if (m[0] === '}') up = stack.pop() ?? false;
+    else if (m[0].length === 1) out.push(`${m[0]}${up ? '^' : ''}`);
+  }
+  const all = out.join('').toLowerCase();
+  return all.slice(all.indexOf('power'), all.indexOf('power') + 16);
+};
 interface Edit { does: (m: DocModel) => void; table?: boolean; docx?: RegExp; odt?: RegExp; rtf?: RegExp }
 const LETTERS = /^[^<\\]$/;
 const EDITS: Record<string, Edit> = {
   'typing in the first paragraph': { does: (m) => { firstWords(named(m, 'alpha')).text += '!'; } },
+  'typing beside raised letters': { does: (m) => { firstWords(named(m, 'power')).text = 'Power '; }, docx: /^p$/, odt: /^p$/, rtf: /^p$/ },
   'typing in a list item': { does: (m) => { firstWords(named(m, 'third')).text += '!'; } },
   'typing in a table cell': { does: (m) => { firstWords(table(m).rows[1].cells[0].blocks[0] as Paragraph).text += '!'; }, table: true },
   'bold on some words': { does: (m) => format(m, named(m, 'alpha').id, 0, 3, { bold: true }) },
@@ -154,8 +180,13 @@ for (const [kind, { make, rest }] of Object.entries(DOCS) as [keyof typeof DOCS,
           if (/Content_Types|\.rels$|manifest\.xml$|styles\.xml$|numbering\.xml$/.test(name)) expect(lost(xmlItems(text), xmlItems(after.parts.get(name)!))).toEqual([]);
           else expect(after.parts.get(name), name).toBe(text);
         }
-        // It opens again.
-        open(out, `a.${kind}`);
+        // It opens again, and both draw: the text box says its words once.
+        for (const drawn of [m, open(out, `a.${kind}`)]) {
+          const host = document.createElement('div'), editor = mount(host, drawn);
+          if (kind === 'docx') expect(host.textContent!.split('Call us').length).toBe(2);
+          editor.destroy();
+        }
+        if (kind === 'rtf') expect(raised(String.fromCharCode(...out))).toBe(raised(String.fromCharCode(...make())));
         // The blocks no edit of this one reaches are the very same text.
         if (what === 'typing in the first paragraph') {
           const text = kind === 'rtf' ? String.fromCharCode(...out) : new TextDecoder().decode(readZip(out).entries.find((e) => e.name === (kind === 'docx' ? 'word/document.xml' : 'content.xml'))!.data);
