@@ -1,0 +1,14 @@
+name: Zoom probe
+on: { push: { branches: [work/zoom-probe] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          command -v xcodegen || brew install -q xcodegen
+          cd probe && xcodegen -q
+          id=$(xcrun simctl list devices available | sed -nE 's/^ *iPhone 1[5-9][^(]*\(([0-9A-F-]{36})\).*/\1/p' | head -1)
+          xcodebuild test -project Probe.xcodeproj -scheme Probe -destination "id=$id" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "PROBE|Test Case|error:|\*\* " ; exit ${PIPESTATUS[0]}
