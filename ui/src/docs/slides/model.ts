@@ -17,6 +17,8 @@ export interface Item extends Box {
   id: string;
   kind: 'text' | 'shape' | 'picture' | 'table' | 'line' | 'group' | 'unknown';
   name: string;
+  /** What it shows, in words, for a person who cannot see it. */
+  descr?: string;
   rot: number;
   flipH?: boolean;
   flipV?: boolean;
@@ -59,6 +61,10 @@ export interface Slide {
 
 export interface TextFormat { bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; size?: number; color?: string; font?: string }
 type At = { slide: number; id: string };
+export type ListKind = 'bullets' | 'numbers' | 'none';
+export type TableChange = 'rowBelow' | 'columnRight' | 'removeRow' | 'removeColumn';
+/** One thing taken from a slide, to be put down again in the same deck. Only the format that made it reads it. */
+export interface Clip { owner: unknown; node: unknown; at: Box; pictures: { id: string; part: string; bytes: Uint8Array; type?: string }[] }
 export type Command =
   | (At & { type: 'text'; text: string; cell?: [number, number] })
   | (At & { type: 'format'; format: TextFormat; range?: [number, number]; cell?: [number, number] })
@@ -66,11 +72,25 @@ export type Command =
   | (At & { type: 'move'; x: number; y: number })
   | (At & { type: 'resize'; w: number; h: number })
   | (At & { type: 'rotate'; angle: number })
+  /** Place, size and turn in one go, as a handle being pulled changes them together. Only lines are mirrored. */
+  | (At & { type: 'place'; x: number; y: number; w: number; h: number; rot?: number; flipH?: boolean; flipV?: boolean })
+  | (At & { type: 'list'; list: ListKind; range?: [number, number]; cell?: [number, number] })
+  /** A colour for the inside or the edge; `null` takes it away. */
+  | (At & { type: 'look'; fill?: string | null; line?: { color: string; width: number } | null })
+  | (At & { type: 'describe'; text: string })
+  | (At & { type: 'table'; cell: [number, number]; change: TableChange })
+  | (At & { type: 'ungroup' })
+  | { type: 'group'; slide: number; ids: string[] }
   | (At & { type: 'order'; to: 'front' | 'back' | 'forward' | 'backward' })
   | (At & { type: 'delete' })
   | { type: 'addText'; slide: number; box: Box; text: string }
   | { type: 'addShape'; slide: number; box: Box; shape: ShapeName; fill?: string }
   | { type: 'addPicture'; slide: number; box: Box; bytes: Uint8Array; name?: string }
+  | { type: 'addTable'; slide: number; box: Box; rows: number; cols: number }
+  | { type: 'paste'; slide: number; clip: Clip; dx: number; dy: number }
+  | { type: 'hide'; slide: number; hidden: boolean }
+  /** What is on the slides, the layouts and the masters keeps its share of the page; pictures keep their shape. */
+  | { type: 'slideSize'; width: number; height: number }
   | { type: 'addSlide'; at: number; layout?: string }
   | { type: 'copySlide'; slide: number }
   | { type: 'moveSlide'; slide: number; to: number }
@@ -90,9 +110,39 @@ export interface Format {
   slide(index: number): Slide;
   layouts(): { id: string; name: string }[];
   apply(command: Command): Result;
+  clip(slide: number, id: string): Clip;
   /** Refuses a deck with more text in a box, or in all, than can be made into objects. */
   checkText(): void;
 }
+
+/** The smallest and the largest a side of a slide may be: one inch and 56 inches, as in PowerPoint. */
+export const SIDE: [number, number] = [72, 4032];
+/** Where a box goes when the page changes by these shares. One lying on its side is stretched the other way. */
+export function rescaled(b: Box & { rot: number }, sx: number, sy: number, keep: boolean): Box {
+  const aside = Math.abs((((b.rot % 180) + 180) % 180) - 90) < 45, even = Math.min(sx, sy);
+  const w = b.w * (keep ? even : aside ? sy : sx), h = b.h * (keep ? even : aside ? sx : sy);
+  return { x: (b.x + b.w / 2) * sx - w / 2, y: (b.y + b.h / 2) * sy - h / 2, w, h };
+}
+/** The box around some others, each as it is turned. */
+export function around(boxes: (Box & { rot: number })[]): Box {
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  for (const x of boxes) {
+    const a = (x.rot * Math.PI) / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+    const w = x.w * c + x.h * s, h = x.w * s + x.h * c, cx = x.x + x.w / 2, cy = x.y + x.h / 2;
+    l = Math.min(l, cx - w / 2); r = Math.max(r, cx + w / 2); t = Math.min(t, cy - h / 2); b = Math.max(b, cy + h / 2);
+  }
+  return { x: l, y: t, w: r - l, h: b - t };
+}
+/** Said by both formats. */
+export const said = {
+  joined: () => fail('Rows and columns cannot be changed here in a table with joined cells.', '表格入面有合併咗嘅格，喺呢度改唔到行同欄。'),
+  lastOne: () => fail('This is the last one. Remove the whole table instead.', '淨返呢個喇。想唔要就成個表格移除。'),
+  places: () => fail('The places of the layout, such as the title, cannot be kept together with other things.', '版面配置嘅位置，例如標題，唔可以同其他嘢綁埋。'),
+  whole: () => fail('This kind of thing is copied only together with its whole slide.', '呢類嘢要連埋成張投影片先複製到。'),
+  elsewhere: () => fail('This was copied from another presentation. That is not possible here yet.', '呢樣嘢係喺另一份簡報複製嘅，暫時未做到。'),
+  size: () => fail('A slide can be from 1 to 56 inches on each side.', '投影片每邊可以由 1 吋到 56 吋。'),
+};
+export const sized = (n: number): number => { if (!Number.isFinite(n) || n < SIDE[0] || n > SIDE[1]) throw said.size(); return n; };
 
 export const clamp = (n: number, low: number, high: number, or = 0): number => (Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : or);
 /** A length no slide needs to be longer than. */

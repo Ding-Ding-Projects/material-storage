@@ -2,7 +2,7 @@
 // element nobody touched, so only the edited slide reads differently afterwards.
 import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
 import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf, weigh, weighTag } from './xml';
-import { Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, clamp, fail, group, hex, length, number, restyle, retext, touched, unchanged } from './model';
+import { Clip, Command, Format, Item, ListKind, Result, ShapeName, SHAPES, TableChange, TextFormat, ParaUnits, around, clamp, fail, group, hex, length, number, rescaled, restyle, retext, said, sized, touched, unchanged } from './model';
 import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf, pageText, masterText, points } from './odp-read';
 import { forget, handOn, idsIn, rename, unshared } from './odp-ids';
 
@@ -150,6 +150,60 @@ function rebuild(parent: El, old: Set<El>, planned: Map<El, Plan>): void {
     }
   }
   parent.kids = out;
+}
+
+/**
+ * The lines of a box set anew as lists: each line with how deep it stands and the list style it has,
+ * or none for a line that is in no list. Only boxes of plain lines and lists are taken apart; what
+ * else a box may hold is refused rather than lost.
+ */
+function relist(holder: El, want: { p: El; depth: number; style?: string }[]): void {
+  const simple = (e: El): boolean => elements(e).every((k) => k.tag === 'text:p' || k.tag === 'text:h' || (k.tag === 'text:list' && elements(k).every((i) => i.tag === 'text:list-item' && simple(i))));
+  const words = elements(holder).filter((k) => k.tag === 'text:p' || k.tag === 'text:h' || k.tag === 'text:list');
+  if (!words.every((k) => k.tag !== 'text:list' || elements(k).every((i) => i.tag === 'text:list-item' && simple(i)))) throw fail('The lists in this box are made in a way that cannot be changed here.', '呢個框入面啲清單嘅做法，喺呢度改唔到。');
+  // A list that stays keeps its name, which animations and other lists may use.
+  const roots = new Map<El, El>();
+  const gather = (e: El, root?: El) => { for (const k of elements(e)) if (k.tag === 'text:list') gather(k, root ?? k); else if (k.tag === 'text:list-item') gather(k, root); else if (root) roots.set(k, root); };
+  gather(holder);
+  const used = new Set<El>(), made: El[] = [];
+  let open: { list: El; style?: string }[] = [];
+  for (const { p, depth, style } of want) {
+    if (!depth) { open = []; made.push(p); continue; }
+    if (open[0]?.style !== style) open = [];
+    open = open.slice(0, depth);
+    while (open.length < depth) {
+      const root = roots.get(p), list = el('<text:list></text:list>');
+      if (!open.length) {
+        if (root && !used.has(root)) { used.add(root); for (const a of root.attrs) list.attrs.push({ ...a }); }
+        setAttr(list, 'text:style-name', style);
+        made.push(list);
+      } else {
+        const above = open[open.length - 1].list;
+        let item = elements(above).pop();
+        if (!item) above.kids.push((item = el('<text:list-item></text:list-item>')));
+        item.kids.push(list);
+      }
+      open.push({ list, style });
+    }
+    const item = el('<text:list-item></text:list-item>');
+    item.kids.push(p);
+    open[open.length - 1].list.kids.push(item);
+  }
+  const first = words[0] ? holder.kids.indexOf(words[0]) : holder.kids.length, old = new Set<XNode>(words);
+  const rest = holder.kids.filter((k) => !old.has(k));
+  holder.kids = [...rest.slice(0, first), ...made, ...rest.slice(first)];
+}
+
+/** A list style of our own, made once for the whole file. */
+function listStyle(doc: Doc, kind: 'bullets' | 'numbers'): string {
+  const name = `ms-${kind}`, holder = automatic(doc);
+  if (children(holder, 'text:list-style').some((e) => attrOf(e, 'style:name') === name)) return name;
+  const levels = Array.from({ length: 10 }, (_, i) => {
+    const room = `<style:list-level-properties text:space-before="${Math.round(i * 60) / 100}cm" text:min-label-width="0.6cm"/>`;
+    return kind === 'bullets' ? `<text:list-level-style-bullet text:level="${i + 1}" text:bullet-char="\u2022">${room}</text:list-level-style-bullet>` : `<text:list-level-style-number text:level="${i + 1}" style:num-suffix="." style:num-format="1">${room}</text:list-level-style-number>`;
+  }).join('');
+  holder.kids.push(el(`<text:list-style style:name="${name}">${levels}</text:list-style>`));
+  return name;
 }
 
 /* Styles of our own */
@@ -342,7 +396,7 @@ export class Odp implements Format {
 
   apply(command: Command): Result {
     const doc = this.pkg.edit(CONTENT);
-    declare(doc, 'draw', 'svg', 'text', 'presentation', 'style', 'fo', 'xlink', 'office');
+    declare(doc, 'draw', 'svg', 'text', 'presentation', 'style', 'fo', 'xlink', 'office', 'table');
     switch (command.type) {
       case 'addSlide': return { slide: this.addSlide(command.at, command.layout) };
       case 'copySlide': return { slide: this.copySlide(command.slide) };
@@ -350,7 +404,14 @@ export class Odp implements Format {
       case 'deleteSlide': this.deleteSlide(command.slide); return {};
       case 'notes': this.setNotes(command.slide, command.text); return {};
       case 'background': this.background(command.slide, command.color, command.picture); return {};
-      case 'addText': case 'addShape': case 'addPicture': return { id: this.add(command) };
+      case 'addText': case 'addShape': case 'addPicture': case 'addTable': return { id: this.add(command) };
+      case 'paste': return { id: this.paste(command.slide, command.clip, command.dx, command.dy) };
+      case 'hide': {
+        const page = this.page(command.slide);
+        setAttr(page, 'draw:style-name', derive(doc, 'drawing-page', attrOf(page, 'draw:style-name'), 'drawing-page', { 'presentation:visibility': command.hidden ? 'hidden' : 'visible' }));
+        return {};
+      }
+      case 'slideSize': this.resize(doc, sized(command.width), sized(command.height)); return {};
     }
     const page = this.page(command.slide);
     const shapes = shapesOf(page);
@@ -361,10 +422,11 @@ export class Odp implements Format {
       const fresh = this.freshIds();
       for (const s of unnamed) setAttr(s.node, 'draw:id', taken.has(s.id) ? fresh() : s.id);
     }
+    if (command.type === 'group') return { id: this.together(page, command.ids, shapes) };
     const found = shapes.find((s) => s.id === command.id);
     if (!found) throw fail('That box is not on the slide.', '呢張投影片冇嗰個框。');
     const { node, parent, top } = found;
-    if (command.type === 'format' || command.type === 'paragraph') this.editText(doc, node, command);
+    if (command.type === 'format' || command.type === 'paragraph' || command.type === 'list') this.editText(doc, node, command);
     else if (command.type === 'text') {
       // A line that is taken out takes its animations with it.
       const before = idsIn(node);
@@ -374,7 +436,31 @@ export class Odp implements Format {
       if (gone.size) forget(page, gone);
     }
     else if (!top) throw fail('A box inside a group is moved and sized with its group.', '群組入面嘅框，要成個群組一齊移動同改大細。');
-    else if (command.type === 'delete') {
+    else if (command.type === 'describe') {
+      for (const k of elements(node)) if (k.tag === 'svg:desc') remove(node, k);
+      if (command.text) {
+        const made = el(`<svg:desc>${escapeText(command.text.slice(0, 2000))}</svg:desc>`), title = child(node, 'svg:title');
+        // A frame holds its words about itself after what it shows, a shape before its text.
+        node.kids.splice(title ? node.kids.indexOf(title) + 1 : node.tag === 'draw:frame' ? node.kids.length : 0, 0, made);
+      }
+    } else if (command.type === 'look') {
+      if (node.tag === 'draw:g' || child(node, 'table:table')) throw fail('The colours of this cannot be changed here.', '呢樣嘢嘅顏色喺呢度改唔到。');
+      const colour = (c: string) => { const v = hex(c); if (!v) throw fail('That is not a colour.', '呢個唔係顏色。'); return v; };
+      const pres = attrOf(node, 'presentation:style-name') !== undefined, name = pres ? 'presentation:style-name' : 'draw:style-name';
+      setAttr(node, name, derive(doc, pres ? 'presentation' : 'graphic', attrOf(node, name), 'graphic', {
+        ...(command.fill === undefined ? {} : command.fill === null ? { 'draw:fill': 'none' } : { 'draw:fill': 'solid', 'draw:fill-color': colour(command.fill) }),
+        ...(command.line === undefined ? {} : command.line === null ? { 'draw:stroke': 'none' } : { 'draw:stroke': 'solid', 'svg:stroke-color': colour(command.line.color), 'svg:stroke-width': cm(clamp(command.line.width, 0.25, 100, 1)) }),
+      }));
+    } else if (command.type === 'table') this.changeTable(doc, node, command.cell, command.change);
+    else if (command.type === 'ungroup') {
+      if (node.tag !== 'draw:g') throw fail('This is not a group.', '呢個唔係一組嘢。');
+      const inner = elements(node).filter((e) => SHAPE_TAGS.has(e.tag));
+      const z = attrOf(node, 'draw:z-index');
+      // The parts stand where the group stood in the order, one on the other as before.
+      if (z !== undefined) for (const e of inner) setAttr(e, 'draw:z-index', z);
+      parent.kids.splice(parent.kids.indexOf(node), 1, ...inner);
+      return { id: shapes.find((s) => s.node === inner[0])?.id };
+    } else if (command.type === 'delete') {
       const inside = new Set<El>();
       const gather = (e: El) => { for (const k of elements(e)) { inside.add(k); gather(k); } };
       gather(node);
@@ -389,22 +475,140 @@ export class Odp implements Format {
       let next: Place;
       if (command.type === 'move') next = { ...now, x: command.x, y: command.y };
       else if (command.type === 'resize') next = { ...now, w: Math.max(0, length(command.w)), h: Math.max(0, length(command.h)) };
+      else if (command.type === 'place' && (command.rot === undefined || command.rot === now.rot)) next = { ...now, x: command.x, y: command.y, w: Math.max(0, length(command.w)), h: Math.max(0, length(command.h)), flipH: command.flipH ?? now.flipH, flipV: command.flipV ?? now.flipV };
       else {
         if (['draw:g', 'draw:line', 'draw:connector', 'draw:measure'].includes(node.tag) || child(node, 'table:table')) throw fail('This cannot be turned.', '呢樣唔可以旋轉。');
-        next = { ...now, rot: ((clamp(command.angle, -36000, 36000) % 360) + 360) % 360 };
+        const turned = (angle: number) => ((clamp(angle, -36000, 36000) % 360) + 360) % 360;
+        next = command.type === 'rotate' ? { ...now, rot: turned(command.angle) } : { ...now, x: command.x, y: command.y, w: Math.max(0, length(command.w)), h: Math.max(0, length(command.h)), rot: turned(command.rot!) };
       }
-      let read: Styles | undefined;
-      const table = (frame: El, sx: number, sy: number) => sizeTable(doc, frame, () => (read ??= new Styles(this.pkg, CONTENT)), sx, sy);
-      if (node.tag === 'draw:g') regroup(node, now, next, table);
-      else {
-        table(node, now.w ? next.w / now.w : 1, now.h ? next.h / now.h : 1);
-        setPlace(node, next);
-      }
+      this.reshape(doc, node, now, next, CONTENT);
     }
     return { id: command.id };
   }
 
-  private editText(doc: Doc, node: El, command: Extract<Command, { type: 'text' | 'format' | 'paragraph' }>): void {
+  /** A shape in a new place, with what is in it. */
+  private reshape(doc: Doc, node: El, now: Place, next: Place, from: string): void {
+    let read: Styles | undefined;
+    const table = (frame: El, sx: number, sy: number) => sizeTable(doc, frame, () => (read ??= new Styles(this.pkg, from)), sx, sy);
+    if (node.tag === 'draw:g') regroup(node, now, next, table);
+    else {
+      table(node, now.w ? next.w / now.w : 1, now.h ? next.h / now.h : 1);
+      setPlace(node, next);
+    }
+  }
+
+  private resize(doc: Doc, width: number, height: number): void {
+    const old = this.size(), sx = width / old.width, sy = height / old.height;
+    const styles = this.pkg.edit(STYLES);
+    declare(styles, 'style', 'fo', 'svg', 'draw');
+    const masters = mastersOf(this.pkg), names = new Set(masters.map((m) => attrOf(m, 'style:page-layout-name')));
+    const layouts = children(child(styles.root, 'office:automatic-styles'), 'style:page-layout').filter((l) => names.has(attrOf(l, 'style:name')));
+    if (!layouts.length) throw fail('This presentation does not say how large its slides are, so that cannot be changed here.', '呢份簡報冇講投影片幾大，所以喺呢度改唔到。');
+    for (const l of layouts) {
+      let props = child(l, 'style:page-layout-properties');
+      if (!props) l.kids.unshift((props = el('<style:page-layout-properties/>')));
+      setAttr(props, 'fo:page-width', cm(width)); setAttr(props, 'fo:page-height', cm(height));
+      setAttr(props, 'style:print-orientation', width >= height ? 'landscape' : 'portrait');
+    }
+    if (sx === 1 && sy === 1) return;
+    for (const [list, of, from] of [[masters, styles, STYLES], [pagesOf(this.pkg), doc, CONTENT]] as const) for (const page of list) for (const e of elements(page)) {
+      const at = SHAPE_TAGS.has(e.tag) ? placeOf(e) : undefined;
+      if (at) this.reshape(of, e, at, { ...at, ...rescaled(at, sx, sy, !!child(e, 'draw:image') && !child(e, 'draw:object')) }, from);
+    }
+  }
+
+  clip(slide: number, id: string): Clip {
+    const page = this.page(slide), found = shapesOf(page).find((s) => s.id === id), at = this.slide(slide).items.find((i) => i.id === id);
+    if (!found?.top || !at) throw said.whole();
+    const node = copy(found.node), pictures: Clip['pictures'] = [];
+    if (find(node, (e) => e.tag === 'draw:object' || e.tag === 'draw:object-ole' || e.tag === 'draw:plugin') || node.tag === 'draw:control') throw said.whole();
+    const manifest = children(this.pkg.xml(MANIFEST)?.root, 'manifest:file-entry');
+    const walk = (e: El) => {
+      const href = attrOf(e, 'xlink:href')?.replace(/^\.\//, '');
+      if (href && e.tag === 'draw:image' && this.pkg.has(href) && !pictures.some((p) => p.part === href)) pictures.push({ id: href, part: href, bytes: this.pkg.bytes(href)!, type: attrOf(manifest.find((m) => attrOf(m, 'manifest:full-path') === href), 'manifest:media-type') });
+      for (const k of elements(e)) walk(k);
+    };
+    walk(node);
+    return { owner: this.pkg, node, at: { x: at.x, y: at.y, w: at.w, h: at.h }, pictures };
+  }
+  private paste(slide: number, clip: Clip, dx: number, dy: number): string {
+    if (clip.owner !== this.pkg) throw said.elsewhere();
+    const page = this.page(slide), doc = this.pkg.xml(CONTENT)!, node = copy(clip.node as El);
+    for (const p of clip.pictures) {
+      if (this.pkg.has(p.part)) continue;
+      this.pkg.put(p.part, p.bytes);
+      if (this.pkg.has(MANIFEST)) this.pkg.edit(MANIFEST).root.kids.push(el(`<manifest:file-entry manifest:full-path="${escapeAttr(p.part)}" manifest:media-type="${escapeAttr(p.type ?? sniff(p.bytes)?.type ?? '')}"/>`));
+    }
+    const fresh = this.freshIds();
+    rename(node, fresh, undefined, '');
+    const name = (e: El) => { if (SHAPE_TAGS.has(e.tag) && !ownId(e)) setAttr(e, 'draw:id', fresh()); for (const k of elements(e)) name(k); };
+    name(node);
+    // It goes on top, whatever number it had in the order of its old slide.
+    setAttr(node, 'draw:z-index', undefined);
+    const at = placeOf(node) ?? { ...clip.at, rot: 0 };
+    this.reshape(doc, node, at, { ...at, x: clip.at.x + length(dx), y: clip.at.y + length(dy) }, CONTENT);
+    this.onTop(page, node);
+    return ownId(node)!;
+  }
+  private onTop(page: El, node: El): void {
+    const shapes = elements(page).filter((e) => SHAPE_TAGS.has(e.tag)), notes = child(page, 'presentation:notes');
+    const last = shapes[shapes.length - 1];
+    page.kids.splice(last ? page.kids.indexOf(last) + 1 : notes ? page.kids.indexOf(notes) : page.kids.length, 0, node);
+    if (shapes.some((s) => attrOf(s, 'draw:z-index') !== undefined)) this.order(page, node, 'front');
+  }
+
+  private together(page: El, ids: string[], shapes: ReturnType<typeof shapesOf>): string {
+    const found = [...new Set(ids)].map((id) => shapes.find((s) => s.id === id && s.top));
+    if (found.length < 2 || found.some((f) => !f)) throw fail('Choose two or more things first.', '先揀兩樣或者以上。');
+    if (found.some((f) => attrOf(f!.node, 'presentation:class') !== undefined)) throw said.places();
+    // The order in the file becomes the order on the slide, so the group can stand where its top part stood.
+    const top = elements(page).filter((e) => SHAPE_TAGS.has(e.tag)), z = (e: El) => number(attrOf(e, 'draw:z-index'));
+    const last = [...top].sort((a, b) => z(a) - z(b)).pop()!;
+    this.order(page, last, 'front');
+    const id = this.freshIds()(), made = el(`<draw:g draw:id="${id}"></draw:g>`);
+    const nodes = new Set<XNode>(found.map((f) => f!.node)), inside = page.kids.filter((k) => nodes.has(k)), end = inside[inside.length - 1];
+    page.kids = page.kids.flatMap((k) => (k === end ? [made] : nodes.has(k) ? [] : [k]));
+    for (const k of inside) made.kids.push(k);
+    return id;
+  }
+
+  private changeTable(doc: Doc, frame: El, [r, c]: [number, number], change: TableChange): void {
+    const table = child(frame, 'table:table'), rows = all(table, 'table:table-row');
+    const cells = (row: El) => elements(row).filter((e) => e.tag === 'table:table-cell' || e.tag === 'table:covered-table-cell');
+    if (!table || !rows[r] || !cells(rows[r])[c]) throw fail('There is no such cell.', '冇呢個儲存格。');
+    const holds = (parent: El, e: El): El | undefined => { if (parent.kids.includes(e)) return parent; for (const k of elements(parent)) { const inner = holds(k, e); if (inner) return inner; } return undefined; };
+    // One entry for many columns is written out, so that each can be changed.
+    for (const e of all(table, 'table:table-column')) {
+      const n = clamp(number(attrOf(e, 'table:number-columns-repeated'), 1), 1, 200, 1), holder = holds(table, e)!;
+      setAttr(e, 'table:number-columns-repeated', undefined);
+      if (n > 1) holder.kids.splice(holder.kids.indexOf(e), 1, ...Array.from({ length: n }, () => copy(e)));
+    }
+    const cols = all(table, 'table:table-column');
+    if (rows.some((row) => attrOf(row, 'table:number-rows-repeated') !== undefined || cells(row).length !== cols.length || cells(row).some((t) => t.tag === 'table:covered-table-cell' || ['table:number-columns-spanned', 'table:number-rows-spanned', 'table:number-columns-repeated'].some((a) => number(attrOf(t, a), 1) !== 1)))) throw said.joined();
+    const styles = new Styles(this.pkg, CONTENT), at = placeOf(frame);
+    const wide = (e: El) => points(styles.props('table-column', attrOf(e, 'table:style-name'), 'table-column')['style:column-width']);
+    const high = (e: El) => points(styles.props('table-row', attrOf(e, 'table:style-name'), 'table-row')['style:row-height']);
+    const empty = (e: El): El => { const made = copy(e); for (const t of made.tag === 'table:table-row' ? cells(made) : [made]) setLines(t, ''); for (const id of ['xml:id', 'text:id']) { const strip = (x: El) => { setAttr(x, id, undefined); for (const k of elements(x)) strip(k); }; strip(made); } return made; };
+    const row = holds(table, rows[r])!;
+    if (change === 'rowBelow' || change === 'removeRow') {
+      if (change === 'removeRow' && rows.length < 2) throw said.lastOne();
+      const h = high(rows[r]) || (at ? at.h / rows.length : 0);
+      if (change === 'rowBelow') row.kids.splice(row.kids.indexOf(rows[r]) + 1, 0, empty(rows[r])); else remove(row, rows[r]);
+      if (at) setPlace(frame, { ...at, h: Math.max(1, at.h + (change === 'rowBelow' ? h : -h)) });
+      return;
+    }
+    if (change === 'removeColumn' && cols.length < 2) throw said.lastOne();
+    const was = cols.reduce((n, e) => n + wide(e), 0), holder = holds(table, cols[c])!;
+    if (change === 'columnRight') {
+      holder.kids.splice(holder.kids.indexOf(cols[c]) + 1, 0, copy(cols[c]));
+      for (const e of rows) { const cell = cells(e)[c]; e.kids.splice(e.kids.indexOf(cell) + 1, 0, empty(cell)); }
+    } else { remove(holder, cols[c]); for (const e of rows) remove(e, cells(e)[c]); }
+    // The table stays as wide as it was.
+    const left = all(table, 'table:table-column'), total = left.reduce((n, e) => n + wide(e), 0);
+    if (total) for (const e of left) setAttr(e, 'table:style-name', derive(doc, 'table-column', attrOf(e, 'table:style-name'), 'table-column', { 'style:column-width': cm(wide(e) * was / total) }));
+  }
+
+  private editText(doc: Doc, node: El, command: Extract<Command, { type: 'text' | 'format' | 'paragraph' | 'list' }>): void {
     let holder: El | undefined;
     if (command.cell) {
       const row = all(child(node, 'table:table'), 'table:table-row')[command.cell[0]];
@@ -422,8 +626,20 @@ export class Odp implements Format {
     }
     const lines = linesOf(holder);
     const paras = lines.map((l) => unitsOf(l.p));
+    if (command.type === 'list' || command.type === 'paragraph' && command.level !== undefined) {
+      const chosen = new Set(touched(paras, command.range)), styles = new Styles(this.pkg, CONTENT);
+      const sign = (l: Line): ListKind => (!l.depth ? 'none' : styles.level(l.list, l.depth)?.tag === 'text:list-level-style-number' ? 'numbers' : 'bullets');
+      const level = command.type === 'paragraph' ? Math.round(clamp(command.level!, 0, 8)) + 1 : 0;
+      if (level && [...chosen].some((i) => !lines[i].depth)) throw fail('Only a line of a list can move in or out in an OpenDocument presentation.', 'OpenDocument 簡報入面，淨係清單嘅行先可以入或者出一級。');
+      relist(holder, lines.map((l, i) => {
+        if (!chosen.has(i)) return { p: l.p, depth: l.depth, style: l.list };
+        if (level) return { p: l.p, depth: level, style: l.list };
+        const list = (command as { list: ListKind }).list;
+        return list === 'none' ? { p: l.p, depth: 0 } : sign(l) === list ? { p: l.p, depth: l.depth, style: l.list } : { p: l.p, depth: Math.max(1, l.depth), style: listStyle(doc, list) };
+      }));
+      if (command.type === 'list' || !command.align) return;
+    }
     if (command.type === 'paragraph') {
-      if (command.level !== undefined) throw fail('Changing the level of a line is not possible in an OpenDocument presentation yet.', 'OpenDocument 簡報暫時改唔到行嘅層級。');
       if (!command.align) return;
       const align = { left: 'start', center: 'center', right: 'end', justify: 'justify' }[command.align];
       for (const i of touched(paras, command.range)) setAttr(lines[i].p, 'text:style-name', derive(doc, 'paragraph', attrOf(lines[i].p, 'text:style-name'), 'paragraph', { 'fo:text-align': align }));
@@ -513,14 +729,20 @@ export class Odp implements Format {
       return `msnew${n}`;
     };
   }
-  private add(command: Extract<Command, { type: 'addText' | 'addShape' | 'addPicture' }>): string {
+  private add(command: Extract<Command, { type: 'addText' | 'addShape' | 'addPicture' | 'addTable' }>): string {
     const page = this.page(command.slide);
     const doc = this.pkg.xml(CONTENT)!;
     const id = this.freshIds()();
     const b = command.box;
     const at = `svg:x="${cm(b.x)}" svg:y="${cm(b.y)}" svg:width="${cm(Math.max(0, b.w))}" svg:height="${cm(Math.max(0, b.h))}"`;
     let node: El;
-    if (command.type === 'addPicture') {
+    if (command.type === 'addTable') {
+      const rows = Math.round(clamp(command.rows, 1, 100, 2)), cols = Math.round(clamp(command.cols, 1, 50, 2));
+      const column = derive(doc, 'table-column', undefined, 'table-column', { 'style:column-width': cm(b.w / cols) }), row = derive(doc, 'table-row', undefined, 'table-row', { 'style:row-height': cm(b.h / rows) });
+      const look = (fill: string) => derive(doc, 'table-cell', derive(doc, 'table-cell', undefined, 'graphic', { 'draw:fill': 'solid', 'draw:fill-color': fill }), 'paragraph', { 'fo:border': '0.75pt solid #9aa5b8' });
+      const cells = (fill: string) => `<table:table-cell table:style-name="${look(fill)}"><text:p/></table:table-cell>`.repeat(cols);
+      node = el(`<draw:frame draw:id="${id}" ${at}><table:table>${`<table:table-column table:style-name="${column}"/>`.repeat(cols)}${Array.from({ length: rows }, (_, i) => `<table:table-row table:style-name="${row}">${cells(i ? '#f4f7fe' : '#d6e2fb')}</table:table-row>`).join('')}</table:table></draw:frame>`);
+    } else if (command.type === 'addPicture') {
       const style = derive(doc, 'graphic', undefined, 'graphic', { 'draw:fill': 'none', 'draw:stroke': 'none' });
       const name = this.media(command.bytes);
       node = el(`<draw:frame draw:id="${id}" draw:name="${escapeAttr(command.name ?? `Picture ${id}`)}" draw:style-name="${style}" ${at}><draw:image xlink:href="${name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>`);
@@ -538,9 +760,7 @@ export class Odp implements Format {
         : custom ? `<draw:custom-shape ${head} ${at}><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="${custom[0]}" draw:enhanced-path="${custom[1]}"/></draw:custom-shape>`
           : `<draw:${command.shape} ${head} ${at}/>`);
     }
-    const notes = child(page, 'presentation:notes');
-    const last = elements(page).filter((e) => SHAPE_TAGS.has(e.tag)).pop();
-    page.kids.splice(last ? page.kids.indexOf(last) + 1 : notes ? page.kids.indexOf(notes) : page.kids.length, 0, node);
+    this.onTop(page, node);
     return id;
   }
 

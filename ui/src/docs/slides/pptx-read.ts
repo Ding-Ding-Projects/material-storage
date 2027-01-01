@@ -327,6 +327,8 @@ export function readNode(node: El, where: Where): Item | undefined {
   const given = <T>(e: El, key: string, make: () => T) => once(ctx, e, key, make);
   const at = readXfrm(xfrmOf(node)) ?? inherited.map((n) => given(n, 'xfrm', () => readXfrm(xfrmOf(n)))).find(Boolean);
   const item: Item = { id: attrOf(nv, 'id') ?? '', name: attrOf(nv, 'name') ?? '', kind: 'shape', placeholder: from.type, ...(at ?? { x: 0, y: 0, w: 0, h: 0, rot: 0 }) };
+  const descr = attrOf(nv, 'descr');
+  if (descr) item.descr = descr.slice(0, 2000);
   if (attrOf(nv, 'hidden') === '1') return undefined;
   const style = child(node, 'p:style');
   const pr = properties(node);

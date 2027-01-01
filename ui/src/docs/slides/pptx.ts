@@ -2,7 +2,7 @@
 import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
 import { El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, frag, isEl, path, remove, setAttr, textOf, weigh, Doc } from './xml';
 import { addRel, byExtension, free, override, relative, rels, related, relsOf, setRels, typeOf, unoverride, REL } from './opc';
-import { Box, Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, Unit, clamp, fail, group, hex, length, restyle, retext, touched, unchanged } from './model';
+import { Box, Clip, Command, Format, Item, ListKind, Result, ShapeName, SHAPES, TableChange, TextFormat, ParaUnits, Unit, around, clamp, fail, group, hex, length, rescaled, restyle, retext, said, sized, touched, unchanged } from './model';
 import { EMU, idOf, notesBody, presentationPart, properties, readSlide, readXfrm, slideRefs, textSize, tree, xfrmOf, Xfrm, phOf, SlideRef } from './pptx-read';
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -188,7 +188,45 @@ function place(node: El, now: Xfrm, change: Partial<Xfrm>): void {
   set('a:ext', ['cx', size(next.w)], ['cy', size(next.h)]);
   if (node.tag === 'p:grpSp' && !child(x, 'a:chOff')) x.kids.push(...frag(`<a:chOff x="${emu(now.x)}" y="${emu(now.y)}"/><a:chExt cx="${size(now.w)}" cy="${size(now.h)}"/>`));
   if (change.rot !== undefined) setAttr(x, 'rot', next.rot ? String(Math.round(next.rot * 60000)) : undefined);
+  if (change.flipH !== undefined) setAttr(x, 'flipH', next.flipH ? '1' : undefined);
+  if (change.flipV !== undefined) setAttr(x, 'flipV', next.flipV ? '1' : undefined);
 }
+
+/** Bullets or numbers for a paragraph. One that already hangs under its sign keeps the room it has. */
+const BULLETS = ['a:buNone', 'a:buChar', 'a:buAutoNum', 'a:buBlip', 'a:buFont', 'a:buFontTx'];
+const STEP = 285750;
+function setList(pPr: El, kind: ListKind, hangs: boolean): void {
+  for (const k of elements(pPr)) if (BULLETS.includes(k.tag)) remove(pPr, k);
+  const next = elements(pPr).find((k) => ['a:tabLst', 'a:defRPr', 'a:extLst'].includes(k.tag));
+  const sign = kind === 'none' ? '<a:buNone/>' : kind === 'bullets' ? '<a:buFont typeface="Arial"/><a:buChar char="\u2022"/>' : '<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/>';
+  pPr.kids.splice(next ? pPr.kids.indexOf(next) : pPr.kids.length, 0, ...frag(sign));
+  if (kind === 'none') { setAttr(pPr, 'marL', '0'); setAttr(pPr, 'indent', '0'); } else if (!hangs) {
+    setAttr(pPr, 'marL', String(STEP * (1 + (Number(attrOf(pPr, 'lvl')) || 0))));
+    setAttr(pPr, 'indent', String(-STEP));
+  }
+}
+
+/** The fill and the edge of a shape stand after its form and before its effects. */
+function paint(pr: El, fill: string | null | undefined, line: { color: string; width: number } | null | undefined): void {
+  const colour = (c: string) => { const v = hex(c); if (!v) throw fail('That is not a colour.', '呢個唔係顏色。'); return `<a:solidFill><a:srgbClr val="${v.slice(1)}"/></a:solidFill>`; };
+  const after = (...tags: string[]) => pr.kids.reduce((n, k, i) => (isEl(k) && tags.includes(k.tag) ? i + 1 : n), 0);
+  const form = ['a:xfrm', 'a:prstGeom', 'a:custGeom'];
+  if (fill !== undefined) {
+    const made = el(fill === null ? '<a:noFill/>' : colour(fill));
+    for (const k of elements(pr)) if (RPR_FILLS.includes(k.tag)) remove(pr, k);
+    pr.kids.splice(after(...form), 0, made);
+  }
+  if (line === undefined) return;
+  let ln = child(pr, 'a:ln');
+  const inside = el(line === null ? '<a:noFill/>' : colour(line.color));
+  if (!ln) pr.kids.splice(after(...form, ...RPR_FILLS), 0, (ln = el('<a:ln></a:ln>')));
+  for (const k of elements(ln)) if (RPR_FILLS.includes(k.tag)) remove(ln, k);
+  ln.kids.unshift(inside);
+  if (line) setAttr(ln, 'w', size(clamp(line.width, 0.25, 100, 1)));
+}
+
+const TABLE = 'http://schemas.openxmlformats.org/drawingml/2006/table';
+const WORDS = ['p:sp', 'p:pic', 'p:cxnSp'];
 
 /** A deleted box takes its animations and the ends of its connectors with it. */
 function forget(root: El, ids: Set<string>): void {
@@ -327,17 +365,40 @@ export class Pptx implements Format {
       case 'deleteSlide': this.deleteSlide(command.slide); return {};
       case 'notes': this.setNotes(command.slide, command.text); return {};
       case 'background': this.background(command.slide, command.color, command.picture); return {};
-      case 'addText': case 'addShape': case 'addPicture': return { id: this.add(command) };
+      case 'addText': case 'addShape': case 'addPicture': case 'addTable': return { id: this.add(command) };
+      case 'paste': return { id: this.paste(command.slide, command.clip, command.dx, command.dy) };
+      case 'group': return { id: this.together(command.slide, command.ids) };
+      case 'hide': {
+        const root = this.pkg.edit(this.ref(command.slide).part).root;
+        setAttr(root, 'show', command.hidden ? '0' : undefined);
+        this.tally();
+        return {};
+      }
+      case 'slideSize': this.resize(sized(command.width), sized(command.height)); return {};
     }
     const ref = this.ref(command.slide);
     const doc = this.pkg.edit(ref.part);
     declare(doc, 'a', 'p', 'r');
     const { node, parent, top } = locate(doc, command.id);
-    if (command.type === 'text' || command.type === 'format' || command.type === 'paragraph') {
+    if (command.type === 'list') {
+      const item = readSlide(this.pkg, ref).items.find((i) => i.id === command.id);
+      this.editText(node, command, item);
+    } else if (command.type === 'text' || command.type === 'format' || command.type === 'paragraph') {
       const moved = this.editText(node, command);
       if (moved) retime(doc.root, command.id, moved);
     } else if (!top) {
       throw fail('A box inside a group is moved and sized with its group.', '群組入面嘅框，要成個群組一齊移動同改大細。');
+    } else if (command.type === 'describe') {
+      setAttr(find(node, (e) => e.tag === 'p:cNvPr')!, 'descr', command.text.slice(0, 2000) || undefined);
+    } else if (command.type === 'look') {
+      if (!WORDS.includes(node.tag)) throw fail('The colours of this cannot be changed here.', '呢樣嘢嘅顏色喺呢度改唔到。');
+      let pr = properties(node);
+      if (!pr) node.kids.splice(1, 0, (pr = el('<p:spPr></p:spPr>')));
+      paint(pr, command.fill, command.line);
+    } else if (command.type === 'table') {
+      this.changeTable(node, readSlide(this.pkg, ref).items.find((i) => i.id === command.id), command.cell, command.change);
+    } else if (command.type === 'ungroup') {
+      return { id: this.apart(parent, node) };
     } else if (command.type === 'delete') {
       remove(parent, node);
       this.release(ref.part, doc.root, node);
@@ -356,10 +417,15 @@ export class Pptx implements Format {
       if (!item) throw fail('This box is hidden and cannot be changed here.', '呢個框隱藏咗，喺呢度改唔到。');
       const now: Xfrm = { x: item.x, y: item.y, w: item.w, h: item.h, rot: item.rot, flipH: !!item.flipH, flipV: !!item.flipV };
       if (command.type === 'move') place(node, now, { x: command.x, y: command.y });
-      else if (command.type === 'resize') {
+      else if (command.type === 'resize' || command.type === 'place') {
         const w = Math.max(0, length(command.w)), h = Math.max(0, length(command.h));
         if (item.kind === 'table') this.sizeTable(node, item.w ? w / item.w : 1, item.h ? h / item.h : 1);
-        place(node, now, { w, h });
+        const turned = command.type === 'place' && command.rot !== undefined && command.rot !== item.rot;
+        if (turned && node.tag === 'p:graphicFrame') throw fail('Tables and charts cannot be turned.', '表格同圖表唔可以旋轉。');
+        place(node, now, command.type === 'resize' ? { w, h } : {
+          x: command.x, y: command.y, w, h, ...(turned ? { rot: ((clamp(command.rot!, -36000, 36000) % 360) + 360) % 360 } : {}),
+          ...(item.kind === 'line' && command.flipH !== undefined ? { flipH: command.flipH } : {}), ...(item.kind === 'line' && command.flipV !== undefined ? { flipV: command.flipV } : {}),
+        });
       } else {
         if (node.tag === 'p:graphicFrame') throw fail('Tables and charts cannot be turned.', '表格同圖表唔可以旋轉。');
         place(node, now, { rot: ((clamp(command.angle, -36000, 36000) % 360) + 360) % 360 });
@@ -389,13 +455,168 @@ export class Pptx implements Format {
     return out;
   }
 
+  clip(slide: number, id: string): Clip {
+    const ref = this.ref(slide);
+    const { node, top } = locate(this.pkg.xml(ref.part)!, id);
+    const item = readSlide(this.pkg, ref).items.find((i) => i.id === id);
+    if (!top || !item || node.tag === 'mc:AlternateContent' || node.tag === 'p:contentPart') throw said.whole();
+    const made = copy(node), list = rels(this.pkg, ref.part), pictures: Clip['pictures'] = [];
+    const walk = (e: El) => {
+      e.kids = e.kids.filter((k) => {
+        if (!isEl(k)) return true;
+        const ids = k.attrs.filter((a) => a.c.startsWith('r:') && a.v);
+        for (const { v } of ids) {
+          const rel = list.find((r) => r.id === v);
+          // A link leads somewhere by way of this slide, and is not taken along.
+          if (k.tag === 'a:hlinkClick' || k.tag === 'a:hlinkMouseOver') return false;
+          if (rel?.type !== 'image' || rel.external || !this.pkg.has(rel.target)) throw said.whole();
+          if (!pictures.some((p) => p.id === v)) pictures.push({ id: v, part: rel.target, bytes: this.pkg.bytes(rel.target)!, type: typeOf(this.pkg, rel.target) });
+        }
+        walk(k);
+        return true;
+      });
+    };
+    walk(made);
+    return { owner: this.pkg, node: made, at: { x: item.x, y: item.y, w: item.w, h: item.h }, pictures };
+  }
+  private paste(slide: number, clip: Clip, dx: number, dy: number): string {
+    if (clip.owner !== this.pkg) throw said.elsewhere();
+    const ref = this.ref(slide);
+    const doc = this.pkg.edit(ref.part);
+    declare(doc, 'a', 'p', 'r');
+    const spTree = tree(doc.root);
+    if (!spTree) throw fail('This slide is damaged.', '呢張投影片壞咗。');
+    const node = copy(clip.node as El);
+    const links = new Map<string, string>(), ids = new Map<string, string>();
+    for (const p of clip.pictures) {
+      if (!this.pkg.has(p.part)) {
+        this.pkg.put(p.part, p.bytes);
+        const ext = p.part.slice(p.part.lastIndexOf('.') + 1).toLowerCase(), kind = sniff(p.bytes);
+        if (p.type) override(this.pkg, p.part, p.type); else if (kind) byExtension(this.pkg, ext, kind.type);
+      }
+      links.set(p.id, addRel(this.pkg, ref.part, 'image', p.part));
+    }
+    let next = newId(doc);
+    const first = next;
+    for (const e of all(node, 'p:cNvPr')) { ids.set(attrOf(e, 'id') ?? '', String(next)); setAttr(e, 'id', String(next++)); }
+    const walk = (e: El) => {
+      for (const a of [...e.attrs]) if (a.c.startsWith('r:') && links.has(a.v)) setAttr(e, a.c, links.get(a.v));
+      if (local(e) === 'creationId' && attrOf(e, 'id')?.startsWith('{')) setAttr(e, 'id', guid());
+      // A connector lets go of what was not copied with it.
+      e.kids = e.kids.filter((k) => !isEl(k) || (k.tag !== 'a:stCxn' && k.tag !== 'a:endCxn') || ids.has(attrOf(k, 'id') ?? ''));
+      for (const k of elements(e)) { if (k.tag === 'a:stCxn' || k.tag === 'a:endCxn') setAttr(k, 'id', ids.get(attrOf(k, 'id')!)); walk(k); }
+    };
+    walk(node);
+    const now: Xfrm = { ...clip.at, rot: 0, flipH: false, flipV: false };
+    place(node, now, { x: clip.at.x + length(dx), y: clip.at.y + length(dy) });
+    this.append(spTree, node);
+    return String(first);
+  }
+  private append(spTree: El, node: El): void {
+    const ext = child(spTree, 'p:extLst');
+    spTree.kids.splice(ext ? spTree.kids.indexOf(ext) : spTree.kids.length, 0, node);
+  }
+
+  /** Several boxes as one. */
+  private together(slide: number, ids: string[]): string {
+    const ref = this.ref(slide);
+    const doc = this.pkg.edit(ref.part);
+    declare(doc, 'a', 'p');
+    const found = [...new Set(ids)].map((id) => locate(doc, id));
+    const items = readSlide(this.pkg, ref).items.filter((i) => ids.includes(i.id));
+    if (found.length < 2 || items.length !== found.length || found.some((f) => !f.top)) throw fail('Choose two or more things first.', '先揀兩樣或者以上。');
+    if (found.some((f) => phOf(f.node))) throw said.places();
+    if (found.some((f) => f.node.tag === 'p:graphicFrame' || f.node.tag === 'mc:AlternateContent' || f.node.tag === 'p:contentPart')) throw fail('Tables, charts and objects cannot be kept together with other things.', '表格、圖表同物件唔可以同其他嘢綁埋。');
+    const timing = child(doc.root, 'p:timing');
+    if (timing && find(timing, (e) => e.tag === 'p:spTgt' && ids.includes(attrOf(e, 'spid') ?? ''))) throw fail('One of these has an animation, which would be lost if they were kept together.', '其中一樣有動畫，綁埋就會冇咗。');
+    const b = around(items), id = newId(doc);
+    const box = (tag: string, kind: 'off' | 'ext') => (kind === 'off' ? `<a:${tag} x="${emu(b.x)}" y="${emu(b.y)}"/>` : `<a:${tag} cx="${size(b.w)}" cy="${size(b.h)}"/>`);
+    const made = el(`<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="Group ${id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>${box('off', 'off')}${box('ext', 'ext')}${box('chOff', 'off')}${box('chExt', 'ext')}</a:xfrm></p:grpSpPr></p:grpSp>`);
+    const spTree = found[0].parent, nodes = new Set<XNode>(found.map((f) => f.node));
+    const inside = spTree.kids.filter((k) => nodes.has(k));
+    const last = inside[inside.length - 1];
+    spTree.kids = spTree.kids.flatMap((k) => (k === last ? [made] : nodes.has(k) ? [] : [k]));
+    for (const k of inside) made.kids.push(k);
+    return String(id);
+  }
+  /** A group taken apart again, each part where it was seen. Gives the first of them. */
+  private apart(parent: El, node: El): string {
+    if (node.tag !== 'p:grpSp') throw fail('This is not a group.', '呢個唔係一組嘢。');
+    const x = xfrmOf(node), at = readXfrm(x), off = child(x, 'a:chOff'), ext = child(x, 'a:chExt');
+    const inner = elements(node).filter((e) => DRAWN.has(e.tag));
+    if (at && (at.rot || at.flipH || at.flipV) || find(node, (e) => e.tag === 'a:grpFill') || inner.some((e) => e.tag === 'mc:AlternateContent' || e.tag === 'p:contentPart')) throw fail('This group is turned, mirrored or coloured as a whole, so it cannot be taken apart here.', '呢組嘢係成組轉咗、反轉咗或者上咗色，喺呢度拆唔開。');
+    const n = (e: El | undefined, name: string) => Number(attrOf(e, name)) / EMU || 0;
+    for (const e of inner) {
+      const own = readXfrm(xfrmOf(e));
+      if (!at || !own || !off || !ext) continue;
+      const sx = n(ext, 'cx') ? at.w / n(ext, 'cx') : 1, sy = n(ext, 'cy') ? at.h / n(ext, 'cy') : 1;
+      place(e, own, { x: at.x + (own.x - n(off, 'x')) * sx, y: at.y + (own.y - n(off, 'y')) * sy, w: own.w * sx, h: own.h * sy });
+    }
+    parent.kids.splice(parent.kids.indexOf(node), 1, ...inner);
+    return inner[0] ? idOf(inner[0].tag === 'p:grpSp' ? child(inner[0], 'p:nvGrpSpPr')! : inner[0]) : '';
+  }
+
+  private changeTable(node: El, item: Item | undefined, [r, c]: [number, number], change: TableChange): void {
+    const table = path(node, 'a:graphic', 'a:graphicData', 'a:tbl'), rows = children(table, 'a:tr'), grid = child(table, 'a:tblGrid'), cols = children(grid, 'a:gridCol');
+    if (!table || !grid || !item || !children(rows[r], 'a:tc')[c]) throw fail('There is no such cell.', '冇呢個儲存格。');
+    if (rows.some((row) => children(row, 'a:tc').length !== cols.length || children(row, 'a:tc').some((t) => ['gridSpan', 'rowSpan', 'hMerge', 'vMerge'].some((a) => attrOf(t, a) !== undefined)))) throw said.joined();
+    const num = (e: El, name: string) => Number(attrOf(e, name)) || 0;
+    const now: Xfrm = { x: item.x, y: item.y, w: item.w, h: item.h, rot: 0, flipH: false, flipV: false };
+    // A new row or cell has the look of the one beside it, and none of its words or its number.
+    const empty = (e: El): El => { const made = copy(e); for (const k of elements(made)) if (k.tag === 'a:extLst') remove(made, k); for (const body of all(made, 'a:txBody')) setText(body, ''); return made; };
+    const emptyCell = (e: El): El => { const made = copy(e), body = child(made, 'a:txBody'); if (body) setText(body, ''); return made; };
+    if (change === 'rowBelow') {
+      table.kids.splice(table.kids.indexOf(rows[r]) + 1, 0, empty(rows[r]));
+      place(node, now, { h: now.h + num(rows[r], 'h') / EMU });
+    } else if (change === 'removeRow') {
+      if (rows.length < 2) throw said.lastOne();
+      remove(table, rows[r]);
+      place(node, now, { h: Math.max(1, now.h - num(rows[r], 'h') / EMU) });
+    } else {
+      const was = cols.reduce((n, e) => n + num(e, 'w'), 0);
+      if (change === 'columnRight') {
+        const made = copy(cols[c]);
+        for (const k of elements(made)) remove(made, k);
+        grid.kids.splice(grid.kids.indexOf(cols[c]) + 1, 0, made);
+        for (const row of rows) { const cell = children(row, 'a:tc')[c]; row.kids.splice(row.kids.indexOf(cell) + 1, 0, emptyCell(cell)); }
+      } else {
+        if (cols.length < 2) throw said.lastOne();
+        remove(grid, cols[c]);
+        for (const row of rows) remove(row, children(row, 'a:tc')[c]);
+      }
+      // The table stays as wide as it was.
+      const left = children(grid, 'a:gridCol'), total = left.reduce((n, e) => n + num(e, 'w'), 0);
+      if (total) for (const e of left) setAttr(e, 'w', String(Math.round(num(e, 'w') * was / total)));
+    }
+  }
+
+  private resize(width: number, height: number): void {
+    const old = this.size();
+    const sz = child(this.pkg.edit(this.pres).root, 'p:sldSz')!;
+    setAttr(sz, 'cx', emu(width)); setAttr(sz, 'cy', emu(height)); setAttr(sz, 'type', undefined);
+    const sx = width / old.width, sy = height / old.height;
+    if (sx === 1 && sy === 1) return;
+    const masters = [...new Set(rels(this.pkg, this.pres).filter((r) => r.type === 'slideMaster' && this.pkg.has(r.target)).map((r) => r.target))];
+    for (const part of new Set([...masters, ...this.layoutParts(), ...slideRefs(this.pkg).map((s) => s.part)])) {
+      const doc = this.pkg.edit(part);
+      for (const e of elements(tree(doc.root))) {
+        if (!DRAWN.has(e.tag) || e.tag === 'p:contentPart') continue;
+        const at = readXfrm(e.tag === 'mc:AlternateContent' ? find(e, (k) => (k.tag === 'a:xfrm' || k.tag === 'p:xfrm') && !!child(k, 'a:off')) : xfrmOf(e));
+        if (!at) continue;
+        const next = rescaled(at, sx, sy, e.tag === 'p:pic' || e.tag === 'mc:AlternateContent');
+        if (e.tag === 'p:graphicFrame') this.sizeTable(e, at.w ? next.w / at.w : 1, at.h ? next.h / at.h : 1);
+        place(e, at, next);
+      }
+    }
+  }
+
   private sizeTable(node: El, sx: number, sy: number): void {
     const table = path(node, 'a:graphic', 'a:graphicData', 'a:tbl');
     for (const [list, name, by] of [[children(child(table, 'a:tblGrid'), 'a:gridCol'), 'w', sx], [children(table, 'a:tr'), 'h', sy]] as const)
       for (const e of list) setAttr(e, name, String(Math.round((Number(attrOf(e, name)) || 0) * by)));
   }
 
-  private editText(node: El, command: Extract<Command, { type: 'text' | 'format' | 'paragraph' }>): Map<number, number> | undefined {
+  private editText(node: El, command: Extract<Command, { type: 'text' | 'format' | 'paragraph' | 'list' }>, item?: Item): Map<number, number> | undefined {
     let body: El | undefined;
     if (command.cell) {
       const rows = children(path(node, 'a:graphic', 'a:graphicData', 'a:tbl'), 'a:tr');
@@ -443,8 +664,18 @@ export class Pptx implements Format {
     for (const i of inside) {
       let pPr = child(all_[i], 'a:pPr');
       if (!pPr) { pPr = el('<a:pPr/>'); all_[i].kids.unshift(pPr); }
+      if (command.type === 'list') {
+        const seen = (command.cell ? item?.cells?.[command.cell[0]]?.[command.cell[1]]?.text : item?.text)?.[i];
+        setList(pPr, command.list, (seen?.indent ?? 0) < 0);
+        continue;
+      }
       if (command.align) setAttr(pPr, 'algn', { left: 'l', center: 'ctr', right: 'r', justify: 'just' }[command.align]);
-      if (command.level !== undefined) setAttr(pPr, 'lvl', String(Math.round(clamp(command.level, 0, 8))));
+      if (command.level !== undefined) {
+        const was = Number(attrOf(pPr, 'lvl')) || 0, level = Math.round(clamp(command.level, 0, 8)), margin = attrOf(pPr, 'marL');
+        setAttr(pPr, 'lvl', String(level));
+        // A line with a margin of its own would not be seen to move otherwise.
+        if (margin !== undefined && Number(margin) > 0) setAttr(pPr, 'marL', String(Math.max(0, Math.round(Number(margin) + (level - was) * STEP))));
+      }
     }
   }
 
@@ -461,7 +692,7 @@ export class Pptx implements Format {
     return addRel(this.pkg, part, 'image', name);
   }
 
-  private add(command: Extract<Command, { type: 'addText' | 'addShape' | 'addPicture' }>): string {
+  private add(command: Extract<Command, { type: 'addText' | 'addShape' | 'addPicture' | 'addTable' }>): string {
     const ref = this.ref(command.slide);
     const doc = this.pkg.edit(ref.part);
     declare(doc, 'a', 'p', 'r');
@@ -471,7 +702,12 @@ export class Pptx implements Format {
     const b: Box = command.box;
     const at = `<a:xfrm><a:off x="${emu(b.x)}" y="${emu(b.y)}"/><a:ext cx="${size(b.w)}" cy="${size(b.h)}"/></a:xfrm>`;
     let node: El;
-    if (command.type === 'addPicture') {
+    if (command.type === 'addTable') {
+      const rows = Math.round(clamp(command.rows, 1, 100, 2)), cols = Math.round(clamp(command.cols, 1, 50, 2));
+      const cell = (fill: string) => `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr><a:solidFill><a:srgbClr val="${fill}"/></a:solidFill></a:tcPr></a:tc>`;
+      // PowerPoint knows a plain grid by this number. The colours are written out, so every program shows the same.
+      node = el(`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${emu(b.x)}" y="${emu(b.y)}"/><a:ext cx="${size(b.w)}" cy="${size(b.h)}"/></p:xfrm><a:graphic><a:graphicData uri="${TABLE}"><a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>{5940675A-B579-460E-94D1-54222C63F5DA}</a:tableStyleId></a:tblPr><a:tblGrid>${`<a:gridCol w="${size(b.w / cols)}"/>`.repeat(cols)}</a:tblGrid>${Array.from({ length: rows }, (_, i) => `<a:tr h="${size(b.h / rows)}">${cell(i ? 'F4F7FE' : 'D6E2FB').repeat(cols)}</a:tr>`).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`);
+    } else if (command.type === 'addPicture') {
       const rid = this.media(ref.part, command.bytes);
       node = el(`<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${escapeAttr(command.name ?? `Picture ${id}`)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${at}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`);
     } else if (command.type === 'addText') {
@@ -485,8 +721,7 @@ export class Pptx implements Format {
         : `<a:solidFill>${fill ? `<a:srgbClr val="${fill.slice(1)}"/>` : '<a:schemeClr val="accent1"/>'}</a:solidFill>`;
       node = el(`<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Shape ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${at}<a:prstGeom prst="${command.shape}"><a:avLst/></a:prstGeom>${look}</p:spPr></p:sp>`);
     }
-    const ext = child(spTree, 'p:extLst');
-    spTree.kids.splice(ext ? spTree.kids.indexOf(ext) : spTree.kids.length, 0, node);
+    this.append(spTree, node);
     return String(id);
   }
 

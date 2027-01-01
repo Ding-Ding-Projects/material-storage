@@ -3,7 +3,7 @@ import { encodeBase64 } from '../../tools/bytes';
 import { Package, sniff, LIMITS } from './package';
 import { Pptx } from './pptx';
 import { Odp } from './odp';
-import { Command, Format, Result, Slide, fail } from './model';
+import { Clip, Command, Format, Result, Slide, fail } from './model';
 
 export * from './model';
 export { LIMITS } from './package';
@@ -14,11 +14,11 @@ export class Deck {
   private cache = new Map<number, Slide>();
   private pictures = new Map<Uint8Array, string>();
   private listeners = new Set<() => void>();
-  readonly width: number;
-  readonly height: number;
-  constructor(readonly kind: 'pptx' | 'odp', readonly name: string, private pkg: Package, private format: Format) {
-    ({ width: this.width, height: this.height } = format.size());
-  }
+  private page?: { width: number; height: number };
+  constructor(readonly kind: 'pptx' | 'odp', readonly name: string, private pkg: Package, private format: Format) {}
+  private get size() { return (this.page ??= this.format.size()); }
+  get width(): number { return this.size.width; }
+  get height(): number { return this.size.height; }
   get count(): number { return this.format.count(); }
   slide(index: number): Slide {
     let s = this.cache.get(index);
@@ -37,14 +37,19 @@ export class Deck {
     if (url === undefined) { const kind = sniff(bytes); this.pictures.set(bytes, (url = kind ? `data:${kind.type};base64,${encodeBase64(bytes)}` : '')); }
     return url || undefined;
   }
-  private changed(): void { this.cache.clear(); for (const l of this.listeners) l(); }
+  private changed(): void { this.cache.clear(); this.page = undefined; for (const l of this.listeners) l(); }
   /** Called after every command, undo and redo. Returns the way to stop. */
   listen(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
-  run(command: Command): Result {
-    const result = this.pkg.change(() => this.format.apply(command), () => this.format.checkText());
+  /** Commands that follow each other under one `join` are one step of undo. */
+  run(command: Command, join?: string): Result { return this.runAll([command], join)[0]; }
+  /** Several commands as one step of undo. When one of them cannot be done, none is. */
+  runAll(commands: Command[], join?: string): Result[] {
+    const results = this.pkg.change(() => commands.map((c) => { this.pkg.stale(); return this.format.apply(c); }), () => this.format.checkText(), join);
     this.changed();
-    return result;
+    return results;
   }
+  /** Takes up one thing, to be put down with `paste`, also after the thing itself is gone. */
+  clip(slide: number, id: string): Clip { return this.format.clip(slide, id); }
   get canUndo(): boolean { return this.pkg.canUndo; }
   get canRedo(): boolean { return this.pkg.canRedo; }
   undo(): boolean { const done = this.pkg.undo(); if (done) this.changed(); return done; }

@@ -372,6 +372,9 @@ export function readShape(node: El, where: Where): Item | undefined {
     }
   }
   const item: Item = { id: where.ids.get(node) ?? '', name: attrOf(node, 'draw:name') ?? '', kind: 'shape', placeholder: cls, ...(at ?? { x: 0, y: 0, w: 0, h: 0, rot: 0 }), canRotate: !['draw:g', 'draw:line', 'draw:connector', 'draw:measure'].includes(node.tag) };
+  const told = child(node, 'svg:desc') ?? child(node, 'svg:title');
+  const descr = told && textOf(told).trim();
+  if (descr) item.descr = descr.slice(0, 2000);
   if (node.tag === 'draw:g') {
     item.kind = 'group';
     item.children = elements(node).flatMap((k) => readShape(k, where) ?? []);

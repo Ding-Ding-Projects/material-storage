@@ -157,8 +157,11 @@ export class Package {
     this.derived.clear();
   }
 
-  /** Run a change. When it fails, or `check` refuses what it made, nothing has happened. */
-  change<T>(work: () => T, check: () => void = () => {}): T {
+  /**
+   * Run a change. When it fails, or `check` refuses what it made, nothing has happened. Changes that
+   * follow each other under one `join` are one step of undo, as the letters of a word are.
+   */
+  change<T>(work: () => T, check: () => void = () => {}, join?: string): T {
     this.open = { touched: new Map(), edited: new Set() };
     const { touched, edited } = this.open;
     try {
@@ -178,13 +181,23 @@ export class Package {
       check();
       const change: Change = new Map();
       for (const [name, before] of touched) { const after = this.parts.get(name); if (before !== after) change.set(name, { before, after }); }
-      if (change.size) { this.done.push(change); this.undone = []; if (this.done.length > LIMITS.undo) this.done.shift(); }
+      if (change.size) {
+        const last = join !== undefined && join === this.joined ? this.done[this.done.length - 1] : undefined;
+        if (last) for (const [name, v] of change) last.set(name, { before: last.has(name) ? last.get(name)!.before : v.before, after: v.after });
+        else this.done.push(change);
+        this.undone = [];
+        if (this.done.length > LIMITS.undo) this.done.shift();
+        this.joined = join;
+      }
       return result;
     } catch (e) {
       for (const [name, before] of touched) { this.restore(name, before); }
       throw e;
     } finally { this.open = undefined; }
   }
+  private joined?: string;
+  /** Between two commands of one change: what was worked out from the parts is worked out anew. */
+  stale(): void { this.derived.clear(); }
   private restore(name: string, data: Uint8Array | undefined): void {
     if (data) this.parts.set(name, data); else this.parts.delete(name);
     this.forget(name);
@@ -195,6 +208,7 @@ export class Package {
   redo(): boolean { return this.step(this.undone, this.done, 'after'); }
   private step(from: Change[], to: Change[], side: 'before' | 'after'): boolean {
     const change = from.pop();
+    this.joined = undefined;
     if (!change) return false;
     for (const [name, v] of change) this.restore(name, v[side]);
     to.push(change);
