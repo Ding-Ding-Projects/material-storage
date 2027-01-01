@@ -17,7 +17,7 @@ export function talker({ who, fetch, now = Date.now, wait = (ms, signal) => new 
       const h = (n) => res.headers.get(n), after = Number(h('retry-after')), reset = h('x-ratelimit-remaining') === '0' || h('ratelimit-remaining')?.startsWith('0') ? Number(h('x-ratelimit-reset') ?? 0) * 1000 : 0, said = await res.text().catch(() => '');
       if (res.status === 429 || (res.status === 403 && (after || reset || /rate limit|abuse/i.test(said)))) { pausedUntil = after ? now() + after * 1000 : reset > now() ? reset : now() + 60_000; throw new PlaceError(`${who} asked for a pause.`, { again: true, until: pausedUntil }); }
       if (res.status === 401) throw new PlaceError(`${who} does not accept this sign-in any more. Connect it again.`, { signIn: true, status: 401 });
-      if (res.status === 403) throw new PlaceError(`This sign-in may not do that at ${who}.`, { signIn: true, status: 403 });
+      if (res.status === 403) throw new PlaceError(`This sign-in may not do that at ${who}.`, { signIn: true, status: 403, said: said.slice(0, 300) });
       if (res.status === 404) throw new PlaceError(`${who} has nothing there.`, { missing: true, status: 404 });
       if (res.status >= 500) throw new PlaceError(`${who} has a problem of its own right now.`, { again: true, status: res.status });
       throw new PlaceError(`${who} did not accept that.`, { status: res.status, said: said.slice(0, 300) });

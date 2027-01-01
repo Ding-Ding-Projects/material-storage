@@ -187,6 +187,10 @@
    "name": "Visitor: the shop is closed"
   },
   {
+   "id": "Restaurant",
+   "name": "In every image: the restaurant"
+  },
+  {
    "id": "PhoneSignIn",
    "name": "Phone: start"
   },
@@ -684,6 +688,16 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "Restaurant.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 1190,
+   "title": "In every image: the restaurant",
+   "page": "Restaurant",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "PhoneSignIn.dc.html": {
    "x": 0,
    "y": 0,
@@ -870,6 +884,7 @@
   "LastingSetup.dc.html",
   "LastingLinks.dc.html",
   "LastingClosed.dc.html",
+  "Restaurant.dc.html",
   "PhoneSignIn.dc.html",
   "PhoneFiles.dc.html",
   "PhonePhotos.dc.html",
@@ -1279,6 +1294,15 @@
    "w": 360,
    "text": "Never a dead link: the page says so and looks again by itself.",
    "page": "LastingClosed",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Restaurant": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Whoever starts an image from Docker Hub sees this page. It says in plain sight that locked files are stored with the image.",
+   "page": "Restaurant",
    "fill": "blue",
    "size": "m"
   },

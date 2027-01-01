@@ -12,7 +12,8 @@ import { createWork, Stopped } from './work.js';
 import { safely } from './accounts/safely.js';
 import { AccountError, changePassword, createAccount, deviceHost, firebaseHost, googleOps, hostAddress, moveAccount, ownHost, recover, saveData, signIn } from './accounts/index.js';
 import { PlaceError } from './places/memory.js';
-import { dockerPlace, DOCKER_REPO } from './places/dockerhub.js';
+import { dockerPlace, DOCKER_REPO, quayPlace } from './places/dockerhub.js';
+import { HF_BUCKET, hfPlace } from './places/huggingface.js';
 import { githubCode, githubPlace, githubRepo, prepareGithub } from './places/github.js';
 import { hostPlace } from './places/host.js';
 import { radiclePlace } from './places/radicle.js';
@@ -78,13 +79,15 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
   // ---- Places ----
   const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: me?.hostId && p.host === me.hostId ? me.session?.base ?? p.base : p.base, dir: p.dir, added: p.added, web: p.web });
-  const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.rid}` : p.kind);
+  const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'quay' ? `quay ${p.user.split('+')[0]}/${p.repo}` : p.kind === 'huggingface' ? `huggingface ${p.user.toLowerCase()}/${p.repo}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.rid}` : p.kind);
   /** null for a place that only another device can reach. */
   const makePlace = (p) => { const x = rawPlace(p); return x && vpn.guard(x); };
   function rawPlace(p) {
     if (platform.makePlace) { const own = platform.makePlace(p, { fetch: carried, device }); if (own !== undefined) return own; }
     if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: carried, ...(config.github ?? {}) });
     if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.docker ?? {}) });
+    if (p.kind === 'quay') return quayPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.quay ?? {}) });
+    if (p.kind === 'huggingface') return hfPlace({ user: p.user, bucket: p.repo, keyId: p.key, secret: p.token, fetch: carried, ...(config.huggingface ?? {}) });
     // The host of the account may be known by another address from here, such as the one of the home network.
     if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: safely(carried, platform.home) }); }
     if (p.kind === 'radicle') return radiclePlace({ rid: p.rid, fetch: carried, writer: p.device === device.id ? platform.radicle?.writer(p) : undefined, ...(config.radicle ?? {}) });
@@ -155,6 +158,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
         for (const p of vault.places) if (!trouble.has(p.id)) await copyRecord(p).catch(() => {});
         if (!r.errors.length) await vault.tidy().catch(() => {});
         for (const p of vault.places) if (p.settle && !trouble.has(p.id)) try { await p.settle({ signal: stop.signal }); } catch (e) { stop.signal.throwIfAborted(); trouble.set(p.id, plainError(e)); sync.errors = [...sync.errors, { place: p.id, ...plainError(e) }]; sync.state = 'trouble'; }
+        // Images from before the restaurant get it a few at a time. It is a nicety, so trouble with it is nobody's trouble.
+        for (const p of vault.places) if (p.dress && !trouble.has(p.id) && !dressed.has(p.id)) try { if (await kv.get(`dressed ${p.id}`)) dressed.add(p.id); else if (await p.dress({ signal: stop.signal })) { await p.introduce?.({ signal: stop.signal }); dressed.add(p.id); await kv.set(`dressed ${p.id}`, 'yes'); } } catch { stop.signal.throwIfAborted(); dressed.add(p.id); }
         return { sent: r.sent, errors: sync.errors };
       } catch (e) { if (stop.signal.aborted) { sync.state = 'idle'; return { stopped: true }; } sync.state = 'trouble'; sync.errors = [plainError(e)]; throw e; }
       finally { going = null; sync.total = 0; tellState(); const until = Math.max(0, ...vault?.places.map((p) => p.pausedUntil?.() ?? 0) ?? [0]); soon(again ? 50 : Math.max(REST, until - now())); again = false; }
@@ -166,7 +171,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     if (p.kind === 'host' || p.reads || me.data.copied?.[p.id] === me.record.rev || copied.get(p.id) === me.record.rev) return;
     await p.writeRecord(publicCopy(me.record, me.vk)); copied.set(p.id, me.record.rev);
   }
-  const copied = new Map();
+  const copied = new Map(), dressed = new Set();
 
   // ---- Files, as the screens want them ----
   const dress = (it) => { if (!it) return null; const x = { ...it, kids: undefined }; if (it.kind === 'folder') x.count = vault.list(it.id).length; else if (it.size) { const w = vault.whereIs(it.id), n = Object.values(w.places); x.safe = n.filter((k) => k >= w.packs).length; x.here = w.here >= w.packs; } else { x.safe = vault.places.length; x.here = true; } return x; };
@@ -186,7 +191,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
    *  each place without the sign-in first, so a private one never counts. */
   async function lying(list, signal) {
     const large = list.filter((e) => e.size > FAR), open = [], far = {}; if (!large.length) return { list, far };
-    for (const p of places) if (p.publicAt && !p.away && !trouble.has(p.id)) try { const n = vault.tree.packs().find((x) => p.publicAt(x)); if (!n) continue; const at = p.publicAt(n), q = at.url ? null : dockerPlace({ user: p.user, repo: p.repo, fetch: carried, ...(config.docker ?? {}) }); if (q) { await q.list({ signal }); await q.get(n, 0, 1, { signal }); } else { const r = await carried(at.url, { headers: { range: 'bytes=0-0' }, signal }); await r.body?.cancel?.(); if (!r.ok) continue; } open.push(p); } catch { signal.throwIfAborted(); }
+    for (const p of places) if (p.publicAt && !p.away && !trouble.has(p.id)) try { const n = vault.tree.packs().find((x) => p.publicAt(x)); if (!n) continue; const at = p.publicAt(n), q = at.url ? null : p.kind === 'quay' ? quayPlace({ user: p.user, repo: p.repo, fetch: carried, ...(config.quay ?? {}) }) : dockerPlace({ user: p.user, repo: p.repo, fetch: carried, ...(config.docker ?? {}) }); if (q) { await q.list({ signal }); await q.get(n, 0, 1, { signal }); } else { const r = await carried(at.url, { headers: { range: 'bytes=0-0' }, signal }); await r.body?.cancel?.(); if (!r.ok) continue; } open.push(p); } catch { signal.throwIfAborted(); }
     if (!open.length) return { list, far }; open.sort((a, b) => (a.kind === 'github' ? 0 : 1) - (b.kind === 'github' ? 0 : 1));
     const lies = vault.lies(large.map((e) => e.id), (n) => open.some((p) => p.publicAt(n))), of = new Map(large.map((e, i) => [e, lies[i]]));
     for (const l of lies) for (const c of l) if (typeof c !== 'number') far[c.name] ??= { size: c.size, from: open.map((p) => p.publicAt(c.name)).filter(Boolean) };
@@ -227,6 +232,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
   function addPlace(p) { const x = { ...p, id: p.id ?? idOf(p), added: now() }; return change((d) => ({ ...d, places: [...(d.places ?? []).filter((y) => y.id !== x.id), x], off: (d.off ?? []).filter((y) => y !== x.id) })).then(() => { usePlaces(); tellState(); soon(100); return { id: x.id }; }); }
   function dockerSignIn(user, token, repo) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: String(repo ?? '').trim().toLowerCase() || DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); if (p.repo.length > 200 || !/^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/.test(p.repo)) throw new PlaceError('That is not the name of a repository. Use letters, digits, dots and dashes.'); return p; }
+  const repoName = (r, usual) => { const n = String(r ?? '').trim().toLowerCase() || usual; if (n.length > 200 || !/^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/.test(n)) throw new PlaceError('That is not the name of a repository. Use letters, digits, dots and dashes.'); return n; };
+  /** A robot account of Quay.io, named user+robot, so the person's own password stays out of it. */
+  function quaySignIn(user, token, repo) { const u = String(user ?? '').trim().toLowerCase(); if (!/^[a-z0-9_.-]{2,255}\+[a-z0-9_-]{2,255}$/.test(u)) throw new PlaceError('That is not the name of a robot account. It looks like name+robot.'); return { user: u, token: String(token ?? '').trim(), repo: repoName(repo, DOCKER_REPO) }; }
+  function hfSignIn(user, key, token, repo) { const u = String(user ?? '').trim(); if (!/^[\w.-]{2,96}$/.test(u)) throw new PlaceError('That is not a user name of Hugging Face.'); return { user: u, key: String(key ?? '').trim(), token: String(token ?? '').trim(), repo: repoName(repo, HF_BUCKET) }; }
   const cleanSettings = (s) => { if (!s || typeof s !== 'object' || JSON.stringify(s).length > 200_000) throw new Error('Those settings are too large to keep.'); return s; };
 
   // ---- What stays on this device alone, locked with a key of the vault: chats with a model here, and the list of downloads ----
@@ -304,6 +313,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       const h = hostOf(host), none = () => new PlaceError('There is no storage of this app at that place.', { missing: true }); let p;
       if (kind === 'github') p = await prepareGithub({ token: String(token ?? '').trim(), ...githubRepo(repo), make: false, fetch: carried, ...(config.github ?? {}) }).catch((e) => { throw e.missing ? none() : e; });
       else if (kind === 'dockerhub') p = { kind, ...dockerSignIn(user, token, repo) };
+      else if (kind === 'quay') p = { kind, ...quaySignIn(user, token, repo) };
       else if (kind === 'folder' && platform.can?.folder && dir) p = { kind, dir, device: device.id, name: dir };
       else throw new Error('Choose GitHub, Docker Hub or a folder.');
       p = { ...p, id: idOf(p), added: now() }; const copy = await makePlace(p).readRecord(); if (!copy) throw none();
@@ -389,6 +399,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'place.stop': () => { code?.stop.abort(); code = null; tellState(); return {}; },
     'place.github': async ({ token, repo }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), ...githubRepo(repo), fetch: carried, ...(config.github ?? {}) })); },
     'place.docker': async ({ user, token, repo }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token, repo) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p); },
+    'place.quay': async ({ user, token, repo }) => { need(); const p = { kind: 'quay', ...quaySignIn(user, token, repo) }; await quayPlace({ ...p, fetch: carried, ...(config.quay ?? {}) }).check(); return addPlace(p); },
+    /** Never the only copy: Hugging Face is made for other things and may take files away. */
+    'place.huggingface': async ({ user, key, token, repo }) => { need(); if (!places.some((p) => !p.extra && !p.away)) throw new PlaceError('Connect another place first. This one only takes an extra copy.', { code: 'extra' }); const p = { kind: 'huggingface', ...hfSignIn(user, key, token, repo) }; await hfPlace({ user: p.user, bucket: p.repo, keyId: p.key, secret: p.token, fetch: carried, ...(config.huggingface ?? {}) }).check(); return addPlace(p); },
     'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
     'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: safely(carried, platform.home) }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
     'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },
@@ -513,7 +526,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     },
   };
   const vaultNow = () => { need(); return vault; };
-  const safeWithout = () => vault.tree.packs().every((n) => vault.places.some((p) => vault.holds(p.id, n)) || vault.holds('here', n));
+  const safeWithout = () => vault.tree.packs().every((n) => vault.places.some((p) => !p.extra && vault.holds(p.id, n)) || vault.holds('here', n));
 
   // ---- Coming back after a restart ----
   async function wake() {
