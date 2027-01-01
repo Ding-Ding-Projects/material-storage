@@ -57,6 +57,17 @@ export function fromOdf(text: string): string | null {
   }).join('');
 }
 
+/** A formula as OpenDocument writes it, with one sheet given another name. Text in quotes stays. */
+export function renameOdf(formula: string, old: string, name: string): string {
+  const low = old.toLowerCase(), next = `'${name.replace(/'/g, "''")}'`;
+  // Strings, quoted names and the rest are taken in turn, so a quoted text is never looked into.
+  return formula.replace(/("(?:[^"]|"")*")|([[:])(\$?)('(?:[^']|'')*'|[^[\]':."$]+)(?=\.)/g, (whole, text, before, fixed, sheet) => {
+    if (text !== undefined) return whole;
+    const said = sheet.startsWith("'") ? sheet.slice(1, -1).replace(/''/g, "'") : sheet;
+    return said.toLowerCase() === low ? `${before}${fixed}${next}` : whole;
+  });
+}
+
 const point = (p: Ref['a']) => (p.c === undefined ? '' : (p.absC ? '$' : '') + colName(p.c)) + (p.r === undefined ? '' : (p.absR ? '$' : '') + (p.r + 1));
 
 export function toOdf(formula: string): string {

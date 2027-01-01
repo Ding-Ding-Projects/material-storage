@@ -1,10 +1,11 @@
 // Every change to a workbook goes through here, so it can be undone, redone and recalculated.
 // A change is a list of swaps: each one holds the value it replaced, and swapping it again puts the
 // new value back, so undo and redo are the same walk in two directions.
-import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Table, Value, Workbook, colOf, extent, keyOf, newSheet, normal, overlaps, rowOf, styleIndex, styleUnder } from './model';
+import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Table, Value, Workbook, colOf, extent, keyOf, newSheet, normal, overlaps, rangeName, rowOf, styleIndex, styleUnder } from './model';
 import { Engine, Report } from './formula/engine';
 import { Ref, mapRefs, renameColumns, renameRefs, shiftRefs, shiftSpan, translate } from './formula/tokens';
 import { compare } from './formula/values';
+import { renameOdf } from './io/ods-formula';
 import { formatValue, parseDate } from './format';
 
 type Step = { o: any; k: string; v: any } | { m: Map<number, Cell>; k: number; v: Cell | undefined; sheet: Sheet };
@@ -445,9 +446,11 @@ export class Editor {
     };
     this.command(() => {
       for (const other of this.workbook.sheets) {
+        const done = new Map<string, string>();
         const rewrite = (cell: Cell): Cell => {
           if (cell.f === undefined) return cell;
-          const f = shiftRefs(cell.f, other.name, sheet.name, axis, at, n);
+          let f = done.get(cell.f);
+          if (f === undefined) done.set(cell.f, (f = shiftRefs(cell.f, other.name, sheet.name, axis, at, n)));
           let fx = cell.fx;
           if (other === sheet && fx?.ref) fx = { ...fx, ref: shiftRefs(fx.ref, other.name, sheet.name, axis, at, n) };
           return f === cell.f && fx === cell.fx ? cell : { ...cell, f, fx, raw: undefined };
@@ -482,13 +485,15 @@ export class Editor {
       this.put(sheet, which, lines);
       this.put(sheet, 'merges', sheet.merges.flatMap((g) => { const m = moveRange(g); return m && (m.r1 !== m.r2 || m.c1 !== m.c2) ? [m] : []; }));
       if (sheet.filter) {
-        const range = moveRange(sheet.filter.range);
-        const columns = new Map<number, string[]>();
-        for (const [col, allowed] of sheet.filter.columns) {
+        const old = sheet.filter, range = moveRange(old.range);
+        const moved = <T>(map: Map<number, T>) => new Map([...map].flatMap(([col, x]): [number, T][] => {
           const to = axis === 'c' ? moveIndex(col) : col;
-          if (to !== null) columns.set(to, allowed);
-        }
-        this.put(sheet, 'filter', range ? { range, columns } : undefined);
+          return to === null ? [] : [[to, x]];
+        }));
+        // A change away from the filtered cells leaves the filter the file had.
+        const same = range && rangeName(range) === rangeName(old.range)
+          && (axis === 'r' || [...old.columns.keys(), ...(old.file?.keys() ?? [])].every((col) => moveIndex(col) === col));
+        if (!same) this.put(sheet, 'filter', range ? { ...old, range, columns: moved(old.columns), file: old.file && moved(old.file) } : undefined);
       }
       const frozen = axis === 'r' ? sheet.frozen.rows : sheet.frozen.cols;
       if (at < frozen) {
@@ -536,6 +541,12 @@ export class Editor {
     this.command(() => {
       for (const other of this.workbook.sheets) for (const [key, cell] of other.cells) {
         if (cell.f === undefined) continue;
+        // A formula kept as OpenDocument wrote it names sheets its own way.
+        if (cell.fx?.odf !== undefined) {
+          const odf = renameOdf(cell.fx.odf, old, name);
+          if (odf !== cell.fx.odf) this.putCell(other, key, { ...cell, f: odf.replace(/^(of:)?=/, ''), fx: { ...cell.fx, odf }, raw: undefined });
+          continue;
+        }
         const f = renameRefs(cell.f, old, name);
         if (f !== cell.f) this.putCell(other, key, { ...cell, f, raw: undefined });
       }
@@ -554,13 +565,14 @@ export class Editor {
     const wb = this.workbook;
     if (wb.sheets.length < 2 || !wb.sheets.includes(sheet)) throw new SheetError('A workbook needs at least one sheet.', '活頁簿最少要有一張工作表。');
     this.command(() => {
+      const order = wb.sheets.map((s) => s.name);
       this.arrange(wb.sheets.filter((s) => s !== sheet));
       for (const other of wb.sheets) for (const [key, cell] of other.cells) {
         if (cell.f === undefined) continue;
-        const f = renameRefs(cell.f, sheet.name, null);
+        const f = renameRefs(cell.f, sheet.name, null, order);
         if (f !== cell.f) this.putCell(other, key, { ...cell, f, raw: undefined });
       }
-      this.names((d) => renameRefs(d.formula, sheet.name, null));
+      this.names((d) => renameRefs(d.formula, sheet.name, null, order));
     });
   }
   /** A new list of sheets; names that belong to one sheet follow it to its new place. */
@@ -621,8 +633,17 @@ export class Editor {
       const g = normal(range);
       const columns = new Map(sheet.filter?.columns);
       if (allowed) columns.set(col, allowed); else columns.delete(col);
-      this.showRows(sheet, g, columns);
-      this.put(sheet, 'filter', { range: g, columns });
+      // The column chosen here takes the place of what the file said about it; of that, only the
+      // settings of its button, on the opening tag, stay.
+      const file = new Map(sheet.filter?.file), was = file.get(col);
+      if (was !== undefined) {
+        const tag = `${was.slice(0, was.indexOf('>')).replace(/\/$/, '')}/>`;
+        if (allowed || /Button=/.test(tag)) file.set(col, tag); else file.delete(col);
+      }
+      // A criterion that cannot be tested may be what hid a row, so then no row is shown again.
+      const untested = [...file].some(([c, xml]) => !columns.has(c) && !xml.endsWith('/>'));
+      this.showRows(sheet, g, columns, untested);
+      this.put(sheet, 'filter', { ...sheet.filter, range: g, columns, file });
     });
   }
   clearFilter(sheet: Sheet) {
@@ -637,12 +658,13 @@ export class Editor {
     const cell = sheet.cells.get(keyOf(r, c));
     return cell ? formatValue(cell.v, this.workbook.styles[cell.s]?.numFmt ?? 'General', this.workbook.date1904).text : '';
   }
-  private showRows(sheet: Sheet, g: Range, columns: Map<number, string[]>) {
+  /** With `keep`, rows already hidden stay so: a criterion that cannot be tested may have hidden them. */
+  private showRows(sheet: Sheet, g: Range, columns: Map<number, string[]>, keep = false) {
     const rows = new Map(sheet.rows);
     const tests = [...columns].map(([col, allowed]) => [col, new Set(allowed)] as const);
     for (let r = g.r1 + 1; r <= Math.min(g.r2, extent(sheet).r); r++) {
       const hidden = !tests.every(([col, allowed]) => allowed.has(this.text(sheet, r, col)));
-      if (hidden !== !!rows.get(r)?.hidden) rows.set(r, { ...rows.get(r), hidden });
+      if (hidden !== !!rows.get(r)?.hidden && (hidden || !keep)) rows.set(r, { ...rows.get(r), hidden });
     }
     this.put(sheet, 'rows', rows);
   }

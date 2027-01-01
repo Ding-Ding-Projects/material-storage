@@ -4,7 +4,7 @@
 import { tp } from '../../i18n';
 import { Clip, Editor, parseInput } from './commands';
 import { nodeId } from './formula/engine';
-import { CellError, MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, colName, extent, keyOf, normal, refName } from './model';
+import { CellError, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Workbook, colName, extent, keyOf, normal, refName } from './model';
 import { formatValue, fromSerial, isDateFormat, parseDate } from './format';
 
 export interface GridOptions {
@@ -24,6 +24,8 @@ export interface GridHandle {
 const ROW = 22, COL = 96, HEAD_W = 56, HEAD_H = 22;
 /** The most rows and columns beyond the content that can be scrolled to. */
 const SPARE_ROWS = 100, SPARE_COLS = 10;
+/** The most characters taken from the clipboard at once. */
+const PASTE = 5_000_000;
 
 /** Clipboard text as rows of cells. A cell that holds a line break or a tab is written in quotes. */
 export function parseTsv(text: string): string[][] {
@@ -448,7 +450,10 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
         return;
       }
       held = null;
-      attempt(() => editor.setCells(sheet, parseTsv(text).flatMap((line, i) => line.map((value, j) => ({ r: g.r1 + i, c: g.c1 + j, input: value })))));
+      attempt(() => {
+        if (text.length > PASTE) throw new SheetError('Too much text to paste here at once.', '一次過貼嘅文字太多喇。');
+        editor.setCells(sheet, parseTsv(text).flatMap((line, i) => line.map((value, j) => ({ r: g.r1 + i, c: g.c1 + j, input: value }))));
+      });
       draw();
     }],
   ];

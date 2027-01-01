@@ -1,7 +1,7 @@
 // What a formula works with: single values, areas of a sheet, and arrays. Errors are thrown, so
 // every function passes them on without saying so.
 import { CellError, Sheet, Value } from '../model';
-import { general, parseDate } from '../format';
+import { plainNumber, parseDate } from '../format';
 
 export class Area {
   constructor(readonly sheet: Sheet, readonly r1: number, readonly c1: number, readonly r2: number, readonly c2: number) {}
@@ -76,7 +76,7 @@ export function toText(v: Value): string {
   if (v === null) return '';
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
   if (v instanceof CellError) throw v;
-  return general(v);
+  return plainNumber(v);
 }
 
 export function toBool(v: Value): boolean {

@@ -68,7 +68,19 @@ export interface Style {
 
 export interface Range { r1: number; c1: number; r2: number; c2: number }
 export interface Line { size?: number; hidden?: boolean; attrs?: Record<string, string> }
-export interface Filter { range: Range; columns: Map<number, string[]> }
+export interface Filter {
+  range: Range;
+  /** The values each column shows, for the criteria this editor can test. */
+  columns: Map<number, string[]>;
+  /**
+   * The criterion of each column as the xlsx file wrote it. A column listed here and not in
+   * `columns` has a criterion this editor cannot test (custom, date, top ten, colour, dynamic).
+   */
+  file?: Map<number, string>;
+  /** The filter element's own attributes, and what it holds besides its columns, such as the sort. */
+  attrs?: Record<string, string>;
+  rest?: string[];
+}
 /** A table of an xlsx file. Its header cells are the names of its columns, here and in formulas. */
 export interface Table {
   name: string;
@@ -177,12 +189,70 @@ export const sheetByName = (wb: Workbook, name: string) => {
 const STYLED = 10_000;
 /** Notes that the file styles an area, joined to the last one where they continue each other. */
 export function addStyled(sheet: Sheet, area: Range & { s: number }) {
+  INDEX.delete(sheet.styled);
   const last = sheet.styled[sheet.styled.length - 1];
   if (last && last.s === area.s && last.c1 === area.c1 && last.c2 === area.c2 && last.r2 + 1 === area.r1) last.r2 = area.r2;
   else if (sheet.styled.length < STYLED) sheet.styled.push({ ...area });
 }
-/** The style a position without a cell has. */
-export const styleUnder = (styled: Sheet['styled'], r: number, c: number) => styled.find((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2)?.s ?? 0;
+/** The areas of one span of rows: from each column in `from` on, the area `owner` names holds. */
+interface Band { r1: number; r2: number; from: number[]; owner: Int32Array }
+interface Index { /** Areas running the whole height of the sheet. */ full?: Band; bands: Band[]; /** The greatest last row of the bands up to each one. */ reach: number[] }
+const INDEX = new WeakMap<Sheet['styled'], Index>();
+
+function band(styled: Sheet['styled'], list: number[]): Band {
+  const from = [...new Set(list.flatMap((i) => [styled[i].c1, styled[i].c2 + 1]))].sort((a, b) => a - b);
+  const at = new Map(from.map((c, i) => [c, i]));
+  const owner = new Int32Array(from.length).fill(-1);
+  // The first area to cover a stretch has it; `next` leads past stretches already given away.
+  const next = from.map((_, i) => i);
+  const free = (i: number) => { while (next[i] !== i) i = next[i] = next[next[i]]; return i; };
+  for (const i of list) {
+    const end = at.get(styled[i].c2 + 1)!;
+    for (let j = free(at.get(styled[i].c1)!); j < end; j = free(j + 1)) { owner[j] = i; next[j] = j + 1; }
+  }
+  return { r1: styled[list[0]].r1, r2: styled[list[0]].r2, from, owner };
+}
+
+function indexOf(styled: Sheet['styled']): Index {
+  let index = INDEX.get(styled);
+  if (index) return index;
+  const spans = new Map<string, number[]>();
+  styled.forEach((g, i) => {
+    const key = `${g.r1},${g.r2}`, list = spans.get(key);
+    if (list) list.push(i); else spans.set(key, [i]);
+  });
+  index = { bands: [], reach: [] };
+  for (const list of spans.values()) {
+    const b = band(styled, list);
+    if (b.r1 === 0 && b.r2 === MAX_ROWS - 1) index.full = b; else index.bands.push(b);
+  }
+  index.bands.sort((a, b) => a.r1 - b.r1);
+  let reach = -1;
+  for (const b of index.bands) index.reach.push((reach = Math.max(reach, b.r2)));
+  INDEX.set(styled, index);
+  return index;
+}
+
+/** The last place in an ascending list that is not above `value`, or -1. */
+const upTo = <T>(list: T[], value: number, of: (x: T) => number) => {
+  let low = 0, high = list.length;
+  while (low < high) { const mid = (low + high) >> 1; if (of(list[mid]) <= value) low = mid + 1; else high = mid; }
+  return low - 1;
+};
+
+/** The style a position without a cell has: that of the first area over it. */
+export function styleUnder(styled: Sheet['styled'], r: number, c: number): number {
+  if (styled.length <= 8) return styled.find((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2)?.s ?? 0;
+  const { full, bands, reach } = indexOf(styled);
+  let first = -1;
+  const look = (b: Band) => {
+    const i = b.owner[upTo(b.from, c, (x) => x)] ?? -1;
+    if (i >= 0 && (first < 0 || i < first)) first = i;
+  };
+  if (full) look(full);
+  for (let i = upTo(bands, r, (b) => b.r1); i >= 0 && reach[i] >= r; i--) if (bands[i].r2 >= r) look(bands[i]);
+  return first < 0 ? 0 : styled[first].s;
+}
 
 /** The last row and column that hold a cell, or -1. */
 export function extent(sheet: Sheet): { r: number; c: number } {

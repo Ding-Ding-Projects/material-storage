@@ -2,7 +2,7 @@
 // way becomes a number, so "007", "1.10" and long ids stay text.
 import { parseCsv, writeCsv } from '../../../tools/convert/data';
 import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Workbook, colOf, createWorkbook, keyOf, rowOf } from '../model';
-import { formatValue } from '../format';
+import { formatValue, isDateFormat, plainNumber } from '../format';
 import { Written, decode, encode } from './encoding';
 
 /** The width of every row as it was, so trailing empty cells come back. */
@@ -65,6 +65,13 @@ function movedWidths(widths: number[], shifts: Sheet['shifts']): number[] {
 }
 
 /** One sheet as text; formulas are written as their values. */
+/** A number as a text file keeps it: as shown when nothing is lost by that, and in full when it is. */
+function written(v: number, fmt: string, date1904: boolean): string {
+  if (fmt === 'General') return plainNumber(v);
+  const shown = formatValue(v, fmt, date1904).text;
+  return isDateFormat(fmt) || Number(shown) === v ? shown : plainNumber(v);
+}
+
 export function writeDelimited(wb: Workbook, format: 'csv' | 'tsv', index = 0): Uint8Array {
   const sheet = wb.sheets[index];
   const shape = wb.csv ?? { sep: ',', eol: '\r\n', bom: false, trailing: true };
@@ -79,7 +86,7 @@ export function writeDelimited(wb: Workbook, format: 'csv' | 'tsv', index = 0): 
     while (row.length < c) row.push('');
     const fmt = wb.styles[cell.s]?.numFmt ?? 'General';
     const v = cell.v;
-    row[c] = typeof v === 'string' ? v : typeof v === 'number' && fmt === 'General' ? String(v) : v instanceof CellError ? v.code : formatValue(v, fmt, wb.date1904).text;
+    row[c] = typeof v === 'string' ? v : v instanceof CellError ? v.code : typeof v === 'number' ? written(v, fmt, wb.date1904) : formatValue(v, fmt, wb.date1904).text;
   }
   // Rows that were emptied or deleted leave no tail behind.
   while (rows.length && rows[rows.length - 1].every((x) => x === '') && rows.length > widths.length) rows.pop();

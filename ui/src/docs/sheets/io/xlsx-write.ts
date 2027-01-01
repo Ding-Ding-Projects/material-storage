@@ -3,7 +3,7 @@
 import { Cell, CellError, Sheet, Workbook, colOf, extent, keyOf, rangeName, refName, rowOf } from '../model';
 import { XNode, Splice, append, attrs, escapeXml, find, kid, kids, parseXml, retag, setChild, splice, textOf } from '../xml';
 import { renameColumns, tokenize } from '../formula/tokens';
-import { moveReferences } from './xlsx-refs';
+import { moveReferences, movedXml } from './xlsx-refs';
 import { Entries, folderOf, part, relations, relsOf, utf8, writePackage } from './package';
 import { SKELETON_STYLES, extendStyles } from './styles';
 import { XlsxMeta, px } from './xlsx-read';
@@ -184,7 +184,8 @@ function sheetXml(text: string, root: XNode, wb: Workbook, sheet: Sheet, meta: X
   for (const r of [...rows.keys()].sort((a, b) => a - b)) {
     const line = sheet.rows.get(r);
     const own: Record<string, string | undefined> = { r: String(r + 1), ...line?.attrs };
-    if (line?.size !== undefined) {
+    // The file's own height stays as written until the row is given another one.
+    if (line?.size !== undefined && (own.ht === undefined || Math.round((Number(own.ht) * 96) / 72) !== line.size)) {
       own.ht = String(Math.round(line.size * 72 * 100 / 96) / 100);
       own.customHeight = '1';
     }
@@ -196,12 +197,27 @@ function sheetXml(text: string, root: XNode, wb: Workbook, sheet: Sheet, meta: X
 
   if (before?.filter !== sheet.filter) {
     const f = sheet.filter;
-    const columns = f ? [...f.columns].sort((a, b) => a[0] - b[0]).map(([c, values]) => `<${p}filterColumn colId="${c - f.range.c1}"><${p}filters>${values.map((v) => `<${p}filter${attrs({ val: v })}/>`).join('')}</${p}filters></${p}filterColumn>`).join('') : '';
-    put('autoFilter', f ? `<${p}autoFilter ref="${rangeName(f.range)}">${columns}</${p}autoFilter>` : '');
+    put('autoFilter', f ? `<${p}autoFilter${attrs({ ...f.attrs, ref: rangeName(f.range) })}>${filterXml(p, f, sheet)}</${p}autoFilter>` : '');
   }
   put('mergeCells', sheet.merges.length ? `<${p}mergeCells count="${sheet.merges.length}">${sheet.merges.map((m) => `<${p}mergeCell ref="${rangeName(m)}"/>`).join('')}</${p}mergeCells>` : '');
 
   return splice(text, edits);
+}
+
+/** The columns of a filter, each as the file wrote it unless it was chosen anew, then the rest. */
+function filterXml(p: string, f: NonNullable<Sheet['filter']>, sheet: Sheet): string {
+  const cols = [...new Set([...f.columns.keys(), ...(f.file?.keys() ?? [])])].sort((a, b) => a - b);
+  const columns = cols.map((c) => {
+    const colId = c - f.range.c1, values = f.columns.get(c);
+    const kept = f.file?.get(c)?.replace(/(\scolId=)("[^"]*"|'[^']*')/, `$1"${colId}"`);
+    // The file's element stands unless values were chosen here, which leaves only its opening tag.
+    if (kept !== undefined && (!kept.endsWith('/>') || !values)) return kept;
+    const open = kept !== undefined ? `${kept.slice(0, -2)}>` : `<${p}filterColumn colId="${colId}">`;
+    const blank = values!.includes('') ? ' blank="1"' : '';
+    return `${open}<${p}filters${blank}>${values!.filter((v) => v !== '').map((v) => `<${p}filter${attrs({ val: v })}/>`).join('')}</${p}filters></${/^<([^\s/>]+)/.exec(open)![1]}>`;
+  }).join('');
+  // The saved sort order names cells, which have moved with the rows and columns put in or taken out.
+  return columns + (f.rest ?? []).map((xml) => movedXml(xml, sheet.shifts)).join('');
 }
 
 function cellXml(p: string, cell: Cell, ref: string, shared: (cell: Cell) => number): string {

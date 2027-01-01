@@ -127,8 +127,9 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
   for (const row of kids(kid(root, 'sheetData'), 'row')) {
     r = row.attrs.r ? Number(row.attrs.r) - 1 : r + 1;
     if (!(r >= 0 && r < MAX_ROWS)) throw new SheetError('This workbook has a row outside the sheet.', '呢本活頁簿有一行喺工作表範圍外面。');
-    const { r: _r, spans: _s, ht, hidden, ...rest } = row.attrs;
-    const tall = ht !== undefined && rest.customHeight !== undefined && rest.customHeight !== '0';
+    const { r: _r, spans: _s, hidden, ...rest } = row.attrs;
+    const ht = rest.ht;
+    const tall = ht !== undefined;
     const gone = hidden === '1' || hidden === 'true';
     const own = tall || gone || Object.keys(rest).some((k) => !k.includes(':'));
     if (own && ++spent.rows > LIMITS.lines) throw new SheetError('This workbook has more rows with their own settings than can be opened.', '呢本活頁簿有自己設定嘅行太多，開唔到。');
@@ -212,12 +213,21 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
   const filter = kid(root, 'autoFilter');
   const range = parseRange(filter?.attrs.ref ?? '');
   if (range) {
-    const columns = new Map<number, string[]>();
-    for (const column of kids(filter, 'filterColumn')) {
-      const values = kids(kid(column, 'filters'), 'filter').map((x) => x.attrs.val ?? '');
-      if (values.length) columns.set(range.c1 + Number(column.attrs.colId), values);
+    const columns = new Map<number, string[]>(), file = new Map<number, string>(), rest: string[] = [];
+    for (const node of kids(filter)) {
+      const xml = text.slice(node.start, node.end);
+      if (node.local !== 'filterColumn') { rest.push(xml); continue; }
+      const col = range.c1 + Number(node.attrs.colId), filters = kid(node, 'filters');
+      if (!(col >= 0 && col < MAX_COLS)) { rest.push(xml); continue; }
+      file.set(col, xml);
+      // Only a plain list of values, with or without the empty cells, can be tested here.
+      if (filters && kids(node).length === 1 && kids(filters).every((x) => x.local === 'filter')) {
+        const values = kids(filters).map((x) => x.attrs.val ?? '');
+        if (filters.attrs.blank === '1' || filters.attrs.blank === 'true') values.push('');
+        if (values.length) columns.set(col, values);
+      }
     }
-    sheet.filter = { range, columns };
+    sheet.filter = { range, columns, file, attrs: { ...filter!.attrs }, rest };
   }
 
   const linked = relations(files, sheet.part!);

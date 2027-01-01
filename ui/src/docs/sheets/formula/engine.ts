@@ -2,7 +2,7 @@
 // that read it, directly or through others, in an order where every input is ready first. Formulas
 // that lead back to themselves are found and named. A formula this engine cannot work out keeps the
 // value the file had.
-import { CellError, LIMITS, Sheet, Value, Workbook, MAX_COLS, MAX_ROWS, extent, keyOf, refName, rowOf, colOf, sameValue, sheetByName } from '../model';
+import { CellError, DefinedName, LIMITS, Sheet, Value, Workbook, MAX_COLS, MAX_ROWS, extent, keyOf, refName, rowOf, colOf, sameValue } from '../model';
 import { Node, parse } from './parse';
 import { quoteSheet, tokenize } from './tokens';
 import { Area, Ctx, Matrix, Result, TooMuchWork, checkSize, compare, scalar, textCost, toNumber, toText } from './values';
@@ -13,8 +13,8 @@ import { STALE, nodeId } from './stale';
 
 const VOLATILE = new Set(['NOW', 'TODAY', 'RAND', 'RANDBETWEEN', 'OFFSET', 'INDIRECT']);
 /**
- * The steps allowed for opening a workbook, and for one change. A step is a cell read, a formula
- * worked out, a link followed or 64 characters of text handled. What is not reached keeps its saved
+ * The steps allowed for opening a workbook, and for one change. A step is a cell read, a part of a
+ * formula read or worked out, a link followed or 64 characters of text handled. What is not reached keeps its saved
  * value and is marked.
  */
 const OPENING = 20_000_000;
@@ -65,6 +65,10 @@ export class Engine {
   private work = 0;
   private opening = false;
   private time = 0;
+  /** Sheets, their places and the defined names by name in small letters, so none is searched for. */
+  private sheets = new Map<string, Sheet>();
+  private places = new Map<Sheet, number>();
+  private named = new Map<string, Map<number | undefined, DefinedName>>();
   now: () => Date = () => new Date();
 
   constructor(private wb: Workbook) {
@@ -81,6 +85,20 @@ export class Engine {
     this.behind.clear();
     this.work = OPENING;
     this.opening = true;
+    this.sheets.clear();
+    this.places.clear();
+    this.named.clear();
+    this.wb.sheets.forEach((sheet, i) => {
+      this.places.set(sheet, i);
+      const low = sheet.name.toLowerCase();
+      if (!this.sheets.has(low)) this.sheets.set(low, sheet);
+    });
+    for (const d of this.wb.names) {
+      const low = d.name.toLowerCase();
+      let list = this.named.get(low);
+      if (!list) this.named.set(low, (list = new Map()));
+      if (!list.has(d.sheet)) list.set(d.sheet, d);
+    }
     for (const sheet of this.wb.sheets) for (const [key, cell] of sheet.cells) if (cell.f !== undefined) this.add(sheet, key);
   }
 
@@ -120,13 +138,17 @@ export class Engine {
 
   /** Notes what a tree reads. False when it uses a function or name that is not known. */
   private collect(n: Node, here: Sheet, f: Formula, depth: number): boolean {
+    // Names that stand for each other grow without end, so every part looked at is counted.
+    if (--this.work < 0) return false;
     switch (n.k) {
       case 'ref': {
-        const sheet = n.ref.sheet === undefined ? here : sheetByName(this.wb, n.ref.sheet);
+        const sheet = n.ref.sheet === undefined ? here : this.sheet(n.ref.sheet);
         if (!sheet) return true;
         const a = n.ref.a, b = n.ref.b ?? a;
         const [r1, r2] = a.r === undefined ? [0, MAX_ROWS - 1] : [Math.min(a.r, b.r!), Math.max(a.r, b.r!)];
         const [c1, c2] = a.c === undefined ? [0, MAX_COLS - 1] : [Math.min(a.c, b.c!), Math.max(a.c, b.c!)];
+        // A range is noted under each of its columns, up to the widest held that way.
+        this.work -= Math.min(64, c2 - c1 + 1);
         f.reads.push({ sheet: sheet.id, r1, c1, r2, c2 });
         return true;
       }
@@ -147,9 +169,12 @@ export class Engine {
   }
 
   private defined(name: string, here: Sheet) {
-    const low = name.toLowerCase(), at = this.wb.sheets.indexOf(here);
-    const all = this.wb.names.filter((d) => d.name.toLowerCase() === low);
-    return all.find((d) => d.sheet === at) ?? all.find((d) => d.sheet === undefined);
+    const list = this.named.get(name.toLowerCase());
+    return list && (list.get(this.places.get(here)) ?? list.get(undefined));
+  }
+
+  private sheet(name: string) {
+    return this.sheets.get(name.toLowerCase());
   }
 
   /** Works out every formula that has no value yet, without marking anything as changed by the user. */
@@ -390,7 +415,7 @@ export class Engine {
       now: this.time / 86_400_000 + (this.wb.date1904 ? 24107 : 25569),
       spend,
       value,
-      sheetByName: (name) => sheetByName(this.wb, name),
+      sheetByName: (name) => this.sheet(name),
       rows: (s) => this.used(s).r + 1,
       read: (area, whole) => {
         const used = this.used(area.sheet);
@@ -429,6 +454,7 @@ export class Engine {
   }
 
   private eval(n: Node, x: Ctx, depth: number): Result {
+    x.spend(1);
     switch (n.k) {
       case 'lit': return n.v;
       case 'none': return null;

@@ -41,6 +41,18 @@ export function parseDate(text: string, date1904: boolean): { serial: number; ti
   return serial >= 0 ? { serial, time: m[4] !== undefined } : null;
 }
 
+/** A number as text with every digit it holds (15), as a formula joins it and a text file keeps it. */
+export function plainNumber(n: number): string {
+  if (!Number.isFinite(n)) return '#NUM!';
+  const short = String(Number(n.toPrecision(15)));
+  const at = short.indexOf('e');
+  if (at < 0) return short;
+  const digits = short.slice(0, at).replace(/[-.]/g, ''), power = Number(short.slice(at + 1));
+  // Small numbers are written out while that stays short enough to read.
+  if (power < 0 && digits.length - power <= 20) return `${n < 0 ? '-' : ''}0.${'0'.repeat(-power - 1)}${digits}`;
+  return `${short.slice(0, at)}E${power < 0 ? '-' : '+'}${String(Math.abs(power)).padStart(2, '0')}`;
+}
+
 export function general(n: number): string {
   if (!Number.isFinite(n)) return '#NUM!';
   const abs = Math.abs(n);

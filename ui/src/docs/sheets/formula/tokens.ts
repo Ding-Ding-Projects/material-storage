@@ -167,9 +167,34 @@ export function shiftRef(ref: Ref, axis: 'r' | 'c', at: number, n: number): Ref 
 }
 
 /** References to a renamed sheet follow it; to a deleted one (null) they become #REF!. */
-export function renameRefs(formula: string, old: string, next: string | null): string {
+export function renameRefs(formula: string, old: string, next: string | null, order: string[] = []): string {
   const low = old.toLowerCase();
-  return mapRefs(formula, (ref) => (ref.sheet?.toLowerCase() !== low ? ref : next === null ? null : { ...ref, sheet: next }));
+  const single = mapRefs(formula, (ref) => (ref.sheet?.toLowerCase() !== low ? ref : next === null ? null : { ...ref, sheet: next }));
+  // A reference across several sheets names the two at its ends.
+  if (!single.includes(':')) return single;
+  let changed = false;
+  const out = tokenize(single).map((tok) => {
+    const ends = tok.t === 'ref' && tok.ref.external && !/[\[\]]/.test(tok.ref.sheet!) ? tok.ref.sheet!.split(':') : [];
+    if (ends.length !== 2) return tok.s;
+    const at = ends.map((name) => name.toLowerCase() === low);
+    if (!at[0] && !at[1]) return tok.s;
+    changed = true;
+    const ref = (tok as Extract<Token, { t: 'ref' }>).ref;
+    if (next !== null) return spanText(ends.map((name, i) => (at[i] ? next : name)), ref);
+    // A deleted end gives its place to the sheet beside it, towards the other end.
+    const places = ends.map((name) => order.findIndex((s) => s.toLowerCase() === name.toLowerCase()));
+    if ((at[0] && at[1]) || places.includes(-1)) return '#REF!';
+    const gone = at[0] ? 0 : 1, beside = places[gone] + Math.sign(places[1 - gone] - places[gone]);
+    return spanText(ends.map((name, i) => (i === gone ? order[beside] : name)), ref);
+  });
+  return changed ? out.join('') : single;
+}
+
+/** "First:Last!A1", or the sheet itself when both ends are one; quoted as a whole when either needs it. */
+function spanText([first, last]: string[], ref: Ref): string {
+  if (first.toLowerCase() === last.toLowerCase()) return refText({ ...ref, sheet: first, external: undefined });
+  const names = quoteSheet(first) === first && quoteSheet(last) === last ? `${first}:${last}` : `'${`${first}:${last}`.replace(/'/g, "''")}'`;
+  return `${names}!${refText({ ...ref, sheet: undefined })}`;
 }
 
 const ESCAPED = /'(.)/g;

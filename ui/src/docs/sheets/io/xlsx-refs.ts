@@ -2,7 +2,7 @@
 // comments, drawing anchors, charts, pivot sources) is moved here to follow rows and columns that
 // were put in or taken out, and sheets that were renamed or deleted.
 import { MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, parseRange, rangeName } from '../model';
-import { XNode, Splice, escapeXml, find, kid, kids, retag, splice, textOf } from '../xml';
+import { XNode, Splice, escapeXml, find, kid, kids, parseXml, retag, splice, textOf } from '../xml';
 import { Ref, mapRefs, shiftRef, shiftSpan, translate } from '../formula/tokens';
 import { Entries, part, relations, utf8 } from './package';
 import type { XlsxMeta } from './xlsx-read';
@@ -204,6 +204,14 @@ function legacy(files: Entries, name: string, shifts: Shifts) {
   }
   next += text.slice(done);
   if (next !== text) files[name] = utf8(next);
+}
+
+/** One element cut out of a sheet, with the cells it names moved. */
+export function movedXml(xml: string, shifts: Shifts): string {
+  if (!shifts.length) return xml;
+  const edits: Splice[] = [];
+  for (const node of kids(parseXml(xml))) sheetNode(edits, node, shifts, '', (formula) => formula);
+  return splice(xml, edits);
 }
 
 export function moveReferences(files: Entries, wb: Workbook, meta: XlsxMeta) {

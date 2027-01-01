@@ -1,7 +1,7 @@
 // Opening, one edit, F2 and paste are timed, for inputs made to be slow and for an ordinary large
 // workbook. Every file here is made up.
 import { describe, it, expect } from 'vitest';
-import { zipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import { Editor, colName, keyOf, mount, open, parseInput, parseRef, save, staleCells, type Sheet, type Workbook } from '../src/docs/sheets';
 
 const b = (s: string) => new TextEncoder().encode(s);
@@ -34,6 +34,15 @@ function book(rows: Made[][], table?: string[]) {
   }
   return zip(parts);
 }
+
+/** The same workbook with one part of it written anew. */
+function rewritten(bytes: Uint8Array, part: string, edit: (xml: string) => string) {
+  const parts = unzipSync(bytes);
+  parts[part] = b(edit(new TextDecoder().decode(parts[part])));
+  return zipSync(parts);
+}
+const withNames = (names: string, bytes: Uint8Array) => rewritten(bytes, 'xl/workbook.xml', (x) => x.replace('</workbook>', `<definedNames>${names}</definedNames></workbook>`));
+const withMerges = (many: number, bytes: Uint8Array) => rewritten(bytes, 'xl/worksheets/sheet1.xml', (x) => x.replace('</worksheet>', `<mergeCells>${Array.from({ length: many }, (_, i) => `<mergeCell ref="H${i + 1}:I${i + 1}"/>`).join('')}</mergeCells></worksheet>`));
 
 const timed = <T>(run: () => T): [T, number] => {
   const start = performance.now();
@@ -95,6 +104,9 @@ describe('inputs made to be slow', () => {
     ['long text made on every row', () => book([['a'], ...rowsOf(() => [1, { f: 'LEN(SUBSTITUTE(REPT("a",32000),"a","b"))+LEN(UPPER(REPT("c",32000)))+A1' }])])],
     ['many ranges over many columns', () => book([['a'], ...rowsOf((r) => [1, { f: `SUM($A$1:$ZZ$${r})+SUM(1:${r})` }])])],
     ['TIMEVALUE of a long text', () => book([['1:11' + ' '.repeat(30_000) + 'x'], ...rowsOf(() => [1, { f: 'TIMEVALUE($A$1)' }], 500)])],
+    ['thousands of names, each used by a formula', () => withNames(Array.from({ length: N }, (_, i) => `<definedName name="n${i}">S!$A$1</definedName>`).join(''), book([['a'], ...rowsOf((r) => [1, { f: `n${r - 2}+1`, v: 2 }])]))],
+    ['a long formula of plain numbers on every row', () => book([['a'], ...rowsOf(() => [1, { f: Array(2000).fill('1').join('+'), v: 2000 }])])],
+    ['very many merged cells', () => withMerges(50_000, book([['a', 'b', 'c'], ...rowsOf((r) => [r, r, r])]))],
   ];
   it.each(SHEETS)('%s', (_, make) => {
     const got = run(make(), 'A3', 'B3', '1\t2\n3\t4');
