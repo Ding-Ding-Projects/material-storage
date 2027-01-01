@@ -167,6 +167,26 @@
    "name": "Share: packed ahead"
   },
   {
+   "id": "ShareLasting",
+   "name": "Share: a link that lasts"
+  },
+  {
+   "id": "LastingSignIn",
+   "name": "Lasting link: sign in"
+  },
+  {
+   "id": "LastingSetup",
+   "name": "Lasting link: set up once"
+  },
+  {
+   "id": "LastingLinks",
+   "name": "Your lasting links"
+  },
+  {
+   "id": "LastingClosed",
+   "name": "Visitor: the shop is closed"
+  },
+  {
    "id": "PhoneSignIn",
    "name": "Phone: start"
   },
@@ -317,6 +337,10 @@
   {
    "id": "UpDesk",
    "name": "Files: sending"
+  },
+  {
+   "id": "PhoneLasting",
+   "name": "Phone: on the way"
   }
  ],
  "boards": {
@@ -710,6 +734,56 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "ShareLasting.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1020,
+   "title": "Share: a link that lasts",
+   "page": "ShareLasting",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "LastingSignIn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Lasting link: sign in",
+   "page": "LastingSignIn",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "LastingSetup.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 960,
+   "title": "Lasting link: set up once",
+   "page": "LastingSetup",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "LastingLinks.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 960,
+   "title": "Your lasting links",
+   "page": "LastingLinks",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "LastingClosed.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "Visitor: the shop is closed",
+   "page": "LastingClosed",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "PhoneSignIn.dc.html": {
    "x": 0,
    "y": 0,
@@ -1089,6 +1163,16 @@
    "page": "UpDesk",
    "is_interactive": true,
    "expand": "fill"
+  },
+  "PhoneLasting.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: on the way",
+   "page": "PhoneLasting",
+   "is_interactive": true,
+   "radius": 36
   }
  },
  "order": [
@@ -1131,6 +1215,11 @@
   "SignGoogle.dc.html",
   "OrderPacked.dc.html",
   "SharePacks.dc.html",
+  "ShareLasting.dc.html",
+  "LastingSignIn.dc.html",
+  "LastingSetup.dc.html",
+  "LastingLinks.dc.html",
+  "LastingClosed.dc.html",
   "PhoneSignIn.dc.html",
   "PhoneFiles.dc.html",
   "PhonePhotos.dc.html",
@@ -1168,7 +1257,8 @@
   "PhoneUpInfo.dc.html",
   "PhoneUpYue.dc.html",
   "PhoneUpStates.dc.html",
-  "UpDesk.dc.html"
+  "UpDesk.dc.html",
+  "PhoneLasting.dc.html"
  ],
  "notes": {
   "n-Main": {
@@ -1522,6 +1612,51 @@
    "fill": "blue",
    "size": "m"
   },
+  "n-ShareLasting": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Optional. The plain address stays the first choice. One public page holds every lasting link, and each share gets one of them.",
+   "page": "ShareLasting",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-LastingSignIn": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "GitHub's own command line program does the sign-in. The app fetches it, shows the code and notices the yes.",
+   "page": "LastingSignIn",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-LastingSetup": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "The person makes the public repository at GitHub, from a form that is filled in already. The app puts the page there and says first what is public.",
+   "page": "LastingSetup",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-LastingLinks": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Each link is free again when its share ends. When a tunnel changes its address, the link follows while the app is open.",
+   "page": "LastingLinks",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-LastingClosed": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Never a dead link: the page says so and looks again by itself.",
+   "page": "LastingClosed",
+   "fill": "blue",
+   "size": "m"
+  },
   "n-PhoneSignIn": {
    "x": 470,
    "y": 0,
@@ -1861,6 +1996,15 @@
    "w": 360,
    "text": "On a computer the same line stands above the filters, and the list has a column for the copies.",
    "page": "UpDesk",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneLasting": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Seen for a moment. The key stays in the part of the link that no website gets.",
+   "page": "PhoneLasting",
    "fill": "blue",
    "size": "m"
   }

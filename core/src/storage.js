@@ -20,6 +20,7 @@ import { exportAs, FORMATS } from './export.js';
 import { linkOf, makeBundle, makeShare, openBundle, partsOf, planBundle } from './share.js';
 import { bytesSource } from './vault.js';
 import { concat } from './bytes.js';
+import { lastingOps } from './lasting-ops.js';
 import { createVpn, near, newVpn, readVpnFile, vpnFacts } from './vpn.js';
 
 const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
@@ -399,13 +400,30 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     webNow.set(r.id, w.id); emit('web', shown({ ...r, state: 'waiting' })); const turn = webTurn;
     w.ended.then(() => webNow.delete(r.id), (e) => { webNow.delete(r.id); if (turn !== webTurn || !me?.vk) return; return webPut({ id: r.id, state: endOf(e), at: now(), ...(endOf(e) === 'failed' ? { error: e.message, code: e.code } : { error: undefined, code: undefined }) }); }).catch(() => {}); return w.id;
   }
+  const lasting = lastingOps({ platform, config, now, fetch: (u, o) => carried(u, o), need: () => need(), change: (f) => change(f), tell: () => tellState() });
+  const shareOf = (id) => (me?.data?.shares ?? []).find((x) => x.id === id), setLive = (id, f) => change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? f(x) : x)) }));
+  /** What is seen at a running share is kept: a later end, and a new address of the tunnel. A lasting link is told of both. */
+  async function noteLook(s, v) {
+    if (!v.on) return; const was = s.direct ?? s.link, at = v.url && !was.startsWith(`${v.url}/`) ? `${v.url}/${was.slice(was.indexOf('#'))}` : was, until = v.until > s.live.until + 60_000 ? v.until : s.live.until; if (at === was && until === s.live.until && !s.live.stale) return;
+    const next = { ...s, ...(s.live.lasting ? { direct: at } : { link: at }), live: { ...s.live, until, ...(at === was ? {} : { moved: now() }), stale: undefined } };
+    if (s.live.lasting) await lasting.moved(next).catch(() => { next.live.stale = true; }); await setLive(s.id, () => next);
+  }
+  /** Looks after the lasting links while the app is open, and closes them when their share is over. */
+  let following = null; const follow = () => (following ??= (async () => {
+    if (!me || me.hold || !vault || !platform.live) return;
+    for (const s of (me.data.shares ?? []).filter((x) => x.live?.lasting && !x.live.closed && (x.live.run === 'ssh' || x.live.device === device.id))) {
+      const v = s.live.until <= now() ? { on: false } : await platform.live.look(s).catch(() => ({ on: null })); if (v.on) await noteLook(s, v).catch(() => {}); else if (v.on === false && await lasting.close(s).then(() => true, () => false)) await setLive(s.id, (x) => ({ ...x, live: { ...x.live, closed: true, watch: undefined, until: Math.min(x.live.until, now()) } })).catch(() => {});
+    }
+  })().catch(() => {}).finally(() => { following = null; })), followTimer = platform.live ? setInterval(follow, 30_000) : undefined; followTimer?.unref?.();
   const endOf = (e) => (e?.code === 'stopped' ? 'stopped' : 'failed');
   const webFind = async (id) => { const r = (await webList()).find((x) => x.id === id); if (!r) throw new Error('That is not in the list any more.'); return r; };
 
   async function reopen(o) { me.vk = o.vk; me.data = o.data; if (!me.google && me.drive) me.google = ofVault(o.vk, me.drive); me.drive = undefined; await openIt(); me.hold = false; tellState(); await remember(); wakeUp(); soon(200); }
   const ops = {
     ...googleOps({ platform, config, fetch: fetcher, emit, now, cost, hostOf, need, begin, reopen, me: () => me, inLine: (f) => { const r = writing.then(f); writing = r.catch(() => {}); return r; }, took: async (o) => { me.record = o.record; if (o.google !== undefined) me.google = o.google ?? undefined; await remember(); tellState(); } }),
-    ...faceOps, state,
+    ...faceOps,
+    ...lasting.ops,
+    state,
     formats: () => FORMATS,
     'host.about': async (h) => hostOf(h.kind === 'own' ? { ...h, base: hostAddress(h.base ?? '') } : h).about(),
     'host.address': ({ base }) => { need(); if (me.host.kind !== 'own') throw new AccountError('refused', 'That is another host. Your account is not there.'); return moveHost(base); },
@@ -592,8 +610,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       }, { total }); return w.ended;
     },
     /** Straight from a computer: the locked parts and the page lie in a folder of their own, and a tunnel leads there. Nothing else can be reached through it. */
-    shareLive: ({ ids, run, where, hours = 6, ahead }) => {
-      need(); const L = platform.live; if (!L) throw new Error('This works in the Windows and Linux app.'); const { list, folders, name, total } = picked(ids), until = now() + Math.min(Math.max(hours, 1), 168) * 3_600_000;
+    shareLive: ({ ids, run, where, hours = 6, ahead, lasting: byName, watch }) => {
+      need(); if (byName) lasting.check(byName, watch, run); const L = platform.live; if (!L) throw new Error('This works in the Windows and Linux app.'); const { list, folders, name, total } = picked(ids), until = now() + Math.min(Math.max(hours, 1), 168) * 3_600_000;
       return work.start('share', name, async (h) => {
         const step = (detail) => { void h.step({ detail }).catch(() => {}); }, facts = { run, where, until, size: total, signal: h.signal, step }; let on, s;
         try {
@@ -604,7 +622,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
             s = await makeBundle({ title: name, files: there.list, folders, until, look: lookOf() }, (n, b) => box.put(n, b), { signal: h.signal, onPart: (done, all) => { void h.step({ done, total: all, detail: 'Sending the locked files' }).catch(() => {}); } });
             on = { ...on, ...(await box.start(s.id)) };
           }
-          return await keepShare({ id: s.id, parts: s.parts, link: linkOf({ ...s, where: { s: 1 } }, `${on.url}/`), live: { run, where, until: Math.max(until, on.until ?? 0), name: on.name, device: device.id, on: device.name } }, ids, { name, total, list });
+          let kept = { id: s.id, parts: s.parts, link: linkOf({ ...s, where: { s: 1 } }, `${on.url}/`), live: { run, where, until: Math.max(until, on.until ?? 0), name: on.name, device: device.id, on: device.name } };
+          if (byName) { step('Telling your page where it runs'); kept = await lasting.begin(kept, byName, watch); } return await keepShare(kept, ids, { name, total, list });
         } catch (e) { await on?.stop?.().catch(() => {}); throw e; }
       }, { total: run === 'app' ? 0 : total }).ended;
     },
@@ -613,14 +632,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     shares: () => { need(); return (me.data.shares ?? []).map(({ key: _, ...x }) => ({ ...x, ...(x.live ? { state: x.live.run === 'app' && x.live.device === device.id ? (platform.live?.runs(x.id) ? 'on' : 'ended') : x.live.until <= now() ? 'ended' : x.live.run === 'app' ? 'elsewhere' : 'on' } : {}) })).reverse(); },
     /** Asks the computer it runs on whether it is still there. */
     shareLook: async ({ id }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s?.live || !platform.live) return {}; const v = await platform.live.look(s);
-      // It stays open by itself while somebody is still collecting an order.
-      if (v.on && v.until > s.live.until + 60_000) await change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? { ...x, live: { ...x.live, until: v.until } } : x)) })); return v; },
+      // It stays open by itself while somebody is still collecting an order, and a tunnel may have got a new address.
+      await noteLook(s, v); return v; },
     /** More time, for the link itself or as the answer to a visitor who asked. `hours: 0` says no. */
     shareMore: async ({ id, hours, ask }) => {
       need(); const s = (me.data.shares ?? []).find((x) => x.id === id), L = platform.live; if (!s?.live || !L) throw new Error('That share is over.'); if (s.live.run !== 'ssh' && s.live.device !== device.id) throw new Error(`This runs on ${s.live.on}. Change it there.`);
       const look = await L.look(s); if (look.on === false) throw new Error('That share is over.'); if (!look.on) throw new Error(`${s.live.where ?? s.live.on} could not be reached, so nothing was changed.`);
       if (!hours) { await L.answer(s, ask, null); return { until: look.until }; } const until = Math.max(look.until, now()) + Math.min(Math.max(hours, 0.25), 168) * 3_600_000; if (ask) await L.answer(s, ask, until); else await L.extend(s, until);
-      await change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? { ...x, live: { ...x.live, until } } : x)) })); return { until };
+      await change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? { ...x, live: { ...x.live, until, stale: true } } : x)) })); if (s.live.lasting) void follow(); return { until };
     },
     shareAhead: async ({ id, on }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (s?.live) await platform.live?.ahead(s, on); return {}; },
     shareAllow: async ({ id, mark }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (s?.live) await platform.live?.allow(s, mark); return {}; },
@@ -628,7 +647,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s) return {}; let gone = false;
       if (s.live && !forget) {
         const over = s.live.until <= now(); if (s.live.run !== 'ssh' && s.live.device !== device.id && !over) throw new Error(`This runs on ${s.live.on}. Stop it there.`);
-        if (platform.live && (s.live.run === 'ssh' || s.live.device === device.id)) { await platform.live.stop(s); gone = true; }
+        if (platform.live && (s.live.run === 'ssh' || s.live.device === device.id)) { await platform.live.stop(s); gone = true; if (s.live.lasting && !s.live.closed) await lasting.close(s).catch(() => {}); }
       } else if (!s.live) { const p = places.find((x) => x.id === s.place), key = /\.([\w-]{43})$/.exec(s.link)?.[1]; if (p && !p.away) { gone = true; for (const n of s.parts ? partsOf({ id: s.id, key, parts: s.parts }) : [s.id]) gone = (await p.remove(n)) && gone; } }
       await change((d) => ({ ...d, shares: (d.shares ?? []).filter((x) => x.id !== id) })); return { gone };
     },
@@ -661,7 +680,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    async close() { webTurn++; vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
+    follow, async close() { webTurn++; clearInterval(followTimer); lasting.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
   };
 }
 /** Errors keep their plain words on the way to the page. */

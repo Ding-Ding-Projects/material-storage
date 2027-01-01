@@ -564,6 +564,12 @@
     "PhoneUpInfo": {"title": "Phone: one file", "width": 390, "height": 844, "by": "test", "parts": ["Where it is", "This device", "Not safe yet"], "differs": "The design shows one moment of sending, which ui/test/safety.test.ts gives to the app with a pretend engine."},
     "PhoneUpYue": {"title": "Phone: in Cantonese", "width": 390, "height": 844, "by": "test", "parts": ["送緊 12 個檔案", "等緊送", "淨係喺呢部機"], "differs": "The design shows one moment of sending, which ui/test/safety.test.ts gives to the app with a pretend engine."},
     "PhoneUpStates": {"title": "Phone: every state", "width": 390, "height": 1680, "by": "test", "parts": ["Checking your places", "Almost done", "Safe in parts"], "differs": "The design shows one moment of sending, which ui/test/safety.test.ts gives to the app with a pretend engine."},
-    "UpDesk": {"title": "Files: sending", "width": 1440, "height": 900, "by": "test", "parts": ["Copies", "Sending 12 files, 5 done", "Only on this device"], "differs": "The design shows one moment of sending, which ui/test/safety.test.ts gives to the app with a pretend engine."}
+    "UpDesk": {"title": "Files: sending", "width": 1440, "height": 900, "by": "test", "parts": ["Copies", "Sending 12 files, 5 done", "Only on this device"], "differs": "The design shows one moment of sending, which ui/test/safety.test.ts gives to the app with a pretend engine."},
+    "ShareLasting": {"title": "Share: a link that lasts", "width": 1440, "height": 1020, "by": "test", "parts": ["A new address each time", "My own lasting link", "Watch it while this computer is off"]},
+    "LastingSignIn": {"title": "Lasting link: sign in", "width": 1440, "height": 1000, "by": "test", "parts": ["Your own page for links", "Sign in at GitHub", "Copy the code and open GitHub", "Not now"]},
+    "LastingSetup": {"title": "Lasting link: set up once", "width": 1440, "height": 960, "by": "test", "parts": ["Make a public repository", "Open the form", "The app puts your page there"]},
+    "LastingLinks": {"title": "Your lasting links", "width": 1440, "height": 960, "by": "test", "parts": ["Your lasting links", "New link", "Nothing is shared with it. Visitors see that the shop is closed."]},
+    "LastingClosed": {"title": "Visitor: the shop is closed", "width": 1280, "height": 800, "by": "test", "parts": ["The shop is closed", "Look again"], "differs": "The page of the link itself shows this, and its own check goes through it in three browsers."},
+    "PhoneLasting": {"title": "Phone: on the way", "width": 390, "height": 844, "by": "test", "parts": ["On the way to the shop"], "differs": "The page of the link itself shows this, and its own check goes through it in three browsers."}
   }
 }

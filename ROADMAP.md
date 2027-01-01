@@ -9,7 +9,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 
 ## Accounts
 - [x] A host people run themselves: accounts, invitations, room for each person, locked files; tested over real connections on one computer
-- [ ] An app for Windows that sets up such a host by itself: on this computer, on one reached over SSH, or from a list of both. It checks Docker, asks for a port and where to keep things, starts it, waits until it answers, shows the address to open and a code for the camera of a phone, and later updates, backs up, moves and removes it. Also `host.bat` for the same from a command window
+- [ ] An app for Windows that sets up such a host by itself ([the plan](docs/HOST-SETUP.md)): on this computer, on one reached over SSH, or from a list of both. It checks Docker, asks for a port and where to keep things, starts it, waits until it answers, shows the address to open and a code for the camera of a phone, and later updates, backs up, moves and removes it. Also `host.bat` for the same from a command window
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [x] The whole app on that emulator: a new account, a second clean device with only the email and the password, the files back, and two accounts with the same password that cannot open each other's record or files (`firebase/app.test.mjs`)
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
@@ -37,6 +37,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 ## Apps
 - [x] The part behind the screens: files in and out, work that can be paused, places, shared links
 - [x] Sharing of several files and folders, of any size: a page with a menu, a bag and an order, saving piece by piece, a container of its own for each share here or over SSH, an end after 6 hours, and Grandma at the door. `npm run shops` opens three made-up shops to try it ([how](share/shops/README.md))
+- [x] Links that last: one public page in the person's own GitHub repository with a name for each link, a guided sign-in through GitHub's own program, and a watcher that may follow a new address while the app is closed. Tried in Chrome's, Firefox's and Safari's engines, and the watcher in Docker here and over SSH
 - [x] Orders that are packed ahead, as a zip, as a Windows disk (VHDX) and as single files. In Docker, here or over SSH, everything is packed and locked before the link opens and stays until the share ends, so the computer that shared may be off when it runs on another one. All ways use the same locked parts. The computer that runs the share never gets the key, so the visitor's browser unlocks while it saves. Windows itself opened such a disk in GitHub Actions, and a share of 5.5 GB was taken as one
 - [x] Export as it is, Zip, 7z, Tar with gzip, xz, bzip2, Zstandard, Brotli or LZ4, and Gzip
 - [x] Linux: explorer and drive, tried for real as a packaged app
@@ -95,6 +96,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - The shared account host from the forms of a released app, and its mail for a forgotten password
 - Shared links from a storage place: the page that opens them in a browser is online, but no link from a real place has been opened there yet
 - Sharing straight from a computer: tried with this computer's own address in place of the tunnel, from the app, from Docker, and from Docker over SSH. No real Cloudflare tunnel has been opened yet, because its terms are for the person who shares to accept. Open: the speed through a real tunnel, and whether a very large download survives one
+- Links that last, with a real GitHub account: tried against a stand-in, because the repository and the sign-in are the person's own. A new address showed after 16 to 31 seconds at the real GitHub
 - Sharing large files that already lie at GitHub or Docker Hub without a second copy, from a container: tried against stand-ins, not with the real places
 - Saving very large shares in Safari on a real iPhone. A zip of 5.8 GB came out whole in the engines of Chrome, Firefox and Safari on computers (`share/test/large.mjs`)
 - Very large collections: the largest try had some 30 MB

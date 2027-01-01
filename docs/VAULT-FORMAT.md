@@ -180,6 +180,23 @@ calls weak, the key cannot be tied to the answer. The vault key then stays in th
 says that only the screen is guarded. While files are open, their key is in the memory of the app. A sign-in at a storage place
 that was begun before the lock, and files that were picked while the app was away, wait in that memory until the files are open again.
 
+### Links that last
+
+`https://<owner>.github.io/<repository>/<name>/#<key>` is a page in the person's own public repository. `key` is 32
+random bytes in base64url. It opens one note, `<name>.txt` on the branch `addresses`, which says where the share runs now:
+AES-256-GCM with the key, 12 random bytes in front, the name as additional data, and the content filled up to 1024 bytes so
+that its length says nothing. Inside is JSON: `{open, at, to, key, until, watch}`. `to` is the address of the tunnel and
+`key` the part after the `#` of the share's own link. The page only ever leads to an address of Cloudflare's free tunnel.
+
+A watcher is a container beside the share that may tell a new address while the app is closed. Its notes lie in a second
+public repository, because a key that may write to the first could replace the page and then read the keys of visitors.
+It has an SSH key for that one repository, a key that locks its notes, and a signing key (ECDSA, P-256). The note of the
+app holds the other halves, so the page follows a watcher only when its note opens, its signature fits, and it is newer. The
+watcher never has the key of the link or of the share. Its keys are put into its memory after it starts, so they are in
+no image and no setting of the container, and the app takes the SSH key away at GitHub when the share ends.
+
+**What stays readable at GitHub:** the page, the names of the links, and when a note changed.
+
 ## 7. What this does not hide
 
 - How many objects there are, their padded sizes, when they came, and which account put them there.
