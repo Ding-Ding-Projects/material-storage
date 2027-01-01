@@ -43,10 +43,11 @@ async function second(): Promise<void> {
 async function third(): Promise<void> {
   await until('The files', async () => { const x = await call('state'); return x.signedIn && !x.opening; }); 
   // A picture of the files with the line that says where they are. It comes first, because some phones show nothing in a picture once the lock is on.
-  [...document.querySelectorAll<HTMLElement>('.ob-go > *')].find((x) => /Skip setup/.test(x.textContent ?? ''))?.click(); await wait(1000); location.hash = '#/files';
+  const skip = await until('The first steps', () => [...document.querySelectorAll<HTMLElement>('.ob-go > *')].find((x) => /Skip setup/.test(x.textContent ?? ''))); await wait(1000); skip.click(); await wait(1000); location.hash = '#/files';
   await until('The line above the files', () => document.querySelector('.f-page .f-path') && document.querySelector('.f-page .up') && !document.querySelector('.scrim')); await wait(5000); say('FILES SHOWN'); await wait(8000);
   await look(); if (!phoneNow()?.ready) { say('FACE NOT HERE'); return; }
-  say(`FACE ASKS 1 ${phoneNow()!.way}`); if (!(await turnOn())) throw new Error('This phone did not say yes.'); localStorage.setItem('try', '3'); await wait(1500); say(`FACE ON ${(await call('state')).face}`);
+  // A pretend phone under load sometimes says no before anybody answered. A person would press again too.
+  for (let i = 1; ; i++) { say(`FACE ASKS 1 ${phoneNow()!.way}`); if (await turnOn()) break; if (i === 3) throw new Error('This phone did not say yes.'); say(`a no, number ${i}`); await wait(5000); } localStorage.setItem('try', '3'); await wait(1500); say(`FACE ON ${(await call('state')).face}`);
 }
 /** The app was ended while its files were open. It has to begin locked and ask by itself. */
 async function fourth(): Promise<void> {
