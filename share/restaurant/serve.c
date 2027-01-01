@@ -27,8 +27,8 @@ __attribute__((used)) void go(void) {
   topLen = put(top, "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncache-control: no-cache\r\nx-content-type-options: nosniff\r\nreferrer-policy: no-referrer\r\ncontent-security-policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nconnection: close\r\ncontent-length: ");
   topLen += num(top + topLen, size); topLen += put(top + topLen, "\r\n\r\n");
   int s = sys(SOCKET, 10, 1 | 02000000 | 04000, 0, 0, 0), yes = 1, no = 0, v4 = 0; if (s < 0) { s = sys(SOCKET, 2, 1 | 02000000 | 04000, 0, 0, 0); v4 = 1; } sys(OPT, s, 1, 2, (i)&yes, 4); if (!v4) sys(OPT, s, 41, 26, (i)&no, 4);
-  unsigned char a[28]; for (int k = 0; k < 28; k++) a[k] = 0; a[0] = v4 ? 2 : 10; a[2] = 8080 >> 8; a[3] = 8080 & 255; if (sys(BIND, s, (i)a, v4 ? 16 : 28, 0, 0) < 0 || sys(LISTEN, s, 64, 0, 0, 0) < 0) sys(EXIT, 2, 0, 0, 0, 0);
-  for (int k = 1; k <= MAX; k++) p[k].fd = -1; p[0].fd = s; p[0].want = 1; struct { i a, b; } wait = { 1, 0 };
+  unsigned char a[28]; for (int k = 0; k < 28; k++) a[k] = 0; a[0] = v4 ? 2 : 10; a[2] = 8080 >> 8; a[3] = 8080 & 255; if (sys(BIND, s, (i)a, v4 ? 16 : 28, 0, 0) < 0 || sys(LISTEN, s, 1024, 0, 0, 0) < 0) sys(EXIT, 2, 0, 0, 0, 0);
+  for (int k = 1; k <= MAX; k++) p[k].fd = -1; p[0].fd = s; p[0].want = 1; struct { i a, b; } wait = { 1, 0 }; int full = 0;
   for (;;) {
     r = sys(POLL, (i)p, MAX + 1, (i)&wait, 0, 8); wait.a = 1; wait.b = 0;
     for (int k = 1; k <= MAX; k++) {
@@ -38,6 +38,7 @@ __attribute__((used)) void go(void) {
       i n = sys(SEND, p[k].fd, (i)o[k].at, o[k].left, 0x4000, 0); if (n < 0) { if (n != -11) gone(k); continue; } o[k].at += n; o[k].left -= n; o[k].age = 0; if (o[k].left) continue;
       if (step[k] == 1 && body[k]) { step[k] = 2; o[k].at = page; o[k].left = size; } else { sys(SHUT, p[k].fd, 1, 0, 0, 0); step[k] = 3; p[k].want = 1; }
     }
-    if (p[0].got) for (;;) { int c = sys(ACCEPT, s, 0, 0, 04000 | 02000000, 0), k = 1; if (c < 0) break; while (k <= MAX && p[k].fd >= 0) k++; if (k > MAX) { sys(CLOSE, c, 0, 0, 0, 0); break; } p[k].fd = c; p[k].want = 1; p[k].got = 0; step[k] = 0; o[k].age = 0; }
+    /* Whoever finds no free table waits at the door, which the system keeps, until somebody leaves. */
+    for (int k = 1;; ) { while (k <= MAX && p[k].fd >= 0) k++; p[0].want = k <= MAX; if (k > MAX || !(p[0].got || full)) { full = k > MAX; break; } int c = sys(ACCEPT, s, 0, 0, 04000 | 02000000, 0); if (c < 0) { full = 0; break; } p[k].fd = c; p[k].want = 1; p[k].got = 0; step[k] = 0; o[k].age = 0; }
   }
 }
