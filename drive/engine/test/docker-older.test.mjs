@@ -19,7 +19,7 @@ function tool(t, program) {
 /** `how`: "told" has the older drive in the account from the beginning, "late" adds it on the way, "untold" is what would happen without the rule. */
 async function run(t, seed, how, sum) {
   let x = seed * 7919; const dice = (n) => { x = (x * 1103515245 + 12345) % 2147483648; return Math.floor((x / 2147483648) * n); };
-  const r = await registryStandIn(), dir = mkdtempSync(join(tmpdir(), 'ms-')), vk = newVaultKey(), base = { kind: 'docker', base: r.base, user: 'sam', token: 'a token' }, files = new Map(), gone = new Set(); let k = 0; t.after(() => { r.close(); rmSync(dir, { recursive: true, force: true }); });
+  const r = await registryStandIn(), dir = mkdtempSync(join(tmpdir(), 'ms-')), vk = newVaultKey(), base = { kind: 'docker', base: r.base, user: 'sam', token: 'a token' }, files = new Map(); let k = 0; t.after(() => { r.close(); rmSync(dir, { recursive: true, force: true }); });
   const open = async (program, more) => { const e = tool(t, program), dev = `d${++k}`; await e('open', { vk: b64(vk), dev, dir: join(dir, dev) }); await e('place', { ...base, ...more }); return e; };
   let now = how === 'told' ? ['Old drive'] : [], d = await open(NEW, { limit: 10, older: now }), o = how === 'late' ? null : await open(OLD), n = 0;
   const sync = async (e) => { const s = await e('sync'); for (const m of s.errors) sum.said.set(m.replace(/^.*?: /, e === o ? 'older: ' : 'new: '), (sum.said.get(m.replace(/^.*?: /, e === o ? 'older: ' : 'new: ')) ?? 0) + 1); if (e === d && how === 'late' && o) await d('home'); return s; };
@@ -27,7 +27,8 @@ async function run(t, seed, how, sum) {
     if (how === 'late' && i === 20) { await sync(d); d = await open(NEW, { limit: 10, older: ['Old drive'] }); await sync(d); o = await open(OLD); }
     const e = o && dice(2) ? o : d; switch (dice(7)) {
       case 0: case 1: case 2: { const b = randomBytes(70_000 + dice(9000)), f = join(dir, 'x'); writeFileSync(f, b); files.set(await e('add', { parent: ROOT, name: `f${++n}`, file: f }), b); break; }
-      case 3: { const id = [...files.keys()][dice(files.size)]; if (id && (await e('tree')).some((y) => y.id === id)) { await e('forget', { id }); files.delete(id); gone.add(id); } break; }
+      case 3: { const id = [...files.keys()][dice(files.size)]; if (id && (await d('tree')).some((y) => y.id === id)) { await d('forget', { id }); // the older test program cannot forget; what it does after that is its own tidying
+        files.delete(id); } break; }
       case 4: if (!(await sync(e)).errors.length) await e('tidy', { grace: 0 }); break;
       default: await sync(e);
     }
