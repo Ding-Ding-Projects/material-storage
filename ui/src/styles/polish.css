@@ -113,3 +113,5 @@ input[type="number"]::-webkit-inner-spin-button { opacity: .6; } input:is([type=
 .float-panel .toy-note { display: block; border-radius: 16px; padding: 12px 14px; } .float-panel .toy-note::before { float: left; margin-inline-end: 10px; } .float-panel .toy-note > a { white-space: nowrap; font-weight: 600; } .float-panel fieldset { border: 0; padding: 0; margin: 0 0 14px; } .float-panel legend { padding: 0 0 6px; font-weight: 600; }
 .card .row + label.plain-field { margin-top: 4px; }
 .h-look .swatches { gap: 4px; } .h-look .swatches .swatch { width: 26px; height: 26px; }
+.colour-picker input[type="range"]:is(.hue-line, .alpha-line):focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 4px; border-radius: 10px; }
+label.file-btn { height: auto; min-height: 40px; padding-block: 8px; line-height: 1.25; text-align: center; }
