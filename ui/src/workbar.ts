@@ -9,7 +9,7 @@ import { redraw } from './load';
 import { workChanged } from './work-news';
 import { jobs } from './jobs';
 import { bytes } from './kit/format';
-import { copyPlaces, me, open as inside } from './files/state';
+import { copyPlaces, copyState, me, open as inside } from './files/state';
 import { theBuild } from './build';
 import { formatTime } from './ui';
 
@@ -62,6 +62,6 @@ export function statusLine(): TemplateResult {
   const s = me(), y = s.sync, on = copyPlaces();
   if (!inside()) return html`<footer class="status-line"><span>${tp('Locked on this device', '喺呢部機上鎖')}</span><i></i><a href="#/updates">${build()}</a></footer>`;
   return html`<footer class="status-line"><span class="on" data-user-text>${s.email}</span>
-    <a href="#/places">${!on.length ? tp('Only on this device', '淨係喺呢部機') : y?.state === 'working' ? (y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : tp('Looking for changes', '睇緊有冇改動')) : y?.state === 'trouble' ? tp('A place needs a look', '有個地方要睇下') : tp(`Copied to ${on.length} ${on.length === 1 ? 'place' : 'places'}`, `抄咗去 ${on.length} 個地方`)}</a>
+    <a href="#/places">${!on.length ? tp('Only on this device', '淨係喺呢部機') : y?.state === 'working' ? (y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : tp('Looking for changes', '睇緊有冇改動')) : copyState() === 'trouble' ? tp('A place needs a look', '有個地方要睇下') : copyState() === 'check' ? tp('Checking your places', '睇緊啲地方') : copyState() === 'open' ? tp('Not everything is copied yet', '仲未抄晒') : tp(`Copied to ${on.length} ${on.length === 1 ? 'place' : 'places'}`, `抄咗去 ${on.length} 個地方`)}</a>
     ${s.vpn?.use && (s.vpn.up || s.vpn.down) ? html`<a href="#/vpn" data-vpn=${s.vpn.now.state}>${s.vpn.now.state === 'connected' ? tp('Through a VPN', '經 VPN') : s.vpn.now.state === 'failed' ? tp('VPN not connected', 'VPN 接唔通') : tp('Waiting for the VPN', '等緊 VPN')}</a>` : nothing}${more()}<i></i><span>${tp(`${bytes(s.here?.bytes ?? 0)} on this device`, `呢部機有 ${bytes(s.here?.bytes ?? 0)}`)}</span><a href="#/updates">${build()}</a></footer>`;
 }

@@ -52,6 +52,11 @@ export function askFolder(title: string, not: string[]): Promise<string | null> 
     }, { label: title, className: 'sheet f-mid', onClose: () => ok(out) });
   });
 }
+/** The files that could not be read, each with its reason. */
+export function showUnread(names: { name: string; why: string }[], all: number): void {
+  const title = tp(all === 1 ? '1 file could not be read' : `${all} files could not be read`, `${all} 個檔案讀唔到`);
+  openModal((m) => html`${head(m, title)}<ul class="f-unread">${names.map((x) => html`<li><strong data-user-text>${x.name}</strong><small>${zh(x.why)}</small></li>`)}</ul>${all > names.length ? html`<p class="muted">${tp(`and ${all - names.length} more`, `仲有 ${all - names.length} 個`)}</p>` : nothing}<div class="actions row">${btn(tp('Done', '搞掂'), () => m.close())}</div>`, { label: title, className: 'sheet f-small' });
+}
 export function askClash(names: string[]): Promise<'version' | 'both' | 'skip' | null> {
   return new Promise((ok) => { let out: 'version' | 'both' | 'skip' | null = null; const title = names.length === 1 ? tp(`${names[0]} is here already`, `${names[0]} 已經喺度`) : tp(`${names.length} names are here already`, `有 ${names.length} 個名已經喺度`), ways: ['version' | 'both' | 'skip', string, string, string][] = [['version', 'history', tp('Make a new version', '做新版本'), tp('The old one stays under Versions.', '舊嗰個留喺「版本」入面。')], ['both', 'file_copy', tp('Keep both', '兩個都留'), tp('The new one gets a number behind its name.', '新嗰個個名後面會加個數字。')], ['skip', 'block', tp('Leave those out', '跳過佢哋'), tp('Only what is not here yet goes in.', '淨係放未有嘅嘢入去。')]];
     openModal((m) => html`${head(m, title)}<div class="f-ways">${ways.map(([id, i, a, b]) => html`<button @click=${() => { out = id; m.close(); }}>${icon(i)}<span><strong>${a}</strong><small>${b}</small></span></button>`)}</div>`, { label: title, className: 'sheet f-small', onClose: () => ok(out) }); });

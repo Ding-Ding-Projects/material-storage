@@ -1,5 +1,6 @@
 // Everything that can be done with files, in one list: the menus, the bar over a selection, the keys and
 // the details panel all take their actions from here, so none of them can do less than another.
+import { askFiles } from './picker';
 import { tp } from '../i18n';
 import { toast, copy as toClipboard, MenuItem, superConfirm, sound } from '../ui';
 import { settings } from '../settings';
@@ -42,11 +43,10 @@ export async function paste(parent: string): Promise<void> { const { ids, cut: c
 
 // ---- Files coming in ----
 const topNames = (l: File[]) => [...new Set(l.map((f) => ((f as any).webkitRelativePath || f.name).split('/')[0]))];
-async function clashFor(parent: string, list: string[]): Promise<'version' | 'both' | 'skip' | null> { const same = await act<string[]>('clashes', { parent, names: list }); return same?.length ? askClash(same) : 'version'; }
-export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length) return; const clash = await clashFor(parent, topNames(files)); if (!clash) return; const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; await act('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); }
+async function clashFor(parent: string, list: string[], sizes?: (number | undefined)[]): Promise<'version' | 'both' | 'skip' | null> { const same = await act<string[]>('clashes', { parent, names: list, sizes }); return same?.length ? askClash(same) : 'version'; }
+export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length) return; const top = topNames(files), size = new Map(files.map((f) => [(f as any).webkitRelativePath || f.name, f.size])), clash = await clashFor(parent, top, top.map((n) => size.get(n))); if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; } const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; if (files.length > 1) toast(tp(`Adding ${files.length} files.`, `加緊 ${files.length} 個檔案。`)); const r = await act<{ work?: string }>('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); if (r && !r.work) toast(tp('There was nothing in it to add.', '入面冇嘢可以加。')); }
 export function choose(parent: string, what: 'files' | 'folder' | 'photo'): void {
-  const i = document.createElement('input'); i.type = 'file'; i.multiple = true; if (what === 'folder') (i as any).webkitdirectory = true; if (what === 'photo') { i.accept = 'image/*'; i.capture = 'environment'; i.multiple = false; }
-  i.onchange = () => void bringFiles(parent, [...(i.files ?? [])]); i.click();
+  void askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : { many: true, folder: what === 'folder' }).then((l) => { if (l.length) return bringFiles(parent, l); return undefined; });
 }
 /** Something dropped on the page: files and whole folders. */
 export async function dropped(parent: string, data: DataTransfer): Promise<void> {
