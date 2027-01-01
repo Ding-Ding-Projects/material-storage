@@ -5,7 +5,8 @@ import PackageDescription
 let package = Package(
     name: "FilesKit",
     platforms: [.iOS(.v16), .macOS(.v13)],
-    products: [.library(name: "FilesKit", targets: ["FilesKit"])],
+    // Static, because Xcode makes one framework of it when an app and its tests both use it, and forgets libsodium then.
+    products: [.library(name: "FilesKit", type: .static, targets: ["FilesKit"])],
     dependencies: [
         // Version 0.12.0. Only libsodium itself is used, not the Swift code around it.
         .package(url: "https://github.com/jedisct1/swift-sodium", revision: "19d6edbb70bce36891993518cd399a043153007a")
