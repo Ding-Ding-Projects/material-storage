@@ -38,10 +38,10 @@ struct Inner : AccountHost {
     Bytes vk = unb64(x->at("vk").get<std::string>()); if (vk.size() != 32) throw gone(); json r{{"v", 1}, {"vault", id}, {"rev", std::max<int64_t>(1, rev)}, {"slots", json::object()}, {"data", ""}}; r = nextRecord(r, view(vk), &d); r["mark"] = mark(d); return r;
   }
   // The number only tells a changed record from one that is known already: another device counts on its own.
-  json load(json& s) override { o.refresh(); json r = record(o.data(), s.value("rev", int64_t(0))); if (r["mark"] == s.value("mark", "")) return s.value("record", r); s["mark"] = r["mark"]; s["rev"] = r["rev"]; s["record"] = r; return r; }
+  json load(json& s) override { o.refresh(s.value("behind", false)); s.erase("behind"); json r = record(o.data(), s.value("rev", int64_t(0))); if (r["mark"] == s.value("mark", "")) return s.value("record", r); s["mark"] = r["mark"]; s["rev"] = r["rev"]; s["record"] = r; return r; }
   void save(json& s, const json& r) override {
     json now; o.change([&](json data) {
-      json all = unpackDrives(data); json* x = driveIn(all, id); if (!x || x->contains("leaving")) throw gone(); Bytes vk = unb64(x->at("vk").get<std::string>()); json have = record(data, 1); if (have["mark"] != s.value("mark", "")) throw Fault("behind", "Another device changed the account a moment ago.", true);
+      json all = unpackDrives(data); json* x = driveIn(all, id); if (!x || x->contains("leaving")) throw gone(); Bytes vk = unb64(x->at("vk").get<std::string>()); json have = record(data, 1); if (have["mark"] != s.value("mark", "")) { s["behind"] = true; throw Fault("behind", "Another device changed the account a moment ago.", true); }
       json d = readRecord(r, view(vk)); now = d; for (auto k : COMMON) { if (d.contains(k)) data[k] = d[k]; d.erase(k); } (*x)["data"] = d; packDrives(data, all); return data; });
     json k = r; k["mark"] = mark(now); s["mark"] = k["mark"]; s["rev"] = r["rev"]; s["record"] = k;
   }

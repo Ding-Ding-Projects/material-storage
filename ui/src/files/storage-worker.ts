@@ -10,13 +10,16 @@ import config from '../../../core/src/config.js';
 // @ts-ignore plain JavaScript, shared by every app
 import { pinnedHost } from '../../../core/src/platform/pinned-host.js';
 // @ts-ignore plain JavaScript, shared by every app
+import { sshEngine } from '../../../core/src/ssh/engine.js';
+import sshPack from '../../../core/src/ssh/ssh.pack?url';
+// @ts-ignore plain JavaScript, shared by every app
 import { pinnedPhone } from '../../../core/src/platform/pinned-phone.js';
 
 const post = (m: unknown, move: Transferable[] = []) => (self as unknown as Worker).postMessage(m, move);
 const agent = navigator.userAgent, os = /iPhone|iPad/.test(agent) ? 'iPhone' : /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows' : /Mac/.test(agent) ? 'Mac' : 'Linux';
 const browser = /Firefox/.test(agent) ? 'Firefox' : /Edg\//.test(agent) ? 'Edge' : /Chrome/.test(agent) ? 'Chrome' : 'Safari';
 /** Said by the page when this runs inside the phone app: which phone it is and what it can do. */
-const told = /^phone (.*)$/.exec(self.name), about: { kind: string; name: string; biometric: boolean } | undefined = told ? JSON.parse(told[1]) : undefined, phone = about?.kind ?? '';
+const told = /^phone (.*)$/.exec(self.name), about: { kind: string; name: string; biometric: boolean; vault?: string } | undefined = told ? JSON.parse(told[1]) : undefined, phone = about?.kind ?? '';
 /** Asks the phone itself for something, through the page. */
 let asked = 0; const open = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>();
 const need = (op: string, o: unknown, move: Transferable[] = []) => new Promise<any>((ok, no) => { const n = ++asked; open.set(n, { ok, no }); post({ need: n, op, o }, move); });
@@ -42,7 +45,9 @@ const ownHost = () => { const s = mine?.me?.session; return !phone && s?.kind ==
 async function ownStore(): Promise<any> { const s = phoneStore((op: string, o: any) => need(op, o)); try { await moveIn(s); return s; } catch (e) { post({ news: 'trouble', value: packError(e) }); return undefined; } }
 const ready = (async () => {
   const store = phone ? await ownStore() : undefined, platform = await webPlatform({ store, name: about?.name || (phone ? os : `${browser}, ${os}`), kind: phone || 'web', config, can: { share: !!phone, biometric: !!about?.biometric }, save: (file: any) => need('save', file) /* the page says whether it was saved */, load: async (what: string) => { if (what === '7z') { const [{ default: make }, { default: wasm }] = await Promise.all([import('7z-wasm'), import('7z-wasm/7zz.wasm?url')]); return (o: any) => (make as any)({ ...o, locateFile: () => wasm }); } throw new Error('This format is made in the desktop app.'); } });
-  return (mine = await createStorage({ ...platform, get pinned() { return phone ? throughPhone : ownHost() ? throughHost : undefined; }, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) } } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
+  // The phone keeps the key of the private vault behind a face or a finger.
+  const vaultKey = about?.vault ? { face: Object.fromEntries(['keep', 'open', 'drop'].map((op) => [op, (o: unknown) => need(`face.${op}`, o)])) } : {};
+  return (mine = await createStorage({ ...platform, ssh: () => sshEngine(() => fetch(sshPack)), ...vaultKey, get pinned() { return phone ? throughPhone : ownHost() ? throughHost : undefined; }, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) } } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
 })();
 self.onmessage = async (e: MessageEvent) => {
   if (e.data.answer) { const w = open.get(e.data.answer); open.delete(e.data.answer); if (e.data.failed) w?.no(new Error(e.data.failed)); else w?.ok(e.data.value); return; }
