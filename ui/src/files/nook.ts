@@ -57,6 +57,8 @@ const touch = () => { if (!isOpen() || Date.now() - touched < 5000) return; touc
 const small = (): boolean => !!(globalThis as any).Capacitor?.isNativePlatform?.() || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches);
 export async function left(): Promise<void> { if (!isOpen() || door().leave === false) return; if (!busy) await keepAll(); await call('nook.left', { busy: busy > 0 }).catch(() => {}); }
 
+/** The part of the phone app that belongs to the vault. Nothing where there is none. */
+const phone = (what: 'cover' | 'seen', o: object = {}): Promise<unknown> => ((globalThis as any).Capacitor?.isNativePlatform?.() ? (globalThis as any).Capacitor.nativePromise('Vault', what, o).catch(() => {}) : Promise.resolve());
 /** The name of the app or of the page, held for three seconds, opens the way to a hidden vault. */
 export const HELD = 3000;
 export async function knock(o: { word?: string; held?: boolean }): Promise<boolean> {
@@ -68,14 +70,15 @@ const drop = () => { clearTimeout(hold); hold = undefined; };
 let was = false;
 function know(): void {
   const show = named(); if (nameVault(show)) { if (!show) { dropTabs((k) => k === 'vault'); hush(); } redraw(); } else if (!show && me().signedIn) dropTabs((k) => k === 'vault');
-  const now = isOpen(); if (was && !now) { was = false; forget(); redraw(); } was = now;
+  const now = isOpen(); if (now !== was) void phone('cover', { on: now }); if (was && !now) { was = false; forget(); redraw(); } was = now;
 }
 let started = false;
 export function start(): void {
   if (started) return; started = true; watch(know); know();
   on('nook', (e) => { if (e.soon) void keepAll(); });
   for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(e, touch, { passive: true, capture: true });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && small()) void left(); });
+  // On coming back, the phone shows the page again once the vault has had its time to close.
+  let going: Promise<unknown> = Promise.resolve(); document.addEventListener('visibilitychange', () => { if (document.hidden) { if (small()) going = left(); } else void going.then(() => new Promise((ok) => { setTimeout(ok, 60); })).then(() => phone('seen')); });
   (globalThis as any).materialStorage?.told?.away?.(() => void left());
   addEventListener('hashchange', () => { if (ON && !atHash() && door().hidden && door().made && !door().open) void call('nook.knock', { away: true }).catch(() => {}); });
   addEventListener('pointerdown', (e) => { drop(); if ((e.target as Element | null)?.closest?.('.brand, .f-path h1, .f-head h1')) hold = setTimeout(() => void knock({ held: true }), HELD); }, { capture: true, passive: true });

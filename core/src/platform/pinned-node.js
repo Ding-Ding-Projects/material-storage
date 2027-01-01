@@ -4,12 +4,13 @@
 import { Agent, request } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { isIP } from 'node:net';
+import { connect as tcp, isIP } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { connect as tls } from 'node:tls';
 
 export class PinError extends Error { constructor(message, code, seen) { super(message); this.code = code; if (seen) this.seen = seen; } }
 const AWAY = { ECONNREFUSED: 'Nothing answers at that address and port.', ENOTFOUND: 'That name leads nowhere.', EAI_AGAIN: 'That name cannot be looked up right now.', EHOSTUNREACH: 'That address cannot be reached from here.', ENETUNREACH: 'That address cannot be reached from here.', ECONNRESET: 'The server closed the connection.', ETIMEDOUT: 'The server did not answer in time.' };
-const away = (e) => (e instanceof PinError ? e : new PinError(AWAY[e.code] ?? (/SSL|TLS|wrong version/i.test(`${e.code} ${e.message}`) ? 'Something answers there, but not with a secure connection.' : e.message), 'pve-away'));
+export const away = (e) => (e instanceof PinError ? e : new PinError(AWAY[e.code] ?? (/SSL|TLS|wrong version/i.test(`${e.code} ${e.message}`) ? 'Something answers there, but not with a secure connection.' : e.message), 'pve-away'));
 const names = (o) => (o ? [o.CN].flat()[0] ?? [o.O].flat()[0] ?? '' : '');
 /** What a person needs to know a certificate again. */
 export function facts(s) { const c = s.getPeerCertificate(); return { pin: c.fingerprint256, name: names(c.subject), by: names(c.issuer), from: Date.parse(c.valid_from), to: Date.parse(c.valid_to), names: String(c.subjectaltname ?? '').split(', ').filter(Boolean).map((x) => x.replace(/^(DNS|IP Address):/, '')), trusted: s.authorized === true, ...(s.authorized ? {} : { why: String(s.authorizationError?.message ?? s.authorizationError ?? '') }) }; }
@@ -26,11 +27,17 @@ export async function connect(to) {
   if (to.pin ? f.pin !== to.pin : !f.trusted) { s.destroy(); throw new PinError(to.pin ? 'This server now shows another certificate than the one you agreed to. Nothing was sent.' : 'Nobody vouches for the certificate of this server yet.', 'pve-cert', f); }
   return s;
 }
-class Pinned extends Agent { constructor(to, keepAlive = true) { super({ keepAlive, maxSockets: 8, timeout: 60_000 }); this.to = to; } createConnection(_o, done) { connect(this.to).then((s) => done(null, s), (e) => done(e)); } }
+export class Pinned extends Agent { constructor(to, keepAlive = true) { super({ keepAlive, maxSockets: 8, timeout: 60_000 }); this.to = to; } createConnection(_o, done) { connect(this.to).then((s) => done(null, s), (e) => done(e)); } }
 
 export function pinnedNode() {
   const agents = new Map(), agent = (to) => { const k = `${to.host} ${to.port} ${to.pin ?? ''}`; if (!agents.has(k)) agents.set(k, new Pinned({ host: to.host, port: to.port, pin: to.pin })); return agents.get(k); };
+  /** Whether anything listens there at all, without saying a word to it. */
+  const open = (host, port) => new Promise((ok) => { const s = tcp({ host, port }), done = (v) => { s.destroy(); ok(v); }; s.setTimeout(700, () => done(false)); s.once('connect', () => done(true)); s.once('error', () => done(false)); });
   return {
+    /** Servers in the same home network. Only asked for by a person, and only the one port Proxmox uses. */
+    async find(port = 8006, near = Object.values(networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address)).map((i) => i.address)) {
+      const all = [...new Set(near.map((a) => a.replace(/\d+$/, '')))].slice(0, 4).flatMap((a) => Array.from({ length: 254 }, (_, i) => a + (i + 1))), out = []; await Promise.all(Array.from({ length: 64 }, async () => { for (let h; (h = all.shift()); ) if (await open(h, port)) { const f = await this.look({ host: h, port }).catch(() => null); if (f) out.push({ host: h, port, name: f.name }); } })); return out.sort((a, b) => a.host.localeCompare(b.host, undefined, { numeric: true }));
+    },
     async look(to) { const s = await reach(to), f = facts(s); s.destroy(); return f; },
     /** `body` is text, or `{ head, path | chunks, size, tail }` for a file that is sent along. */
     async ask(to, { method = 'GET', path, headers = {}, body, signal, onSent, most = 256 * 1024 * 1024, again }) {

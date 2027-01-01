@@ -3,7 +3,7 @@
 //   npm run build && npm run prepare-ui --workspace desktop && xvfb-run -a -s "-screen 0 1500x1000x24" node scripts/layout-check.mjs English [part of an address]
 // The look is English, Cantonese or plain. Give each its own display: a covered window stops drawing.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -54,7 +54,7 @@ const WORDS = `(() => {
   const theirs = (el) => { for (let e = el; e;) { const c = e.closest(THEIRS); if (c) return c; const r = e.getRootNode(); e = r instanceof ShadowRoot ? r.host : null; } return null; };
   const look = (what, text, e) => { const t = text.replace(/\\s+/g, ' ').trim(); if (!t || t.includes('A folder with quite a long name') || t.includes('A very long file name')) return; const c = theirs(e); if (!c) { if (plain.test(t)) out.add(what + ' "' + t.slice(0, 110) + '"'); } else if (/⟦/.test(t)) out.add('changed in what a person wrote "' + t.slice(0, 110) + '"'); else if (c.matches('[data-user-text]') && app.has(t) && plain.test(t)) out.add('marked as written by a person, but it is the app that says "' + t.slice(0, 110) + '"'); };
   const walk = (root) => { for (const e of root.querySelectorAll('*')) { if (e.shadowRoot) walk(e.shadowRoot); if (e.matches('script, style, md-icon')) continue;
-    for (const a of ['aria-label', 'title', 'placeholder', 'label', 'supporting-text', 'alt', 'aria-valuetext']) if (!(a === 'aria-label' && e.localName.startsWith('md-')) && e.hasAttribute(a)) look(a, e.getAttribute(a), e);
+    for (const a of ['aria-label', 'title', 'placeholder', 'label', 'supporting-text', 'alt', 'aria-valuetext']) if (e.getAttribute(a)) look(a, e.getAttribute(a), e);
     for (const n of e.childNodes) if (n.nodeType === 3) look('text', n.data, e); } };
   walk(document.body); if (!/⟦/.test(document.body.textContent)) out.add('none of the words are in the page at all'); return [...out].slice(0, 12);
 })()`;
@@ -92,6 +92,7 @@ async function walk([look, o], at) {
       if (what === 'door') await call('nook.shut'); else if (!(await now()).open) await call('nook.open', { code: '482915' }); await wait(400);
     };
     for (let address of pages) {
+      const shown = address;
       if (address.startsWith('vault:')) { const what = address.slice(6); await vault(what); address = ['limits', 'settings', 'bin'].includes(what) ? `vault/${what}` : 'vault'; }
       await js(`location.hash = '#/${address}'`);
       await wait(address.startsWith('tools/') ? 450 : 260);
@@ -105,6 +106,8 @@ async function walk([look, o], at) {
         for (let i = 0; i < 25; i++) { await wait(i ? 200 : 120); const now = await js(ownWords ? WORDS : LOOK); bad = i ? bad.filter((x) => now.includes(x)) : now; if (!bad.length) break; }
         // Which way the bar of tabs stands says why its open tab is out of sight.
         if (bad.some((x) => x.includes('mr-tab-title'))) console.log(`tabs at ${address} ${width} ${look}: ${await js(`[...document.querySelectorAll('.dv-tabs-container')].map((b) => { const a = b.querySelector('.dv-active-tab'), r = a?.getBoundingClientRect(), q = b.getBoundingClientRect(); return JSON.stringify({ tab: r && [r.left | 0, r.right | 0], bar: [q.left | 0, q.right | 0], scroll: b.scrollLeft | 0, most: b.scrollWidth - b.clientWidth, tabs: b.children.length, shown: b.checkVisibility() }); }).join(' ')`)}`);
+        // LAYOUT_SHOTS keeps a picture of each view, to look at with your own eyes.
+        if (process.env.LAYOUT_SHOTS) { const shot = await send('Page.captureScreenshot', { format: 'png' }), data = shot.result?.data ?? shot.data; mkdirSync(process.env.LAYOUT_SHOTS, { recursive: true }); writeFileSync(join(process.env.LAYOUT_SHOTS, `${look}-${String(width).padStart(4, '0')}-${shown.replace(/\W+/g, '-')}.png`), Buffer.from(data, 'base64')); }
         for (const x of bad) (found[x] ??= []).push(`${address} ${width} ${look}`);
       }
       for (const x of await js('window.__stopped.splice(0)')) (found[`stopped by the page policy: ${x}`] ??= []).push(`${address} ${look}`);

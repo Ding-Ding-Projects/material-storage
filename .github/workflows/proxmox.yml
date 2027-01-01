@@ -1,0 +1,71 @@
+name: Proxmox
+# Tries the Proxmox manager: the connections of both phones against a pretend server, and every page in the real app.
+on:
+  push:
+    branches: [main]
+    paths: ['core/src/proxmox/**', 'core/src/platform/pinned-*', 'core/test/proxmox*', 'core/test/proxmox/**', 'phone/**/PinnedLines.*', 'phone/**/ProxmoxPlugin.*', 'phone/line-check/**', 'host/src/proxmox.js', 'ssh/**', 'core/src/ssh/**', 'core/test/ssh*', 'core/test/ssh/**', 'core/src/platform/lines-*', 'ui/src/views/tools/proxmox/**', 'scripts/proxmox-*', '.github/workflows/proxmox.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'proxmox-${{ github.ref }}', cancel-in-progress: true }
+env:
+  # The server's own list of commands, from the source of its documentation. It is only read, and is no part of the app.
+  LISTING: https://raw.githubusercontent.com/proxmox/pve-docs/master/api-viewer/apidata.js
+jobs:
+  iphone:
+    name: The connection of the iPhone app
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --workspace core
+      - run: mkdir -p out && swiftc -O -swift-version 5 -o out/try phone/ios/App/App/PinnedLines.swift phone/line-check/main.swift
+      - run: node --test core/test/proxmox.test.mjs
+        env: { PVE_PHONE: out/try }
+      - run: node phone/line-check/trust.mjs out/try
+  android:
+    name: The connection of the Android app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --workspace core
+      - run: javac -Xlint:all --release 17 -d out phone/android/app/src/main/java/dev/dingding/materialstorage/PinnedLines.java phone/line-check/Try.java
+      - run: node --test core/test/proxmox.test.mjs
+        env: { PVE_PHONE: java -cp out dev.dingding.materialstorage.Try }
+      - run: node phone/line-check/trust.mjs java -cp out dev.dingding.materialstorage.Try
+  ssh:
+    name: SSH, against a real server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: ssh/go.mod, cache-dependency-path: ssh/go.sum }
+      - run: node ssh/build.mjs --check
+      - run: npm ci --ignore-scripts --workspace core
+      - run: dpkg -s openssh-server > /dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y openssh-server)
+      - run: node --test core/test/ssh.test.mjs
+  pages:
+    name: 'Every page, ${{ matrix.look }}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { look: [English, Cantonese, plain, dark] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: curl -fsSL "$LISTING" -o "$RUNNER_TEMP/apidata.js" && echo "PVE_APIDATA=$RUNNER_TEMP/apidata.js" >> "$GITHUB_ENV"
+      - run: npm run build -w ui && node desktop/scripts/bundle-engine.mjs && npm run prepare-ui -w desktop
+      - if: matrix.look == 'English'
+        run: (cd ui && npx vitest run test/proxmox.test.ts) && xvfb-run -a -s "-screen 0 1500x1000x24" node scripts/proxmox-web-check.mjs shots
+      - run: xvfb-run -a -s "-screen 0 1500x1000x24" node scripts/proxmox-check.mjs ${{ matrix.look }} "" shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'proxmox-${{ matrix.look }}', path: shots, if-no-files-found: ignore, retention-days: 7 }

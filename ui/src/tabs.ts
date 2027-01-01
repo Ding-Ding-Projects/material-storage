@@ -2,6 +2,7 @@
 // The state functions are pure so they can be tested; pinned tabs always sit first.
 import { nothing, TemplateResult } from 'lit';
 import { shortcut } from './records/shortcuts';
+import { withoutPages } from './workspace-prefs';
 import { settings } from './settings';
 import { t, tf, tp } from './i18n';
 import { icon, plain } from './c';
@@ -130,9 +131,12 @@ export function closeTab(key: string): void {
 }
 
 /** Takes tabs out of every list, also the one of closed tabs, without a word. */
+/** Takes pages out of the tabs, and out of every arrangement of them that was kept. */
 export function dropTabs(which: (key: string) => boolean): void {
-  const s = state(), w = settings.get().workspace, left = (l: string[]) => l.filter((k) => !which(k)); if (![...s.openTabs, ...s.closedTabs].some(which)) return;
-  settings.set({ ...normalise({ openTabs: left(s.openTabs), pinnedTabs: left(s.pinnedTabs), closedTabs: left(s.closedTabs) }), workspace: { ...w, locked: left(w.locked) } });
+  const s = state(), w = settings.get().workspace, left = (l: string[]) => l.filter((k) => !which(k)), clean = (l: object | null) => l && withoutPages(l, which);
+  const saved = w.saved.flatMap((x) => { const layout = clean(x.layout); return layout === x.layout ? [x] : layout ? [{ ...x, layout }] : []; }), layout = clean(w.layout), kept = layout !== w.layout || saved.some((x, i) => x !== w.saved[i]) || saved.length !== w.saved.length;
+  if (!kept && ![...s.openTabs, ...s.closedTabs].some(which)) return;
+  settings.set({ ...normalise({ openTabs: left(s.openTabs), pinnedTabs: left(s.pinnedTabs), closedTabs: left(s.closedTabs) }), workspace: { ...w, layout, saved, locked: left(w.locked) } });
 }
 
 export function closeOtherTabs(key: string): void {

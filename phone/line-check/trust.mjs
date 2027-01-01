@@ -1,0 +1,6 @@
+// What the phone's own list of trusted names says: yes to a well-known website, no to its certificate under another name.
+import { realPhone } from '../../core/test/proxmox/phone.mjs';
+setInterval(() => {}, 1000); // the answers come from a process that does not keep this one waiting by itself
+const phone = realPhone(process.argv.slice(2).join(' ')), good = await phone('pve.look', { host: 'github.com', port: 443 }), dial = await phone('pve.dial', { host: 'github.com', port: 443 }), other = await phone('pve.look', { host: 'wrong.host.badssl.com', port: 443 }), refused = await phone('pve.dial', { host: 'wrong.host.badssl.com', port: 443 }), none = await phone('pve.look', { host: 'no-such-name.invalid', port: 8006 }), closed = await phone('pve.look', { host: '127.0.0.1', port: 9 });
+console.log({ good: good.trusted, dial: !!dial.line, other: other.trusted ?? other.trouble, refused: refused.trouble, none: none.trouble, closed: closed.trouble });
+if (!good.trusted || !dial.line) throw new Error('A trusted website was turned away.'); if (other.der && (other.trusted || refused.trouble !== 'certificate')) throw new Error('A certificate for another name was taken.'); if (none.trouble !== 'name' || closed.trouble !== 'refused') throw new Error('What stood in the way was not told apart.'); process.exit(0);
