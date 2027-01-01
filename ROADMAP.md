@@ -105,7 +105,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Sharing large files that already lie at GitHub or Docker Hub without a second copy, from a container: tried against stand-ins, not with the real places
 - Saving very large shares in Safari on a real iPhone. A zip of 5.8 GB came out whole in the engines of Chrome, Firefox and Safari on computers (`share/test/large.mjs`)
 - Very large collections: the largest try had some 30 MB
-- A real Proxmox VE server, and the jobs for ZFS, LVM and disks on real disks
+- A real Proxmox VE server. The jobs for ZFS, LVM, BTRFS and disks ran on disks made of files
 - The phone apps on a real phone, and an iPhone renewing its signature there. Deleting the app deletes what is only on that phone, as with every app
 
 Uploading to a real public place, creating accounts and accepting terms are decisions of the owner of the account.

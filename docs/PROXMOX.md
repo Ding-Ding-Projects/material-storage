@@ -172,8 +172,9 @@ way to a server (`ProxyCommand`, other than the usual ones for a proxy), and a s
 | --- | --- |
 | Every Proxmox page, in four looks and two sizes | A pretend Proxmox server with the list of commands of a real one |
 | Every shell job | The command manuals of Proxmox, a real shell that reads each command, and a pretend server behind a real SSH server |
+| 83 jobs for ZFS, LVM, BTRFS and disks | Real programs and a real kernel, on disks made of files, on a machine that is thrown away |
 | SSH | A real OpenSSH server, in the app's pages and with the real code of each phone |
 | The web version | A real host and a real browser |
 
-**Not tried for real yet:** a real Proxmox VE, and the ZFS, LVM and disk jobs on real disks. Before the first use on a
-server that matters, try it on one that does not.
+**Not tried for real yet:** a real Proxmox VE, and drives you can touch. Before the first use on a server that matters,
+try it on one that does not. A disk that something still uses is turned away before anything on it is changed.
