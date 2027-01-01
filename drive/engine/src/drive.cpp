@@ -5,7 +5,7 @@
 namespace ms {
 namespace fs = std::filesystem;
 using L = std::lock_guard<std::recursive_mutex>;
-static constexpr int64_t FIRST = 2500, REST = 60000, NEVER = INT64_MAX;
+static constexpr int64_t FIRST = 2500, REST = 60000, BREATH = 200, NEVER = INT64_MAX;  // a wish that came while a loop was busy is done after a BREATH
 static json plain(const std::exception& e) { auto f = dynamic_cast<const Fault*>(&e); json j{{"message", e.what()}}; if (f) { j["code"] = f->code; if (f->again) j["again"] = true; if (f->until) j["until"] = f->until; if (f->code == "sign-in") j["signIn"] = true; } return j; }
 static const json START{{"start", true}, {"pauseBattery", true}, {"pauseMetered", true}, {"keepNew", false}, {"freeAfter", 30}, {"freeLow", true}, {"up", 0}, {"down", 0}, {"proxy", ""}, {"hidden", json::array()}, {"leaveOut", json::array()}, {"notices", {{"vanished", true}, {"two", true}, {"stuck", true}, {"came", false}}}, {"quietUntil", 0}, {"backup", json::array()}, {"whenDeleted", "bin"}, {"clearOnLeave", false}, {"everything", false}, {"back", json::array()}, {"root", ""}, {"vpn", {{"use", nullptr}, {"up", true}, {"down", true}}}};
 
@@ -102,7 +102,7 @@ std::string Drive::pausedWhy(Way w) { { L l(m_); if (pausedUntil_ > nowMs() || p
   return !on.empty() && vpn_.through(w) && !vpn_.open() && std::all_of(on.begin(), on.end(), Vpn::leads) ? "vpn" : ""; }
 void Drive::talkLoop() {
   for (;;) {
-    { std::unique_lock l(q_); talking_ = false; if (talkAt_ <= nowMs()) talkAt_ = NEVER; while (!end_ && nowMs() < talkAt_) goTalk_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(talkAt_ - nowMs(), 5, 20000))); if (end_) return; talkAt_ = NEVER; talking_ = true; }
+    { std::unique_lock l(q_); talking_ = false; talkAt_ = std::max(talkAt_, nowMs() + BREATH); while (!end_ && nowMs() < talkAt_) goTalk_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(talkAt_ - nowMs(), 5, 20000))); if (end_) return; talkAt_ = NEVER; talking_ = true; }
     auto s = have(); if (!s || hold_) { std::lock_guard l(q_); talkAt_ = std::min(talkAt_, nowMs() + REST); continue; }
     auto why = pausedWhy(); bool was; { L l(m_); was = why_ != why; why_ = why; } if (s->out) s->out->pauseAll(!why.empty() && why != "vpn"); if (was) say("state"); int64_t next = REST; if (why.empty()) { if (was) lookAll(); talk(s); L l(m_); for (auto& [p, x] : places_) if (x && x->pausedUntil() > nowMs()) next = std::max(next, x->pausedUntil() - nowMs()); } else next = 15000;
     std::lock_guard l(q_); talkAt_ = std::min(talkAt_, nowMs() + next);
@@ -128,7 +128,7 @@ void Drive::talk(const S& s) {
 // ---- Bringing down what should be here, and letting go of what need not be ----
 void Drive::bringLoop() {
   for (;;) {
-    { std::unique_lock l(q_); bringing2_ = false; if (bringAt_ <= nowMs()) bringAt_ = nowMs() + 10 * 60000; while (!end_ && nowMs() < bringAt_) goBring_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(bringAt_ - nowMs(), 5, 20000))); if (end_) return; bringAt_ = nowMs() + 10 * 60000; bringing2_ = true; }
+    { std::unique_lock l(q_); bringing2_ = false; bringAt_ = std::max(bringAt_, nowMs() + BREATH); while (!end_ && nowMs() < bringAt_) goBring_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(bringAt_ - nowMs(), 5, 20000))); if (end_) return; bringAt_ = nowMs() + 10 * 60000; bringing2_ = true; }
     auto s = have(); if (!s || hold_ || !s->d) continue; bool all, low; int64_t days; { L l(m_); all = settings_["everything"] == true || settings_["keepNew"] == true; days = settings_["freeAfter"]; low = settings_["freeLow"] == true; } if (low && pc_.facts) low = pc_.facts().value("low", false); else low = false;
     struct Want { std::string path; uint64_t size; }; std::vector<Want> down, up; uint64_t bytes = 0; try { std::function<void(const std::string&)> go = [&](const std::string& d) { s->stop.check(); for (auto& e : s->d->list(d)) { std::string p = d.empty() ? e.name : d + "/" + e.name; if (e.folder) { go(p); continue; } if (e.online && (e.pinned || (all && !e.unpinned))) { down.push_back({p, e.size}); bytes += e.size; } else if (!e.online && e.ours && e.inSync && e.size && (e.unpinned || (!e.pinned && !all && ((days > 0 && e.used && nowMs() - e.used > days * 86400000ll) || low)))) up.push_back({p, e.size}); } }; go(""); } catch (const std::exception&) { continue; }
     for (auto& w : up) try { s->d->free(w.path); } catch (const std::exception&) {}
@@ -142,7 +142,7 @@ void Drive::bringLoop() {
 // ---- Folders that are backed up ----
 void Drive::backupLoop() {
   for (;;) {
-    { std::unique_lock l(q_); backing_ = false; if (backAt_ <= nowMs()) backAt_ = nowMs() + 5 * 60000; while (!end_ && nowMs() < backAt_) goBack_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(backAt_ - nowMs(), 5, 20000))); if (end_) return; backAt_ = nowMs() + 5 * 60000; backing_ = true; }
+    { std::unique_lock l(q_); backing_ = false; backAt_ = std::max(backAt_, nowMs() + BREATH); while (!end_ && nowMs() < backAt_) goBack_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(backAt_ - nowMs(), 5, 20000))); if (end_) return; backAt_ = nowMs() + 5 * 60000; backing_ = true; }
     auto s = have(); if (!s || hold_) continue; std::vector<std::shared_ptr<Unit>> us; bool bin; MirrorRules rules; { L l(m_); us = s->units; bin = settings_["whenDeleted"] == "bin"; rules.leaveOut = settings_["leaveOut"].get<std::vector<std::string>>(); } if (us.empty() || !pausedWhy().empty()) continue; bool more = false;
     for (auto& u : us) try {
         auto folder = [&](const std::string& p, const std::string& n) { auto f = s->v->look([&](auto& t) { return t.find(p, n); }); return f.empty() ? s->v->folder(p, n) : f; }; std::string dev; { L l(m_); dev = Mirror::legal(device_["name"]); } std::string home = u->n->value("home").is_string() ? u->n->value("home").get<std::string>() : ""; auto it = home.empty() ? std::nullopt : s->v->item(home); if (!it || s->v->look([&](auto& t) { return t.inTrash(home); })) { home = folder(folder(folder(Tree::ROOT, "Backups"), dev), u->name); if (u->n->value("home") != home) u->n->clear(); u->n->value("home", home); }
