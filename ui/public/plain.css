@@ -170,3 +170,9 @@ body:has(.onboarding, dialog[open], md-dialog[open], [role="dialog"], [role="ale
 .app.app { box-sizing: border-box; padding-top: var(--edge-top); } .f-viewer { box-sizing: border-box; padding: var(--edge-top) 0 var(--edge-bottom); }
 .scrim { box-sizing: border-box; padding-top: max(10vh, calc(var(--edge-top) + 12px)); padding-bottom: var(--edge-bottom); }
 .f-in-help { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .app.app { padding-bottom: var(--edge-bottom); }
+/* The file viewer lies over the page, and what opens from it lies over the viewer. */
+.f-viewer { position: fixed; inset: 0; z-index: 60; overflow: auto; background: var(--bg); }
+.f-view header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; } .f-view header > * { flex: none; } .f-view header .f-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-view .f-stage { padding: 0 8px 8px; } .f-view textarea.f-edit { box-sizing: border-box; width: 100%; min-height: 60vh; }
+.f-viewer ~ div > .scrim { z-index: 65; }
+.f-viewer ~ div > .plain-dialog { position: fixed; top: 10vh; margin-block: 0; max-height: 80vh; overflow: auto; z-index: 65; }

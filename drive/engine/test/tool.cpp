@@ -19,7 +19,7 @@ int main() {
     if (op == "vpnFile") return readVpnFile(s("name"), str(view(unb64(s("b64"))))); if (op == "privateIp") return privateIp(s("address"));
     // `names` says where the names lead, the way atHome() sees them. null means that nobody has it.
     if (op == "atHome") { json asked = json::array(); bool r = atHome(s("url"), [&](const std::string& n) { asked.push_back(n); json l = o.value("names", json::object()).value(n, json()); if (!l.is_array()) throw Unreached("no such name"); return l.get<std::vector<std::string>>(); }); return {{"home", r}, {"asked", asked}}; }
-    if (op == "fetch") { Request q; q.url = s("url"); q.seconds = 8; auto go = [&]() -> json { try { auto a = http.send(q); return {{"status", a.status}, {"text", str(view(a.body))}}; } catch (const Unreached& e) { return {{"unreached", e.what()}}; } }; if (!o.value("home", false)) return go(); Lane l; l.home = true; InLane in(l); return go(); }
+    if (op == "fetch") { Request q; q.url = s("url"); q.seconds = 8; q.open = o.value("open", false); auto go = [&]() -> json { try { auto a = http.send(q); return {{"status", a.status}, {"text", str(view(a.body))}}; } catch (const Unreached& e) { return {{"unreached", e.what()}}; } }; if (!o.value("home", false) && !o.contains("lane")) return go(); Lane l; l.home = o.value("home", false); l.proxy = o.value("lane", ""); InLane in(l); return go(); }
     if (op == "weak") return weakness(s("password"), s("email"));
     if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here")); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
     if (op == "place") {

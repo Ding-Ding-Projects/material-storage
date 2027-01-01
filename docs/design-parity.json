@@ -521,6 +521,24 @@
     "Your bag"
    ],
    "differs": "Which files are in the bag depends on the visitor. Otherwise it is the wide page in one column."
+  },
+    "SignNew": {"title": "New account", "width": 1280, "height": 800, "by": "app", "stage": "gate", "parts": ["I have an account", "Email", "Password", "Make one for me"], "differs": "The app names the host in one line that opens, so the form stays short on every size."},
+    "SignSecond": {"title": "Second device", "width": 1280, "height": 800, "by": "app", "stage": "gate", "parts": ["New here", "Email", "Password"], "differs": "The app names the host in one line that opens, so the form stays short on every size."},
+    "SignWorking": {"title": "Signing in", "width": 1280, "height": 800, "by": "test", "parts": ["I have an account", "Email", "Password", "Making the keys"], "differs": "The design shows one moment, and the sign-in check presses the released app to it at the real host."},
+    "SignWrong": {"title": "Wrong password", "width": 1280, "height": 800, "by": "test", "parts": ["I have an account", "Email", "Password", "That email and password do not belong together."], "differs": "The design shows one moment, and the sign-in check presses the released app to it at the real host."},
+    "SignOffline": {"title": "No connection", "width": 1280, "height": 800, "by": "test", "parts": ["I have an account", "Email", "Password", "The account host could not be reached."], "differs": "The design shows one moment, and the sign-in check presses the released app to it at the real host."},
+    "SignForgot": {"title": "Forgotten password", "width": 1280, "height": 860, "by": "test", "parts": ["Recovery key", "The link from the email", "New password", "Set it"], "differs": "The design shows one moment, and the sign-in check presses the released app to it at the real host."},
+    "SignedIn": {"title": "Signed in", "width": 1440, "height": 900, "by": "test", "parts": ["Our shared host", "Devices", "Safety", "Change the password", "Sign out"], "differs": "What lies where is told in the help, and the page keeps to the devices and the password."},
+    "PhoneSignNew": {"title": "Phone: new account", "width": 390, "height": 844, "by": "app", "stage": "gate", "parts": ["I have an account", "Email", "Password", "Make one for me"], "differs": "The app names the host in one line that opens, so the form stays short on every size."},
+    "PhoneSignSecond": {"title": "Phone: same account", "width": 390, "height": 844, "by": "app", "stage": "gate", "parts": ["New here", "Email", "Password"], "differs": "The app names the host in one line that opens, so the form stays short on every size."},
+    "PhoneSignWorking": {"title": "Phone: signing in", "width": 390, "height": 844, "by": "test", "parts": ["I have an account", "Email", "Password", "Making the keys"], "differs": "The design shows one moment, and the sign-in check presses the released app to it at the real host."},
+    "PhoneSignWrong": {"title": "Phone: wrong password", "width": 390, "height": 844, "by": "test", "parts": ["I have an account", "Email", "Password", "That email and password do not belong together."], "differs": "The design shows one moment, and the sign-in check presses the released app to it at the real host."},
+    "PhoneSignOffline": {"title": "Phone: no connection", "width": 390, "height": 844, "by": "test", "parts": ["I have an account", "Email", "Password", "The account host could not be reached."], "differs": "The design shows one moment, and the sign-in check presses the released app to it at the real host."},
+    "PhoneSignForgot": {"title": "Phone: forgotten", "width": 390, "height": 844, "by": "test", "parts": ["Recovery key", "The link from the email", "New password", "Set it"], "differs": "The design shows one moment, and the sign-in check presses the released app to it at the real host."},
+    "PhoneSignedIn": {"title": "Phone: signed in", "width": 390, "height": 844, "by": "test", "parts": ["Our shared host", "Devices", "Safety", "Change the password", "Sign out"], "differs": "What lies where is told in the help, and the page keeps to the devices and the password."},
+    "SignGoogle": {"title": "Planned: Google", "width": 1280, "height": 820, "by": "test", "parts": ["Sign in with Google", "Use an email and a password"], "differs": "Planned and not built yet, so no screen of the app follows it so far."},
+    "OrderPacked": {"title": "Visitor: packed ahead", "width": 1360, "height": 1080, "by": "visitor", "parts": ["Take it as", "Windows disk (VHDX)", "Dish by dish", "Copy the way back"]},
+    "PhoneOrderPacked": {"title": "Phone: packed order", "width": 390, "height": 844, "by": "visitor", "parts": ["Take it as", "Windows disk (VHDX)", "Dish by dish"]},
+    "SharePacks": {"title": "Share: packed ahead", "width": 1440, "height": 1000, "by": "test", "parts": ["Keep everything packed", "Stop sharing", "Windows disk (VHDX)"], "differs": "Every share is a row of the same kind, so what is packed ahead and its room stand in that row."}
   }
- }
 }

@@ -194,7 +194,7 @@ export function startDocuments(): void {
   addEventListener('beforeunload', (e) => { for (const v of all()) v.session.settle(); const unsaved = all().filter((v) => v.session.dirty); for (const v of unsaved) void v.session.keep(); if (unsaved.length && !inApp()) { e.preventDefault(); e.returnValue = ''; } });
   addEventListener('resize', () => { for (const v of views.values()) v.redraw(); });
   // The keys of the editor also work when the focus is on the app around it.
-  addEventListener('keydown', (e) => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && !e.defaultPrevented && !view.el.contains(e.target as Node) && !(e.target as Element).closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.scrim, .context-menu') && mine(view) && open()) view.keys(e); });
+  addEventListener('keydown', (e) => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && !e.defaultPrevented && !view.el.contains(e.target as Node) && !(e.target as Element).closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.scrim, .context-menu, .f-viewer') && mine(view) && open()) view.keys(e); });
   // The browser's own print command prints the document in front, not the app around it.
   addEventListener('beforeprint', () => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && mine(view) && open()) view.preparePrint(); });
   // A keyboard on a phone covers the foot of the window: the tools stay above it.

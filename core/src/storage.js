@@ -9,6 +9,7 @@ import { openWithRecovery, publicCopy, readData } from './record.js';
 import { openVault } from './vault.js';
 import { ROOT } from './tree.js';
 import { createWork, Stopped } from './work.js';
+import { safely } from './accounts/safely.js';
 import { AccountError, changePassword, createAccount, deviceHost, firebaseHost, googleOps, hostAddress, moveAccount, ownHost, recover, saveData, signIn } from './accounts/index.js';
 import { PlaceError } from './places/memory.js';
 import { dockerPlace, DOCKER_REPO } from './places/dockerhub.js';
@@ -43,12 +44,26 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- Hosts ----
   const DEVICE = deviceHost({ kv });
   function hostOf(h) {
-    if (h?.kind === 'own') return ownHost({ base: h.base, fetch: fetcher });
+    if (h?.kind === 'own') return ownHost({ base: h.base, fetch: safely(fetcher, platform.home) });
     if (h?.kind === 'device') return DEVICE;
     const f = h?.apiKey ? h : config.firebase; if (!f) throw new AccountError('setup', 'The shared account host is not ready yet. Use this device or your own host for now.');
     return firebaseHost({ ...f, fetch: fetcher });
   }
   const hostFacts = (h) => (h.kind === 'own' ? { kind: 'own', base: h.base } : h.kind === 'device' ? { kind: 'device' } : { kind: 'firebase' });
+  /** The same account host under another address, such as the one with https. The host says who it is, so a sign-in never goes to another one. */
+  async function moveHost(base) {
+    const h = hostOf({ kind: 'own', base: hostAddress(String(base ?? '')) ?? '' }), { id } = await h.about();
+    if (!id || id !== me.hostId) throw new AccountError('refused', 'That is another host. Your account is not there.');
+    const was = me.host.base; me.host = h; me.session = { ...me.session, base: h.base }; await remember();
+    await change((d) => ({ ...d, places: (d.places ?? []).map((p) => (p.kind === 'host' && (p.base === was || p.host === id) ? { ...p, base: h.base, host: id } : p)) })).catch(() => {}); usePlaces(); trouble.clear(); tellState(); soon(50); return {};
+  }
+  /** A host that was added without https outside the own network gets nothing any more. When it has https at the same name, the app goes over to that by itself. */
+  let tried = '';
+  async function toHttps() {
+    const b = me?.host.kind === 'own' && /^http:/.test(me.host.base) ? me.host.base : ''; if (!b || tried === b || !me.hostId) return false; tried = b; const u = new URL(b.replace(/^http:/, 'https:'));
+    for (const to of new Set([u.href, Object.assign(new URL(u), { port: '' }).href])) try { await moveHost(to); return true; } catch {}
+    return false;
+  }
   const need = () => { if (!me || !vault || me.hold) throw new AccountError('signed-out', 'Sign in first.'); return me; };
 
   // ---- What this device remembers ----
@@ -70,7 +85,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: carried, ...(config.github ?? {}) });
     if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.docker ?? {}) });
     // The host of the account may be known by another address from here, such as the one of the home network.
-    if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: carried }); }
+    if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: safely(carried, platform.home) }); }
     if (p.kind === 'radicle') return radiclePlace({ rid: p.rid, fetch: carried, writer: p.device === device.id ? platform.radicle?.writer(p) : undefined, ...(config.radicle ?? {}) });
     return null;
   }
@@ -132,7 +147,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     going = (async () => {
       Object.assign(sync, { state: 'working', done: 0, total: 0 }); tellState();
       try {
-        await fresh().catch((e) => { if (e.code === 'signed-out') trouble.set('account', plainError(e)); });
+        await fresh().catch(async (e) => { if (e.code === 'open') await toHttps(); if (e.code === 'signed-out') trouble.set('account', plainError(e)); });
         const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total }) => { Object.assign(sync, { done, total }); tellState(); } });
         trouble.clear(); for (const e of r.errors) if (!trouble.has(e.place)) trouble.set(e.place, plainError(e.error));
         Object.assign(sync, { at: now(), errors: r.errors.map((e) => ({ place: e.place, ...plainError(e.error) })), holes: r.holes.length, state: r.errors.length ? 'trouble' : 'idle' });
@@ -272,7 +287,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     state,
     formats: () => FORMATS,
     'host.about': async (h) => hostOf(h.kind === 'own' ? { ...h, base: hostAddress(h.base ?? '') } : h).about(),
-
+    'host.address': ({ base }) => { need(); if (me.host.kind !== 'own') throw new AccountError('refused', 'That is another host. Your account is not there.'); return moveHost(base); },
     'host.look': () => { need(); return me.host.kind === 'own' ? me.host.look(me.session).catch((e) => { if (e.status === 403) return null; throw e; }) : null; },
     'host.set': (o) => { need(); return me.host.set(me.session, o); }, 'host.invite': () => { need(); return me.host.invite(me.session); }, 'host.limit': ({ id, limit }) => { need(); return me.host.limit(me.session, id, limit); },
 
@@ -302,7 +317,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async changePassword({ old, password }) { need(); const r = await changePassword(me.host, me.session, { email: me.email, old, password, cost }).catch((e) => { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; }); me.session = r.session; me.record = r.record; await remember(); return {}; },
     /** The same files and keys at another host. */
     async rehost({ email, password, host, invite }) {
-      need(); const h = hostOf(host), old = me.host, was = me.session, r = await moveAccount(h, { email: email ?? me.email, password, vk: me.vk, vault: me.vault, data: me.data, invite, cost });
+      need(); const h = hostOf(host), old = me.host, was = me.session;
+      // A slip here would become the password at the new host, so it has to be the one of today. An account with Google alone chooses its first one.
+      if (me.record.slots.password) { const { openWithPassword } = await import('./record.js'); try { openWithPassword(me.record, password); } catch (e) { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; } }
+      const r = await moveAccount(h, { email: email ?? me.email, password, vk: me.vk, vault: me.vault, data: me.data, invite, cost }).catch((e) => { throw e.code === 'taken' ? new AccountError('taken', 'That email has an account at that host already, so nothing was moved. Use another email here.') : e; });
       Object.assign(me, { host: h, session: r.session, record: r.record, email: r.session.email ?? email ?? me.email }); await remember(); if (old.kind === 'device') await old.remove(was); tellState(); soon(100); return { sheet: r.sheet };
     },
     async signOut({ wipe = true } = {}) {
@@ -374,7 +392,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'place.github': async ({ token, repo }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), ...githubRepo(repo), fetch: carried, ...(config.github ?? {}) })); },
     'place.docker': async ({ user, token, repo }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token, repo) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p); },
     'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
-    'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: carried }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
+    'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: safely(carried, platform.home) }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
     'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },
     'place.off': async ({ id, off }) => { need(); await change((d) => ({ ...d, off: off ? [...new Set([...(d.off ?? []), id])] : (d.off ?? []).filter((x) => x !== id) })); usePlaces(); tellState(); soon(100); return {}; },
     /** Lets go of a place. What it holds is first copied to the others, unless `now`. */
@@ -448,7 +466,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       }, { total }); return w.ended;
     },
     /** Straight from a computer: the locked parts and the page lie in a folder of their own, and a tunnel leads there. Nothing else can be reached through it. */
-    shareLive: ({ ids, run, where, hours = 6 }) => {
+    shareLive: ({ ids, run, where, hours = 6, ahead }) => {
       need(); const L = platform.live; if (!L) throw new Error('This works in the Windows and Linux app.'); const { list, folders, name, total } = picked(ids), until = now() + Math.min(Math.max(hours, 1), 168) * 3_600_000;
       return work.start('share', name, async (h) => {
         const step = (detail) => { void h.step({ detail }).catch(() => {}); }, facts = { run, where, until, size: total, signal: h.signal, step }; let on, s;
@@ -456,11 +474,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
           // The app itself makes each part when it is asked for, so even many gigabytes start at once and take no room.
           if (run === 'app') { const still = vault, plan = planBundle({ title: name, files: list, folders, until, look: lookOf() }); s = plan; on = await L.start({ ...facts, id: s.id, part: (n) => { if (vault !== still) throw new Error('Locked.'); return plan.part(n); }, size: plan.size }); }
           else {
-            const there = await lying(list, h.signal), copied = there.list.reduce((n, e) => n + (e.lies ? e.lies.reduce((k, c) => k + (typeof c === 'number' ? c : 0), 0) : e.size), 0), box = await L.open({ ...facts, size: copied, ...(Object.keys(there.far).length ? { far: there.far } : {}) }); on = { stop: box.stop };
+            const there = await lying(list, h.signal), copied = there.list.reduce((n, e) => n + (e.lies ? e.lies.reduce((k, c) => k + (typeof c === 'number' ? c : 0), 0) : e.size), 0), box = await L.open({ ...facts, ahead, onPack: (done, all, waits) => { void h.step({ done, total: all, detail: waits ? 'Packing everything there first. The storage place asks for a short rest.' : 'Packing everything there first, then the link opens' }).catch(() => {}); }, size: copied, ...(Object.keys(there.far).length ? { far: there.far } : {}) }); on = { stop: box.stop };
             s = await makeBundle({ title: name, files: there.list, folders, until, look: lookOf() }, (n, b) => box.put(n, b), { signal: h.signal, onPart: (done, all) => { void h.step({ done, total: all, detail: 'Sending the locked files' }).catch(() => {}); } });
             on = { ...on, ...(await box.start(s.id)) };
           }
-          return await keepShare({ id: s.id, parts: s.parts, link: linkOf({ ...s, where: { s: 1 } }, `${on.url}/`), live: { run, where, until, name: on.name, device: device.id, on: device.name } }, ids, { name, total, list });
+          return await keepShare({ id: s.id, parts: s.parts, link: linkOf({ ...s, where: { s: 1 } }, `${on.url}/`), live: { run, where, until: Math.max(until, on.until ?? 0), name: on.name, device: device.id, on: device.name } }, ids, { name, total, list });
         } catch (e) { await on?.stop?.().catch(() => {}); throw e; }
       }, { total: run === 'app' ? 0 : total }).ended;
     },
@@ -478,6 +496,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       if (!hours) { await L.answer(s, ask, null); return { until: look.until }; } const until = Math.max(look.until, now()) + Math.min(Math.max(hours, 0.25), 168) * 3_600_000; if (ask) await L.answer(s, ask, until); else await L.extend(s, until);
       await change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? { ...x, live: { ...x.live, until } } : x)) })); return { until };
     },
+    shareAhead: async ({ id, on }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (s?.live) await platform.live?.ahead(s, on); return {}; },
     shareAllow: async ({ id, mark }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (s?.live) await platform.live?.allow(s, mark); return {}; },
     unshare: async ({ id, forget }) => {
       need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s) return {}; let gone = false;

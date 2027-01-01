@@ -4,16 +4,16 @@ name: Shared page
 on:
   push:
     branches: [main]
-    paths: ['share/**', 'scripts/parity.mjs', 'docs/design-parity.json', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', '.github/workflows/share.yml']
+    paths: ['share/**', 'scripts/parity.mjs', 'docs/design-parity.json', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'core/src/vhdx.js', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', '.github/workflows/share.yml']
   workflow_dispatch:
     inputs:
-      big: { description: 'Only save one large share, with a file of this many GB', default: '5.5' }
+      big: { description: 'Only save one large share, with a file of this many GB (0: the everyday checks)', default: '5.5' }
 permissions: { contents: read }
 concurrency: { group: 'shared-page-${{ github.ref }}-${{ inputs.big }}', cancel-in-progress: true }
 jobs:
   parts:
     name: "The parts, ${{ matrix.os }}"
-    if: ${{ !inputs.big }}
+    if: ${{ !inputs.big || inputs.big == '0' }}
     strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -27,7 +27,7 @@ jobs:
         run: node share/test/load.mjs 300
   visitor:
     name: "Like a visitor, ${{ matrix.browser }}, ${{ matrix.os }}"
-    if: ${{ !inputs.big }}
+    if: ${{ !inputs.big || inputs.big == '0' }}
     strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest], browser: [chromium, webkit, firefox], include: [{ os: macos-latest, browser: webkit }] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -45,7 +45,7 @@ jobs:
         with: { name: "pictures-${{ matrix.browser }}-${{ runner.os }}", path: share/dist/shots, retention-days: 5 }
   large:
     name: "A large share, ${{ matrix.browser }}, ${{ matrix.os }}"
-    if: ${{ inputs.big }}
+    if: ${{ inputs.big && inputs.big != '0' }}
     strategy: { fail-fast: false, matrix: { os: [windows-latest, ubuntu-latest], browser: [chromium, firefox], include: [{ os: macos-latest, browser: webkit }] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -57,10 +57,12 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.66.1
       - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y qemu-utils exfatprogs
       - run: node share/test/large.mjs ${{ matrix.browser }}
   iphone:
     name: In Safari on a pretend iPhone
-    if: ${{ !inputs.big }}
+    if: ${{ !inputs.big || inputs.big == '0' }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -71,7 +73,7 @@ jobs:
       - run: node share/test/iphone.mjs
   container:
     name: In a container, here and over SSH
-    if: ${{ !inputs.big }}
+    if: ${{ !inputs.big || inputs.big == '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

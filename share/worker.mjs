@@ -2,6 +2,7 @@
 // quick and nothing large is ever in memory. The key stays in this browser.
 import { openBundle } from '../core/src/share.js';
 import { zip } from '../core/src/export.js';
+import { planOf, whenOf as when } from './disk.mjs';
 import { crc32, zipNames } from './zip-tools.mjs';
 import { sodium } from '../core/src/sodium.js';
 
@@ -11,7 +12,7 @@ const onWait = (n, why) => say({ type: 'wait', n, why });
 async function load(link) { bundle = await openBundle(link, { onWait }); return bundle; }
 const facts = (b) => ({ id: b.id, title: b.title, made: b.made, until: b.until, look: b.look, live: b.live, total: b.total, folders: b.folders, files: b.files.map((f) => ({ name: f.name, path: f.path, type: f.type, size: f.size, mtime: f.mtime })) });
 class Bad extends Error { constructor(i) { super('damaged'); this.file = i; } }
-const failed = (e) => ({ code: e?.name === 'AbortError' || stop.signal.aborted ? 'stopped' : e?.code ?? (e?.name === 'QuotaExceededError' ? 'room' : e?.status === 404 || e?.status === 410 ? 'gone' : ''), status: e?.status, message: String(e?.message ?? e), file: e?.file });
+const failed = (e) => ({ code: e?.name === 'AbortError' || stop.signal.aborted ? 'stopped' : e?.name === 'QuotaExceededError' ? 'room' : (typeof e?.code === 'string' ? e.code : undefined) ?? ( e?.status === 404 || e?.status === 410 ? 'gone' : ''), status: e?.status, message: String(e?.message ?? e), file: e?.file });
 
 // ---- Where it is written ----
 /** Three ways: a file the person picked, the browser's own private folder, or memory for small things. All three can be read back and mended. */
@@ -43,7 +44,7 @@ async function target({ handle, name, memory, fresh }) {
 /** One file. `from()` gives what an earlier try left of it, and then only the rest is fetched. */
 async function* watched(i, count, from, { beyond = 0, gone } = {}) { const f = bundle.files[i]; let n = 0; say({ type: 'file', file: i, done: 0 }); try { for (let b; (b = from?.(n, (gone ?? f.size) - n));) { await pass(); n += b.length; count(b.length, true); say({ type: 'file', file: i, done: n }); yield b; } if (n === gone) throw new Bad(i); for await (const c of f.stream(stop.signal, n, beyond)) { await pass(); n += c.length; count(c.length); say({ type: 'file', file: i, done: n }); yield c; if (n === gone) throw new Bad(i); } } catch (e) { throw e?.code === 'damaged' ? new Bad(i) : e; } if (n !== f.size) throw new Bad(i); say({ type: 'file', file: i, done: n, whole: true }); }
 // The same order gives the same zip, byte for byte, so no time of now goes in.
-const whenOf = (i) => (i !== undefined && bundle.files[i].mtime) || bundle.made || 0;
+const whenOf = (i) => when(bundle, i);
 const entryOf = (i, path, count, from, more) => ({ kind: 'file', path, size: bundle.files[i].size, mtime: whenOf(i), stream: () => watched(i, count, from?.(), more), store: true });
 async function save({ files, folders = [], mode, name, handle, memory, fresh, harm }) {
   const total = files.reduce((n, i) => n + bundle.files[i].size, 0); let done = 0, told = 0, had = 0; const count = (n, here = false) => { done += n; if (here) had = done; const t = Date.now(); if (t - told > 120 || done >= total || (here && !told)) { told = t; say({ type: 'save', done, total, had, here }); } }, damaged = [], out = await target({ handle, name, memory, fresh });
@@ -52,6 +53,7 @@ async function save({ files, folders = [], mode, name, handle, memory, fresh, ha
     const names = zipNames(files.map((i) => bundle.files[i].path), folders), spans = [], after = files.map(() => 0); let at = 0, now = null;
     // Files that lie side by side: the pieces of the next ones are fetched while this one is packed.
     for (let k = files.length - 2; k >= 0; k--) if (files[k + 1] === files[k] + 1) after[k] = Math.min(64e6, bundle.files[files[k + 1]].size + after[k + 1]);
+    if (mode === 'vhdx') return await disk();
     // A file that is damaged where it is kept is left out and named, so the others still come.
     const list = (async function* () { for (const f of names.folders) yield { kind: 'folder', path: f, mtime: whenOf() }; for (let k = 0; k < files.length; k++) yield { ...entryOf(files[k], names.files[k], count, () => { const start = at; return out.old && ((n, len) => out.old(start + n, len)); }, { beyond: after[k], gone: out.gone?.get(files[k]) }), k }; })();
     const got = new Map(), begin = (e, start) => { if (now) now.size = start - now.start; now = e ? { start, size: 0, crc: 0, k: e.k } : null; if (now) spans.push(now); };
@@ -60,6 +62,20 @@ async function save({ files, folders = [], mode, name, handle, memory, fresh, ha
     if (harm) { const s = spans[Math.floor(spans.length / 2)], x = s.start + Math.floor(s.size / 2); await out.mend(x, new Uint8Array([(await out.read(x, x + 1))[0] ^ 255])); }
     await check(spans.filter((s) => s.k !== undefined && !damaged.includes(files[s.k])), out, async function* (s) { let left = s.size; for await (const b of zip([entryOf(files[s.k], names.files[s.k], () => {})])) { const x = b.subarray(0, Math.min(left, b.length)); left -= x.length; yield x; if (!left) return; } });
     return { ...(await out.done()), name, damaged, size: at };
+    /** The same files as a disk for Windows. Where everything lies is known before the first byte, so a damaged file leaves a gap that is then taken off the list. */
+    async function disk() {
+      const plan = planOf(bundle, files, folders, names), head = []; let first = true;
+      for await (const b of plan.pieces(async function* (e, n) {
+        const k = e.k, start = at, s = { start, size: e.size, crc: 0, k }; spans.push(s); first = false;
+        let n2 = 0; try { for await (const c of watched(files[k], count, out.old && ((x, len) => out.old(start + x, len)), { beyond: after[k], gone: out.gone?.get(files[k]) })) { s.crc = crc32(c, s.crc); n2 += c.length; yield c; } } catch (bad) { if (!(bad instanceof Bad)) throw bad; damaged.push(files[k]); out.broke?.(files[k], n2); const z = new Uint8Array(65536); for (; n2 < e.size; n2 += z.length) yield z.subarray(0, Math.min(z.length, e.size - n2)); }
+      })) { if (first) head.push([at, b]); await out.write(b); at += b.length; }
+      await out.close(); if (at !== plan.size) throw new Error('The disk came out with another size.');
+      if (harm) { const s = spans[Math.floor(spans.length / 2)], x = s.start + Math.floor(s.size / 2); await out.mend(x, new Uint8Array([(await out.read(x, x + 1))[0] ^ 255])); }
+      const front = { start: 0, size: head.reduce((n, [, b]) => n + b.length, 0), crc: head.reduce((c, [, b]) => crc32(b, c), 0), front: true };
+      await check([front, ...spans.filter((s) => !damaged.includes(files[s.k]))], out, async function* (s) { if (s.front) for (const [, b] of head) yield b; else yield* watched(files[s.k], () => {}); });
+      if (damaged.length) for (const [a, b] of plan.without(damaged.map((i) => plan.list.findIndex((e) => e.k === files.indexOf(i))))) await out.mend(a, b);
+      return { ...(await out.done()), name, damaged, size: at };
+    }
   } catch (e) { if (out.leave && !['torn', 'room'].includes(failed(e).code)) await out.leave(); else await out.drop().catch(() => {}); throw e; }
 }
 /** Reads what was written once more. A piece that came out wrong is made again, only that one. */
@@ -80,6 +96,8 @@ const DO = {
   from: ({ parts }) => { const r = new Set(parts); return bundle.files.flatMap((f, i) => (f.parts().every((n) => r.has(n)) ? [i] : [])); },
   async bytes({ file, most }) { const f = bundle.files[file]; if (f.size > most) throw Object.assign(new Error('large'), { code: 'large' }); const l = []; let n = 0; for await (const c of f.stream(stop.signal)) { l.push(c.slice()); n += c.length; say({ type: 'look', file, done: n, total: f.size }); } return new Blob(l, { type: f.type }); },
   save,
+  /** How large the disk will be, before anything is fetched. */
+  disk: ({ files, folders = [] }) => planOf(bundle, files, folders).size,
   /** Whether this browser really lets the page write to a folder of its own. Private windows often say so and then refuse. */
   async keeps() { try { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('bags', { create: true }), h = await d.getFileHandle('try', { create: true }), s = await h.createSyncAccessHandle(); const n = s.write(new Uint8Array([7]), { at: 0 }), b = new Uint8Array(1); s.read(b, { at: 0 }); s.close(); await d.removeEntry('try').catch(() => {}); return n === 1 && b[0] === 7; } catch { return false; } },
   /** How much of a bag is here already. */

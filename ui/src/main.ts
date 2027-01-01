@@ -1,4 +1,5 @@
 import { zh } from './cantonese';
+import { keepScale } from './viewport';
 import '@fontsource-variable/google-sans-flex/full.css';
 import '@fontsource-variable/google-sans-code';
 import 'material-symbols/rounded.css';
@@ -31,6 +32,8 @@ import webCss from './styles/web.css?inline';
 import machinesCss from './styles/machines.css?inline';
 import glassCss from './styles/glass.css?inline';
 import googleCss from './styles/google.css?inline';
+
+keepScale();
 
 // The docked panels are placed by their own rules in both looks.
 const dock = document.createElement('style');

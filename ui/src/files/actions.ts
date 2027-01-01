@@ -20,8 +20,10 @@ export function openItem(x: Item): void {
   const how = canEdit(x.name) && !x.trash ? docOpen() : 'show';
   if (how === 'here') location.hash = `#/doc/${x.id}`;
   else if (how === 'other') void outsideOpener()!(x.id);
-  else view(x, pick.items().length > 1 ? pick.items() : pick.around());
+  else lookAt(x);
 }
+/** Shows it without editing, whatever a double click does with it. */
+export function lookAt(x: Item): void { view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
 const names = (l: Item[]) => (l.length === 1 ? l[0].name : tp(`${l.length} items`, `${l.length} 樣嘢`));
 const undo = (text: string, back: () => unknown) => toast(text, { action: tp('Undo', '還原'), onAction: () => void back(), timeout: 8000 });
 
@@ -78,6 +80,7 @@ export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', pa
     ...(one?.kind === 'folder' ? [{ label: tp('Open in a new tab', '喺新分頁打開'), icon: 'tab', shortcut: 'Ctrl+Enter', run: () => { location.hash = `#/folder/${one.id}`; } }] : []),
     // With a double click set to something else, the editor is still one step away.
     ...(file && canEdit(one!.name) && docOpen() !== 'here' ? [{ label: tp('Open in Material Docs', '用 Material Docs 打開'), icon: 'edit_document', run: () => { location.hash = `#/doc/${one!.id}`; } }] : []),
+    ...(file && canEdit(one!.name) && docOpen() !== 'show' ? [{ label: tp('Preview', '預覽'), icon: 'preview', shortcut: 'Space', run: () => lookAt(one!) }] : []),
     ...(file && can.disk && (globalThis as any).materialStorage?.storage?.outside ? [{ label: tp('Open in another program', '用第二個程式開'), group: tp('Take it out', '攞出嚟'), groupIcon: 'output', icon: 'open_in_new', run: () => void (globalThis as any).materialStorage.storage.outside(one!.id) }] : []),
     { label: tp('Share a locked link', '分享上咗鎖嘅連結'), icon: 'link', run: () => share(l) },
     ...(canHand() ? [{ label: tp('Send to another app', '送去第二個程式'), group: tp('Take it out', '攞出嚟'), groupIcon: 'output', icon: 'ios_share', run: () => void hand(l) }] : []),

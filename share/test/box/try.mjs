@@ -1,6 +1,7 @@
 // Tries the container for real: node share/test/box/try.mjs [user@computer]. It uses this computer's network instead of
 // a tunnel, because a real tunnel needs someone who agrees to Cloudflare's terms.
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { linkOf, openBundle, partsOf, planBundle } from '../../../core/src/share.js';
 import { boxes } from '../../box.mjs';
 import { buildKeeper, buildPage } from '../../build.mjs';
@@ -14,4 +15,8 @@ const env = JSON.stringify(await a.box.status(a.name)); assert.ok(!env.includes(
 let v = await a.box.status(a.name); assert.deepEqual(v.asks.map((q) => q.number), [o.number]); v = await at(1).answer(a.name, o.number, 7200); assert.ok(v.until - v.now > 7_100_000); say('a question for more time was heard and answered from outside, as an app that was closed and opened again would');
 await a.box.stop(a.name); assert.ok(await gone(a) && !(await up(a)) && await up(b)); say('one was stopped by hand and is gone, the other goes on');
 const c = await open(3, SHOPS.small(), 25); assert.ok(await up(c)); await c.box.extend(c.name, 14); await sleep(9000); assert.ok(await up(c)); await sleep(9000); assert.ok(await gone(c) && !(await up(c))); say('one ended by itself when its time was over, with nobody asking it to, and took everything with it');
+// Parts that lie at a storage place are collected before anybody orders. Then the storage place and the computer that shared may both be gone.
+const far = planBundle(SHOPS.banquet({ big: 2e8 })), names = partsOf(far).filter((m) => m !== far.id), shelf = createServer(async (q, r) => { await sleep(300); r.end(Buffer.from(await far.part(q.url.slice(1)))); }); await new Promise((ok) => shelf.listen(8300, '127.0.0.1', ok)); let packed = 0; const d = at(4), e = await d.start({ step: (x) => { if (x === 'pack') packed++; }, id: far.id, list: far.id, seconds: 600, size: far.size(far.id), far: Object.fromEntries(names.map((m) => [m, { size: far.size(m), from: [{ url: `http://127.0.0.1:8300/${m}` }] }])), parts: (async function* () { yield [far.id, await far.part(far.id)]; })() });
+e.packed = packed; const w = await d.status(e.name); assert.ok(e.packed > 1, 'how far it is was told on the way'); assert.ok(w.until - w.now > 590_000, 'the time counts from when the link opens'); assert.equal(w.orders.length, 0); assert.ok(w.ahead.on && w.ahead.fits && w.ahead.done === w.ahead.total); assert.equal(w.used, w.ahead.total); shelf.closeAllConnections(); shelf.close();
+const y = await openBundle(linkOf({ where: { s: 1 }, id: far.id, key: far.key }, `${e.url}/`)); n = 0; for (const f of y.files) for await (const q of f.stream()) n += q.length; assert.equal(n, y.total); const ready = await (await fetch(`${e.url}/api/orders`, { method: 'POST', body: JSON.stringify({ parts: names }) })).json(); assert.equal(ready.done, ready.total); await d.stop(e.name); assert.ok(!(await up(e))); say(`${names.length} parts were packed before the link opened, and everything came out whole after the place they came from was gone`);
 await b.box.stop(b.name); assert.equal((await b.box.list()).length, 0); say('nothing is left there'); process.exit(0);

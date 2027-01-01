@@ -22,7 +22,7 @@ const PROGRAM = PROGRAMS[`${process.platform}-${process.arch}`] ?? (process.plat
 export const ofOneCore = (part, cores = availableParallelism()) => Math.min(0.75, part * cores);
 export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThis.fetch, tunnel = process.env.MS_TUNNEL, boxEnv = process.env.MS_BOX ? JSON.parse(process.env.MS_BOX) : {}, now = Date.now, wait = 4000 }) {
   const running = new Map(), tool = join(dir, 'tools', `cloudflared-${VERSION}${process.platform === 'win32' ? '.exe' : ''}`); let kept, files;
-  const mine = async () => (kept ??= { last: { run: 'app' }, hosts: [], agreed: false, part: 0.25, speed: 0, ...(await kv.get('live')) }), save = async () => { await kv.set('live', kept); };
+  const mine = async () => (kept ??= { last: { run: 'app' }, hosts: [], agreed: false, part: 0.25, speed: 0, ahead: true, ...(await kv.get('live')) }), save = async () => { await kv.set('live', kept); };
   const stuff = async () => (files ??= await assets()), boxAt = async (where) => { const k = await mine(); return boxes({ where, ...(await stuff()), share: k.part, ...boxEnv }); };
   const sum = async () => { try { return createHash('sha256').update(await readFile(tool)).digest('hex'); } catch { return ''; } };
 
@@ -44,12 +44,12 @@ export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThi
   /** A new address takes a moment until it is known everywhere. */
   async function reach(url, step, signal) { step('Waiting until the address answers'); for (let i = 0; i < 30; i++) { signal?.throwIfAborted(); if (await fetch(`${url}/api/share`, { signal: AbortSignal.timeout(8000) }).then((r) => r.ok, () => false)) return true; await new Promise((ok) => setTimeout(ok, 2000)); } return false; }
   const need = async (run, where) => { const k = await mine(); if (!k.agreed) throw Object.assign(new Error('Cloudflare\'s terms apply to the free tunnel. Say yes to them first.'), { code: 'terms' }); k.last = { run, ...(where ? { where } : {}) }; if (where && !k.hosts.includes(where)) k.hosts.push(where); await save(); return k; };
-  const dress = (s) => ({ on: true, until: s.until + (now() - s.now), url: s.url, trouble: s.trouble, orders: s.orders ?? [], asks: s.asks ?? [], saving: s.saving ?? 0, used: s.used ?? 0, most: s.most ?? 0, hot: s.grandma?.hot, held: s.grandma?.held ?? [], log: s.grandma?.log ?? [], visitors: s.grandma?.visitors ?? 0, memory: s.memory });
+  const dress = (s) => ({ on: true, until: s.until + (now() - s.now), url: s.url, trouble: s.trouble, orders: s.orders ?? [], asks: s.asks ?? [], saving: s.saving ?? 0, used: s.used ?? 0, most: s.most ?? 0, lies: s.lies ?? 0, ahead: s.ahead, hot: s.grandma?.hot, held: s.grandma?.held ?? [], log: s.grandma?.log ?? [], visitors: s.grandma?.visitors ?? 0, memory: s.memory });
   const at = (s) => boxAt(s.live.run === 'ssh' ? s.live.where : ''), missing = (e) => /no such container|is not running/i.test(e.message);
   const seconds = (t) => Math.max(1, (t - now()) / 1000);
 
   return {
-    async ways() { const k = await mine(); let docker = null; try { docker = { version: await (await boxAt('')).look(wait) }; } catch (e) { docker = { trouble: e.message }; } return { app: !!(tunnel || PROGRAM), docker, hosts: k.hosts, last: k.last, agreed: k.agreed, part: k.part, speed: k.speed, cores: availableParallelism() }; },
+    async ways() { const k = await mine(); let docker = null; try { docker = { version: await (await boxAt('')).look(wait) }; } catch (e) { docker = { trouble: e.message }; } return { app: !!(tunnel || PROGRAM), docker, hosts: k.hosts, last: k.last, agreed: k.agreed, part: k.part, speed: k.speed, ahead: k.ahead, cores: availableParallelism() }; },
     async host({ add, remove, agree, part, speed }) {
       const k = await mine(); if (add !== undefined) { if (!HOST.test(add)) throw new Error('Write it as user@computer.'); const v = await (await boxAt(add)).look(); if (!k.hosts.includes(add)) k.hosts.push(add); k.last = { run: 'ssh', where: add }; await save(); return { version: v, name: nameOf(add) }; }
       if (remove) { k.hosts = k.hosts.filter((h) => h !== remove); if (k.last.where === remove) k.last = { run: 'app' }; } if (agree !== undefined) k.agreed = !!agree; if (part) k.part = Math.min(0.9, Math.max(0.05, part)); if (speed !== undefined) k.speed = Math.max(0, speed); for (const r of running.values()) r.server.limit({ speed: k.speed, cores: ofOneCore(k.part) }); await save(); return {};
@@ -61,11 +61,11 @@ export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThi
       try { await begin(); r.answers = await reach(r.url, step, signal); running.set(id, r); tell(); return { url: r.url, name: '', stop: () => r.server.stop() }; } catch (e) { r.line?.stop(); await r.server.stop(); throw e; }
     },
     /** A container of its own. It gets the locked parts as they are made; the key stays here. */
-    async open({ run, where = '', until, size, far, signal, step }) {
-      if (run === 'ssh' && !HOST.test(where)) throw new Error('Write it as user@computer.'); const k = await need(run, run === 'ssh' ? where : undefined), box = await boxAt(run === 'ssh' ? where : ''), line = []; let wake = () => {}, list, over = false, failed, name;
+    async open({ run, where = '', until, size, far, ahead, signal, step, onPack = () => {} }) {
+      if (run === 'ssh' && !HOST.test(where)) throw new Error('Write it as user@computer.'); const k = await need(run, run === 'ssh' ? where : undefined); if (ahead !== undefined && ahead !== k.ahead) { k.ahead = !!ahead; await save(); } const box = await boxAt(run === 'ssh' ? where : ''), line = []; let wake = () => {}, list, over = false, failed, name;
       const parts = (async function* () { for (;;) { if (failed) throw failed; while (line.length) { const x = line.shift(); x.go(); yield x.part; } if (over) return; await new Promise((ok) => { wake = ok; }); } })(), words = { build: 'Preparing the container', start: 'Starting the container', tunnel: 'Asking for an address' };
-      const whole = box.start({ id: `${Math.random().toString(36).slice(2)}${now().toString(36)}`, list: () => list, seconds: seconds(until), size, parts, far, speed: k.speed, step: (w) => { if (words[w]) step(words[w]); }, onName: (n) => { name = n; } }); whole.catch((e) => { failed = e; for (const x of line) x.no(e); }); signal?.addEventListener('abort', () => { failed = signal.reason; wake(); }, { once: true });
-      return { put: (n, b) => (failed ? Promise.reject(failed) : new Promise((go, no) => { line.push({ part: [n, b], go, no }); wake(); })), async start(id) { list = id; over = true; wake(); const r = await whole; await reach(r.url, step, signal); return { url: r.url, name: r.name }; }, async stop() { failed ??= new Error('Stopped.'); wake(); await whole.catch(() => {}); if (name) await box.stop(name); } };
+      const whole = box.start({ id: `${Math.random().toString(36).slice(2)}${now().toString(36)}`, list: () => list, seconds: seconds(until), size, parts, far, ahead: k.ahead, speed: k.speed, stopped: () => { if (failed) throw failed; signal?.throwIfAborted(); }, step: (w, done, all, waits) => { if (w === 'pack') onPack(done, all, waits); else if (words[w]) step(words[w]); }, onName: (n) => { name = n; } }); whole.catch((e) => { failed = e; for (const x of line) x.no(e); }); signal?.addEventListener('abort', () => { failed = signal.reason; wake(); }, { once: true });
+      return { put: (n, b) => (failed ? Promise.reject(failed) : new Promise((go, no) => { line.push({ part: [n, b], go, no }); wake(); })), async start(id) { list = id; over = true; wake(); const r = await whole; await reach(r.url, step, signal); return { url: r.url, name: r.name, until: r.until }; }, async stop() { failed ??= new Error('Stopped.'); wake(); await whole.catch(() => {}); if (name) await box.stop(name); } };
     },
     runs: (id) => running.has(id),
     async look(s) {
@@ -75,6 +75,8 @@ export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThi
     /** A new end. When the computer it runs on cannot be reached this fails, so nobody is shown a time that is not true. */
     async extend(s, until) { if (s.live.run === 'app') { const r = running.get(s.id); if (!r?.server.extend(until)) throw new Error('That share is over.'); } else await (await at(s)).extend(s.live.name, seconds(until)); return until; },
     async answer(s, number, until) { if (s.live.run === 'app') { if (!running.get(s.id)?.server.answer(number, until)) throw new Error('That question is not here any more.'); } else await (await at(s)).answer(s.live.name, number, until ? seconds(until) : null); },
+    /** Whether everything is collected there before anyone orders. */
+    async ahead(s, on) { if (s.live.run !== 'app') await (await at(s)).limit(s.live.name, { ahead: !!on }); },
     async allow(s, mark) { if (s.live.run === 'app') running.get(s.id)?.server.allow(mark); else await (await at(s)).allow(s.live.name, mark); },
     async stop(s) { if (s.live.run === 'app') await running.get(s.id)?.server.stop(); else await (await at(s)).stop(s.live.name); },
     async close() { for (const r of [...running.values()]) await r.server.stop(); },

@@ -5,7 +5,7 @@
 namespace ms {
 namespace fs = std::filesystem;
 using L = std::lock_guard<std::recursive_mutex>;
-static constexpr int64_t FIRST = 2500, REST = 60000, NEVER = INT64_MAX;
+static constexpr int64_t FIRST = 2500, REST = 60000, BREATH = 200, NEVER = INT64_MAX;  // a wish that came while a loop was busy is done after a BREATH
 static json plain(const std::exception& e) { auto f = dynamic_cast<const Fault*>(&e); json j{{"message", e.what()}}; if (f) { j["code"] = f->code; if (f->again) j["again"] = true; if (f->until) j["until"] = f->until; if (f->code == "sign-in") j["signIn"] = true; } return j; }
 static const json START{{"start", true}, {"pauseBattery", true}, {"pauseMetered", true}, {"keepNew", false}, {"freeAfter", 30}, {"freeLow", true}, {"up", 0}, {"down", 0}, {"proxy", ""}, {"hidden", json::array()}, {"leaveOut", json::array()}, {"notices", {{"vanished", true}, {"two", true}, {"stuck", true}, {"came", false}}}, {"quietUntil", 0}, {"backup", json::array()}, {"whenDeleted", "bin"}, {"clearOnLeave", false}, {"everything", false}, {"back", json::array()}, {"root", ""}, {"vpn", {{"use", nullptr}, {"up", true}, {"down", true}}}};
 
@@ -29,6 +29,19 @@ void Drive::wake() {
 HostPtr Drive::hostOf(const json& h) {
   std::string k = h.is_object() ? h.value("kind", "firebase") : "firebase"; if (k == "own") { auto b = hostAddress(h.value("base", "")); if (b.empty()) throw Fault("host", "That is not an address."); return ownHost(http_, b); } if (k == "device") return deviceHost(pc_.dir / "account", true);
   json f = pc_.config.value("firebase", json()); if (!f.is_object()) throw Fault("setup", "The shared account host is not ready yet. Use this device or your own host for now."); return firebaseHost(http_, {f.value("apiKey", ""), f.value("projectId", ""), f.value("auth", ""), f.value("firestore", "")});
+}
+
+/// The same account host under another address, such as the one with https. The host says who it is, so the sign-in never goes to another one.
+void Drive::moveHost(const std::string& text) {
+  auto b = hostAddress(text); if (b.empty()) throw Fault("host", "That is not an address."); auto h = ownHost(http_, b); json x = h->about(); std::string id = x.is_object() ? x.value("id", "") : "", was;
+  { L l(m_); if (!me_ || id.empty() || id != hostId_) throw Fault("refused", "That is another host. Your account is not there."); was = me_->host->facts().value("base", ""); me_->host = h; me_->session["base"] = b; } remember();
+  try { change([&](json d) { for (auto& p : d["places"]) if (p.value("kind", "") == "host" && (p.value("base", "") == was || p.value("host", "") == id)) { p["base"] = b; p["host"] = id; } return d; }); } catch (const std::exception&) {} usePlaces(); { L l(m_); trouble_.clear(); } say("state"); poke(50);
+}
+/// A host that was added without https outside of the own network gets nothing any more. When it has https at the same name, the drive goes over to that by itself.
+void Drive::toHttps() {
+  std::string b; { L l(m_); if (!me_ || hostId_.empty()) return; json f = me_->host->facts(); b = f.value("kind", "") == "own" ? f.value("base", "") : ""; } if (b.rfind("http:", 0) != 0 || tried_ == b) return; tried_ = b;
+  std::string to = "https:" + b.substr(5); auto slash = to.find('/', 8), colon = to.rfind(':', slash == std::string::npos ? std::string::npos : slash); std::string bare = colon != std::string::npos && colon > 8 && to.find(']', colon) == std::string::npos ? to.substr(0, colon) + (slash == std::string::npos ? "" : to.substr(slash)) : to;
+  for (auto& x : {to, bare}) try { moveHost(x); return; } catch (const std::exception&) {}
 }
 
 // ---- Storage places ----
@@ -102,7 +115,7 @@ std::string Drive::pausedWhy(Way w) { { L l(m_); if (pausedUntil_ > nowMs() || p
   return !on.empty() && vpn_.through(w) && !vpn_.open() && std::all_of(on.begin(), on.end(), Vpn::leads) ? "vpn" : ""; }
 void Drive::talkLoop() {
   for (;;) {
-    { std::unique_lock l(q_); talking_ = false; if (talkAt_ <= nowMs()) talkAt_ = NEVER; while (!end_ && nowMs() < talkAt_) goTalk_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(talkAt_ - nowMs(), 5, 20000))); if (end_) return; talkAt_ = NEVER; talking_ = true; }
+    { std::unique_lock l(q_); talking_ = false; talkAt_ = std::max(talkAt_, nowMs() + BREATH); while (!end_ && nowMs() < talkAt_) goTalk_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(talkAt_ - nowMs(), 5, 20000))); if (end_) return; talkAt_ = NEVER; talking_ = true; }
     auto s = have(); if (!s || hold_) { std::lock_guard l(q_); talkAt_ = std::min(talkAt_, nowMs() + REST); continue; }
     auto why = pausedWhy(); bool was; { L l(m_); was = why_ != why; why_ = why; } if (s->out) s->out->pauseAll(!why.empty() && why != "vpn"); if (was) say("state"); int64_t next = REST; if (why.empty()) { if (was) lookAll(); talk(s); L l(m_); for (auto& [p, x] : places_) if (x && x->pausedUntil() > nowMs()) next = std::max(next, x->pausedUntil() - nowMs()); } else next = 15000;
     std::lock_guard l(q_); talkAt_ = std::min(talkAt_, nowMs() + next);
@@ -111,12 +124,12 @@ void Drive::talkLoop() {
 void Drive::talk(const S& s) {
   { L l(m_); sync_["state"] = "working"; sync_["done"] = sync_["total"] = 0; } say("state");
   try {
-    bool fresh = false; try { std::lock_guard w(writing_); Account a; { L l(m_); a = *me_; } fresh = a.refresh(); if (fresh) { L l(m_); me_->record = a.record; me_->data = a.data; me_->session = a.session; } } catch (const Fault& f) { if (f.code == "signed-out") { L l(m_); trouble_["account"] = plain(f); } } catch (const std::exception&) {} if (fresh) { usePlaces(); useVpn(); remember(); json x; { L l(m_); x = me_->data.value("settings", json()); } emit_("settings", x); }
+    bool fresh = false, open = false; try { std::lock_guard w(writing_); Account a; { L l(m_); a = *me_; } fresh = a.refresh(); if (fresh) { L l(m_); me_->record = a.record; me_->data = a.data; me_->session = a.session; } } catch (const Fault& f) { open = f.code == "open"; if (f.code == "signed-out") { L l(m_); trouble_["account"] = plain(f); } } catch (const std::exception&) {} if (open) toHttps(); if (fresh) { usePlaces(); useVpn(); remember(); json x; { L l(m_); x = me_->data.value("settings", json()); } emit_("settings", x); }
     auto told = [&](uint64_t d, uint64_t t) { { L l(m_); sync_["done"] = d; sync_["total"] = t; } emit_("drive", json::object()); }; SyncResult r; auto send = [&] { r = s->v->sync(told, &s->stop); if (s->out) s->out->sent(r.fresh); return r.errors.empty(); };
     // Large files go in pieces, so little of them is on the disk twice.
     bool ok = true; std::vector<Sending*> outs; if (s->out) outs.push_back(s->out.get()); std::vector<std::shared_ptr<Unit>> us; { L l(m_); us = s->units; } for (auto& u : us) outs.push_back(u->out.get()); bool any = false; for (auto* o : outs) while (ok && o->step(&s->stop)) { any = true; ok = send(); s->v->makeRoom(0); say("files"); if (!pausedWhy().empty()) break; }
     if (!any || ok) ok = send(); bool whole = s->out && s->out->whole(), backs = false; for (auto& u : us) backs = backs || u->out->whole();
-    { L l(m_); auto acc = trouble_.find("account"); json keep = acc == trouble_.end() || fresh ? json() : acc->second; trouble_.clear(); for (auto& [p, w] : r.errors) trouble_.emplace(p, json{{"message", w}}); json e = json::array(); for (auto& [p, w] : r.errors) e.push_back({{"place", p}, {"message", w}}); sync_["errors"] = e; sync_["holes"] = r.holes; sync_["at"] = nowMs(); sync_["state"] = e.empty() ? "idle" : "trouble"; looked_ = nowMs(); }
+    { L l(m_); auto acc = trouble_.find("account"); json keep = acc == trouble_.end() || fresh ? json() : acc->second; trouble_.clear(); json e = json::array(); for (auto& [p, w] : r.errors) { auto c = r.codes.find(p); json t{{"message", w}}; if (c != r.codes.end()) { t["code"] = c->second; if (c->second == "sign-in") t["signIn"] = true; } trouble_.emplace(p, t); t["place"] = p; e.push_back(t); } sync_["errors"] = e; sync_["holes"] = r.holes; sync_["at"] = nowMs(); sync_["state"] = e.empty() ? "idle" : "trouble"; looked_ = nowMs(); }
     // Every place also gets the copy that opens with the recovery key.
     std::vector<std::pair<json, PlacePtr>> ps; json rec; Bytes vk; { L l(m_); ps = places_; rec = me_->record; vk = me_->vk; } for (auto& [i, p] : ps) if (p && p->kind != "host" && !p->reads && !trouble_.count(p->id) && i.value("kind", "") != "host" && copied_[p->id] != rec.at("rev").get<int64_t>()) try { p->writeRecord(publicCopy(rec, view(vk)), &s->stop); copied_[p->id] = rec["rev"]; } catch (const Stopped&) { throw; } catch (const std::exception&) {}
     if (r.errors.empty()) try { s->v->tidy(); } catch (const Stopped&) { throw; } catch (const std::exception&) {} s->v->makeRoom(0);
@@ -128,7 +141,7 @@ void Drive::talk(const S& s) {
 // ---- Bringing down what should be here, and letting go of what need not be ----
 void Drive::bringLoop() {
   for (;;) {
-    { std::unique_lock l(q_); bringing2_ = false; if (bringAt_ <= nowMs()) bringAt_ = nowMs() + 10 * 60000; while (!end_ && nowMs() < bringAt_) goBring_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(bringAt_ - nowMs(), 5, 20000))); if (end_) return; bringAt_ = nowMs() + 10 * 60000; bringing2_ = true; }
+    { std::unique_lock l(q_); bringing2_ = false; bringAt_ = std::max(bringAt_, nowMs() + BREATH); while (!end_ && nowMs() < bringAt_) goBring_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(bringAt_ - nowMs(), 5, 20000))); if (end_) return; bringAt_ = nowMs() + 10 * 60000; bringing2_ = true; }
     auto s = have(); if (!s || hold_ || !s->d) continue; bool all, low; int64_t days; { L l(m_); all = settings_["everything"] == true || settings_["keepNew"] == true; days = settings_["freeAfter"]; low = settings_["freeLow"] == true; } if (low && pc_.facts) low = pc_.facts().value("low", false); else low = false;
     struct Want { std::string path; uint64_t size; }; std::vector<Want> down, up; uint64_t bytes = 0; try { std::function<void(const std::string&)> go = [&](const std::string& d) { s->stop.check(); for (auto& e : s->d->list(d)) { std::string p = d.empty() ? e.name : d + "/" + e.name; if (e.folder) { go(p); continue; } if (e.online && (e.pinned || (all && !e.unpinned))) { down.push_back({p, e.size}); bytes += e.size; } else if (!e.online && e.ours && e.inSync && e.size && (e.unpinned || (!e.pinned && !all && ((days > 0 && e.used && nowMs() - e.used > days * 86400000ll) || low)))) up.push_back({p, e.size}); } }; go(""); } catch (const std::exception&) { continue; }
     for (auto& w : up) try { s->d->free(w.path); } catch (const std::exception&) {}
@@ -142,7 +155,7 @@ void Drive::bringLoop() {
 // ---- Folders that are backed up ----
 void Drive::backupLoop() {
   for (;;) {
-    { std::unique_lock l(q_); backing_ = false; if (backAt_ <= nowMs()) backAt_ = nowMs() + 5 * 60000; while (!end_ && nowMs() < backAt_) goBack_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(backAt_ - nowMs(), 5, 20000))); if (end_) return; backAt_ = nowMs() + 5 * 60000; backing_ = true; }
+    { std::unique_lock l(q_); backing_ = false; backAt_ = std::max(backAt_, nowMs() + BREATH); while (!end_ && nowMs() < backAt_) goBack_.wait_for(l, std::chrono::milliseconds(std::clamp<int64_t>(backAt_ - nowMs(), 5, 20000))); if (end_) return; backAt_ = nowMs() + 5 * 60000; backing_ = true; }
     auto s = have(); if (!s || hold_) continue; std::vector<std::shared_ptr<Unit>> us; bool bin; MirrorRules rules; { L l(m_); us = s->units; bin = settings_["whenDeleted"] == "bin"; rules.leaveOut = settings_["leaveOut"].get<std::vector<std::string>>(); } if (us.empty() || !pausedWhy().empty()) continue; bool more = false;
     for (auto& u : us) try {
         auto folder = [&](const std::string& p, const std::string& n) { auto f = s->v->look([&](auto& t) { return t.find(p, n); }); return f.empty() ? s->v->folder(p, n) : f; }; std::string dev; { L l(m_); dev = Mirror::legal(device_["name"]); } std::string home = u->n->value("home").is_string() ? u->n->value("home").get<std::string>() : ""; auto it = home.empty() ? std::nullopt : s->v->item(home); if (!it || s->v->look([&](auto& t) { return t.inTrash(home); })) { home = folder(folder(folder(Tree::ROOT, "Backups"), dev), u->name); if (u->n->value("home") != home) u->n->clear(); u->n->value("home", home); }

@@ -143,7 +143,11 @@ func newServer(t *testing.T) *server {
 	return s
 }
 func (s *server) file() string {
-	return fmt.Sprintf("\ufeff[Interface]\r\nPrivateKey = %s\r\nAddress = 198.51.100.7/32\r\nDNS = 198.51.100.1\r\n\r\n# a remark\r\n[Peer]\r\nPublicKey = %s\r\nPresharedKey = %s\r\nAllowedIPs = 0.0.0.0/0, ::/0\r\nEndpoint = 127.0.0.1:%d\r\nPersistentKeepalive = 25\r\n", s.clientPrivate, s.pub, s.psk, s.port)
+	at := os.Getenv("ENDPOINT")
+	if at == "" {
+		at = "127.0.0.1"
+	}
+	return fmt.Sprintf("\ufeff[Interface]\r\nPrivateKey = %s\r\nAddress = 198.51.100.7/32\r\nDNS = 198.51.100.1\r\n\r\n# a remark\r\n[Peer]\r\nPublicKey = %s\r\nPresharedKey = %s\r\nAllowedIPs = 0.0.0.0/0, ::/0\r\nEndpoint = %s:%d\r\nPersistentKeepalive = 25\r\n", s.clientPrivate, s.pub, s.psk, at, s.port)
 }
 
 type client struct {
@@ -432,7 +436,11 @@ func TestServe(t *testing.T) {
 }
 
 func (s *server) forward(t *testing.T, to string) {
-	l, err := s.net.ListenTCPAddrPort(netip.MustParseAddrPort("198.51.100.1:8080"))
+	port := os.Getenv("FORWARD_PORT")
+	if port == "" {
+		port = "8080"
+	}
+	l, err := s.net.ListenTCPAddrPort(netip.MustParseAddrPort("198.51.100.1:" + port))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,10 +13,10 @@ import { counted, Finder, Match, newFinder, sameCapitals, search } from './find'
 import { bytes as size } from '../kit/format';
 import { call, Full } from '../files/client';
 import { act, me } from '../files/state';
-import { download, share } from '../files/actions';
+import { download, downloadAs, share } from '../files/actions';
 import { askName } from '../files/dialogs';
 import { saved as saveOut } from '../files/save';
-import { iconFor, shows, toneFor } from '../files/kinds';
+import { iconFor, toneFor } from '../files/kinds';
 import { view as look } from '../files/viewer';
 import type { DocAction, Editing, Spot, Kept, Task } from './engine';
 import type { Session, Version } from './session';
@@ -81,6 +81,7 @@ export class View {
       a('saved', 'lock', tp('How it is saved', '點樣儲存'), () => this.open('saved'), { on: this.panel === 'saved' }),
       a('share', 'link', tp('Share a locked link', '分享上咗鎖嘅連結'), () => void this.withFile((x) => share([x]))),
       a('download', 'download', tp('Download', '下載'), () => void this.withFile((x) => download([x]))),
+      a('download-as', 'swap_horiz', tp('Download as…', '下載做…'), () => void this.withFile((x) => downloadAs([x]))),
       a('rename', 'edit_square', tp('Rename', '改名'), () => void this.rename()),
     ];
   }
@@ -421,7 +422,7 @@ export class View {
     return html`<div class="dx-board"><div class="dx-card" role="alert">${plain() ? nothing : icon('broken_image')}<h2>${tp('This file cannot be edited here', '呢個檔案喺呢度改唔到')}</h2><p>${why.message}</p>
       <div class="row wrap">
         ${this.lastGood ? btn(tp('Go back to the last good version', '返去上一個好嘅版本'), () => void act('bringBack', { id: s.id, version: this.lastGood!.id }, tp('That version is back. The other one is kept.', '嗰個版本返咗嚟，另一個照留。')).then((r) => { if (r) { this.sought = false; this.lastGood = undefined; void s.load(); } }), { important: true }) : nothing}
-        ${why.got && shows(s.name) ? btn(tp('Look at it without editing', '淨係睇，唔改'), () => void act<Full>('item', x).then((i) => { if (i?.id) look(i); }), { kind: 'tonal', icon: 'visibility' }) : nothing}
+        ${why.got ? btn(tp('Look at it without editing', '淨係睇，唔改'), () => void act<Full>('item', x).then((i) => { if (i?.id) look(i); }), { kind: 'tonal', icon: 'visibility' }) : nothing}
         ${why.size ? btn(tp('Download it as it is', '原封下載'), () => void act<Full>('item', x).then((i) => { if (i?.id) void download([i]); }), { kind: 'outlined', icon: 'download' }) : nothing}
         ${btn(tp('Try again', '再試'), () => { this.sought = false; void s.load(); }, { kind: 'text' })}
         ${btn(tp('Back to the files', '返去啲檔案'), () => { location.hash = '#/files'; }, { kind: 'text' })}

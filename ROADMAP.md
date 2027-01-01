@@ -12,6 +12,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [x] The whole app on that emulator: a new account, a second clean device with only the email and the password, the files back, and two accounts with the same password that cannot open each other's record or files (`firebase/app.test.mjs`)
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
+- [x] The sign-in forms of the released app at the real Firebase, on Windows and Linux: new account, restart, second clean device, wrong password, no connection, new password, signing out, and deleting it again (`scripts/firebase-forms.mjs`). The mail for a forgotten password needs a real mailbox and was not tried
 - [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md)). The engine is built and tried against stand-ins of Google, Drive and Firebase; its buttons, the names from Google and a real try are missing
 - [ ] Several accounts inside one sign-in, each with its own storage places, files, key and drive letter, so that none sees another's
 - [ ] "Delete my account" inside the app. The App Store asks for it
@@ -33,13 +34,14 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 ## Apps
 - [x] The part behind the screens: files in and out, work that can be paused, places, shared links
 - [x] Sharing of several files and folders, of any size: a page with a menu, a bag and an order, saving piece by piece, a container of its own for each share here or over SSH, an end after 6 hours, and Grandma at the door. `npm run shops` opens three made-up shops to try it ([how](share/shops/README.md))
+- [x] Orders that are packed ahead, as a zip, as a Windows disk (VHDX) and as single files. In Docker, here or over SSH, everything is packed and locked before the link opens and stays until the share ends, so the computer that shared may be off when it runs on another one. All ways use the same locked parts. The computer that runs the share never gets the key, so the visitor's browser unlocks while it saves. Windows itself opened such a disk in GitHub Actions, and a share of 5.5 GB was taken as one
 - [x] Export as it is, Zip, 7z, Tar with gzip, xz, bzip2, Zstandard, Brotli or LZ4, and Gzip
 - [x] Linux: explorer and drive, tried for real as a packaged app
 - [x] Windows: explorer, tried by GitHub's Windows machine before each release (the unpacked app: account, files in, export, restart)
 - [x] Windows: the published installer, its Start menu entry, the command, an older version updating itself, the portable `.exe`, the one-command setup and removing it all, on a fresh Windows Server after each release (`setup-check.yml`)
 - [x] Windows 11 on a person's own computer: the app with its drive letter, its Setup, and 0.1.26 updating itself to 0.1.72 with its files kept
 - [x] Material Storage Drive on a person's own Windows 11: set up, used with made-up files and removed again
-- [ ] One release that holds every app: Windows, Linux, the drive, Android, iPhone and the web, with one number and from one commit
+- [x] One release that holds every app: Windows, Linux, the drive, Android, iPhone and the web, with one number and from one commit (first one: 0.1.132, 2027-01-01; all 16 files there and equal to their published sums)
 - [ ] A rich preview on double click for every format that can have one: sheets, slides, archives, fonts, camera raw, HEIC, TIFF, and a look at the first bytes of anything else
 - [ ] "Download as…": convert a file first, then save it
 - [x] Material Docs, documents (docx, odt, rtf): open and edit inside the app, looks of letters, headings, lists, alignment, links, pictures, tables with rows and columns, page breaks, find and replace (plain or regular expression, stopped when too slow), count words, zoom, print, versions, a locked safe copy of unsaved work, a phone layout
@@ -53,7 +55,14 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Web version as a container, with accounts, files and a way through to GitHub and Docker Hub (that way only against stand-ins)
 - [x] Android, with sharing: tried on a pretend phone before each release (account, files in, a restart, a shared text, the sheet for sending on). The trial key lives in a cache of GitHub Actions; if it is ever lost, the next version does not install over the old one, so a key of the owner is better
 - [x] iPhone, with sharing: tried on a pretend iPhone before each release (account, files in, a restart, the sheet for sending on). The file is not signed, so an iPhone installs it only after someone signs it with their own Apple account. The try does what a signing tool such as AltStore does: it gives the app a name of its own, signs it, and later puts a newly signed copy over it; the account and the files are still there
+- [ ] iPhone in TestFlight ([the steps](docs/TESTFLIGHT.md)): the newest release is put together for Apple by GitHub, unsigned, and that part works. Signed with the key of the owner and sent on 2026-12-31 (0.1.113). Apple took the upload; the app has not been opened on a real iPhone from there yet
+- [ ] Before April 2027: build the iPhone app with Xcode 27 (iOS 27 SDK). Apple accepted 0.1.113, built with the iOS 26.5 SDK, and says uploads need the newer one from April 2027 (ITMS-90725). Both `testflight.yml` and `phone-release.yml` use `macos-latest`, so check which Xcode that machine has and choose 27 by name if it is not the default.
+- [ ] iPhone: a place of its own in the Files app ([the plan](docs/FILES-APP-PLAN.md)), in the version for the paid account. First looking, opening and downloading, then saving back, then an entry for each drive. The unsigned file for free accounts stays without it
+- [ ] iPhone and Android: offer Face ID or the fingerprint when an account is made, ask for it by itself on the lock screen, and give it a switch in Settings (the button on the lock screen exists)
+- [ ] Show at any time, and for each file, what is still being sent and what is safely at the storage places
+- [ ] More info in the first level of the menu of a file: its size and facts, where its copies are, and whether the app may be deleted from this phone without losing anything. Yes only when every file, the index and a copy of the account record are somewhere else, and the person can get in again (account on a host, or the recovery key kept)
 - [x] Pages looked at in four widths, in English, Cantonese and the plain look, for anything cut off or lying over something else (`scripts/layout-check.mjs`)
+- [x] Nobody who listens on the network can read files, names, passwords, keys or sign-ins: an upload and a download with made-up files are recorded and searched at every change, with and without a VPN (`scripts/sniff`). An own host outside the home network needs https
 - [x] Uploads and downloads through a VPN's own connection file (WireGuard and OpenVPN) on Windows and Linux, without an administrator: tried through made-up servers, also after a drop, when transfers wait and nothing goes out beside it
 - [x] Downloads from the browser straight into the locked files, with an extension: tried with a real Chromium on Linux
 - [x] Models on this computer through Ollama: fetched, started and asked on Windows and Linux

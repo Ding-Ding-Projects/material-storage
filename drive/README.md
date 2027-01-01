@@ -48,6 +48,17 @@ The rest of the computer stays as it was, and nobody needs to be an administrato
 
 The two programs that connect are described in [vpn/README.md](../vpn/README.md).
 
+## What someone who watches the network can see
+
+Files, their names and the lists of them are locked before they leave the computer. On top of that everything goes over https, and a certificate that Windows does not trust gets nothing.
+
+- **They cannot read** what is in a file, what it is called, a password, a sign-in or a key.
+- **They still see**, as with every https site: which sites are asked (GitHub, Docker Hub, your own host), when, and about how much goes up or down.
+- **With a VPN file in use** they see only the VPN server, when, and how much. Signing in to the account and looking for a newer drive still go the usual way, so those sites can be seen.
+- **Without https** the drive talks to your own host only inside your own network. Anywhere else it sends nothing and says so. If the host has https at the same name, the drive goes over to that by itself.
+
+This is tried with every version: made-up files go up and come down while the only cable of a made-up computer is recorded, and everything recorded is searched ([the test](engine/test/watch.test.mjs)).
+
 ## If the disk is lost
 
 Install the drive on the new Windows and sign in, or use the recovery key with a storage place. Every file shows at once, online only. *Download everything* brings all of it down, goes on after a restart and says how much is left. Backed-up folders such as Desktop go back to their places; a file that is already there is never replaced.

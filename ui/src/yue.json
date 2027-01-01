@@ -2400,6 +2400,8 @@
   "Unknown field.": "唔識呢一欄。",
   "That version is not there.": "冇呢個版本。",
   "There is no account with that email on this device.": "呢部機冇用呢個電郵嘅戶口。",
+  "That address has no https, so the sign-in could be read on the way. Nothing was sent. Use its https address, or its address in your own network.": "呢個地址冇 https，登入資料喺路上可能俾人睇到，所以乜都冇送。用佢嘅 https 地址，或者佢喺你自己網絡入面嘅地址。",
+  "That is another host. Your account is not there.": "嗰部係另一部主機，你個戶口唔喺嗰度。",
   "The account host could not be reached. Check the connection.": "去唔到戶口主機，睇下條線有冇問題。",
   "That email and password do not belong together.": "個電郵同密碼夾唔埋。",
   "There is an account with this email already. Sign in instead.": "呢個電郵已經有戶口，直接登入就得。",
@@ -2458,6 +2460,7 @@
   "The shared account host is not ready yet. Use this device or your own host for now.": "共用戶口主機仲未得。暫時用呢部機或者你自己部機。",
   "Sign in first.": "登入咗先。",
   "That is not your password now.": "呢個唔係你而家嘅密碼。",
+  "That email has an account at that host already, so nothing was moved. Use another email here.": "嗰部主機已經有呢個電郵嘅戶口，所以乜都冇搬到。喺度用另一個電郵。",
   "That is not the password.": "密碼唔啱。",
   "Card check": "說明卡檢查",
   "Lists what a model or dataset card still misses.": "列出模型或者資料集嘅說明卡仲爭啲乜。",
@@ -2579,7 +2582,12 @@
   "The site could not be reached for a while. Start it again later.": "有一排連唔到個網站。遲啲再開始啦。",
   "The site went quiet.": "個網站冇晒聲氣。",
   "The site sent more than it said. Start it again.": "個網站送多咗嘢。重新開始啦。",
+  "A file is not as large as it said.": "有個檔案嘅大細同佢講嘅唔同。",
   "It ended early.": "太早完咗。",
   "This works in the desktop app. A web page may not read files of other sites.": "要電腦版先用到。網頁讀唔到其他網站嘅檔案。",
-  "That is not in the list any more.": "呢個已經唔喺名單。"
+  "That is not in the list any more.": "呢個已經唔喺名單。",
+  "Packing everything there first, then the link opens": "喺嗰度包緊先，跟住條連結就會開",
+  "Packing everything there first. The storage place asks for a short rest.": "喺嗰度包緊先。儲存地方要唞一陣。",
+  "The iPhone app in TestFlight": "喺 TestFlight 用 iPhone 程式",
+  "Material Storage in the Files app: the plan": "將 Material Storage 放入「檔案」App：個計劃"
 }
