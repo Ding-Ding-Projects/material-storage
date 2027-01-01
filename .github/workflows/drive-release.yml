@@ -28,6 +28,8 @@ jobs:
         run: for i in 0 1 2 3; do build/mirror-test $((1 + i * 1000)) 1000 30 > out$i.txt & done; wait; tail -n 3 out?.txt; ! grep -lE 'FAILED|bad' out?.txt
       - name: Two computers, one storage place, and a new disk
         run: for i in 1 2 3; do timeout 120 build/drive-test & done; wait %1 && wait %2 && wait %3
+      - name: What is asked for while it is busy
+        run: DRIVE_TEST=$PWD/build/drive-test node --test --test-reporter=spec drive/engine/test/wake.test.mjs
       - name: Through a VPN file, with a made-up server that goes away and comes back
         timeout-minutes: 6
         run: |
