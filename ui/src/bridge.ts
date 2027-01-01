@@ -1,6 +1,7 @@
 // The app's own local tools (web requests, Ollama, extensions, game servers) run in the main
 // process of the desktop app. This is the one door to them. In a plain browser there is no door,
 // and the controls say so.
+import { inBrowser } from './where';
 import { zh } from './cantonese';
 import { reported } from './motion/events';
 import { reportAnswer } from './personal/drumroll';
@@ -15,7 +16,7 @@ const desktop = (): DesktopBridge | undefined => (globalThis as any).materialSto
 
 /** Whether the local tools can run here. */
 export const canAct = (): boolean => !!desktop();
-export const WHY_NO_BRIDGE = 'This works in the desktop app. A browser page cannot reach the programs on this computer.';
+export const WHY_NO_BRIDGE = inBrowser() ? 'This works in the desktop app. A browser page cannot reach the programs on this computer.' : 'This works in Material Storage, the main app. The drive does not start other programs on this computer.';
 
 /** For questions asked again and again: no job is listed. */
 export async function askBridge(op: BridgeOp): Promise<BridgeResult> {

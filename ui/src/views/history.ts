@@ -1,4 +1,5 @@
 // The history page: search, filter by action and date, put a value back, label, export and tidy up.
+import { inBrowser } from '../where';
 import { nothing } from 'lit';
 import { html } from '../words';
 import { history, HistoryEntry, MAX_HISTORY } from '../history';
@@ -94,6 +95,6 @@ export function historyView(update: () => void) {
         ${btn(t('history.label'), async () => { const v = await promptText(t('history.label'), current.label ?? ''); if (v !== null) { history.setLabel(current.id, v); update(); } }, { kind: 'text', icon: 'label' })}</div>`) : nothing}
       ${card(html`<h2 class="md-typescale-title-medium">${t('history.kept')}</h2>
         <dl class="facts"><dt>${t('history.lines')}</dt><dd>${tf('history.of', { shown: all.length, all: MAX_HISTORY })}</dd>${all.length ? html`<dt>${t('history.oldest')}</dt><dd>${day(all[all.length - 1].at)}</dd>` : nothing}</dl>
-        <p class="help">${(globalThis as any).materialStorage?.records ? t('history.git.desktop') : t('history.git.web')}</p>`)}
+        <p class="help">${(globalThis as any).materialStorage?.records ? t('history.git.desktop') : t(inBrowser() ? 'history.git.web' : 'history.git.drive')}</p>`)}
     </aside></div>`;
 }
