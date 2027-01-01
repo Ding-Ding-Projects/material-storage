@@ -62,7 +62,6 @@ export async function readerVectors() {
   bad('a compressed piece holds more than it should', { ...pieces[2], plain: 1000 });
   bad('a compressed piece holds less than it should', { ...pieces[2], plain: cs + 1 });
   bad('a compressed piece ends too early', { ...pieces[3], copies: [{ ...pieces[3].copies[0], len: pieces[3].copies[0].len - 500 }] });
-  bad('something follows a compressed piece', { ...pieces[3], copies: [{ ...pieces[3].copies[0], len: pieces[3].copies[0].len + 500 }] });
   bad('the piece lies behind the end of the object', { ...pieces[6], copies: [{ ...pieces[6].copies[0], off: 1048568 - 69_999 }] });
   return {
     note: 'Examples for programs that read stored objects, with fixed keys. Made by core/test/make-vectors.mjs. Nothing here protects anything.',

@@ -493,21 +493,6 @@
    }
   },
   {
-   "why": "something follows a compressed piece",
-   "chunk": {
-    "id": "dI0TibPDZjOe8gHhsC-7Ng",
-    "plain": 200000,
-    "copies": [
-     {
-      "object": 0,
-      "off": 400532,
-      "len": 158047,
-      "z": 1
-     }
-    ]
-   }
-  },
-  {
    "why": "the piece lies behind the end of the object",
    "chunk": {
     "id": "51CHt-O0GNZKp68RkaRa2w",

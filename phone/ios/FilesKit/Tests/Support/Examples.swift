@@ -5,10 +5,22 @@ import Foundation
 /// The examples that the core made: core/test/reader-vectors.json, and the plan of the large ones.
 public struct Examples: Decodable {
     public struct Stored: Decodable { public let name: String, key: String, size: Int }
-    public struct Lies: Decodable { public let object: Int, off: Int, len: Int, z: Int }
-    public struct Part: Decodable { public let id: String, plain: Int, copies: [Lies] }
-    public struct File: Decodable { public let name: String, size: Int, sha256: String, chunks: [Part] }
-    public struct Wrong: Decodable { public let why: String, chunk: Part, key: String? }
+    public struct Lies: Decodable {
+        public let object: Int, off: Int, len: Int, z: Int
+        public init(object: Int, off: Int, len: Int, z: Int) { self.object = object; self.off = off; self.len = len; self.z = z }
+    }
+    public struct Part: Decodable {
+        public let id: String, plain: Int, copies: [Lies]
+        public init(id: String, plain: Int, copies: [Lies]) { self.id = id; self.plain = plain; self.copies = copies }
+    }
+    public struct File: Decodable {
+        public let name: String, size: Int, sha256: String, chunks: [Part]
+        public init(name: String, size: Int, sha256: String, chunks: [Part]) { self.name = name; self.size = size; self.sha256 = sha256; self.chunks = chunks }
+    }
+    public struct Wrong: Decodable {
+        public let why: String, chunk: Part, key: String?
+        public init(why: String, chunk: Part, key: String?) { self.why = why; self.chunk = chunk; self.key = key }
+    }
     public let idKey: String, objects: [Stored], files: [File], wrong: [Wrong]?
 
     public static func read(_ file: URL) throws -> Examples { try JSONDecoder().decode(Examples.self, from: Data(contentsOf: file)) }

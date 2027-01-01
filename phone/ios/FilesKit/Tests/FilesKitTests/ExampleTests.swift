@@ -11,8 +11,11 @@ final class ExampleTests: PlaceCase {
 
     func testEveryWrongOneIsRefused() async throws {
         let wrong = try XCTUnwrap(examples.wrong)
-        XCTAssertEqual(wrong.count, 17)
-        for w in wrong {
+        XCTAssertEqual(wrong.count, 16)
+        // Node 22 reads over bytes behind a compressed piece and Node 26 does not, so this one is not among the core's examples.
+        let p = examples.files[0].chunks[3], c = p.copies[0]
+        let longer = Examples.Wrong(why: "something follows a compressed piece", chunk: .init(id: p.id, plain: p.plain, copies: [.init(object: c.object, off: c.off, len: c.len + 500, z: 1)]), key: nil)
+        for w in wrong + [longer] {
             let file = Examples.File(name: "wrong", size: w.chunk.plain, sha256: "", chunks: [w.chunk])
             let index = try examples.index([file], in: folder, key: w.key) { [self.server.file("ok", $0.name)] }
             do {
