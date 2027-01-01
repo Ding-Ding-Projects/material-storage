@@ -91,7 +91,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const nook = inner ? lend(inner.nook, {
     ops: {}, usePlaces() {}, shut() {}, drop: async () => {}, heard: async () => {}, forgetHere: async () => {}, facts: () => ({ made: false }), waits: () => 0, look: async () => { anew = !!(await kv.get('nook rewrite')); },
     rewritten: async () => { anew = false; await kv.delete('nook rewrite'); }, sync: async () => { if (await inner.nook.endMoves().catch(() => false)) inner.nook.soon(); return []; }, cross: (dir, ids, parent, both) => inner.nook.cross(dir, ids, parent, both, side),
-  }, () => anew) : createNook({ platform, kv, now, emit, work, cost, me: () => me, vault: () => vault, device: () => device, small: () => ['iPhone', 'Android'].includes(platform.kind), need: () => need(), change: (f) => change(f), soon: (ms) => soon(ms), tell: () => tellState(), changed: () => changed(), dress: (x) => dress(x), other: (id) => kin.other?.(id) });
+  }, () => anew) : createNook({ platform, kv, now, emit, work, cost, me: () => me, vault: () => vault, device: () => device, small: () => ['iPhone', 'Android'].includes(platform.kind), need: () => need(), change: (f) => change(f), soon: (ms) => soon(ms), tell: () => tellState(), changed: () => changed(), dress: (x) => dress(x), other: (id) => kin.other?.(id), keyed: (p, id) => keyed(p, 'nook', (d) => d.nook?.id === id) });
 
   // ---- Places ----
   const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: me?.hostId && p.host === me.hostId ? me.session?.base ?? p.base : p.base, dir: p.dir, added: p.added, web: p.web });
@@ -125,7 +125,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       const has = (me.data.places ?? []).find(same); if (!has || (me.hostId && !has.host)) await change((d) => ({ ...d, places: has ? d.places.map((p) => (p.id === has.id ? { ...p, host: me.hostId } : p)) : [...(d.places ?? []), { id: `host ${host.base}`, kind: 'host', base: host.base, host: me.hostId, added: now() }] })).catch(() => {});
     }
     await openIt(); await remember();
-    void change((d) => ({ ...d, devices: [...(d.devices ?? []).filter((x) => x.id !== device.id), { ...device, seen: now() }].slice(-40) })).catch(() => {});
+    void change((d) => ({ ...d, devices: [...(d.devices ?? []).filter((x) => x.id !== device.id), { ...device, seen: now(), ...(pool ? { drives: 1 } : {}) }].slice(-40) })).catch(() => {});
     soon(200);
   }
   async function openIt() {
@@ -200,7 +200,21 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     // The record may change while this one is on its way, and then the new one still has to go.
     await p.writeRecord(publicCopy(r, me.vk)); copied.set(p.id, r.rev);
   }
-  const copied = new Map(), dressed = new Set();
+  const copied = new Map(), dressed = new Set(), sure = new Map(), SURE = 10 * 60_000;
+  /**
+   * Before a part with a key of its own goes to a place (of another drive, or of the private vault), the record that lies there
+   * has to hold that key: with an older one nobody could open the part again. `has` looks for it in the contents of a record.
+   * What cannot be made sure of is trouble at that place, and the part does not count as copied.
+   */
+  function keyed(p, key, has) {
+    if (p.kind === 'host') return; const k = `${me.vault} ${p.id} ${key}`, was = sure.get(k); if (was && now() - was.at < SURE) return was.ok;
+    const one = { at: now(), ok: (async () => {
+      const there = await p.readRecord(); let d = null; if (there) try { d = readData(there, me.vk); } catch { /* of another account, or damaged */ } if (d && await has(d)) return;
+      // Only the newest goes there, because an older one could lack the key of something that another device added.
+      if (me.host.kind !== 'device') try { await fresh(); } catch (e) { throw new PlaceError('The account host has to answer first, so that the key of these files is kept at this place too.', { again: true, cause: e }); }
+      const r = me.record; if (!(await has(readData(r, me.vk)))) throw new PlaceError('The key of these files is not in the account any more.'); await p.writeRecord(publicCopy(r, me.vk)); copied.set(p.id, r.rev);
+    })() }; sure.set(k, one); one.ok.catch(() => { if (sure.get(k) === one) sure.delete(k); }); return one.ok;
+  }
 
   // ---- Files, as the screens want them ----
   /** Ids are random, so one names its vault too: the files of the account, or the private vault while that is open. */
@@ -684,7 +698,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     /** For drives.js alone. */
     inside: {
-      nook, side, state, change, fresh, place: sharedPlace, vpn, telegram, drawer, reopen, addPlace, usePlaces, erase, copyRecord, tell: tellState, device: () => device, devices: () => me?.data?.devices ?? [], busy: () => work.busy() || !!going, trouble, get places() { return places; },
+      nook, side, state, change, fresh, place: sharedPlace, vpn, telegram, drawer, reopen, addPlace, usePlaces, erase, copyRecord, keyed, tell: tellState, device: () => device, devices: () => me?.data?.devices ?? [], busy: () => work.busy() || !!going, trouble, get places() { return places; },
       /** What another device changed in this drive. */
       take(data) { if (!me || me.hold) return; const was = JSON.stringify(me.data.places ?? []) + JSON.stringify(me.data.off ?? []) + me.data.copies; me.data = data; if (was !== JSON.stringify(data.places ?? []) + JSON.stringify(data.off ?? []) + data.copies) { usePlaces(); soon(100); } tellState(); },
     },

@@ -39,6 +39,10 @@ describe('a new drive', () => {
     addDrive(); let d = dialog(); const name = d.querySelector('input')!; name.value = 'Photos'; name.dispatchEvent(new Event('input')); expect(d.querySelector('.f-ways [aria-checked="true"]')!.textContent).toContain('With your other drives'); press(d, 'Add the drive'); await settle(); expect(asked.find(([op]) => op === 'drives.add')![1]).toMatchObject({ name: 'Photos', use: 'share' }); expect(location.hash).toBe('#/files');
     addDrive(); d = dialog(); press(d, 'In a place of its own'); expect(d.querySelector('.f-ways [aria-checked="true"]')!.textContent).toContain('In a place of its own'); press(d, 'Add the drive'); await settle(); expect(asked.filter(([op]) => op === 'drives.add').at(-1)![1].use).toBe('own');
   });
+  it('names the devices whose app would erase the drives of others, as long as there are any', async () => {
+    const old = { id: 'p', name: 'Sam phone', kind: 'iPhone', seen: 1 }, here = { id: 'd', name: 'Desk', kind: 'linux', seen: 1 }; ears.get('state')!({ ...state, devices: [here, old] }); addDrive(); const d = dialog(), tip = () => d.querySelector('.f-tip')?.textContent ?? ''; expect(tip()).toContain('Sam phone'); expect(tip()).not.toContain('Desk');
+    press(d, 'In a place of its own'); expect(tip()).toBe(''); press(d, 'With your other drives'); expect(tip()).toContain('Sam phone'); press(d, 'Cancel'); ears.get('state')!({ ...state, devices: [here, { ...old, drives: 1 }] }); addDrive(); expect(dialog().querySelector('.f-tip')).toBeNull();
+  });
   it('says what is wrong with a name and stays', async () => { answers['drives.add'] = () => { throw new Error('There is a drive with that name already.'); }; addDrive(); press(dialog(), 'Add the drive'); await settle(); expect(dialog().querySelector('[role="alert"]')!.textContent).toContain('already'); answers['drives.add'] = () => ({ id: 'new', bad: [] }); });
 });
 describe('removing one', () => {

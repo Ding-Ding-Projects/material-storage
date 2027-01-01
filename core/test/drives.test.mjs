@@ -1,7 +1,7 @@
 // Many drives in one account: each keeps its files, its places and its key to itself, and what was there before stays as it was.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -174,4 +174,26 @@ test('the private vault takes files from any drive, gives them back to any, and 
   const [back] = (await s.call('list', { in: id })).items; assert.equal(words(await s.call('read', { id: back.id })), 'sand');
   // While it is closed nothing goes in, whichever drive is shown.
   await s.call('nook.shut'); await until(async () => !(await s.call('state')).nook.open); await assert.rejects(s.call('move', { ids: [back.id], parent: 'nook' }), /closed/);
+});
+
+test('no part of a drive goes to a place before the record there has its key, and the files do not count as copied until then', async () => {
+  const s = await many(), disk = tmp('disk'), rec = join(disk, 'record.json'); const { sheet } = await s.call('create', local()); await s.call('place.folder', { dir: disk }); await put(s, 'one.txt', 'first'); await s.call('sync'); const old = readFileSync(rec, 'utf8');
+  // From now on the record cannot be written there, and everything else can.
+  rmSync(rec); mkdirSync(rec); const { id } = await s.call('drives.add', { name: 'Photos' }); await put(s, 'beach.txt', 'sand'); const before = files(disk).length; await s.call('sync'); await s.call('sync', { in: 'first' });
+  let d = (await s.call('drives')).find((x) => x.id === id); assert.ok(d.waiting > 0); assert.ok((await s.call('state')).places[0].trouble); const names2 = hiddenNames(s.of(id).me.vk); assert.equal(files(disk).filter((f) => names2.read(f.split(/[\\/]/).at(-1))).length, 0); assert.ok(files(disk).length >= before);
+  // The record of before the drive lies there again: it gets the new one first.
+  rmSync(rec, { recursive: true }); writeFileSync(rec, old); await s.call('sync'); d = (await s.call('drives')).find((x) => x.id === id); assert.equal(d.waiting, 0); assert.ok(files(disk).some((f) => names2.read(f.split(/[\\/]/).at(-1)))); await s.close();
+  // The only device is gone. The place and the recovery key bring the drive back.
+  const b = await many(); await b.call('fromPlace', { place: { kind: 'folder', dir: disk }, sheet, email: 'a@b.co', password: PW, host: { kind: 'device' } }); await until(async () => (await b.call('drives')).some((x) => x.name === 'Photos')); await b.call('sync', { in: id }); assert.deepEqual(await names(b, { in: id }), ['beach.txt']);
+  const [x] = (await b.call('list', { in: id })).items; assert.equal(words(await b.call('read', { id: x.id })), 'sand');
+});
+
+test('a closed drive\u2019s place gets the newest record, and a try that failed is made again', async () => {
+  const s = await many(tmp('app'), {}, { most: 1, idle: 0 }), disk = tmp('disk'), rec = join(disk, 'record.json'); await s.call('create', local()); const { id } = await s.call('drives.add', { name: 'Away', use: 'none' }); await s.call('place.folder', { dir: disk, in: id }); await put(s, 'a.txt', 'a'); await s.call('sync'); await s.call('drives.show', { id: 'first' });
+  await s.call('drives.add', { name: 'Later', use: 'none' }); await s.call('drives.add', { name: 'Latest', use: 'none' }); await until(async () => !s.of(id)); rmSync(rec); mkdirSync(rec); await s.copies(); rmSync(rec, { recursive: true }); await s.copies(); assert.equal(JSON.parse(readFileSync(rec, 'utf8')).rev, s.me.record.rev);
+});
+
+test('a device whose app is from before drives can be told apart, and stops being one when it is updated', async () => {
+  const dir = tmp('app'), old = await single(dir); await old.call('create', local()); await until(async () => (await old.call('state')).devices.length === 1); assert.equal((await old.call('state')).devices[0].drives, undefined); await old.close();
+  const s = await many(dir); await until(async () => (await s.call('state')).devices[0].drives === 1);
 });

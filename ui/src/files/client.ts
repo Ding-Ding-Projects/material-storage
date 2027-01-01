@@ -26,7 +26,7 @@ export interface State {
   drive?: string; drives?: DriveRow[];
   nook?: Nook;
   vpn?: Vpn;
-  signedIn: boolean; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number }[]; copies?: number; settings?: any;
+  signedIn: boolean; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number; /** Its app knows of drives. */ drives?: number }[]; copies?: number; settings?: any;
   can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean; githubCli?: boolean }; ready: { firebase?: boolean; github?: boolean; telegram?: boolean };
   places?: Place[]; here?: { bytes: number; parts: number }; code?: { code: string; page: string; minutes: number } | null;
   sync?: { state: 'idle' | 'working' | 'trouble'; at: number; done: number; total: number; errors: (PlaceError & { place?: string })[]; holes: number; /** Whether a place has said what it holds since the app was opened. */ told?: boolean; /** Parts that are at no place yet. */ open?: number };

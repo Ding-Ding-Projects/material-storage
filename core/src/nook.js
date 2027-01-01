@@ -31,12 +31,12 @@ export function hiddenNames(nk) {
   };
 }
 /** A place, or the store of this device, as the private vault sees it: only its own parts, under their names inside. */
-export function veiled(p, names, listed, met) {
+export function veiled(p, names, listed, met, ready) {
   const mine = (l) => { const m = new Map(); for (const [n, s] of l) { const i = names.in(n); if (i) m.set(i, s); } return m; };
   return {
     id: p.id, kind: p.kind, extra: p.extra, last: p.last, reads: p.reads, alone: p.alone && ((f) => p.alone(f)), takes: p.takes && ((n, s, t) => p.takes(names.out(n), s, t)),
     list: async (o = {}) => mine(listed?.() ?? await p.list(o.known ? { ...o, known: { has: (n) => { const i = names.in(n); return !!i && o.known.has(i); } } } : o)),
-    get: (n, ...a) => p.get(names.out(n), ...a), put: async (n, b, ...a) => { const r = await p.put(names.out(n), b, ...a); met?.(names.out(n), b.length); return r; },
+    get: (n, ...a) => p.get(names.out(n), ...a), put: async (n, b, ...a) => { await ready?.(); const r = await p.put(names.out(n), b, ...a); met?.(names.out(n), b.length); return r; },
     remove: async (n, ...a) => { const r = await p.remove(names.out(n), ...a); if (r) met?.(names.out(n), 0); return r; },
     tell: p.tell && ((l) => p.tell(l.map(([n, s]) => [names.out(n), s]))), hear: p.hear && ((f) => p.hear((l) => f([...mine(l)]))),
   };
@@ -72,7 +72,7 @@ export function createNook(h) {
   // ---- Opening ----
   const places = () => h.vault().places.filter((p) => p.kind !== 'radicle'), firm = (v = h.vault()) => v.places.filter((p) => p.kind !== 'radicle' && !p.extra && !p.reads);
   let heard = false; // in a round of sending the lists of the places were just read
-  const usePlaces = () => { if (n) n.vault.setPlaces(places().map((p) => veiled(p, n.names, () => (heard ? h.vault().namesAt(p.id) : null), (x, size) => h.vault()?.met(p.id, x, size))), h.me().data.copies ?? 2); };
+  const usePlaces = () => { const one = n; if (n) n.vault.setPlaces(places().map((p) => veiled(p, n.names, () => (heard ? h.vault().namesAt(p.id) : null), (x, size) => h.vault()?.met(p.id, x, size), () => h.keyed?.(p, one.id))), h.me().data.copies ?? 2); };
   async function enter(nk) {
     const f = field(); try { readData(f.shut, nk); } catch { throw new Damaged(); }
     if (n) { n.closing = false; n.last = now(); told(); return; }
@@ -147,7 +147,7 @@ export function createNook(h) {
   const note = () => { const one = n; if (!one) return Promise.resolve(); return keep(() => ({ send: n === one ? one.vault.behind().map((x) => [one.names.out(x), x[0] === 'l' ? 1 : 0]) : row.send })); };
   async function sendRest(signal) {
     const todo = row?.send ?? []; if (!todo.length) return []; const main = h.vault(), local = await platform.parts(row.id), to = firm(), want = Math.min(h.me().data.copies ?? 2, to.length), errors = [], failed = new Set(), have = (x) => to.filter((p) => main.holds(p.id, x)).length; if (!to.length) return [];
-    const put = async (p, x) => { signal?.throwIfAborted(); if (failed.has(p.id) || main.holds(p.id, x)) return; try { const b = await local.get(x); await p.put(x, b, { signal }); main.met(p.id, x, b.length); } catch (e) { signal?.throwIfAborted(); errors.push({ place: p.id, error: e }); failed.add(p.id); } };
+    const put = async (p, x) => { signal?.throwIfAborted(); if (failed.has(p.id) || main.holds(p.id, x)) return; try { const b = await local.get(x); await h.keyed?.(p, row.id); await p.put(x, b, { signal }); main.met(p.id, x, b.length); } catch (e) { signal?.throwIfAborted(); errors.push({ place: p.id, error: e }); failed.add(p.id); } };
     for (const [x, list] of todo) if (!list) for (const p of to) if (have(x) < want) await put(p, x);
     // A list goes out only when everything that it names is somewhere.
     if (todo.every(([x, list]) => list || have(x))) for (const [x, list] of todo) if (list) for (const p of to) await put(p, x);

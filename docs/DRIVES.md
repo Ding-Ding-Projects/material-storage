@@ -12,6 +12,8 @@ held before there were drives is its first drive: nothing of it is moved, locked
 - The keys of the other drives lie in the locked `data` of the account record. Whoever opens the account opens every drive in it. The key of one drive opens only that drive.
 - **Every storage place of any drive gets the copy of the account record** (section 2 of the format). So the recovery key and any one place bring back every
   drive, also when the account host and everything else is gone.
+- **The key goes first.** No part of another drive goes to a place before the record that lies there has the key of that drive. The app reads that record, and writes the newest
+  one when the key is missing. When that fails it is trouble at that place, and the files do not count as copied. The private vault does the same.
 
 ## 2. In the account record
 
@@ -48,7 +50,8 @@ The first drive names its parts as the vault format says. Every other drive uses
   go of a place, parts that no drive knows are copied to another place as they are, or the place stays ([the private vault](PRIVATE-VAULT.md) keeps its parts so).
 
 An app from before there were drives calls the parts of other drives unreadable when it checks every part, and leaves them where they are. It takes them along when a person lets it
-erase a whole place. Another copy, or the device that has them, then sends them again.
+erase a whole place. Another copy, or the device that has them, then sends them again. So a device notes in the account that its app knows of drives (`drives: 1` beside its name),
+and before a new drive is put together with others the app names the devices that do not say so.
 
 ## 4. Engines
 

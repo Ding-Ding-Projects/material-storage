@@ -110,7 +110,7 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   async function make(d) {
     const names = namesOf(d), id = d.id, a = main.inside, here = (await kv.get('drives here')) ?? []; if (!here.includes(id)) await kv.set('drives here', [...here, id]);
     const inner = {
-      id, vk: unb64(d.vk), mark: `${id.slice(0, 8)}-`, newName: names.make, out: names.out, data: () => entry(id)?.data ?? d.data, hide: (p) => hiddenPlace(p, names), place: a.place, copyRecord: a.copyRecord, device: a.device, devices: a.devices,
+      id, vk: unb64(d.vk), mark: `${id.slice(0, 8)}-`, newName: names.make, out: names.out, data: () => entry(id)?.data ?? d.data, hide: (p) => { const x = hiddenPlace(p, names), { put } = x; return Object.assign(x, { put: async (...o) => { await a.keyed(p, id, async (r) => (await unpackDrives(r)).list.some((y) => y.id === id)); return put(...o); } }); }, place: a.place, copyRecord: a.copyRecord, device: a.device, devices: a.devices,
       async change(f) { let out; await edit((b) => ({ ...b, list: b.list.map((x) => (x.id === id ? { ...x, data: (out = f(x.data)) } : x)) })); if (!out) throw new Error('That drive is not there any more.'); return out; },
       vpn: Object.create(a.vpn, { start: { value() {} }, stop: { value() {} }, load: { value() {} } }), telegram: { ...a.telegram, stop() {} }, account: () => main.me, changeAccount: a.change, nook: a.nook,
       hold(ended) { const e = open.get(id); if (!e) return; e.held = (e.held ?? 0) + 1; void Promise.resolve(ended).catch(() => {}).then(() => { e.held--; }); },
@@ -125,13 +125,16 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   const timer = setInterval(() => { trim(); void copies().catch(() => {}); }, 60_000); timer.unref?.();
   /** After a start: the drive that was shown last, and those with files that never left this device. */
   async function begin() {
-    await learn().catch((e) => emit('trouble', plainError(e))); if (!signedIn()) return; facts = { ...((await drawer.get('facts').catch(() => null)) ?? {}), ...facts };
+    await learn().catch((e) => emit('trouble', plainError(e))); if (!signedIn()) return;
+    // An app from before this one does not know that a place may hold more than one drive, so the screens can name the devices that have it.
+    const own = main.me.data.devices?.find((x) => x.id === main.inside.device().id); if (own && !own.drives) void main.inside.change((d) => ({ ...d, devices: d.devices?.map((x) => (x.id === own.id ? { ...x, drives: 1 } : x)) })).catch(() => {});
+    facts = { ...((await drawer.get('facts').catch(() => null)) ?? {}), ...facts };
     const was = (await kv.get('drive shown')) ?? ''; if (was && entry(was) && !entry(was).aside && !entry(was).leaving) { shown = was; await engine(was).catch((e) => { shown = ''; emit('trouble', plainError(e)); }); }
     tell(); void (async () => { for (const d of box.list) if (!closed && facts[d.id]?.left && !d.aside && !d.leaving) { await engine(d.id).catch(() => {}); } })();
   }
   /** Places that only closed drives use get the newest copy of the record too, a few at a time. */
   async function copies() { if (!signedIn()) return; const d = (await drawer.get('copied')) ?? {}, mine = new Set(everyone().filter((x) => engineNow(x.id)).flatMap((x) => (x.data.places ?? []).map((p) => p.id))), l = new Map(box.list.filter((x) => !x.aside).flatMap((x) => (x.data.places ?? []).filter((p) => !mine.has(p.id)).map((p) => [p.id, p])));
-    let n = 0; for (const [id, p] of l) { if (n >= 2) break; const c = d[id]; if (c && (c.rev === main.me.record.rev || now() - c.at < 86_400_000)) continue; n++; const x = main.inside.place(p, {}), { rev } = main.me.record; if (x) { await main.inside.copyRecord(Object.assign(x, { id })).catch(() => {}); d[id] = { rev, at: now() }; } } if (n) await drawer.put('copied', d); }
+    let n = 0; for (const [id, p] of l) { if (n >= 2) break; const c = d[id]; if (c && (c.rev === main.me.record.rev || now() - c.at < 86_400_000)) continue; n++; const x = main.inside.place(p, {}), { rev } = main.me.record; if (x) try { await main.inside.copyRecord(Object.assign(x, { id })); d[id] = { rev, at: now() }; } catch { /* the next round tries again */ } } if (n) await drawer.put('copied', d); }
 
   // ---- News ----
   function heard(id, name, value) {
@@ -286,13 +289,17 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   }
   /** The account came back from a storage place. When that is the place of another drive, the first one does not move in there. */
   async function cameBack({ place, was } = {}) {
-    await spread(main.me.data.places?.find((p) => p.id === place)); if (was || !box.list.some((d) => uses(d, place))) return;
-    await main.inside.change((d) => ({ ...d, places: d.places.filter((p) => p.id !== place) })); main.inside.usePlaces(); for (const d of box.list) if (uses(d, place) && !d.aside) await engine(d.id).catch(() => {});
+    const p = main.me.data.places?.find((x) => x.id === place); await spread(p); if (!p) return;
+    // A disk belongs to the device that it is at, so the one that was lost is in the record under another name.
+    const same = (x) => x.id !== p.id && x.kind === 'folder' && p.kind === 'folder' && x.dir === p.dir, with2 = (d) => uses(d, place) || (d.data.places ?? []).some(same);
+    if (box.list.some((d) => !uses(d, place) && with2(d))) await edit((b) => ({ ...b, list: b.list.map((d) => (!uses(d, place) && with2(d) ? { ...d, data: { ...d.data, places: [...d.data.places, clean(p)] } } : d)) }));
+    if (!was && !main.me.data.places.some(same) && box.list.some((d) => uses(d, place))) { await main.inside.change((d) => ({ ...d, places: d.places.filter((x) => x.id !== place) })); main.inside.usePlaces(); }
+    for (const d of box.list) if (uses(d, place) && !d.aside) await engine(d.id).catch(() => {});
   }
   main = await createStorage(platform, { now, cost, pool, kin, emit: (name, value) => heard('first', name, value) });
   await enter(); tell();
   return {
-    call, get vault() { return main.vault; }, get me() { return main.me; }, get work() { return main.work; }, takeIn: main.takeIn, tree: main.tree, soon: main.soon,
+    call, /** The newest record for the places of closed drives, which a clock asks for. */ copies, get vault() { return main.vault; }, get me() { return main.me; }, get work() { return main.work; }, takeIn: main.takeIn, tree: main.tree, soon: main.soon,
     /** The engine of a drive, for a drive letter or a file that is open in another program. `null` while it is closed. */
     of: (id) => engineNow(id) ?? null, open: engine, name: (id) => entry(id)?.name ?? '',
     /** The open engine that has this file. */
