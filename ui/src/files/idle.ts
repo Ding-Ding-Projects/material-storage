@@ -16,7 +16,8 @@ let last = Date.now();
 /** Somebody was here, also without a touch: a face opened it. */
 export const touched = (): void => { last = Date.now(); };
 const over = (now: number): boolean => { const m = idleAfter(), away = awaySince(); if (!m || !open() || me().locked) return false; return m < 0 ? !!away && now - away > 10_000 : now - last > m * 60_000; };
-/** Work that still runs is finished first: locking would stop it. */
+/** Work that still runs is finished first: locking would stop it. Sending never holds it back. That can take many hours, and the files
+ *  would lie open all that time. It stops with the lock and goes on by itself once the files are open again. */
 export const due = (now: number): boolean => over(now) && !working();
 /** Opened with a face or a finger, the files are covered at once, and locked as soon as the work is done. */
 export function look(now = Date.now()): void { if (asking()) return; if (veil.on ? !working() : over(now) && (faceOn() || !working())) shut(); }

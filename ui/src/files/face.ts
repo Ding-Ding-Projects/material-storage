@@ -99,8 +99,8 @@ export function offering(): boolean {
 }
 
 // ---- Locking, and covering while work still runs ----
-/** Locking would stop this. With the cover on it goes on behind it, and the lock follows. What is paused does not go on, so it never keeps the key here. */
-export const working = (): boolean => jobsNow().some((w) => !w.ended && w.state !== 'paused') || (faceOn() && me().sync?.state === 'working' && !!me().sync!.total);
+/** Locking would stop this. With the cover on it goes on behind it, and the lock follows. What is paused does not go on, so it never keeps the key here, and neither does sending, which can take hours: it stops with the lock and goes on once the files are open again. */
+export const working = (): boolean => jobsNow().some((w) => !w.ended && w.state !== 'paused');
 /** Nothing that shows a file stays above the lock screen. What was being written in a file is saved first, and a dialog waits until the files are open again. */
 export function shut(): void {
   if (locking) return; if (faceOn()) { veil.on = true; document.querySelectorAll('.toast-host > *').forEach((e) => e.remove()); }

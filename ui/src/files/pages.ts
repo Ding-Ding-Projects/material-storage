@@ -9,15 +9,16 @@ import { copy, formatTime, superConfirm } from '../ui';
 import { filterBy, newSearch, searchBox, SearchState } from '../regex/search-box';
 import type { Item, Crumb } from './client';
 import { liveRow, stopAll } from './share';
-import { act, copyPlaces, everything, keep, list, me, places, shares, again } from './state';
+import { act, everything, keep, list, me, places, shares, again } from './state';
 import { groupOf } from './kinds';
 import { arrange, files, bars, sieve, viewSwitch, placeIcon, placeName } from './view';
 import { detailsPanel } from './details';
+import { safetyLine } from './safety';
 import * as pick from './pick';
 import * as a from './actions';
 
 const wait = html`<div class="f-none" aria-busy="true"></div>`;
-const page = (title: string, tools: unknown, body: unknown, items?: Item[], where: 'list' | 'bin' = 'list', lead?: string): TemplateResult => html`<div class="f-page ${items && a.panelOpen() && where !== 'bin' ? 'with-info' : ''}" @click=${(e: MouseEvent) => { if (!(e.target as HTMLElement).closest('button, a, input, mr-select, .f-info, .f-tile, .f-row')) pick.clear(); }}><section class="f-sheet"><header class="f-head"><div><h1>${title}</h1>${lead ? html`<p class="muted">${lead}</p>` : nothing}</div><div class="f-tools">${tools}</div></header>${items?.length ? bars(where, items) : nothing}${body}</section>${items && a.panelOpen() && where !== 'bin' ? detailsPanel(items) : nothing}</div>`;
+const page = (title: string, tools: unknown, body: unknown, items?: Item[], where: 'list' | 'bin' = 'list', lead?: string): TemplateResult => html`<div class="f-page ${items && a.panelOpen() && where !== 'bin' ? 'with-info' : ''}" @click=${(e: MouseEvent) => { if (!(e.target as HTMLElement).closest('button, a, input, mr-select, .f-info, .f-tile, .f-row')) pick.clear(); }}><section class="f-sheet"><header class="f-head"><div><h1>${title}</h1>${lead ? html`<p class="muted">${lead}</p>` : nothing}</div><div class="f-tools">${tools}</div></header>${safetyLine()}${items?.length ? bars(where, items) : nothing}${body}</section>${items && a.panelOpen() && where !== 'bin' ? detailsPanel(items) : nothing}</div>`;
 const tools = () => html`${iconBtn('info', a.panelOpen() && !a.slim() ? tp('Hide details', '收埋詳情') : tp('Show details', '顯示詳情'), () => a.details())}${viewSwitch()}`;
 const none = (i: string, h: string, p: string) => html`<span class="f-ic big" data-tone="grey">${icon(i)}</span><h2>${h}</h2><p>${p}</p>`;
 
@@ -59,11 +60,10 @@ export function sharedPage(): TemplateResult {
 
 // ---- Home ----
 export function homePage(): TemplateResult {
-  const s = me(), recent = list('recent').value as Item[] | undefined, all = everything().value?.items, total = all?.reduce((n, x) => n + (x.kind === 'file' ? x.size : 0), 0) ?? 0, count = all?.filter((x) => x.kind === 'file').length ?? 0, l = (recent ?? []).slice(0, 8), on = copyPlaces(), busy = s.sync?.state === 'working' && s.sync.total > 0; pick.show(l, 'home');
+  const s = me(), recent = list('recent').value as Item[] | undefined, all = everything().value?.items, total = all?.reduce((n, x) => n + (x.kind === 'file' ? x.size : 0), 0) ?? 0, count = all?.filter((x) => x.kind === 'file').length ?? 0, l = (recent ?? []).slice(0, 8); pick.show(l, 'home');
   const hour = new Date().getHours(), hello = hour < 5 ? tp('Still up?', '仲未瞓？') : hour < 12 ? tp('Good morning', '早晨') : hour < 18 ? tp('Good afternoon', '午安') : tp('Good evening', '晚安');
-  return html`<div class="f-page"><section class="f-sheet f-home"><header class="f-head"><div><h1>${hello}</h1><p class="muted">${count ? tp(`${count} ${count === 1 ? 'file' : 'files'}, ${bytes(total)}, locked with your key.`, `${count} 個檔案，${bytes(total)}，用你條鎖匙鎖住。`) : tp('Your storage is empty. Drop something in.', '你個儲存係空嘅，掉啲嘢入嚟啦。')}</p></div><div class="f-tools">${btn(tp('Add files', '加檔案'), () => a.choose('root', 'files'), { icon: 'upload_file', important: true })}</div></header>
+  return html`<div class="f-page"><section class="f-sheet f-home"><header class="f-head"><div><h1>${hello}</h1><p class="muted">${count ? tp(`${count} ${count === 1 ? 'file' : 'files'}, ${bytes(total)}, locked with your key.`, `${count} 個檔案，${bytes(total)}，用你條鎖匙鎖住。`) : tp('Your storage is empty. Drop something in.', '你個儲存係空嘅，掉啲嘢入嚟啦。')}</p></div><div class="f-tools">${btn(tp('Add files', '加檔案'), () => a.choose('root', 'files'), { icon: 'upload_file', important: true })}</div></header>${safetyLine()}
     <div class="f-cards">
-      <a class="f-card" href="#/places">${plain() ? nothing : icon(on.length ? (busy ? 'cloud_sync' : 'cloud_done') : 'cloud_off')}<strong>${on.length ? (busy ? tp(`Sending ${s.sync!.done} of ${s.sync!.total}`, `送緊 ${s.sync!.done} / ${s.sync!.total}`) : s.sync?.state === 'trouble' ? tp('A place needs a look', '有個地方要睇下') : tp('Everything is copied', '全部都抄好')) : tp('Only on this device', '淨係喺呢部機')}</strong><small>${on.length ? on.map(placeName).join(', ') : tp('Connect a free place, so a lost device loses nothing', '接駁個免費地方，冇咗部機都唔怕')}</small></a>
       ${s.can.drive ? html`<a class="f-card" href="#/drives">${plain() ? nothing : icon('hard_drive')}<strong>${tp('Use it as a drive', '當隻碟咁用')}</strong><small>${tp('Your files in every program', '每個程式都見到你啲檔案')}</small></a>` : nothing}
       <a class="f-card" href="#/photos">${plain() ? nothing : icon('photo_library')}<strong>${tp('Photos', '相片')}</strong><small>${tp('Every picture, by month', '所有相，按月份')}</small></a>
       <button class="f-card" @click=${() => void import('./twins').then((m) => m.openTwins())}>${plain() ? nothing : icon('content_copy')}<strong>${tp('Find twins', '搵重複')}</strong><small>${tp('The same file in more than one folder', '同一個檔案擺咗幾個地方')}</small></button></div>

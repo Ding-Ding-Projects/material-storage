@@ -12,7 +12,7 @@ export function talker({ who, fetch, now = Date.now, wait = (ms, signal) => new 
       if (pausedUntil > now()) throw new PlaceError(`${who} asked for a pause.`, { again: true, until: pausedUntil });
       const late = AbortSignal.timeout(ms); let res;
       try { res = await fetch(url, { ...o, signal: signal ? AbortSignal.any([signal, late]) : late }); }
-      catch (e) { if (signal?.aborted) throw signal.reason; throw new PlaceError(`${who} could not be reached. Check the connection.`, { again: true, cause: e }); }
+      catch (e) { if (signal?.aborted) throw signal.reason; throw new PlaceError(`${who} could not be reached. Check the connection.`, { again: true, code: 'reach', cause: e }); }
       if (res.ok || ok.includes(res.status)) return res;
       const h = (n) => res.headers.get(n), after = Number(h('retry-after')), reset = h('x-ratelimit-remaining') === '0' || h('ratelimit-remaining')?.startsWith('0') ? Number(h('x-ratelimit-reset') ?? 0) * 1000 : 0, said = await res.text().catch(() => '');
       if (res.status === 429 || (res.status === 403 && (after || reset || /rate limit|abuse/i.test(said)))) { pausedUntil = after ? now() + after * 1000 : reset > now() ? reset : now() + 60_000; throw new PlaceError(`${who} asked for a pause.`, { again: true, until: pausedUntil }); }

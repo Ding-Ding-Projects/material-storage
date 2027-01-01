@@ -273,6 +273,50 @@
   {
    "id": "PhoneVisit",
    "name": "Phone: a link you got"
+  },
+  {
+   "id": "PhoneUp",
+   "name": "Phone: sending"
+  },
+  {
+   "id": "PhoneUpHere",
+   "name": "Phone: only here"
+  },
+  {
+   "id": "PhoneUpWait",
+   "name": "Phone: no internet"
+  },
+  {
+   "id": "PhoneUpTrouble",
+   "name": "Phone: needs you"
+  },
+  {
+   "id": "PhoneUpSafe",
+   "name": "Phone: all safe"
+  },
+  {
+   "id": "PhoneUpSheet",
+   "name": "Phone: every file"
+  },
+  {
+   "id": "PhoneUpFailed",
+   "name": "Phone: not sent"
+  },
+  {
+   "id": "PhoneUpInfo",
+   "name": "Phone: one file"
+  },
+  {
+   "id": "PhoneUpYue",
+   "name": "Phone: in Cantonese"
+  },
+  {
+   "id": "PhoneUpStates",
+   "name": "Phone: every state"
+  },
+  {
+   "id": "UpDesk",
+   "name": "Files: sending"
   }
  ],
  "boards": {
@@ -935,6 +979,116 @@
    "page": "PhoneVisit",
    "is_interactive": true,
    "radius": 36
+  },
+  "PhoneUp.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: sending",
+   "page": "PhoneUp",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpHere.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: only here",
+   "page": "PhoneUpHere",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpWait.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: no internet",
+   "page": "PhoneUpWait",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpTrouble.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: needs you",
+   "page": "PhoneUpTrouble",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpSafe.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: all safe",
+   "page": "PhoneUpSafe",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpSheet.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: every file",
+   "page": "PhoneUpSheet",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpFailed.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: not sent",
+   "page": "PhoneUpFailed",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpInfo.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: one file",
+   "page": "PhoneUpInfo",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpYue.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: in Cantonese",
+   "page": "PhoneUpYue",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpStates.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 1680,
+   "title": "Phone: every state",
+   "page": "PhoneUpStates",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "UpDesk.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Files: sending",
+   "page": "UpDesk",
+   "is_interactive": true,
+   "expand": "fill"
   }
  },
  "order": [
@@ -1003,7 +1157,18 @@
   "PhoneFaceScreen.dc.html",
   "PhoneFaceCannot.dc.html",
   "PhoneOrderPacked.dc.html",
-  "PhoneVisit.dc.html"
+  "PhoneVisit.dc.html",
+  "PhoneUp.dc.html",
+  "PhoneUpHere.dc.html",
+  "PhoneUpWait.dc.html",
+  "PhoneUpTrouble.dc.html",
+  "PhoneUpSafe.dc.html",
+  "PhoneUpSheet.dc.html",
+  "PhoneUpFailed.dc.html",
+  "PhoneUpInfo.dc.html",
+  "PhoneUpYue.dc.html",
+  "PhoneUpStates.dc.html",
+  "UpDesk.dc.html"
  ],
  "notes": {
   "n-Main": {
@@ -1532,7 +1697,7 @@
    "x": 470,
    "y": 0,
    "w": 360,
-   "text": "Work is not cut off. It says how far it is, never the names of files.",
+   "text": "Work on the device is not cut off. It says how far it is, never the names of files. Sending can take hours, so it never keeps the files open: it stops with the lock and goes on afterwards.",
    "page": "PhoneLockWork",
    "fill": "blue",
    "size": "m"
@@ -1597,6 +1762,105 @@
    "w": 360,
    "text": "The menu fits a hand. The bag waits at the bottom.",
    "page": "PhoneVisit",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUp": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "One line under the title of every files page: what is sent, how far it is and what is left. Every file says where it stands.",
+   "page": "PhoneUp",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpHere": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "No place is connected, so nothing is called safe. One button connects a place.",
+   "page": "PhoneUpHere",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpWait": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "It waits, says why, and goes on by itself.",
+   "page": "PhoneUpWait",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpTrouble": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "What is wrong, how many files wait and the one button that helps.",
+   "page": "PhoneUpTrouble",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpSafe": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Safe is said with the names of the places and the time, and only after the parts and the file list have arrived. A short notice tells it once.",
+   "page": "PhoneUpSafe",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpSheet": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Press the line: sending, waiting and finished files. On an iPhone it says that sending stops when the app is left.",
+   "page": "PhoneUpSheet",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpFailed": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Each file with its reason and Try again. A place that needs a person comes first.",
+   "page": "PhoneUpFailed",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpInfo": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Where one file is, place by place.",
+   "page": "PhoneUpInfo",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpYue": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The same page in Cantonese, at night, with every kind of row.",
+   "page": "PhoneUpYue",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpStates": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "All the lines, in the order in which they are looked at.",
+   "page": "PhoneUpStates",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-UpDesk": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "On a computer the same line stands above the filters, and the list has a column for the copies.",
+   "page": "UpDesk",
    "fill": "blue",
    "size": "m"
   }

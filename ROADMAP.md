@@ -27,6 +27,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Radicle, from the Linux app: starred files, between two real nodes on one computer; read by other devices over a stand-in for its web servers
 - [x] GitHub for real, from the storage engine: files sent, then opened on a second device with only GitHub and the recovery key. Requests went through the `gh` command to a private test repository, so signing in from the app and links anyone can open were not part of it
 - [x] A repository of one's own choice at GitHub and Docker Hub, made when it is missing. One with other work in it is left alone
+- [ ] One line on every page with files that says what is being sent, what waits or that all is safe at named places, with every file behind it. Built and tested with a folder and with places in memory; not tried on a phone or with a screen reader yet
+- [ ] Sending that goes on when the iPhone app is left, and a screen that stays on while it sends
 - [ ] Docker Hub with Docker's own sign-in page instead of a token
 - [ ] Radicle from Windows, through a node that runs elsewhere, such as a Material Radicle host
 - [ ] GitHub for real from the screens of the app, Docker Hub and Radicle for real

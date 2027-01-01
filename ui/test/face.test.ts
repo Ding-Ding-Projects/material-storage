@@ -39,7 +39,7 @@ async function phone(o: Set = {}) {
   settings.set({ look: 'modern', language: 'en', onboarded: true } as any);
   const el = document.getElementById('app')!, draw = () => render((auth.cover() ?? '') as any, el); load.setRerender(draw);
   const adds: [EventTarget, string, any, any][] = [], was = document.addEventListener; document.addEventListener = ((t: string, f: any, x: any) => { adds.push([document, t, f, x]); was.call(document, t, f, x); }) as any;
-  const timers = vi.spyOn(globalThis, 'setInterval'); state.start(); face.start(); idle.start(); document.addEventListener = was;
+  const timers = vi.spyOn(globalThis, 'setInterval'); (await import('../src/files/safety')).start(); state.start(); face.start(); idle.start(); document.addEventListener = was;
   const every = timers.mock.results.map((r) => r.value); timers.mockRestore(); off.push(() => { for (const t of every) clearInterval(t); for (const [e, t, f, x] of adds) e.removeEventListener(t, f, x); });
   await settle(); draw(); await settle();
   return Object.assign(p, {
@@ -161,7 +161,7 @@ describe('what ends behind the lock screen', () => {
     const p = await ending([job()], [lost()]); p.jobs([lost()]); await password(p); expect(said()).toEqual(['secret plans.pdf: The disk is full.']);
     document.querySelector('.toast')!.remove(); p.jobs([lost()]); p.tell({}); await settle(); expect(said()).toEqual([]);
   });
-  it('a file that went in is told as well, and after the face too', async () => { const p = await ending([job()], [well()]); p.says = { yes: true }; await p.press('Open with Face ID'); await settle(150); expect(said()).toEqual(['secret plans.pdf is in your storage.']); });
+  it('a file that went in is told as well, and after the face too', async () => { const p = await ending([job()], [well()]); p.says = { yes: true }; await p.press('Open with Face ID'); await settle(150); expect(said()).toEqual(['secret plans.pdf is locked on this device.']); });
   it('when the cover is lifted before the last work is done', async () => {
     localStorage.setItem(IDLE, '-1'); const a = job(), b = job({ id: 'x', title: 'b.pdf' }), p = await phone({ state: { face: 'bound' }, work: [a, b], says: NO }); await p.leave(20_000); await settle(1100); p.jobs([lost(), b]); expect(said()).toEqual([]); await password(p); expect(p.count('lock')).toBe(0); expect(said()).toEqual(['secret plans.pdf: The disk is full.']);
   });
@@ -188,6 +188,37 @@ describe('what ends behind the lock screen', () => {
     // The person who presses Stop needs no message. Next to running work it still waits behind the cover.
     localStorage.setItem(IDLE, '-1'); const p = await phone({ state: { face: 'bound' }, work: [held], says: NO }); p.jobs([stopped]); expect(said()).toEqual([]);
     p.jobs([held, job({ id: 'x' })]); await p.leave(20_000); expect(p.count('lock')).toBe(0); expect(p.text()).toContain('Still working'); p.jobs([held]); await settle(1200); p.idle.look(); await settle(60); expect(p.count('lock')).toBe(1);
+  });
+});
+
+describe('sending and the lock screen', () => {
+  const NO: Yes = { yes: false, why: 'cancel' }, said = () => [...document.querySelectorAll('.toast span')].map((x) => x.textContent), G = { id: 'g', kind: 'github', owner: 'me', repo: 'r', away: false, off: false, bytes: 1, parts: 1 };
+  const calm = { files: 3, waiting: 0, short: 0, failed: 0, fails: [], unknown: 0, spread: 0, open: 0, least: 1, checked: true, places: ['g'], everywhere: ['g'], used: ['g'], spreadAt: [], since: 1, batch: null, finished: null, mark: 1 }, PARTS = { state: 'working', at: 0, done: 1, total: 9, errors: [], holes: 0, stage: 'parts', now: { place: 'g', part: 'p', size: 1, at: 1 } };
+  const SENDING = { places: [G], sync: PARTS, standing: { ...calm, waiting: 3, open: 3, everywhere: [], batch: { files: 3, done: 0, bytes: 1, total: 9, parts: 1, of: 9, last: 1 } } }, IDLES = { ...PARTS, state: 'idle', stage: undefined, now: undefined, total: 0 };
+  const done = (no = 1, o: object = {}) => ({ sync: IDLES, standing: { ...calm, finished: { no, files: 1, name: 'secret plans.pdf', places: ['g'], each: false, at: 1, ...o } } }), failed = { sync: IDLES, standing: { ...calm, waiting: 1, open: 1, failed: 1, fails: [{ place: 'g', reason: 'refused', n: 1 }] } };
+  const password = async (p: any) => { p.draw(); p.type('right'); p.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(200); };
+  const start = async (o: Set = {}) => { localStorage.setItem(IDLE, '-1'); const p = await phone({ state: { face: 'bound', ...SENDING }, says: NO, ...o }); p.tell({}); return p; };
+  const away = async (p: any, ms: number, meanwhile: () => void) => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); meanwhile(); const now = Date.now(), t = vi.spyOn(Date, 'now').mockReturnValue(now + ms); hidden = false; document.dispatchEvent(new Event('visibilitychange')); t.mockRestore(); await settle(150); };
+  it('never holds the files open: they lock in the middle of it, and the screen does not say that it works', async () => {
+    const p = await start(); await p.leave(20_000); expect(p.count('lock')).toBe(1); expect(p.state.locked).toBe(true); expect(p.text()).not.toContain('Still working');
+  });
+  it('that ended while the app was away is told once the files are open, and once only', async () => {
+    for (const ms of [3000, 20_000]) {
+      const p = await start(); await away(p, ms, () => { p.tell(done()); expect(said()).toEqual([]); });
+      if (ms > 10_000) { expect(p.state.locked).toBe(true); expect(said()).toEqual([]); expect(document.body.textContent).not.toContain('secret plans'); await password(p); }
+      expect(said()).toEqual(['secret plans.pdf is safe at GitHub.']); p.tell({}); await settle(); expect(said()).toHaveLength(1);
+    }
+  });
+  it('that failed while the app was away is told too, unless it went through before anybody looked', async () => {
+    let p = await start(); await away(p, 3000, () => { p.tell(failed); expect(said()).toEqual([]); }); expect(said()).toEqual(['1 file was not sent.']); p.tell({}); await settle(); expect(said()).toHaveLength(1);
+    p = await start(); await away(p, 20_000, () => p.tell(failed)); expect(said()).toEqual([]); await password(p); expect(said()).toEqual(['1 file was not sent.']);
+    p = await start(); await away(p, 3000, () => { p.tell(failed); p.tell(done()); }); expect(said()).toEqual(['secret plans.pdf is safe at GitHub.']);
+  });
+  it('a file that went in and was sent makes one message, and among others it is still said that it is safe', async () => {
+    const job = (o: object = {}) => ({ id: 'w', kind: 'in', title: 'secret plans.pdf', state: 'running', done: 1, total: 2, unit: 'bytes', items: { done: 1, total: 1 }, ...o });
+    let p = await start({ work: [job()] }); await away(p, 3000, () => { p.jobs([job({ state: 'done', ended: 1 })]); p.tell(done()); }); expect(said()).toEqual(['secret plans.pdf is safe at GitHub.']);
+    p = await start({ work: [] }); await away(p, 3000, () => { p.tell(done()); for (const f of p.ears.get('sent')) f({ path: '/x/a.zip' }); }); expect(said()).toEqual(['2 things were finished meanwhile. The files that were sent are safe.']);
+    p = await start(); await away(p, 3000, () => { p.tell(done()); p.tell(failed); }); expect(said().at(-1)).toBe('1 file was not sent.'); expect(said()[0]).toBe('secret plans.pdf is safe at GitHub.');
   });
 });
 

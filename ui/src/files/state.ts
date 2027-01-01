@@ -8,7 +8,7 @@ import { settings } from '../settings';
 import { tp } from '../i18n';
 import { sound, toast } from '../ui';
 import { veil } from './veil';
-import { call, Full, Item, Job, on, State, Place } from './client';
+import { call, Copies, Full, Item, Job, on, State, Place } from './client';
 
 const nobody: State = { signedIn: false, device: { id: '', name: '', kind: '' }, can: {}, ready: {} };
 let now: State = nobody, known = false, work: Job[] = [], stamp = 0;
@@ -40,8 +40,14 @@ export const list = (what: 'recent' | 'starred' | 'bin' | 'twins') => keep(what,
 export const full = (id: string) => keep(`item ${id}`, () => call<Full | null>('item', { id }));
 export const everything = () => keep('everything', () => call<{ items: Item[] }>('everything'));
 export const folders = () => keep('folders', () => call<{ id: string; name: string; parent: string; color: string }[]>('folders'));
+export const copiesNow = () => keep('copies', () => call<Copies>('sync.files'));
 export const shares = () => keep('shares', () => call<any[]>('shares'));
 export const again = (): void => { stamp += 1e-6; both(); };
+/** Told of every new state, and again when a person is in front of open files. What it says twice, it says once. */
+let news: (s: State) => void = () => {}; export const onNews = (f: typeof news): void => { news = f; };
+// What each file says about its copies changes with every part that arrives. The lists are asked again for that, not more than once in a while.
+let mark = -1, later: ReturnType<typeof setTimeout> | undefined;
+function moved(s: State): void { const m = s.standing?.mark ?? -1; if (m === mark) return; mark = m; later ??= setTimeout(() => { later = undefined; again(); }, s.sync?.state === 'working' ? 2000 : 150); }
 
 /** Runs a request and says what went wrong in words. Gives undefined then. */
 export async function act<T = any>(op: string, o?: unknown, done?: string): Promise<T | undefined> {
@@ -52,14 +58,15 @@ export async function act<T = any>(op: string, o?: unknown, done?: string): Prom
 // ---- What ended ----
 // Behind the lock screen nothing says the name of a file, and a phone that was left shows a message to nobody. What
 // ended then is kept, and said once the files are open in front of a person again.
-interface News { /** What went wrong, by name. Nothing when all is well. */ bad?: string; say: () => void }
+interface News { /** What went wrong, by name. Nothing when all is well. */ bad?: string; /** Files went in. That is old news once all of them are safe at a place. */ went?: boolean; /** Files that were sent are safe. Among several things this is still said. */ safe?: boolean; say: () => void }
 let kept: News[] = [];
-const unseen = (): boolean => veil.on || veil.shutting || (now.signedIn && !!now.locked) || (!!now.face && document.hidden);
-function tell(n: News): void { if (unseen()) kept.push(n); else n.say(); }
+export const unseen = (): boolean => veil.on || veil.shutting || (now.signedIn && !!now.locked) || (!!now.face && document.hidden);
+/** What is kept goes first, so the order stays. */
+export function tell(n: News): void { if (n.safe) kept = kept.filter((x) => !x.went); if (unseen() || kept.length) kept.push(n); else n.say(); }
 /** A phone has room for one message, so several become one of each kind, and what went wrong comes last and stays. */
 export function sayKept(): void {
-  if (!kept.length || unseen()) return; const l = kept, bad = l.filter((n) => n.bad), good = l.filter((n) => !n.bad); kept = [];
-  if (good.length === 1) good[0].say(); else if (good.length) toast(tp(`${good.length} things were finished meanwhile.`, `期間搞掂咗 ${good.length} 樣嘢。`), { timeout: 9000 });
+  if (unseen()) return; news(now); if (!kept.length) return; const l = kept, bad = l.filter((n) => n.bad), good = l.filter((n) => !n.bad); kept = [];
+  if (good.length === 1) good[0].say(); else if (good.length) toast(good.some((n) => n.safe) ? tp(`${good.length} things were finished meanwhile. The files that were sent are safe.`, `期間搞掂咗 ${good.length} 樣嘢，送咗嘅檔案穩陣喇。`) : tp(`${good.length} things were finished meanwhile.`, `期間搞掂咗 ${good.length} 樣嘢。`), { timeout: 9000 });
   if (bad.length === 1) bad[0].say(); else if (bad.length) {
     const names = bad.slice(0, 3).map((n) => n.bad), more = bad.length - names.length; sound('error');
     toast(tp(`${bad.length} things need a look: ${names.join(', ')}${more ? ` and ${more} more` : ''}.`, `有 ${bad.length} 樣嘢要你睇吓：${names.join('、')}${more ? `，仲有 ${more} 樣` : ''}。`), { tone: 'error', timeout: 12_000, action: tp('Show it', '睇下'), onAction: () => { location.hash = '#/activity'; } });
@@ -70,7 +77,7 @@ function ended(w: Job, old: Job | undefined): void {
   if (w.state === 'failed' && old?.state !== 'failed') wrong(() => `${w.title}: ${zh(w.error) ?? ''}`);
   // Only the lock stops it at such a moment. Whoever presses Stop knows it already.
   if (w.state === 'stopped' && old?.state === 'paused' && unseen()) wrong(() => tp(`${w.title} was paused, and locking stopped it. Please start it again.`, `${w.title} 暫停咗，一鎖就停埋。請你再開始過。`));
-  if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') tell({ say: () => toast(w.items?.total === 1 ? tp(`${w.title} is in your storage.`, `${w.title} 放咗入去。`) : tp(`${w.items?.done ?? ''} files are in your storage.`, `${w.items?.done ?? ''} 個檔案放咗入去。`)) });
+  if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') tell({ went: true, say: () => toast(w.items?.total === 1 ? tp(`${w.title} is locked on this device.`, `${w.title} 喺呢部機鎖好咗。`) : tp(`${w.items?.done ?? ''} files are locked on this device.`, `${w.items?.done ?? ''} 個檔案喺呢部機鎖好咗。`)) });
 }
 
 let synced = '';
@@ -98,7 +105,7 @@ function takeSettings(s: any): void {
 }
 
 export function start(): void {
-  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } workChanged(); both(); });
+  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); workChanged(); both(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);
   on('work', (l) => {

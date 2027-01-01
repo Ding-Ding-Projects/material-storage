@@ -49,7 +49,7 @@ export function githubPlace({ owner, repo = REPO, token, fetch = (...a) => globa
         if (have) { await this.remove(name, { signal }); }
         res = await send(); if (res.status === 422) throw new PlaceError('GitHub did not accept that.', { status: 422 });
       }
-      const a = await res.json(); if (a.size !== bytes.length) { await t.ask(`${at}/releases/assets/${a.id}`, { method: 'DELETE', headers: head(), ok: [404] }); throw new PlaceError('GitHub kept only a part of it. It is sent again.', { again: true }); }
+      const a = await res.json(); if (a.size !== bytes.length) { await t.ask(`${at}/releases/assets/${a.id}`, { method: 'DELETE', headers: head(), ok: [404] }); throw new PlaceError('GitHub kept only a part of it. It is sent again.', { again: true, code: 'part' }); }
       parts.set(name, { id: a.id, size: a.size, release: r }); r.count++;
     },
     async get(name, from = 0, to = Infinity, { signal } = {}) {

@@ -17,19 +17,21 @@ export async function saveFile(path, bytes) {
   } catch (e) { await rm(t, { force: true }); throw e.code === 'ENOSPC' ? new PlaceError('The disk is full.', { full: true }) : e; }
 }
 
-export function folderPlace(dir, id = 'folder') {
+/** `kept`: the folder was there when it was connected. When it is not there now, its disk is out, and that is said instead of calling it empty. */
+export function folderPlace(dir, id = 'folder', { kept = false } = {}) {
   const at = (n) => { if (!isName(n)) throw new PlaceError('That is not a name of ours.'); return join(dir, n.slice(1, 3), n); };
+  const away = (e) => (e.code === 'ENOENT' ? new PlaceError('That folder is not there right now. Plug in its disk, or connect the folder again.', { again: true, code: 'unplugged', cause: e }) : new PlaceError('That folder cannot be read right now.', { again: true, cause: e }));
   return {
     id, kind: 'folder', dir,
     async list() {
       const out = new Map();
-      for (const d of await readdir(dir, { withFileTypes: true }).catch(() => [])) if (d.isDirectory() && d.name.length === 2) for (const n of await readdir(join(dir, d.name))) if (isName(n)) out.set(n, (await stat(join(dir, d.name, n))).size);
+      for (const d of await readdir(dir, { withFileTypes: true }).catch((e) => { if (kept) throw away(e); return []; })) if (d.isDirectory() && d.name.length === 2) for (const n of await readdir(join(dir, d.name))) if (isName(n)) out.set(n, (await stat(join(dir, d.name, n))).size);
       return out;
     },
     put: (name, bytes) => saveFile(at(name), bytes),
     async get(name, from = 0, to = Infinity) {
       let f;
-      try { f = await open(at(name), 'r'); } catch (e) { if (e.code === 'ENOENT') throw new PlaceError('This part is not there.', { missing: true }); throw e; }
+      try { f = await open(at(name), 'r'); } catch (e) { if (e.code !== 'ENOENT') throw e; if (kept) await stat(dir).catch((x) => { throw away(x); }); throw new PlaceError('This part is not there.', { missing: true }); }
       try {
         const end = Math.min(to, (await f.stat()).size), b = new Uint8Array(Math.max(0, end - from)); let n = 0;
         while (n < b.length) { const { bytesRead } = await f.read(b, n, b.length - n, from + n); if (!bytesRead) break; n += bytesRead; }
