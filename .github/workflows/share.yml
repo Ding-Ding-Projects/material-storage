@@ -89,7 +89,7 @@ jobs:
       - name: The restaurant that comes with every image
         run: |
           docker run -d -p 5000:5000 registry:2
-          npx playwright install --with-deps chromium > /dev/null
+          npm i --no-save --no-audit --no-fund playwright@1 > /dev/null; npx playwright install --with-deps chromium > /dev/null
           node share/test/box/restaurant.mjs chromium
       - name: A computer that SSH reaches (this one)
         run: |
