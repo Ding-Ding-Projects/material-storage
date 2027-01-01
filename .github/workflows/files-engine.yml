@@ -136,6 +136,9 @@ jobs:
           xcrun simctl install "$PHONE" "$app"
           SIMCTL_CHILD_FILES_PLACE=add xcrun simctl launch --terminate-running-process --stdout="$PWD/try/place.txt" --stderr="$PWD/try/place.err" "$PHONE" "$id"
           for i in $(seq 1 90); do grep -qE '^PLACE (DONE|FAILED)' try/place.txt && break; sleep 2; done; grep '^PLACE' try/place.txt || echo 'Nothing was heard.'
+          xcrun simctl spawn "$PHONE" log show --last 4m --style compact --predicate 'process == "Files" OR (process CONTAINS "fileprovider" AND eventMessage CONTAINS[c] "materialstorage") OR (process == "pkd" AND eventMessage CONTAINS "materialstorage") OR (process == "runningboardd" AND eventMessage CONTAINS "materialstorage.files")' > try/system.txt 2>&1 || true
+          wc -l try/system.txt; grep -iE 'error|fail|den(y|ied)|crash|exit|refus|invalid' try/system.txt | cut -c1-400 | head -40
+          find ~/Library/Logs/DiagnosticReports -name '*Files*' 2> /dev/null | head
           SIMCTL_CHILD_FILES_PLACE=menu xcrun simctl launch --terminate-running-process "$PHONE" "$id"; sleep 12
           xcrun simctl io "$PHONE" screenshot try/menu.png; sips -Z 420 -s format jpeg -s formatOptions 45 try/menu.png --out try/menu.jpg > /dev/null; echo "PICTURE menu $(base64 -i try/menu.jpg | tr -d '\n')"
           xcrun simctl uninstall "$PHONE" "$id"

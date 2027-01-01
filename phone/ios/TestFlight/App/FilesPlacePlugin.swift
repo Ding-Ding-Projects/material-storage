@@ -80,7 +80,10 @@ public class FilesPlacePlugin: CAPPlugin, CAPBridgedPlugin, UIGestureRecognizerD
                     return try out.get()
                 }
                 let list = { (u: URL) in try FileManager.default.contentsOfDirectory(atPath: u.path).sorted() }
-                Self.tell("it lists \(try read(root, list).joined(separator: ", "))")
+                // The system asks the extension on its own time.
+                var n = 0, names = try read(root, list)
+                while !names.contains("hello.txt"), n < 40 { Thread.sleep(forTimeInterval: 1); n += 1; names = try read(root, list) }
+                Self.tell("after \(n) s it lists \(names.joined(separator: ", "))")
                 Self.tell("hello.txt says \(try read(root.appendingPathComponent("hello.txt")) { try String(contentsOf: $0, encoding: .utf8) })")
                 Self.tell("the large folder has \(try read(root.appendingPathComponent("5,000 entries"), list).count) entries")
                 for n in ["big.bin", "from-the-internet.bin"] { Self.tell("\(n) has \(try read(root.appendingPathComponent(n)) { try FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int ?? 0 }) bytes") }
