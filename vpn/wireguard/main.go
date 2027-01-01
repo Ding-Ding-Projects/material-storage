@@ -22,7 +22,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
 )
@@ -133,7 +132,7 @@ func run(in io.Reader, out io.Writer) int {
 		return 1
 	}
 	// Plain sockets on every system: the faster kind for Windows stopped hearing once a server had been away.
-	wg := device.NewDevice(dev, conn.NewStdNetBind(), device.NewLogger(device.LogLevelSilent, ""))
+	wg := device.NewDevice(dev, &outward{}, device.NewLogger(device.LogLevelSilent, ""))
 	defer wg.Close()
 	px := &proxy{token: i.Token, net: network, open: map[net.Conn]struct{}{}, v6: p.v6}
 	srv := &http.Server{Handler: px, ReadHeaderTimeout: 20 * time.Second}

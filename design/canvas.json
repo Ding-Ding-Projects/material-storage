@@ -171,6 +171,22 @@
    "name": "Share: a link that lasts"
   },
   {
+   "id": "ConnectQuay",
+   "name": "Connect Quay.io"
+  },
+  {
+   "id": "ConnectHugging",
+   "name": "An extra copy: Hugging Face"
+  },
+  {
+   "id": "ConnectTelegram",
+   "name": "An extra copy: Telegram"
+  },
+  {
+   "id": "ScanTelegram",
+   "name": "Telegram: scan the code"
+  },
+  {
    "id": "LastingSignIn",
    "name": "Lasting link: sign in"
   },
@@ -648,6 +664,46 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "ConnectQuay.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Connect Quay.io",
+   "page": "ConnectQuay",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ConnectHugging.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "An extra copy: Hugging Face",
+   "page": "ConnectHugging",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ConnectTelegram.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "An extra copy: Telegram",
+   "page": "ConnectTelegram",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ScanTelegram.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Telegram: scan the code",
+   "page": "ScanTelegram",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "LastingSignIn.dc.html": {
    "x": 0,
    "y": 0,
@@ -880,6 +936,10 @@
   "OrderPacked.dc.html",
   "SharePacks.dc.html",
   "ShareLasting.dc.html",
+  "ConnectQuay.dc.html",
+  "ConnectHugging.dc.html",
+  "ConnectTelegram.dc.html",
+  "ScanTelegram.dc.html",
   "LastingSignIn.dc.html",
   "LastingSetup.dc.html",
   "LastingLinks.dc.html",
@@ -1258,6 +1318,42 @@
    "w": 360,
    "text": "Optional. The plain address stays the first choice. One public page holds every lasting link, and each share gets one of them.",
    "page": "ShareLasting",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ConnectQuay": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Like Docker Hub, run by Red Hat. The person makes the public repository, because a push would make a private one that costs money.",
+   "page": "ConnectQuay",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ConnectHugging": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "The warning comes first. It is never counted as one of the copies.",
+   "page": "ConnectHugging",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ConnectTelegram": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "What a sign-in there means is said before anything starts. Only the app's own private group is used.",
+   "page": "ConnectTelegram",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ScanTelegram": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Nothing to type. A phone number works as well.",
+   "page": "ScanTelegram",
    "fill": "blue",
    "size": "m"
   },
