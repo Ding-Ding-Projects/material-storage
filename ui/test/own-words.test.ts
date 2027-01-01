@@ -20,6 +20,10 @@ describe("a person's own words", () => {
     class Shade extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<span>Sure?</span><slot></slot>'; } } customElements.define('x-shade', Shade);
     document.body.innerHTML = '<x-shade>Share</x-shade>'; await settle(); const x = document.querySelector('x-shade')!; expect(x.shadowRoot!.querySelector('span')!.textContent).toBe('Really?'); expect(x.textContent).toBe('Pass on');
   });
+  it('reach the spoken label of a Material button, which keeps it under another name', async () => {
+    class Held extends HTMLElement { getAttribute(n: string) { return super.getAttribute(n === 'aria-label' ? 'data-aria-label' : n); } setAttribute(n: string, v: string) { super.setAttribute(n === 'aria-label' ? 'data-aria-label' : n, v); } } customElements.define('x-held', Held);
+    const x = document.createElement('x-held'); x.setAttribute('aria-label', 'Share it'); document.body.append(x); await settle(); expect(x.getAttribute('aria-label')).toBe('Pass on it'); x.setAttribute('aria-label', 'Home'); await settle(); expect(x.getAttribute('aria-label')).toBe('Den'); expect(applyVocabulary('Only *.file or file')).toBe('Only *.file or sheet');
+  });
   it('leave alone what a person wrote, code, icons, fields, addresses and file names', async () => {
     document.body.innerHTML = '<span data-user-text>my folder</span><code>docker hub folder</code><md-icon>folder</md-icon><div contenteditable="true">a folder</div><textarea>a folder</textarea><p>See https://docker.example/folder/file or folder.txt or /home/app/file in a folder</p>'; await settle();
     expect(document.body.textContent).toBe('my folderdocker hub folderfoldera foldera folderSee https://docker.example/folder/file or folder.txt or /home/app/file in a drawer');

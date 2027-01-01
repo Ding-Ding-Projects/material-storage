@@ -129,7 +129,7 @@ function escapeRe(s: string): string {
 }
 
 // An address, a file name with its ending, a path or a long code is exact: one changed letter and it is wrong.
-const EXACT = /[a-z][a-z0-9+.-]*:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+|(?:[A-Za-z]:)?[\\/][^\s/\\]+(?:[\\/][^\s/\\]*)+|[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.[A-Za-z][A-Za-z0-9]{0,9}(?![\p{L}\p{N}])|[0-9a-f]{16,}/giu;
+const EXACT = /[a-z][a-z0-9+.-]*:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+|(?:[A-Za-z]:)?[\\/][^\s/\\]+(?:[\\/][^\s/\\]*)+|(?:\*|[\p{L}\p{N}_-]+)(?:\.[\p{L}\p{N}_-]+)*\.[A-Za-z][A-Za-z0-9]{0,9}(?![\p{L}\p{N}])|[0-9a-f]{16,}/giu;
 /** Names of files, folders and devices. They belong to the person and are shown as they are, also inside a sentence. */
 const names = new Set<string>(); let risky: string[] | null = null;
 export function keepNames(list: Iterable<string | undefined>): void { for (const n of list) if (n && !names.has(n)) { names.add(n); if (risky && isRisky(n)) { risky.push(n); sayings.clear(); } } }
