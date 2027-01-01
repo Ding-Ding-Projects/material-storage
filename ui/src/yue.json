@@ -2400,6 +2400,8 @@
   "Unknown field.": "唔識呢一欄。",
   "That version is not there.": "冇呢個版本。",
   "There is no account with that email on this device.": "呢部機冇用呢個電郵嘅戶口。",
+  "That address has no https, so the sign-in could be read on the way. Nothing was sent. Use its https address, or its address in your own network.": "呢個地址冇 https，登入資料喺路上可能俾人睇到，所以乜都冇送。用佢嘅 https 地址，或者佢喺你自己網絡入面嘅地址。",
+  "That is another host. Your account is not there.": "嗰部係另一部主機，你個戶口唔喺嗰度。",
   "The account host could not be reached. Check the connection.": "去唔到戶口主機，睇下條線有冇問題。",
   "That email and password do not belong together.": "個電郵同密碼夾唔埋。",
   "There is an account with this email already. Sign in instead.": "呢個電郵已經有戶口，直接登入就得。",

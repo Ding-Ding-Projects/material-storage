@@ -9,6 +9,7 @@ import { openWithRecovery, publicCopy, readData } from './record.js';
 import { openVault } from './vault.js';
 import { ROOT } from './tree.js';
 import { createWork, Stopped } from './work.js';
+import { safely } from './accounts/safely.js';
 import { AccountError, changePassword, createAccount, deviceHost, firebaseHost, googleOps, hostAddress, moveAccount, ownHost, recover, saveData, signIn } from './accounts/index.js';
 import { PlaceError } from './places/memory.js';
 import { dockerPlace, DOCKER_REPO } from './places/dockerhub.js';
@@ -43,12 +44,26 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- Hosts ----
   const DEVICE = deviceHost({ kv });
   function hostOf(h) {
-    if (h?.kind === 'own') return ownHost({ base: h.base, fetch: fetcher });
+    if (h?.kind === 'own') return ownHost({ base: h.base, fetch: safely(fetcher, platform.home) });
     if (h?.kind === 'device') return DEVICE;
     const f = h?.apiKey ? h : config.firebase; if (!f) throw new AccountError('setup', 'The shared account host is not ready yet. Use this device or your own host for now.');
     return firebaseHost({ ...f, fetch: fetcher });
   }
   const hostFacts = (h) => (h.kind === 'own' ? { kind: 'own', base: h.base } : h.kind === 'device' ? { kind: 'device' } : { kind: 'firebase' });
+  /** The same account host under another address, such as the one with https. The host says who it is, so a sign-in never goes to another one. */
+  async function moveHost(base) {
+    const h = hostOf({ kind: 'own', base: hostAddress(String(base ?? '')) ?? '' }), { id } = await h.about();
+    if (!id || id !== me.hostId) throw new AccountError('refused', 'That is another host. Your account is not there.');
+    const was = me.host.base; me.host = h; me.session = { ...me.session, base: h.base }; await remember();
+    await change((d) => ({ ...d, places: (d.places ?? []).map((p) => (p.kind === 'host' && (p.base === was || p.host === id) ? { ...p, base: h.base, host: id } : p)) })).catch(() => {}); usePlaces(); trouble.clear(); tellState(); soon(50); return {};
+  }
+  /** A host that was added without https outside the own network gets nothing any more. When it has https at the same name, the app goes over to that by itself. */
+  let tried = '';
+  async function toHttps() {
+    const b = me?.host.kind === 'own' && /^http:/.test(me.host.base) ? me.host.base : ''; if (!b || tried === b || !me.hostId) return false; tried = b; const u = new URL(b.replace(/^http:/, 'https:'));
+    for (const to of new Set([u.href, Object.assign(new URL(u), { port: '' }).href])) try { await moveHost(to); return true; } catch {}
+    return false;
+  }
   const need = () => { if (!me || !vault || me.hold) throw new AccountError('signed-out', 'Sign in first.'); return me; };
 
   // ---- What this device remembers ----
@@ -70,7 +85,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: carried, ...(config.github ?? {}) });
     if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.docker ?? {}) });
     // The host of the account may be known by another address from here, such as the one of the home network.
-    if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: carried }); }
+    if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: safely(carried, platform.home) }); }
     if (p.kind === 'radicle') return radiclePlace({ rid: p.rid, fetch: carried, writer: p.device === device.id ? platform.radicle?.writer(p) : undefined, ...(config.radicle ?? {}) });
     return null;
   }
@@ -132,7 +147,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     going = (async () => {
       Object.assign(sync, { state: 'working', done: 0, total: 0 }); tellState();
       try {
-        await fresh().catch((e) => { if (e.code === 'signed-out') trouble.set('account', plainError(e)); });
+        await fresh().catch(async (e) => { if (e.code === 'open') await toHttps(); if (e.code === 'signed-out') trouble.set('account', plainError(e)); });
         const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total }) => { Object.assign(sync, { done, total }); tellState(); } });
         trouble.clear(); for (const e of r.errors) if (!trouble.has(e.place)) trouble.set(e.place, plainError(e.error));
         Object.assign(sync, { at: now(), errors: r.errors.map((e) => ({ place: e.place, ...plainError(e.error) })), holes: r.holes.length, state: r.errors.length ? 'trouble' : 'idle' });
@@ -255,7 +270,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     state,
     formats: () => FORMATS,
     'host.about': async (h) => hostOf(h.kind === 'own' ? { ...h, base: hostAddress(h.base ?? '') } : h).about(),
-
+    'host.address': ({ base }) => { need(); if (me.host.kind !== 'own') throw new AccountError('refused', 'That is another host. Your account is not there.'); return moveHost(base); },
     'host.look': () => { need(); return me.host.kind === 'own' ? me.host.look(me.session).catch((e) => { if (e.status === 403) return null; throw e; }) : null; },
     'host.set': (o) => { need(); return me.host.set(me.session, o); }, 'host.invite': () => { need(); return me.host.invite(me.session); }, 'host.limit': ({ id, limit }) => { need(); return me.host.limit(me.session, id, limit); },
 
@@ -355,7 +370,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'place.github': async ({ token, repo }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), ...githubRepo(repo), fetch: carried, ...(config.github ?? {}) })); },
     'place.docker': async ({ user, token, repo }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token, repo) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p); },
     'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
-    'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: carried }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
+    'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: safely(carried, platform.home) }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
     'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },
     'place.off': async ({ id, off }) => { need(); await change((d) => ({ ...d, off: off ? [...new Set([...(d.off ?? []), id])] : (d.off ?? []).filter((x) => x !== id) })); usePlaces(); tellState(); soon(100); return {}; },
     /** Lets go of a place. What it holds is first copied to the others, unless `now`. */
