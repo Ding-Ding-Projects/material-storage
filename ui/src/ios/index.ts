@@ -34,6 +34,7 @@ import { drawSheets, fileMenu, holdMenu, menu, menuAnswered, searchSheet, sheetS
 import { moreScreen } from './more';
 import { settingsScreen } from './settings';
 import { add, person, share } from './top';
+import { about } from './about';
 import { watchModals } from './over';
 
 /** The pages that the phone draws itself. */
@@ -159,7 +160,7 @@ export function start(): void {
   wear({
     covers: own, drawn, work: later, menu: (items: MenuItem[]) => menu(items),
     toast: (text, o) => { const id = ++word; if (o.onAction) words.set(id, o.onAction); if (words.size > 20) words.delete(words.keys().next().value!); say('word', { ...inOwnWords({ id, action: o.action }), text: applyVocabulary(text), bad: o.tone === 'error' || undefined, seconds: (o.timeout ?? 5000) / 1000 }); },
-    look,
+    look, about,
   });
   watchModals();
   // Nothing of the private vault stays in what the phone keeps: a picture of its page, one that was looked at, or its words.

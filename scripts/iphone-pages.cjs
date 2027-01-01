@@ -46,6 +46,10 @@ app.whenReady().then(async () => {
     await say('press', { screen: 'files', section: 'files', id: first.id, act: 'more' }); await wait(200);
     await say('swipe', { screen: 'files', section: 'files', id: first.id, act: 'share' }); await wait(700); if (!await js(`return told.some((t) => t.what === 'over' && t.on)`)) wrong('the phone was not told of a dialog'); await shot('2-share');
   }
+  if (first) {
+    await js(`document.querySelectorAll('.scrim .sheet-close').forEach((b) => b.click()); location.hash = '#/files'`); await wait(400); await js(`const a = await import('/src/files/actions.ts'), p = await import('/src/files/pick.ts'); told.length = 0; a.details(true, p.around().find((x) => x.id === '${first.id}'))`); await wait(600); const ab = await last('sheet');
+    console.log(`details: ${ab?.it.id} ${ab?.it.sections.map((x) => `${x.style}:${x.items.map((i) => i.title).join(' / ')}`).join(' | ')}`); if (ab?.it.id !== 'about' || !ab.it.search?.hint) wrong('the details are no sheet of the phone');
+  }
   await js(`document.querySelectorAll('.scrim .sheet-close, .f-viewer button').forEach((b) => b.click()); location.hash = '#/home'`); await wait(700);
   const one = await js(`did('again all'); await new Promise((r) => setTimeout(r, 300)); return told.filter((t) => t.what === 'screen' && t.it.id === 'home').at(-1)?.it.sections.find((s) => s.id === 'files')?.items[0]?.id`);
   await say('hold', { screen: 'home', section: 'files', id: one }); await say('pickFrom', { screen: 'home' }); await wait(200); await say('picked', { screen: 'home', ids: [one] }); await wait(400); const hp = await js(`return told.filter((t) => t.what === 'screen').at(-1)?.it.picking`); console.log(`picking on Home: ${hp?.title}`); if (!hp) wrong('holding and moving on picks nothing on Home'); await say('press', { screen: 'home', section: '@tools', id: '@done', act: '' });
