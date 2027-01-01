@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 
 /// The ground of the app on an iPhone: the pages of each tab with the swipe back, the bar at the foot, and above them the
@@ -39,12 +40,13 @@ import WebKit
         NotificationCenter.default.addObserver(forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main) { _ in Task { @MainActor in Tones.shared.take([:]) } }
     }
 
+    private let fingers = Fingers()
+    public override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); if fingers.view == nil { view.window?.addGestureRecognizer(fingers) } }
     private func paint() {
         view.backgroundColor = Tones.shared.ui("bg"); gate.backgroundColor = Tones.shared.ui("bg")
-        overrideUserInterfaceStyle = Tones.shared.dark ? .dark : .light
+        let style: UIUserInterfaceStyle = Tones.shared.dark ? .dark : .light; if overrideUserInterfaceStyle != style { overrideUserInterfaceStyle = style; setNeedsStatusBarAppearanceUpdate() }
         for n in ways.values { for v in n.viewControllers { (v as? ListScreen)?.paint(); (v as? WebScreen)?.paint() } }
         for s in sheets { s.list.paint(); s.box.view.backgroundColor = Tones.shared.ui("s1") }
-        setNeedsStatusBarAppearanceUpdate()
     }
     public override var childForStatusBarStyle: UIViewController? { nil }
     public override var preferredStatusBarStyle: UIStatusBarStyle { Tones.shared.dark ? .lightContent : .darkContent }
@@ -81,7 +83,7 @@ import WebKit
             do { return try JSONDecoder().decode(t, from: Data(j.utf8)) } catch { NSLog("LOOK could not read %@: %@", what, "\(error)"); return nil }
         }
         switch what {
-        case "tones": Tones.shared.take(o); paint()
+        case "tones": fingers.after { [weak self] in Tones.shared.take(o); self?.paint() }
         case "gate":
             let on = o["on"] as? Bool ?? false; guard on != gated else { return }
             gated = on; if on { closeAll(); Pictures.shared.clear(); screens = [:]; for n in ways.values { n.willMove(toParent: nil); n.view.removeFromSuperview(); n.removeFromParent() }; ways = [:]; at = "" }
@@ -268,4 +270,23 @@ extension ListScreen: Routed { var name: String { screen?.title ?? top.title } }
     func forget() { guard still != nil else { return }; still?.removeFromSuperview(); let v = UIView(frame: view.bounds); v.backgroundColor = Tones.shared.ui("bg"); v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; if let w = view.subviews.first { view.insertSubview(v, aboveSubview: w) } else { view.addSubview(v) }; still = v }
     func thaw() { guard let s = still else { return }; still = nil; UIView.animate(withDuration: 0.12) { s.alpha = 0 } completion: { _ in s.removeFromSuperview() } }
     override var preferredStatusBarStyle: UIStatusBarStyle { Tones.shared.dark ? .lightContent : .darkContent }
+}
+
+/// Knows whether a finger is down, and takes nothing away from anyone. New colours wait for it: a moving rainbow draws every
+/// button anew, and a press that is going on would be lost by that.
+final class Fingers: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private var down: Set<UITouch> = [], later: (() -> Void)?
+    init() { super.init(target: nil, action: nil); cancelsTouchesInView = false; delaysTouchesBegan = false; delaysTouchesEnded = false; delegate = self }
+    func after(_ run: @escaping () -> Void) { down = down.filter { $0.phase != .ended && $0.phase != .cancelled }; if down.isEmpty && later == nil { run() } else { later = run } }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent) { down.formUnion(t) }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent) { up(t) }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent) { up(t) }
+    override func reset() { super.reset(); down.removeAll() }
+    private func up(_ t: Set<UITouch>) {
+        down.subtract(t); guard down.isEmpty else { return }; state = .failed
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in guard let self, self.down.isEmpty, let run = self.later else { return }; self.later = nil; run() }
+    }
+    func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool { true }
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 }

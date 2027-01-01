@@ -4,18 +4,17 @@ import { say } from './native';
 
 const OVER = '.scrim, md-dialog[open], .plain-dialog, .f-viewer, .mr-moment, .guide-card, .onboarding, .float-panel';
 let on = false;
+/** A panel floats beside something on a computer and has nothing behind it. Here it gets a ground, and a press on that closes it. */
+const ground = document.createElement('div'); ground.className = 'panel-ground'; ground.setAttribute('aria-hidden', 'true');
+ground.addEventListener('click', () => { const all = document.querySelectorAll<HTMLElement>('.float-panel'), p = all[all.length - 1]; p?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
 function look(): void {
+  const panel = !!document.body.querySelector('.float-panel'); if (panel !== ground.isConnected) { if (panel) document.body.append(ground); else ground.remove(); }
   const now = !!document.body.querySelector(OVER); if (now === on) return; on = now;
   document.documentElement.toggleAttribute('data-over', now); say('over', { on: now });
 }
 export function watchModals(): void {
   new MutationObserver(look).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
   pull(); holds(); edge();
-  // A panel has no ground of its own to press beside it.
-  // The system makes no click of a touch on the bare page, so the touch itself counts.
-  let beside = false; const bare = (e: Event) => e.target === document.documentElement || e.target === document.body;
-  addEventListener('touchstart', (e) => { beside = e.touches.length === 1 && bare(e); }, { passive: true }); addEventListener('touchmove', () => { beside = false; }, { passive: true });
-  addEventListener('touchend', (e) => { const p = document.querySelector<HTMLElement>('.float-panel'); if (p && beside && bare(e)) p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
   // The keyboard takes the foot of the screen; a sheet moves up by as much.
   const v = window.visualViewport, keys = () => document.documentElement.style.setProperty('--keys', `${Math.max(0, Math.round(innerHeight - (v?.height ?? innerHeight)))}px`); v?.addEventListener('resize', keys);
 }

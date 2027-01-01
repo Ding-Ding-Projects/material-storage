@@ -12,6 +12,7 @@ import { installLockGuard, openLockWizard, mark, lockable } from './locks';
 import { installExplainer } from './explainer';
 import { checkScreenReader } from './narrator';
 import { checkVault } from './vault';
+import { skin } from '../skin';
 import { startScheduleSources } from './schedule-sources';
 
 // The floating panels and cards must stay usable in the plain look, which removes the app styles.
@@ -34,7 +35,9 @@ function rainbow(): void {
   const moves = () => rainbowStore.get().on && settings.effective().look !== 'plain' && !reducedMotion(settings.effective());
   seedFrom(() => (moves() ? rainbowAt(settings.effective().seedColor, at) : undefined));
   applyTheme();
-  if (moves()) spin = setInterval(() => { if (document.hidden) return; at = (at + 1) % RAINBOW_STEPS; paintColours(); }, (seconds * 1000) / RAINBOW_STEPS);
+  // A phone that draws its own lists paints them anew with every step, so it gets fewer and larger ones: that saves its battery.
+  const step = (seconds * 1000) / RAINBOW_STEPS, by = skin() ? Math.max(1, Math.ceil(600 / step)) : 1;
+  if (moves()) spin = setInterval(() => { if (document.hidden) return; at = (at + by) % RAINBOW_STEPS; paintColours(); }, step * by);
 }
 
 export function applyAppearance(): void {
