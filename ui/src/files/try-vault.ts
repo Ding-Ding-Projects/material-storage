@@ -22,7 +22,7 @@ async function first(): Promise<void> {
     await asked('on', () => call('nook.faceOn', { why: 'Open your private vault' })); if (!(await nook()).faceOn) throw new Error('It says that no face is kept.');
     await call('nook.shut'); if ((await nook()).open) throw new Error('It did not close.'); if (JSON.stringify(await call('recent', {}).catch(() => '')).includes(SECRET)) throw new Error('Its file is listed while it is closed.');
     await asked('open', open); const x = (await call('list', { id: 'nook' })).items.find((i: any) => i.name === SECRET); if (new TextDecoder().decode(await call<Uint8Array>('read', { id: x.id })) !== WORDS) throw new Error('The file came back changed.'); say('the phone opened it, and its file is right');
-    say('NO PLEASE'); await call('nook.shut'); const no = await open(); say(`after a no: ${JSON.stringify(no)}`); if (no.yes || (await nook()).open) throw new Error('It opened after a no.'); await wait(3000); await call('nook.open', { code: '482915' }); say('the PIN opens it after a no');
+    await call('nook.shut'); await wait(8000); say('NO PLEASE'); const no = await open(); say(`after a no: ${JSON.stringify(no)}`); if (no.yes || (await nook()).open) throw new Error('It opened after a no.'); await wait(3000); await call('nook.open', { code: '482915' }); say('the PIN opens it after a no');
   } else say('NO WAY HERE');
   for (let i = 0; i < 30 && document.querySelector('.ob-go'); i++) { [...document.querySelectorAll<HTMLElement>('.ob-go > *')].find((x) => /Skip setup/.test(x.textContent ?? ''))?.click(); await wait(1000); }
   location.hash = '#/vault'; await until('The open vault on the page', () => document.body.innerText.includes(SECRET)); await wait(3000); say('LEAVE NOW');
