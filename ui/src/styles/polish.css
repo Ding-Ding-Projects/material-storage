@@ -81,3 +81,34 @@ input[type="number"]::-webkit-inner-spin-button { opacity: .6; } input:is([type=
 :root:is([data-motion="reduced"], [data-m-off~="hover"]) input:is([type="checkbox"], [type="radio"])::before, :root:is([data-motion="reduced"], [data-m-off~="hover"]) summary::before { transition: none; }
 /* The side with the details: its buttons go on in the next line instead of off the edge */
 .f-info { overflow-x: hidden; } .f-quick { flex-wrap: wrap !important; gap: 8px 6px; }
+
+/* Words: no last line with one word on it, and a heading in even lines */
+:is(p, .subtitle, .muted, .help, small, li, dd) { text-wrap: pretty; } :is(h1, h2, h3, .f-none p, .empty p) { text-wrap: balance; }
+
+/* Files: the name of the page stands over its filters, and the places in one row are equally tall */
+:root .f-path > h1:first-child, :root[data-style="google"] .f-path > h1:first-child { margin-inline-start: -10px; } .f-adds > li { display: flex; } .f-adds button { height: 100%; } .f-adds button:disabled { opacity: 1; background: var(--o1); } .f-adds button:disabled > :first-child { opacity: .45; filter: saturate(.5); } .f-adds button:disabled :is(strong, small) { color: var(--on2); }
+
+/* Extensions: name, where it is from, what it does, and the switch at the foot of every card */
+.ext-list { margin: 0; align-items: stretch; } .ext-card { display: flex; flex-direction: column; gap: 8px; padding: 20px; border: 0; border-radius: 20px; background: var(--s1, var(--md-sys-color-surface-container-low)); } .ext-card > :is(p, header) { margin: 0; } .ext-card > header > small { color: var(--md-sys-color-on-surface-variant); } .ext-foot { margin-top: auto; padding-top: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; } .ext-foot .row-control { flex: 1 1 200px; padding: 0; min-width: 0; }
+
+/* Forms: the same distance from one field to the next, whichever kind they are */
+.h-form, .t-pad.t-stack, .t-stack { gap: 16px; } .card > .row:has(> mr-select) { align-items: end; gap: 12px; } .card > .row:has(> mr-select) + .plain-field { margin-top: 2px; } .card > .plain-field { margin: 0; }
+.date-range { gap: 12px; } .date-field input[type="date"] { width: 44px; min-height: 44px; border-radius: 50%; border-color: transparent; padding: 0 10px; } .date-field input[type="date"]:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); } .date-field { flex-wrap: nowrap; gap: 4px; } .date-field:has(> p:not(:empty)) { flex-wrap: wrap; }
+
+/* A line of tabs goes on below where there is room for it, instead of ending in half a word */
+@container (min-width: 620px) { .sub-tabs { flex-wrap: wrap; overflow: visible; mask-image: none; } }
+
+/* Lists of keys and answers start right below their heading */
+.card > dl, .card > ul:first-of-type { margin-block: 0; } .card > h2 + dl.faq { margin-top: 0; } .faq dt:first-child { margin-top: 0; }
+#rs-away { border-radius: 16px; align-items: center; justify-content: flex-start; flex-wrap: nowrap; gap: 12px; } #rs-away p { margin: 0; }
+.not-here { align-items: center; text-align: center; padding: 32px 24px; color: var(--md-sys-color-on-surface-variant); } .not-here p { margin: 0; }
+.title-bar .brand strong { white-space: nowrap; font-size: min(1.15rem, 21px) !important; }
+.t-two:has(> .plain-field) > .search-box { margin-top: 22px; }
+
+/* The ring around a tab reached with the keyboard is a ring, and its name stays readable */
+.dock-host .dv-tab:is(:focus-visible, :has(:focus-visible))::after { inset: 2px; width: auto; height: auto; border-radius: 18px; background: none; outline: 2px solid var(--md-sys-color-primary) !important; outline-offset: 0 !important; }
+/* Steps with fields: a field stands under its words, as wide as the step */
+.f-steps li > :is(md-outlined-text-field, .plain-field) { display: flex; width: 100%; max-width: none; margin-top: 12px; }
+.h-log.short { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); border-radius: 12px; }
+.float-panel .toy-note { display: block; border-radius: 16px; padding: 12px 14px; } .float-panel .toy-note::before { float: left; margin-inline-end: 10px; } .float-panel .toy-note > a { white-space: nowrap; font-weight: 600; } .float-panel fieldset { border: 0; padding: 0; margin: 0 0 14px; } .float-panel legend { padding: 0 0 6px; font-weight: 600; }
+.card .row + label.plain-field { margin-top: 4px; }
