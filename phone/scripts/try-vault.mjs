@@ -50,8 +50,8 @@ function ios() {
     picture, log: () => files.map((f) => (existsSync(f) ? readFileSync(f, 'utf8') : '')).join('\n'),
     async ready() {
       told('starting the pretend iPhone'); spawnSync('xcrun', ['simctl', 'boot', phone]); spawnSync('xcrun', ['simctl', 'bootstatus', phone], { timeout: 540_000 }); told('it is up');
-      execFileSync('xcrun', ['simctl', 'install', phone, app]); tell('-s', `${bio}.enrollmentChanged`, '1'); tell('-p', `${bio}.enrollmentChanged`);
-      execFileSync('xcrun', ['simctl', 'launch', '--terminate-running-process', `--stdout=${files[0]}`, `--stderr=${files[1]}`, phone, id]);
+      execFileSync('xcrun', ['simctl', 'install', phone, app], { timeout: 240_000 }); told('the app is on it'); tell('-s', `${bio}.enrollmentChanged`, '1'); tell('-p', `${bio}.enrollmentChanged`);
+      for (let i = 1; i < 4; i++) { const r = spawnSync('xcrun', ['simctl', 'launch', '--terminate-running-process', `--stdout=${files[0]}`, `--stderr=${files[1]}`, phone, id], { timeout: 180_000 }); told(`opened the app: ${r.status === 0 ? 'yes' : `no, ${i}`}`); if (r.status === 0) return; }
     },
     yes: () => tell('-p', `${bio}_Sim.pearl.match`), no: () => tell('-p', `${bio}_Sim.pearl.nomatch`),
     /** Another app takes the screen. The picture that the system took of ours, for the list of open apps, is a file. */
@@ -65,9 +65,9 @@ function ios() {
 }
 
 const p = kind === 'ios' ? ios() : android(); await p.ready(); const did = new Set(), once = async (k, text, f) => { if (did.has(k) || !text.includes(k)) return; did.add(k); await f(); };
-let code = 1;
+let code = 1; const said = new Set();
 for (const end = Date.now() + (kind === 'ios' ? 25 : 12) * 60_000; Date.now() < end; await wait(1500)) {
-  const text = p.log(); writeFileSync(join(out, 'heard.txt'), text);
+  const text = p.log(); writeFileSync(join(out, 'heard.txt'), text); for (const [x] of text.matchAll(/TRY .*/g)) if (!said.has(x)) { said.add(x); told(x); }
   if (/TRY FAILED|FATAL EXCEPTION/.test(text)) { p.picture('failed'); break; }
   if (text.includes('TRY VAULT DONE')) { code = 0; break; }
   const asks = [...new Set([...text.matchAll(/TRY ASKS (\w+\.\d)/g)].map((m) => m[1]))].at(-1);
