@@ -52,7 +52,9 @@ export async function canLeave(o, fresh) {
     if (jobs) why.push({ code: 'work', n: jobs });
     if (!good.length) why.push(no(mute));
     else if (!v.checked && !v.undone.length) why.push({ code: 'checking' });
-    else if (!v.undone.length) { const less = vault.without(ids(good)); if (less.parts || less.lists) { const all = vault.without(ids(out)); why.push(!all.parts && !all.lists ? no(mute) : { code: 'rest', parts: less.parts, bytes: less.bytes, lists: less.lists }); } }
+    else if (!v.undone.length) { const less = vault.without(ids(good)); if (less.parts || less.lists) { const all = vault.without(ids(out)); why.push(!all.parts && !all.lists ? no(mute) : { code: 'rest', parts: less.parts, bytes: less.bytes, lists: less.lists }); }
+      // Other copies may be enough, and a new device may still read the damaged one first.
+      else { const d = vault.damaged(ids(out)); if (d.parts) why.push({ code: 'damaged', n: d.parts, places: d.places }); } }
   }
   if (drafts.length) why.push({ code: 'draft', n: drafts.length, drafts: drafts.map(({ id, name }) => ({ id, name })) });
   const doors = good.filter((p) => OPENS.includes(p.kind)), open = doors.filter((p) => copies.includes(p.id) && o.copied(p)), byKey = !!key && open.length > 0;

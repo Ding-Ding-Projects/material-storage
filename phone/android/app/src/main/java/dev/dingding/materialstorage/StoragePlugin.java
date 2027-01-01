@@ -361,7 +361,7 @@ public class StoragePlugin extends Plugin {
     @PluginMethod
     public void cover(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            ((MainActivity) getActivity()).cover(call.getBoolean("on", false));
+            ((MainActivity) getActivity()).cover(call.getBoolean("on", MainActivity.COVERED));
             call.resolve();
         });
     }

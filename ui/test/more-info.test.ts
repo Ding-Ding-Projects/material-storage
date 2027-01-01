@@ -96,6 +96,15 @@ describe('More info', () => {
   });
 });
 
+describe('the check of every part', () => {
+  it('says what is copied again, what has no good copy, and what could not be checked', async () => {
+    const said = async (r: object) => { document.querySelectorAll('.toast').forEach((x) => x.remove()); ears.get('checked')!(r); await settle(); return [...document.querySelectorAll('.toast')].map((x) => x.textContent).join(' '); };
+    expect(await said({ bad: 0, lost: 0, unread: 0 })).toContain('Every part is there and opens.'); let t = await said({ bad: 2, lost: 0, unread: 0 }); expect(t).toContain('2 parts did not open. They are being copied again.'); expect(t).not.toContain('no good copy');
+    t = await said({ bad: 1, lost: 1, unread: 0 }); expect(t).toContain('One part did not open, and no good copy of it was found.'); expect(t).not.toContain('copied again'); t = await said({ bad: 0, lost: 0, unread: 3 }); expect(t).toContain('3 parts could not be checked, because a place did not answer.'); expect(t).not.toContain('Every part is there');
+    settings.set({ language: 'yue' } as any); expect(await said({ bad: 3, lost: 1, unread: 1 })).toMatch(/有 2 份打唔開，而家重新抄緊。 有 1 份打唔開，亦搵唔到好嘅副本。 有 1 份檢查唔到/);
+  });
+});
+
 describe('Can I delete the app?', () => {
   const sheet = async () => { openLeave(); await settle(); await settle(); return document.querySelector<HTMLElement>('.leave-sheet')!; }, text = (e: Element) => e.textContent!.replace(/\s+/g, ' ');
   it('says No with exactly what is missing, and the key can be checked by typing it', async () => {
@@ -106,8 +115,8 @@ describe('Can I delete the app?', () => {
   it('asks the engine when it opens and when it is told to look, never in a circle', async () => { const s = await sheet(), n = () => asked.filter(([op]) => op === 'leave').length; expect(n()).toBe(1); ears.get('state')!(state({ sync: { ...IDLE, state: 'working' }, standing: { ...calm, mark: 5 } })); ears.get('files')!({ stamp: 9 }); await settle(); expect(n()).toBe(1); ears.get('state')!(state({ standing: { ...calm, mark: 6 } })); await settle(200); expect(n(), 'once more when the sending came to rest').toBe(2); ears.get('files')!({ stamp: 10 }); await settle(); expect(n()).toBe(2); press(s, 'Look again'); await settle(); expect(n()).toBe(3); });
   it('a lost key: an account of this device gets a new one, which is shown once', async () => { const s = await sheet(); press(s, 'No'); await settle(); expect(text(s)).toContain('The old one stops working.'); press(s, 'Make a new one'); await settle(); expect(document.querySelector('.leave-sheet')).toBeNull(); expect(show(keepSheet()).textContent).toContain('NEWK'); });
   it('has words in both languages for everything that can be missing', async () => {
-    const codes = ['place', 'inside', 'resting', 'failed', 'waiting', 'work', 'answer', 'checking', 'rest', 'record', 'door', 'host', 'key', 'draft', 'kept'], src = readFileSync('../core/src/leave.js', 'utf8'); for (const c of [...src.matchAll(/code: (?:firm.length \? )?'(\w+)'/g)].map((m) => m[1])) expect(codes, c).toContain(c);
-    for (const language of ['en', 'yue']) { settings.set({ language } as any); leave = { ...NO, why: codes.map((code) => ({ code, n: 2, bytes: 5, places: ['g'] })) }; const s = await sheet(), heads = [...s.querySelectorAll('.leave-list b')].slice(0, 15).map((b) => b.textContent); expect(new Set(heads).size).toBe(15); if (language === 'yue') expect(heads.every((h) => /[\u4e00-\u9fff]/.test(h!))).toBe(true); document.querySelector<HTMLElement>('.leave-sheet .sheet-close')!.click(); await settle(); }
+    const codes = ['place', 'inside', 'resting', 'failed', 'waiting', 'work', 'answer', 'checking', 'rest', 'damaged', 'record', 'door', 'host', 'key', 'draft', 'kept'], src = readFileSync('../core/src/leave.js', 'utf8'); for (const c of [...src.matchAll(/code: (?:firm.length \? )?'(\w+)'/g)].map((m) => m[1])) expect(codes, c).toContain(c);
+    for (const language of ['en', 'yue']) { settings.set({ language } as any); leave = { ...NO, why: codes.map((code) => ({ code, n: 2, bytes: 5, places: ['g'] })) }; const s = await sheet(), heads = [...s.querySelectorAll('.leave-list b')].slice(0, 16).map((b) => b.textContent); expect(new Set(heads).size).toBe(16); if (language === 'yue') expect(heads.every((h) => /[\u4e00-\u9fff]/.test(h!))).toBe(true); document.querySelector<HTMLElement>('.leave-sheet .sheet-close')!.click(); await settle(); }
   });
   it('when looking again fails, the yes from before goes and the reason stands there', async () => {
     leave = YES; const s = await sheet(), was = answers.leave; expect(text(s)).toContain('Yes, you can'); let go!: (e?: Error) => void; answers.leave = () => new Promise((_, no) => { go = no as any; });

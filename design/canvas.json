@@ -2072,7 +2072,7 @@
    "x": 470,
    "y": 0,
    "w": 360,
-   "text": "What the list of open apps shows where the person chose that in Settings. It is off at first and locks nothing.",
+   "text": "What the list of open apps shows where that is on in Settings. At first it is on with Android 13 and newer and off on other phones. It locks nothing.",
    "page": "PhoneCover",
    "fill": "blue",
    "size": "m"

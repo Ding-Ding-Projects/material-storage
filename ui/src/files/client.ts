@@ -45,7 +45,7 @@ export interface Standing {
 /** Every file that is on its way, waits, failed or was finished lately. */
 export interface Copies { sending: { count: number; items: Item[] }; waiting: { count: number; items: Item[] }; failed: { count: number; items: Item[] }; finished: (Item & { at: number })[] }
 export interface Job { id: string; kind: 'in' | 'out' | 'check' | 'keep' | 'share' | 'web'; title: string; detail?: string; state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'stopped'; done: number; total: number; unit: string; items?: { done: number; total?: number }; item?: string; error?: string; code?: string; started?: number; ended?: number; speed?: number; more?: Record<string, any> }
-export interface News { state: State; dots: { t: number; all?: boolean; items?: [string, Stand | FolderStand][] }; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
+export interface News { state: State; dots: { t: number; all?: boolean; items?: [string, Stand | FolderStand][] }; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number; lost?: number; unread?: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
 /** A download from a website, as the list of this device keeps it. */
 export interface WebItem { id: string; name: string; host: string; open: boolean; parent: string; size: number | null; at: number; state: 'waiting' | 'going' | 'later' | 'cut' | 'done' | 'failed' | 'stopped'; error?: string; code?: string; item?: string; work?: string }
 

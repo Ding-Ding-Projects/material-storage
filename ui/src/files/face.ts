@@ -136,14 +136,16 @@ export function returned(): void { if (hid && !gone && !asking()) gone = quiet; 
 export function back(): void { const long = gone && Date.now() - gone > 10_000; gone = 0; if (long && !FINAL.includes(why)) why = ''; void look(); home(); redraw(); }
 // ---- The list of open apps ----
 const HIDE = 'material-storage.cover.v1';
-/** A choice of its own: it locks nothing, and nothing else turns it on. */
-export const hides = (): boolean => read(HIDE) === 'on';
-export function setHides(on: boolean): void { write(HIDE, on ? 'on' : null); void native('cover', { on }).catch(() => {}); redraw(); }
+/** A choice of its own: it locks nothing. Until somebody chose, a newer Android hides it, as it always did there, and the others do not. */
+export const hides = (): boolean => { const c = read(HIDE); return c ? c === 'on' : !!phone && !phone.apple && !phone.shots; };
+export function setHides(on: boolean): void { write(HIDE, on ? 'on' : 'off'); void native('cover', { on }).catch(() => {}); redraw(); }
 /** The phone holds its own cover over the app until the lock screen stands. */
 export const uncovered = (): void => { if (isPhone()) setTimeout(() => void native('uncovered').catch(() => {}), 60); };
 
 export function start(): void {
-  if (!isPhone()) return; void look(); void native('cover', { on: hides() }).catch(() => {});
+  if (!isPhone()) return; void look();
+  // Without a choice an Android phone goes by its own version, so nothing is said to it.
+  if (read(HIDE) || cap().getPlatform() === 'ios') void native('cover', { on: hides() }).catch(() => {});
   on('state', (s) => {
     if (!s.signedIn) { write(KEY, null); veil.on = offered = refused = false; if (inside) { picked = ''; why = ''; } }
     else if (s.locked) { veil.on = false; was = true; } else if (!s.opening && (was || !inside)) { was = asked = other = false; why = ''; }

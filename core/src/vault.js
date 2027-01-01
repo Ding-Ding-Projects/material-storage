@@ -2,12 +2,13 @@
 // this device first and then copied to the storage places, so nothing waits for the network.
 import { b64, concat, text, utf8 } from './bytes.js';
 import { Damaged, newId, vaultKeys } from './keys.js';
-import { fits, isName, keyOf, MOST, newName, open, openRange, seal } from './object.js';
+import { fits, isName, keyOf, MOST, newName, open, openRange, seal, sealedSize } from './object.js';
+import { PlaceError } from './places/memory.js';
 import { deflate, inflate } from './squeeze.js';
 import { hash } from './sodium.js';
 import { createTree, ROOT } from './tree.js';
 
-const MIB = 1 << 20, SNAP_AFTER = 64, GRACE = 14 * 86_400_000;
+const MIB = 1 << 20, SNAP_AFTER = 64, GRACE = 14 * 86_400_000, HOUR = 3_600_000;
 export const cutFor = (size) => (size > 256 * MIB ? 4 * MIB - 16384 : MIB - 4096);
 export const bytesSource = (b) => ({ size: b.length, read: async (from, to) => b.subarray(from, to) });
 const badName = /[\u0000-\u001f\u007f/\\]/;
@@ -20,7 +21,8 @@ export function nameTrouble(name) {
   return '';
 }
 
-export async function openVault({ vk, dev, local, places = [], copies = 2, now = Date.now, emit = () => {} }) {
+/** `book` keeps what was found damaged at the places, also over a start: { read() -> { place: [names] }, change(place, name, on) }. */
+export async function openVault({ vk, dev, local, places = [], copies = 2, now = Date.now, emit = () => {}, book }) {
   const keys = vaultKeys(vk), tree = createTree(dev, now), seen = new Set(), sizes = new Map(), at = new Map();
   let seq = 0, snap = {}, ops = [], lists = 0, turn = Promise.resolve();
   const inLine = (work) => { const r = turn.then(work); turn = r.catch(() => {}); return r; };
@@ -36,7 +38,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   let rounds = 0; const heard = new Map(), silent = new Set();
   const note = (list, ops) => { for (const o of ops) { const k = o.o === 'pack' ? o.p : o.o === 'ver' ? `v ${o.id}` : o.o === 'set' && o.f === 'kind' ? `k ${o.n}` : ''; if (!k) continue; const l = names.get(k); if (l) l.add(list); else names.set(k, new Set([list])); } marks++; };
   /** Which parts a version needs is worked out once. Only a part that holds a known piece a second time, or one that goes, changes that. */
-  const took = (o) => { tree.apply(o); if (o.o === 'drop' || (o.o === 'pack' && o.c?.some(([c]) => tree.where(c).length > 1))) plans.clear(); };
+  const took = (o) => { tree.apply(o); if (o.o === 'pack') measure(o.p); if (o.o === 'drop' || (o.o === 'pack' && o.c?.some(([c]) => tree.where(c).length > 1))) plans.clear(); };
   // What is known about a place ends when it leaves the list. One that comes back later under the same name may hold nothing by then, so it is
   // asked anew, and a round that still talks to the old one changes nothing of what is known about the new one.
   const terms = new Map(), termOf = new WeakMap(), asked = new Map(), current = (p) => terms.has(p.id) && termOf.get(p) === terms.get(p.id), has = (p, n) => current(p) && at.get(p.id).has(n), gone = (p, n) => { if (current(p)) at.get(p.id).delete(n); };
@@ -53,17 +55,37 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     for (const [n, id] of stalled) if (!list.some((p) => p.id === id)) stalled.delete(n);
     for (const p of list) { if (!terms.has(p.id)) { terms.set(p.id, {}); at.set(p.id, new Map()); } termOf.set(p, terms.get(p.id)); } places = list; marks++;
   }
+  // ---- Parts that are damaged at a place ----
+  // A place goes on naming a part that does not open or that was cut short. Such a part counts as missing there, whatever the place says,
+  // until it was sent again and read back. That a list leaves it out is not enough: lists of a registry are late, and the bad one may be named
+  // again. It is written down, so a start does not turn it into a good one.
+  const doubts = new Map(); let writing = Promise.resolve(), written = 0; // place -> Map(name -> { n, at }): how often it was tried to mend it, and when last
+  const worn = (p, n) => doubts.get(p.id)?.get(n), write = (id, n, on) => { marks++; written++; if (book) writing = writing.then(() => book.change(id, n, on)).catch(() => {}); };
+  const doubt = (p, n) => { if (!current(p)) return; gone(p, n); if (worn(p, n)) return; (doubts.get(p.id) ?? doubts.set(p.id, new Map()).get(p.id)).set(n, { n: 0, at: 0 }); write(p.id, n, true); };
+  const forgive = (p, n) => { if (doubts.get(p.id)?.delete(n)) write(p.id, n, false); };
+  /** What is written down, also by another window. */
+  async function recall() { if (!book) return; let l, n; do { await writing; n = written; l = await book.read().catch(() => null); } while (n !== written); if (!l) return; for (const id of doubts.keys()) if (!l[id]) doubts.delete(id); for (const [id, names] of Object.entries(l)) { const was = doubts.get(id); doubts.set(id, new Map(names.map((n) => [n, was?.get(n) ?? { n: 0, at: 0 }]))); for (const n of names) if (at.get(id)?.delete(n)) marks++; } }
+  const opens = (n, b) => { try { open(keys.obj, n, b); return true; } catch (e) { if (e instanceof Damaged) return false; throw e; } };
+  /** The whole part from the first of these places that has a good one. One that turns out to be damaged is remembered. */
+  async function good(n, from, signal) { let last; for (const p of from) if (has(p, n)) try { const b = await p.get(n, 0, sizes.get(n), { signal }); if (opens(n, b)) return { b }; doubt(p, n); last = new Damaged(); } catch (e) { signal?.throwIfAborted(); last = e; } return { last }; }
+  /** One that could not be mended twice is left alone for an hour, then for two, and so on up to a day. */
+  const due = (d) => d.n < 2 || now() - d.at >= Math.min(24, 2 ** (d.n - 2)) * HOUR;
+  // The size of a part follows from the chunks in it. A place that names another size does not have that part.
+  const exact = new Map(), sizeFor = (n) => exact.get(n) ?? (seen.has(n) ? sizes.get(n) : undefined);
+  function measure(n) { if (exact.has(n)) return; const end = Math.max(...tree.packChunks(n).map(([, off, len]) => off + len)); if (!(end >= 0 && end <= MOST)) return; exact.set(n, sealedSize(end)); resize(n); }
+  /** The size of this part is known from now on, so a place that named another one before does not have it. */
+  function resize(n) { const s = sizeFor(n); sizes.set(n, s); for (const p of places) if (has(p, n) && at.get(p.id).get(n) !== s) doubt(p, n); }
   usePlaces(places);
   /** A place has said what it holds, or that it is not there at all any more. */
   const knows = (p) => asked.get(p.id) === true || !!out.get(p.id)?.missing;
-  const arrived = (p, name, size) => { if (!current(p)) return; at.get(p.id).set(name, size); (when.get(p.id) ?? when.set(p.id, new Map()).get(p.id)).set(name, now()); bad.get(p.id)?.delete(name); out.delete(p.id); marks++; };
+  const arrived = (p, name, size) => { if (!current(p)) return; at.get(p.id).set(name, size); (when.get(p.id) ?? when.set(p.id, new Map()).get(p.id)).set(name, now()); bad.get(p.id)?.delete(name); forgive(p, name); out.delete(p.id); marks++; };
 
   // ---- Lists of changes ----
   const lastOf = {}, missing = new Set(), madeBy = new Map(); // list -> [device, number]
   async function learn(name, bytes) {
     if (seen.has(name)) return;
     const list = JSON.parse(text(await inflate(open(keys.obj, name, bytes))));
-    if (list.v !== 1) throw new Damaged('This storage was changed by a newer version of the app. Update this one.');
+    if (list.v !== 1) throw Object.assign(new Damaged('This storage was changed by a newer version of the app. Update this one.'), { newer: true });
     for (const op of list.ops) took(op); note(name, list.ops);
     seen.add(name); lists++;
     if (list.snap) for (const [d, n] of Object.entries(list.snap)) { snap[d] = Math.max(snap[d] ?? 0, n); lastOf[d] = Math.max(lastOf[d] ?? 0, n); if (d === dev) seq = Math.max(seq, n); }
@@ -82,7 +104,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   async function take(have) {
     let more = false;
     // The contents it wrote count too, or what its lists name could not be read here.
-    for (const [n, s] of have) if (n[0] !== 'l') { if (!here.has(n)) marks++; here.add(n); sizes.set(n, s); }
+    for (const [n, s] of have) if (n[0] !== 'l') { if (!here.has(n)) marks++; here.add(n); sizes.set(n, exact.get(n) ?? s); }
     for (const [n, s] of have) {
       if (n[0] !== 'l' || seen.has(n)) continue;
       // One that was tidied away or cannot be read is no reason to refuse a save.
@@ -153,22 +175,21 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     return id;
   }
   /** Right after a start nobody has asked the places yet what they hold. A file that is opened then asks at once instead of failing. */
-  const fill = (p, l) => { const was = at.get(p.id), is = new Map([...l].filter(([n]) => isName(n))); at.set(p.id, is); if (asked.get(p.id) !== true || was?.size !== is.size || [...is.keys()].some((n) => !was.has(n))) marks++; for (const [n, s] of at.get(p.id)) if (!sizes.has(n)) sizes.set(n, s); };
+  const fill = (p, l) => { const was = at.get(p.id), is = new Map(), real = doubts.get(p.id)?.size && new Set(tree.packs()); if (real) for (const n of [...doubts.get(p.id).keys()]) if (!l.has(n) && !real.has(n) && !seen.has(n)) forgive(p, n); for (const [n, s] of l) if (isName(n)) { const want = sizeFor(n); if (want !== undefined && want !== s) doubt(p, n); else if (!worn(p, n)) is.set(n, s); } at.set(p.id, is); if (asked.get(p.id) !== true || was?.size !== is.size || [...is.keys()].some((n) => !was.has(n))) marks++; for (const [n, s] of at.get(p.id)) if (!sizes.has(n)) sizes.set(n, s); };
   async function lookFor(name) {
     if (sizes.has(name) && (here.has(name) || places.some((p) => has(p, name)))) return;
     let cause; await Promise.all(places.map((p) => { if (asked.get(p.id) === true) return; if (!asked.has(p.id)) asked.set(p.id, p.list().then((l) => { if (current(p) && asked.get(p.id) !== true) { fill(p, l); asked.set(p.id, true); } }, (e) => { if (current(p)) asked.delete(p.id); throw e; })); return asked.get(p.id).catch((e) => { cause = e; }); }));
     if (cause && !places.some((p) => has(p, name))) throw cause;
   }
   async function readObject(name, from, length) {
-    await lookFor(name);
-    const get = async (a, b) => {
-      if (here.has(name)) try { return await local.get(name, a, b); } catch (e) { if (!e.missing) throw e; here.delete(name); }
-      let last;
-      for (const p of places) if (has(p, name)) try { return await p.get(name, a, b); } catch (e) { last = e; }
-      throw last ?? Object.assign(new Error('No storage place has this part right now.'), { missing: true });
-    };
-    const size = sizes.get(name); if (!size) throw Object.assign(new Error('No storage place has this part right now.'), { missing: true });
-    return from === undefined ? open(keys.obj, name, await get(0, size)) : openRange(keys.obj, name, size, from, length, get);
+    await lookFor(name); const size = sizes.get(name), none = () => Object.assign(new Error('No storage place has this part right now.'), { missing: true }); if (!size) throw none(); let last;
+    const from1 = (get) => (from === undefined ? get(0, size).then((b) => open(keys.obj, name, b)) : openRange(keys.obj, name, size, from, length, get));
+    // One that is damaged here or at one place may be good at the next.
+    if (here.has(name)) try { return await from1((a, b) => local.get(name, a, b)); } catch (e) { if (e.missing) here.delete(name); else if (e instanceof Damaged) last = e; else throw e; }
+    for (const p of places) if (has(p, name)) try { return await from1((a, b) => p.get(name, a, b)); } catch (e) { last = e; if (e instanceof Damaged) doubt(p, name); }
+    // Last the ones that were damaged: one may be good again, and if not, the answer says what is wrong.
+    for (const p of places) if (worn(p, name)) try { return await from1((a, b) => p.get(name, a, b)); } catch (e) { last ??= e; }
+    throw last ?? none();
   }
   async function readChunk(id) {
     let last;
@@ -286,7 +307,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     get places() { return places; },
     ready: null,
     /** Reads what is on this device. */
-    async load() { for (const [n, s] of await local.list()) { sizes.set(n, s); here.add(n); } for (const n of [...here].filter((x) => x[0] === 'l')) await learn(n, await local.get(n)); return vault; },
+    async load() { for (const [n, s] of await local.list()) { sizes.set(n, s); here.add(n); } for (const n of [...here].filter((x) => x[0] === 'l')) await learn(n, await local.get(n)); await recall(); return vault; },
     list: tree.list, item: tree.item, find: tree.find, versions: tree.versions,
 
     folder: (parent, name) => inLine(async () => { const id = newNode(folder(parent), named(name), 'folder'); await commit(); return id; }),
@@ -362,35 +383,48 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     fresh: async () => { if (local.alone) await inLine(() => alone(catchUp)); },
     /** Fetches what others changed and sends what is only here. One place that fails does not stop the rest. */
     sync: ({ signal, onPart = () => {} } = {}) => talking(async () => { const round = ++rounds; try {
-      await inLine(commit); await inLine(() => alone(catchUp)); onPart({ done: 0, total: 0, stage: 'checking' });
+      await inLine(commit); await inLine(() => alone(catchUp)); await recall(); onPart({ done: 0, total: 0, stage: 'checking' });
       const errors = [], up = [], lost = (p, e) => { if (!current(p)) return; out.set(p.id, e); marks++; };
       await Promise.all(places.map(async (p) => { try { silent.add(p.id); const l = await p.list({ signal }); if (!current(p)) return; silent.delete(p.id); fill(p, l); asked.set(p.id, true); heard.set(p.id, { round, at: now() }); up.push(p); } catch (e) { if (!current(p)) return; silent.delete(p.id); errors.push({ place: p.id, error: e }); if (signal?.aborted) return; lost(p, e);
         // It is not there any more, and nothing that was there is either. A file that is read asks again, in case it is back.
         if (e.missing) { at.set(p.id, new Map()); for (const m of [asked, when, bad]) m.delete(p.id); } } }));
       const news = new Map(); for (const p of up) if (current(p)) for (const n of at.get(p.id).keys()) if (n[0] === 'l' && !seen.has(n)) news.set(n, [...(news.get(n) ?? []), p]);
       let changed = false;
-      for (const [n, from] of news) { signal?.throwIfAborted(); let ok = false; for (const p of from) try { const b = await p.get(n, 0, sizes.get(n)); await inLine(async () => { await learn(n, b); await store(n, b); }); ok = changed = true; missing.delete(n); break; } catch (e) { errors.push({ place: p.id, error: e }); } if (!ok) missing.add(n); }
+      for (const [n, from] of news) { signal?.throwIfAborted(); let ok = false; const hurt = []; for (const p of from) try { const b = await p.get(n, 0, at.get(p.id)?.get(n)); await inLine(async () => { await learn(n, b); await store(n, b); resize(n); }); ok = changed = true; missing.delete(n); break; } catch (e) { if (e instanceof Damaged && !e.newer) hurt.push(p); errors.push({ place: p.id, error: e }); } if (ok) for (const p of hurt) doubt(p, n); else missing.add(n); }
       if (changed) { tell(); emit({ type: 'changed' }); }
       await inLine(heal);
       // Contents first, then the lists that name them, so no other device ever sees a file without its parts.
-      const packs = tree.packs(), known = [...seen], firm = up.filter((p) => !p.extra), have = (n) => firm.filter((p) => has(p, n)).length, jobs = [];
-      for (const n of packs) { let need = Math.min(copies, firm.length) - have(n); if (need <= 0) continue; for (const p of [...firm].sort((a, b) => (a.last ? 1 : 0) - (b.last ? 1 : 0))) if (need > 0 && !has(p, n) && (!p.takes || p.takes(n, sizes.get(n), tree))) { jobs.push([p, n]); need--; } }
+      const packs = tree.packs(), known = [...seen], firm = up.filter((p) => !p.extra), have = (n) => firm.filter((p) => has(p, n)).length, jobs = [], real = new Set(packs), again = new Map();
+      // A damaged one is mended where it lies, also where enough other copies are left: a new device may read just that one first.
+      for (const p of up) if (!p.reads) for (const [n, d] of doubts.get(p.id) ?? []) if (real.has(n) && due(d) && (!p.takes || p.takes(n, sizes.get(n), tree))) { jobs.push([p, n]); if (!p.extra) again.set(n, (again.get(n) ?? 0) + 1); }
+      for (const n of packs) { let need = Math.min(copies, firm.length) - have(n) - (again.get(n) ?? 0); if (need <= 0) continue; for (const p of [...firm].sort((a, b) => (a.last ? 1 : 0) - (b.last ? 1 : 0))) if (need > 0 && !has(p, n) && !worn(p, n) && (!p.takes || p.takes(n, sizes.get(n), tree))) { jobs.push([p, n]); need--; } }
       // A place on top of the copies takes what it likes, and never counts as one.
-      for (const p of up) if (p.extra && !p.reads) for (const n of packs) if (!has(p, n) && p.takes(n, sizes.get(n), tree)) jobs.push([p, n]);
+      for (const p of up) if (p.extra && !p.reads) for (const n of packs) if (!has(p, n) && !worn(p, n) && p.takes(n, sizes.get(n), tree)) jobs.push([p, n]);
       // A part that is only at a place that is out of reach right now is not lost. It is left alone until that place is there again.
       const behind = (n) => { if (here.has(n) || up.some((p) => has(p, n))) return undefined; return places.find((p) => !up.includes(p) && has(p, n)) ?? (restWith(n)?.sure ? undefined : places.find((p) => !p.extra && !up.includes(p) && !knows(p))); };
       stalled.clear(); for (const n of new Set(jobs.map(([, n]) => n))) { const p = behind(n); if (p) { stalled.set(n, p.id); for (const m of bad.values()) if (m.get(n)?.code === 'lacks') m.delete(n); } } marks++;
       if (stalled.size) jobs.splice(0, jobs.length, ...jobs.filter(([, n]) => !stalled.has(n)));
       const failed = new Set(); let done = 0; const more = jobs.length > 0 || known.some((n) => here.has(n) && !covered(n) && up.some((p) => !p.reads && !p.extra && !has(p, n))); if (more) { moving = true; marks++; }
-      const send = async (p, n) => { signal?.throwIfAborted(); if (failed.has(p.id) || !current(p)) return false; try { const b = here.has(n) ? await local.get(n) : await fetchFrom(n); await p.put(n, b, { signal }); arrived(p, n, b.length); return true; } catch (e) { signal?.throwIfAborted(); if (!current(p)) return false; errors.push({ place: p.id, part: n, error: e }); (bad.get(p.id) ?? bad.set(p.id, new Map()).get(p.id)).set(n, e); marks++; if (!e.only) { failed.add(p.id); lost(p, e); } return false; } };
-      const fetchFrom = async (n) => { for (const p of up) if (has(p, n)) try { return await p.get(n, 0, sizes.get(n)); } catch { /* the next one */ } throw Object.assign(new Error('No storage place has this part right now.'), { only: true, code: 'lacks' }); };
+      const send = async (p, n) => { signal?.throwIfAborted(); if (failed.has(p.id) || !current(p)) return false; try { const b = await bytesOf(p, n); if (b) { if (worn(p, n)) await mend(p, n, b); else await p.put(n, b, { signal }); arrived(p, n, b.length); } return true; } catch (e) { signal?.throwIfAborted(); if (!current(p)) return false; errors.push({ place: p.id, part: n, error: e }); (bad.get(p.id) ?? bad.set(p.id, new Map()).get(p.id)).set(n, e); marks++; if (!e.only) { failed.add(p.id); lost(p, e); } return false; } };
+      /** A good one to send: from here, or from another place. Nothing when the one that is there opens after all, such as after another device mended it. */
+      const bytesOf = async (p, n) => {
+        const d = worn(p, n); if (d) { d.n++; d.at = now(); } if (here.has(n)) { const b = await local.get(n); if (b.length === sizes.get(n) && (!d || opens(n, b))) return b; }
+        const { b } = await good(n, up, signal); if (b) return b; const back = d && await p.get(n, 0, sizes.get(n), { signal }).catch((e) => { if (e.missing) return undefined; throw e; }); if (back && opens(n, back)) { arrived(p, n, sizes.get(n)); return undefined; }
+        throw Object.assign(new Error('No storage place has this part right now.'), { only: true, code: 'lacks' });
+      };
+      /** The bad one goes first: a place may take a name that it has already for the same thing, and keep the bad one. Then the new one is read back. */
+      const mend = async (p, n, b) => {
+        await p.remove(n, { signal }).catch(() => signal?.throwIfAborted()); await p.put(n, b, { signal });
+        const back = await p.get(n, 0, b.length, { signal }).catch((e) => { if (e.missing) return undefined; throw e; });
+        if (!back || !opens(n, back)) throw new PlaceError('This place did not keep a part as it was sent. It is sent again later.', { only: true, again: true, code: 'part' });
+      };
       // Only a part that the place said yes to counts as sent.
       for (const [p, n] of jobs) { if (failed.has(p.id) || !current(p)) continue; const size = sizes.get(n) ?? 0, from = now(); busy = p.extra ? null : { place: p.id, part: n, size, at: from }; onPart({ done, total: jobs.length, place: p.id, stage: 'parts', now: busy }); if (await send(p, n)) { done++; onPart({ done, total: jobs.length, place: p.id, stage: 'parts', now: busy, sent: p.extra ? undefined : { place: p.id, part: n, size, ms: now() - from } }); } }
       busy = null;
       const reach = (n) => places.some((p) => has(p, n));
       const safe = packs.every(reach);
       const whole = (p) => (p.extra ? packs.every((n) => has(p, n) || !p.takes(n, sizes.get(n), tree)) : safe);
-      for (const p of up) if (whole(p) && !p.reads && !failed.has(p.id)) for (const n of known) if (!has(p, n) && here.has(n) && !covered(n) && !failed.has(p.id)) { onPart({ done, total: jobs.length, place: p.id, stage: 'list' }); if (await send(p, n)) onPart({ done, total: jobs.length, place: p.id, stage: 'list', listed: p.id }); }
+      for (const p of up) if (whole(p) && !p.reads && !failed.has(p.id)) for (const n of known) if (!has(p, n) && here.has(n) && !covered(n) && !failed.has(p.id) && (!worn(p, n) || due(worn(p, n)))) { onPart({ done, total: jobs.length, place: p.id, stage: 'list' }); if (await send(p, n)) onPart({ done, total: jobs.length, place: p.id, stage: 'list', listed: p.id }); }
       for (const p of up) if (current(p) && !errors.some((e) => e.place === p.id) && out.delete(p.id)) marks++;
       onPart({ done, total: jobs.length });
       return { errors, sent: done, changed, safe, holes: holes() };
@@ -408,23 +442,38 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       await commit();
       if (force || lists > SNAP_AFTER) {
         const old = [...seen], name = newName('l'), body = await deflate(utf8(JSON.stringify({ v: 1, snap: { ...lastOf }, ops: tree.dump() })));
-        if (body.length <= MOST) { const b = seal(keys.obj, name, body); await store(name, b); seen.add(name); note(name, tree.dump()); snap = { ...lastOf }; for (const p of places) if (!p.reads) { await p.put(name, b); arrived(p, name, b.length); } for (const n of old) { for (const p of places) if (has(p, n) && await p.remove(n)) gone(p, n); await local.remove(n); here.delete(n); seen.delete(n); } lists = 1; const ended = new Set(old.filter((n) => ![...at.values()].some((m) => m.has(n)))); for (const l of names.values()) for (const n of l) if (ended.has(n)) l.delete(n); marks++; }
+        if (body.length <= MOST) { const b = seal(keys.obj, name, body); await store(name, b); seen.add(name); note(name, tree.dump()); snap = { ...lastOf }; for (const p of places) if (!p.reads) { await p.put(name, b); arrived(p, name, b.length); } for (const n of old) { for (const p of places) if ((has(p, n) || worn(p, n)) && await p.remove(n)) { gone(p, n); forgive(p, n); } await local.remove(n); here.delete(n); seen.delete(n); } lists = 1; const ended = new Set(old.filter((n) => ![...at.values()].some((m) => m.has(n)))); for (const l of names.values()) for (const n of l) if (ended.has(n)) l.delete(n); marks++; }
       }
-      for (const n of drop) { for (const p of places) if (has(p, n) && await p.remove(n)) { gone(p, n); removed++; } await local.remove(n); here.delete(n); }
+      for (const n of drop) { for (const p of places) if ((has(p, n) || worn(p, n)) && await p.remove(n)) { gone(p, n); forgive(p, n); removed++; } await local.remove(n); here.delete(n); }
       return { done: true, dropped: drop.length, removed };
     })),
     /** Keeps a part on this device, so it opens without a connection. */
-    async hold(name) { if (here.has(name)) return; await lookFor(name); for (const p of places) if (has(p, name)) { const b = await p.get(name, 0, sizes.get(name)); open(keys.obj, name, b); await store(name, b); return; } throw new Error('No storage place has this part right now.'); },
+    async hold(name) { if (here.has(name)) return; await lookFor(name); const { b, last } = await good(name, places); if (!b) throw last ?? new Error('No storage place has this part right now.'); await store(name, b); },
     /** What would be missing if nothing were left but these places: parts, also those of the bin and of older versions, and lists. `whole`: the places that have all of it alone. */
     without(ids) {
       const packs = tree.packs().filter((n) => tree.idle(n) === undefined), named = [...seen].filter((n) => !covered(n)), maps = ids.map((id) => at.get(id)).filter(Boolean), gone = packs.filter((n) => !maps.some((m) => m.has(n)));
       return { parts: gone.length, bytes: gone.reduce((n, x) => n + (sizes.get(x) ?? 0), 0), lists: named.filter((n) => !maps.some((m) => m.has(n))).length, whole: ids.filter((id) => { const m = at.get(id); return !!m && packs.every((n) => m.has(n)) && named.every((n) => m.has(n)); }) };
     },
+    /** Parts and lists that are damaged at these places and were not mended yet, and at which ones. */
+    damaged(ids) { const packs = new Set(tree.packs()), at = [], all = new Set(); for (const id of ids) { const l = [...doubts.get(id)?.keys() ?? []].filter((n) => packs.has(n) || (seen.has(n) && !covered(n))); if (l.length) at.push(id); for (const n of l) all.add(n); } return { parts: all.size, places: at }; },
+    /** Somebody asked for it, so what could not be mended is tried again now. */
+    hurry() { for (const l of doubts.values()) for (const d of l.values()) d.n = 0; },
     holds: (place, name) => (place === 'here' ? here.has(name) : !!at.get(place)?.has(name)),
     /** Lets go of contents on this device that are safe elsewhere. Gives the bytes freed. */
-    makeRoom: (keep = 0) => talking(() => inLine(async () => { let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; const firm = places.filter((x) => !x.extra); if (firm.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, firm.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),
-    /** Reads every part at every place again and says what does not open. */
-    async verify({ onPart = () => {}, deep = true } = {}) { const bad = []; let i = 0; const all = places.flatMap((p) => [...at.get(p.id).keys()].filter((n) => n[0] === 'p' || n[0] === 'l').map((n) => [p, n])); for (const [p, n] of all) { await onPart({ done: i++, total: all.length, place: p.id }); try { const b = await p.get(n, 0, deep ? sizes.get(n) : 24); if (deep) open(keys.obj, n, b); } catch (e) { bad.push({ place: p.id, part: n, error: e }); gone(p, n); marks++; } } return bad; },
+    makeRoom: (keep = 0) => talking(() => inLine(async () => { await recall(); let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; const firm = places.filter((x) => !x.extra); if (firm.some((x) => worn(x, n)) || firm.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, firm.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),
+    /** Reads every part at every place again and says what does not open. `unread`: the place did not answer, so nothing is known about that part.
+     *  `lost`: no good one is known, here or at another place. */
+    async verify({ onPart = () => {}, deep = true } = {}) {
+      const bad = []; let i = 0; await recall(); const all = places.flatMap((p) => [...at.get(p.id).keys(), ...doubts.get(p.id)?.keys() ?? []].filter((n) => n[0] === 'p' || n[0] === 'l').map((n) => [p, n]));
+      const look = async (p, n) => { const want = deep ? sizes.get(n) : 24, b = await p.get(n, 0, want); if (deep ? !opens(n, b) : b.length < want) throw new Damaged(); };
+      for (const [p, n] of all) {
+        await onPart({ done: i++, total: all.length, place: p.id }); const silent = (e) => !!(e.again || e.signIn || e.until);
+        // A connection that broke off says nothing about the part, so an answer that is not clear is asked for once more.
+        try { try { await look(p, n); } catch (e) { if (e instanceof Damaged || e.missing || silent(e)) throw e; await look(p, n); } if (deep && worn(p, n)) arrived(p, n, sizes.get(n)); }
+        catch (e) { if (silent(e)) bad.push({ place: p.id, part: n, error: e, unread: true }); else if (has(p, n) || worn(p, n)) { doubt(p, n); bad.push({ place: p.id, part: n, error: e }); } }
+      }
+      for (const b of bad) if (!b.unread && !here.has(b.part) && !places.some((p) => has(p, b.part))) b.lost = true; return bad;
+    },
     usage() { const out = {}; for (const p of places) { let b = 0, n = 0; for (const s of at.get(p.id).values()) { b += s; n++; } out[p.id] = { bytes: b, parts: n }; } let b = 0; for (const n of here) b += sizes.get(n) ?? 0; return { places: out, here: { bytes: b, parts: here.size } }; },
   };
   const errorsIn = () => missing.size > 0;

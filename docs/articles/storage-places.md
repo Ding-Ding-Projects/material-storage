@@ -30,7 +30,7 @@ Docker Hub and Quay.io keep images, and an image is meant to run. So every image
 
 One line stands at the top of every page with files. It says what is true right now: how much is being sent, what waits and why, what needs you, or that all files are safe, at which places and since when. Press it to see every file by itself. Each file says it too.
 
-A file is called safe at a place only when the place has taken every part of it and the list that names it. Until then it says so. If a place is not there any more, the files in it are no longer called safe there, and the line names that place first. If what is missing is at a place that is resting, it says so and offers to use that place again.
+A file is called safe at a place only when the place has taken every part of it and the list that names it. Until then it says so. If a place is not there any more, the files in it are no longer called safe there, and the line names that place first. If what is missing is at a place that is resting, it says so and offers to use that place again. A part that turned out to be damaged or cut short at a place counts as missing there until a good copy was sent again and read back. Until then **Make room** leaves that part on this device.
 
 Every file and folder has a small dot, with a shape of its own for each state:
 

@@ -2426,6 +2426,7 @@
   "GitHub did not accept that.": "GitHub 唔收。",
   "{} asked for a pause.": "{} 叫停一停。",
   "{} has nothing there.": "{} 嗰度冇嘢。",
+  "This place did not keep a part as it was sent. It is sent again later.": "呢個地方冇照送過去嗰樣留低一份，遲啲會再送過。",
   "GitHub kept only a part of it. It is sent again.": "GitHub 淨係收到一截，會再送過。",
   "There is no repository {} at {}.": "{2} 冇 {1} 呢個倉庫。",
   "Your repository {} is private. Rename it or make it public, then connect again.": "你個倉庫 {} 係私人嘅。改個名或者公開佢，再接駁過。",

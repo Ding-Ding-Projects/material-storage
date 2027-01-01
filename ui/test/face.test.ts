@@ -393,6 +393,13 @@ describe('the switch', () => {
     const p = await phone({ state: { face: 'bound' }, about: { shots: true } }), { ITEMS, shownHere } = await import('../src/views/settings-items'), i = ITEMS.find((x) => x.id === 'files-cover')!, el = document.createElement('div'), draw = () => { render(i.control(p.settings.get(), () => {}) as any, el); return el.querySelector('md-switch') as any; }; expect(shownHere(i)).toBe(true); expect(i.explain!()).toContain('no screenshots'); expect(draw().selected).toBe(false);
     const s = draw(); s.selected = true; s.dispatchEvent(new Event('change')); await settle(); expect(p.native.at(-1)).toEqual(['cover', { on: true }]); expect(p.count('lock')).toBe(0); const q = await phone(); expect(q.native).toContainEqual(['cover', { on: true }]); q.face.setHides(false); expect(q.native.at(-1)).toEqual(['cover', { on: false }]);
   });
+  it('keeps the files out of the list of open apps on a newer Android until somebody turns that off', async () => {
+    const on = { platform: 'android', about: { way: 'finger' } }, covers = (p: any) => p.native.filter(([x]: [string]) => x === 'cover').map(([, x]: [string, any]) => x.on);
+    let p = await phone(on); expect(p.face.hides()).toBe(true); expect(covers(p), 'the phone goes by its own version').toEqual([]); p.face.setHides(false); expect(covers(p)).toEqual([false]);
+    p = await phone(on); expect(p.face.hides(), 'the choice outlives a start').toBe(false); expect(covers(p)).toEqual([false]); p.face.setHides(true); expect((await phone(on)).face.hides()).toBe(true);
+    localStorage.clear(); for (const o of [{ platform: 'android', about: { way: 'finger', shots: true } }, {}]) expect((await phone(o)).face.hides()).toBe(false);
+    const java = readFileSync(resolve(__dirname, '../../phone/android/app/src/main/java/dev/dingding/materialstorage/MainActivity.java'), 'utf8'); expect(java).toContain('COVERED = Build.VERSION.SDK_INT >= 33;'); expect(java).toContain('show(!getPreferences(MODE_PRIVATE).getBoolean("cover", COVERED));');
+  });
   it('works in the plain look', async () => { localStorage.setItem(KEY, 'later'); const p = await phone(); p.settings.set({ look: 'plain' } as any); const v = await view(p), c = v.el.querySelector<HTMLInputElement>('input[role=switch]')!; c.checked = true; c.dispatchEvent(new Event('change')); await settle(); expect(v.draw()).toContain('On, this device only'); });
 });
 

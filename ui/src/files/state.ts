@@ -131,7 +131,13 @@ export function start(): void {
   on('place', (r) => tell({ bad: r.ok ? undefined : tp('the new storage place', '新嘅儲存地方'), say: () => { if (r.ok) { sound('tada'); toast(tp('Connected. Your files are on their way.', '接駁好，啲檔案送緊去。')); } else { sound('error'); toast(zh(r.error?.message) ?? '', { tone: 'error', timeout: 9000 }); } } }));
   // What went out is not on this page, so it is said where it went.
   on('sent', (r) => { const path = String(r?.path ?? ''); if (!path) return; const name = path.split(/[\\/]/).pop()!, show = (globalThis as any).materialStorage?.storage?.show; tell({ say: () => toast(tp(`Saved: ${name}`, `存好：${name}`), { timeout: 9000, ...(show ? { action: tp('Show it', '睇下喺邊'), onAction: () => void show(path) } : {}) }) }); });
-  on('checked', (r) => tell({ bad: r.bad ? tp('the check of your files', '檢查檔案') : undefined, say: () => toast(r.bad ? tp(r.bad === 1 ? 'One part did not open. It is being copied again.' : `${r.bad} parts did not open. They are being copied again.`, `有 ${r.bad} 份打唔開，而家重新抄緊。`) : tp('Every part is there and opens.', '每一份都喺度，亦都打得開。'), r.bad ? { tone: 'error' } : {}) }));
+  on('checked', (r) => {
+    const lost = r.lost ?? 0, again = r.bad - lost, unread = r.unread ?? 0, wrong = r.bad + unread, say = [
+      again && tp(again === 1 ? 'One part did not open. It is being copied again.' : `${again} parts did not open. They are being copied again.`, `有 ${again} 份打唔開，而家重新抄緊。`),
+      lost && tp(lost === 1 ? 'One part did not open, and no good copy of it was found.' : `${lost} parts did not open, and no good copy of them was found.`, `有 ${lost} 份打唔開，亦搵唔到好嘅副本。`),
+      unread && tp(unread === 1 ? 'One part could not be checked, because its place did not answer.' : `${unread} parts could not be checked, because a place did not answer.`, `有 ${unread} 份檢查唔到，因為有地方冇回應。`)].filter(Boolean).join(' ');
+    tell({ bad: wrong ? tp('the check of your files', '檢查檔案') : undefined, say: () => toast(say || tp('Every part is there and opens.', '每一份都喺度，亦都打得開。'), wrong ? { tone: 'error' } : {}) });
+  });
   on('trouble', (e) => toast(zh(e.message) ?? e.message, { tone: 'error', timeout: 12_000 }));
   settings.subscribe(sendSettings);
   void call<State>('state').then((s) => { now = s; known = true; takeSettings(s.settings); return call<Job[]>('work'); }).then((l) => { work = l; workChanged(); both(); }).catch((e) => { known = true; toast(String(e.message), { tone: 'error' }); both(); });

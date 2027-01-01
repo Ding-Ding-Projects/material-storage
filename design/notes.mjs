@@ -76,7 +76,7 @@ export const NOTES = {
   PhoneLockMany: ["Phone: too many tries", "Android rests the finger after five misses. An iPhone asks for its code by itself."],
   PhoneLockWork: ["Phone: locked, still working", "Work on the device is not cut off. It says how far it is, never the names of files. Sending can take hours, so it never keeps the files open: it stops with the lock and goes on afterwards."],
   PhoneLockPlain: ["Phone: locked, plain and small", "360 wide, plain look, a device with a code and no face or finger."],
-  PhoneCover: ["Phone: covered", "What the list of open apps shows where the person chose that in Settings. It is off at first and locks nothing."],
+  PhoneCover: ["Phone: covered", "What the list of open apps shows where that is on in Settings. At first it is on with Android 13 and newer and off on other phones. It locks nothing."],
   PhoneFaceSet: ["Phone: Face ID in Settings", "Found with face, finger, lock or code. The Account page has the same switch. The card says honestly how strong it is."],
   PhoneFaceScreen: ["Phone: guards the screen only", "Older Android, or a face that Android does not trust with keys. It says so instead of promising more."],
   PhoneFaceCannot: ["Phone: cannot be turned on", "Two states on one board: no code on the device, and Face ID not allowed for the app. Each says what helps."],
