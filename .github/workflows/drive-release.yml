@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       pictures: { type: boolean, default: true, description: Keep pictures of the windows in the branch drive-probe }
+      beside: { type: string, default: '', description: The tag of an older release whose drive is tried beside this one on one storage }
 permissions:
   contents: read
 jobs:
@@ -26,6 +27,13 @@ jobs:
       - run: cmake -S drive/engine -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && ninja -C build
       - name: It reads and writes the same storage as the other apps
         run: ENGINE_TOOL=$PWD/build/engine-tool node --test drive/engine/test/interop.test.mjs drive/engine/test/drives.test.mjs drive/engine/test/wording.test.mjs drive/engine/test/docker-more.test.mjs
+      - name: The drive of an older release beside it
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.beside != ''
+        env: { BESIDE: '${{ inputs.beside }}' }
+        run: |
+          git fetch -q --depth 1 origin "refs/tags/$BESIDE" && git worktree add -q --detach "$RUNNER_TEMP/older" FETCH_HEAD
+          cmake -S "$RUNNER_TEMP/older/drive/engine" -B build-older -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && ninja -C build-older engine-tool
+          ENGINE_TOOL=$PWD/build/engine-tool OLD_ENGINE_TOOL=$PWD/build-older/engine-tool node --test drive/engine/test/docker-older.test.mjs
       - name: Two computers, lost power, lost connections
         run: for i in 0 1 2 3; do build/mirror-test $((1 + i * 1000)) 1000 30 > out$i.txt & done; wait; tail -n 3 out?.txt; ! grep -lE 'FAILED|bad' out?.txt
       - name: Two computers, one storage place, and a new disk

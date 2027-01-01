@@ -1,6 +1,11 @@
 // More parts than one repository at Docker Hub should hold: the next one makes itself, and all of them stay one storage place.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStorage } from '../src/storage.js';
+import { nodePlatform } from '../src/platform/node.js';
 import { bytesSource, memoryPlace, newVaultKey, openVault, ROOT } from '../src/index.js';
 import { dockerPlace, isMore, moreName, spare } from '../src/places/dockerhub.js';
 import { hiddenNames, veiled } from '../src/nook.js';
@@ -8,7 +13,7 @@ import { newName } from '../src/object.js';
 import { random } from '../src/sodium.js';
 import { registryStandIn } from './registry-stand-in.mjs';
 
-const ONE = 'sam/material-storage-files', TWO = `${ONE}_more-2`, THREE = `${ONE}_more-3`, DAY = 86_400_000;
+const ONE = 'sam/material-storage-files', TWO = `${ONE}_more-2`, THREE = `${ONE}_more-3`, DAY = 86_400_000, LIMIT = 10;
 async function start(t, o) { const r = await registryStandIn(o); t.after(r.close); const place = (x = {}) => dockerPlace({ user: 'sam', token: 'a token', registry: r.base, hub: r.base, gap: 0, limit: 10, table: async () => ({ images: [], about: { short: 'short', full: 'full' } }), ...x }); return { r, place, count: (n) => (r.repos.has(n) ? r.real(r.repos.get(n)).length : 0) }; }
 /** The most tags that one of the following repositories ever had. The first one also names the others, which is a lot for a limit as small as this. */
 const most = (r) => Math.max(...Object.entries(r.most).filter(([n]) => n !== ONE).map(([, n]) => n));
@@ -98,4 +103,15 @@ test('an older app beside a storage that has more repositories already deletes n
   const { r, place } = await start(t), vk = newVaultKey(); let at = Date.now(); const now = () => at, a = await device(() => place({ now }), vk, 'a', now), old = await device(() => before(r, { now }), vk, 'old', now), files = new Map(), add = async (v, n) => { const b = random(80_000); files.set(await v.add(ROOT, n, bytesSource(b)), b); };
   for (let i = 0; i < 12; i++) { await add(a, `a${i}`); await a.sync(); } await old.sync(); assert.equal(old.list(ROOT).length, 12, 'it sees every change'); await add(old, 'o'); await old.sync(); for (let i = 0; i < 4; i++) { at += 16 * DAY; await old.tidy({ force: true }); await old.sync(); await a.sync(); }
   const c = await device(() => place({ now }), vk, 'c', now); await c.sync(); for (const [id, b] of files) assert.deepEqual(await (c.item(id) ? c : old).read(id), b);
+});
+test('from the app: one place, told as it is, emptied, moved away, and found again with the recovery key alone', async (t) => {
+  const { r, count } = await start(t), secret = { put: async (x) => Buffer.from(x).toString('base64'), get: async (x) => Buffer.from(x, 'base64').toString() }, config = { docker: { registry: r.base, hub: r.base, gap: 0, limit: LIMIT } }, tmp = () => mkdtempSync(join(tmpdir(), 'ms-more-')), email = 'a@b.co', password = 'purple otters dance 41', place = { kind: 'dockerhub', user: 'sam', token: 'a token' };
+  const app = async () => { const s = await createStorage(nodePlatform({ dir: tmp(), secret, name: 'Test', config }), { cost: { ops: 2, mem: 64 << 20 }, emit: () => {} }); t.after(() => s.close?.()); return s; }, src = tmp(), a = await app(), { sheet } = await a.call('create', { email, password, host: { kind: 'device' } });
+  await assert.rejects(a.call('place.docker', { ...place, repo: 'photos_more-2' }), /kept for a repository that follows/); await a.call('place.docker', place); const files = new Map(), id = 'docker sam/material-storage-files', mine = async (s) => (await s.call('state')).places.find((p) => p.id === id);
+  for (let i = 0; i < 14; i++) { const b = Buffer.from(random(70_000 + i)), at = join(src, `f${i}`); writeFileSync(at, b); files.set(`f${i}`, b); const w = await a.call('bring', { from: { paths: [at] } }); for (;;) { const x = (await a.call('work')).find((y) => y.id === w.work); if (!x || x.ended) break; await new Promise((ok) => setTimeout(ok, 10)); } await a.call('sync'); }
+  let p = await mine(a); assert.ok(p.repos.list.length > 1); assert.deepEqual(p.repos.waits, []); assert.equal(p.repos.from, LIMIT - spare(LIMIT)); assert.equal(p.repos.list[1].open, true); assert.equal(p.repos.list[1].tags, count(TWO)); assert.equal(p.trouble, undefined); assert.equal((await a.call('state')).devices[0].repos, 1);
+  const b = await app(); await b.call('fromPlace', { place, email, sheet, password: 'another long password 7' }); await b.call('sync'); for (const [n, x] of files) assert.deepEqual(Buffer.from(await b.call('read', { id: b.vault.find(n) })), x);
+  // One that was taken away is said, not taken for missing files, until the person goes on without it.
+  const two = r.repos.get(TWO); r.repos.delete(TWO); await a.call('sync'); p = await mine(a); assert.deepEqual([p.trouble.code, p.trouble.repo, p.trouble.n], ['repo-missing', TWO, 2]); r.repos.set(TWO, two); await a.call('sync'); assert.equal((await mine(a)).trouble, undefined);
+  const dir = tmp(); await a.call('place.folder', { dir }); await a.call('place.remove', { id, clear: true }); for (const n of r.repos.keys()) assert.equal(r.real(r.repos.get(n)).filter((x) => !x.startsWith('record-')).length, 0, n); for (const [n, x] of files) assert.deepEqual(Buffer.from(await a.call('read', { id: a.vault.find(n) })), x);
 });
