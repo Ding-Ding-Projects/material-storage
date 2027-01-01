@@ -463,3 +463,49 @@ func (s *server) forward(t *testing.T, to string) {
 		}
 	}()
 }
+
+// What the program sends from is no open port: a stranger who writes to it is not heard, and the way goes on.
+func TestOnlyTheServerIsHeard(t *testing.T) {
+	a, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	o := &outward{}
+	f, _, err := o.Open(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ep, _ := o.ParseEndpoint(a.LocalAddr().String())
+	if err = o.Send([][]byte{[]byte("first")}, ep); err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 99)
+	n, me, err := a.ReadFrom(b)
+	if err != nil || string(b[:n]) != "first" {
+		t.Fatal(string(b[:n]), err)
+	}
+	if !me.(*net.UDPAddr).IP.IsLoopback() {
+		t.Fatalf("it sends from %s, which is open to others", me)
+	}
+	stranger, _ := net.Dial("udp4", me.String())
+	defer stranger.Close()
+	_, _ = stranger.Write([]byte("stranger"))
+	_, _ = a.WriteTo([]byte("answer"), me)
+	in, sizes, eps := [][]byte{make([]byte, 99)}, make([]int, 1), make([]conn.Endpoint, 1)
+	if _, err = f[0](in, sizes, eps); err != nil || string(in[0][:sizes[0]]) != "answer" || eps[0].DstToString() != a.LocalAddr().String() {
+		t.Fatal(string(in[0][:sizes[0]]), eps[0], err)
+	}
+	over := make(chan error, 1)
+	go func() { _, e := f[0](in, sizes, eps); over <- e }()
+	time.Sleep(50 * time.Millisecond)
+	_ = o.Close()
+	select {
+	case e := <-over:
+		if e != net.ErrClosed {
+			t.Fatal(e)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("it goes on listening after the end")
+	}
+}
