@@ -23,7 +23,7 @@ export async function atHost(host, session, record) {
 
 const wrong = () => new AccountError('wrong', 'That is not the password.');
 /** `app`: { platform, kv, cost, hostOf, begin, me, tell, now }. `why` at an account says for what reason only the password opens it. */
-export function keptAccounts({ platform, kv, cost, hostOf, begin, me, tell }) {
+export function keptAccounts({ platform, kv, cost, hostOf, begin, me, tell, clear }) {
   let list = [];
   const save = async (next) => { if (next.length) await kv.set('kept', next); else await kv.delete('kept'); list = next; };
   const of = (vault) => list.find((e) => e.vault === vault), need = (vault) => { const e = vault ? of(vault) : list[0]; if (!e || me()) throw new AccountError('signed-out', 'That account is not on this device any more.'); return e; };
@@ -66,7 +66,7 @@ export function keptAccounts({ platform, kv, cost, hostOf, begin, me, tell }) {
       /** Takes it off this device, with everything of it that was not sent. */
       'kept.forget': async ({ vault } = {}) => {
         const e = need(vault); await save(list.filter((x) => x !== e)); if (!list.some((x) => x.face === 'bound')) await Promise.resolve(platform.guard?.drop()).catch(() => {});
-        if (e.host.kind !== 'device') await platform.wipe?.(e.vault); tell(); return {};
+        if (e.host.kind !== 'device') await platform.wipe?.(e.vault); await clear?.(e.vault); tell(); return {};
       },
     },
   };

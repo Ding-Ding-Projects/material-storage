@@ -171,6 +171,22 @@
    "name": "Share: a link that lasts"
   },
   {
+   "id": "ConnectQuay",
+   "name": "Connect Quay.io"
+  },
+  {
+   "id": "ConnectHugging",
+   "name": "An extra copy: Hugging Face"
+  },
+  {
+   "id": "ConnectTelegram",
+   "name": "An extra copy: Telegram"
+  },
+  {
+   "id": "ScanTelegram",
+   "name": "Telegram: scan the code"
+  },
+  {
    "id": "LastingSignIn",
    "name": "Lasting link: sign in"
   },
@@ -185,6 +201,10 @@
   {
    "id": "LastingClosed",
    "name": "Visitor: the shop is closed"
+  },
+  {
+   "id": "Restaurant",
+   "name": "In every image: the restaurant"
   },
   {
    "id": "PhoneSignIn",
@@ -756,6 +776,46 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "ConnectQuay.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Connect Quay.io",
+   "page": "ConnectQuay",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ConnectHugging.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "An extra copy: Hugging Face",
+   "page": "ConnectHugging",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ConnectTelegram.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "An extra copy: Telegram",
+   "page": "ConnectTelegram",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ScanTelegram.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Telegram: scan the code",
+   "page": "ScanTelegram",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "LastingSignIn.dc.html": {
    "x": 0,
    "y": 0,
@@ -793,6 +853,16 @@
    "h": 800,
    "title": "Visitor: the shop is closed",
    "page": "LastingClosed",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "Restaurant.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 1190,
+   "title": "In every image: the restaurant",
+   "page": "Restaurant",
    "is_interactive": true,
    "expand": "fill"
   },
@@ -1258,10 +1328,15 @@
   "OrderPacked.dc.html",
   "SharePacks.dc.html",
   "ShareLasting.dc.html",
+  "ConnectQuay.dc.html",
+  "ConnectHugging.dc.html",
+  "ConnectTelegram.dc.html",
+  "ScanTelegram.dc.html",
   "LastingSignIn.dc.html",
   "LastingSetup.dc.html",
   "LastingLinks.dc.html",
   "LastingClosed.dc.html",
+  "Restaurant.dc.html",
   "PhoneSignIn.dc.html",
   "PhoneFiles.dc.html",
   "PhonePhotos.dc.html",
@@ -1666,6 +1741,42 @@
    "fill": "blue",
    "size": "m"
   },
+  "n-ConnectQuay": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Like Docker Hub, run by Red Hat. The person makes the public repository, because a push would make a private one that costs money.",
+   "page": "ConnectQuay",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ConnectHugging": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "The warning comes first. It is never counted as one of the copies.",
+   "page": "ConnectHugging",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ConnectTelegram": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "What a sign-in there means is said before anything starts. Only the app's own private group is used.",
+   "page": "ConnectTelegram",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ScanTelegram": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Nothing to type. A phone number works as well.",
+   "page": "ScanTelegram",
+   "fill": "blue",
+   "size": "m"
+  },
   "n-LastingSignIn": {
    "x": 1520,
    "y": 0,
@@ -1699,6 +1810,15 @@
    "w": 360,
    "text": "Never a dead link: the page says so and looks again by itself.",
    "page": "LastingClosed",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-Restaurant": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Whoever starts an image from Docker Hub sees this page. It says in plain sight that locked files are stored with the image.",
+   "page": "Restaurant",
    "fill": "blue",
    "size": "m"
   },

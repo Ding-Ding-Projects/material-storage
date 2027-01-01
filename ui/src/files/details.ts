@@ -7,7 +7,7 @@ import { tp } from '../i18n';
 import { formatTime, contextMenu } from '../ui';
 import { bytes } from '../kit/format';
 import type { AtPlace, Full, Item, Place, Stand } from './client';
-import { act, folder, full, me, places } from './state';
+import { act, EXTRA, folder, full, me, places } from './state';
 import { openModal, type Modal } from '../modal';
 import * as pick from './pick';
 import { details, exportThem, go, menuFor, openItem, share, star, bin } from './actions';
@@ -15,8 +15,8 @@ import { iconFor, toneFor } from './kinds';
 import { nameOf, named, Pair, reason, when, wordFor } from './safety';
 import { view } from './viewer';
 
-export const placeName = (p: Pick<Place, 'kind' | 'dir' | 'base'>): string => (p.kind === 'github' ? 'GitHub' : p.kind === 'dockerhub' ? 'Docker Hub' : p.kind === 'radicle' ? 'Radicle' : p.kind === 'host' ? tp('Your own host', '你自己部機') : tp('A folder', '資料夾'));
-export const placeIcon = (k: Place['kind']): string => ({ github: 'code', dockerhub: 'deployed_code', radicle: 'hub', host: 'dns', folder: 'hard_drive' })[k];
+export const placeName = (p: Pick<Place, 'kind' | 'dir' | 'base'>): string => (p.kind === 'github' ? 'GitHub' : p.kind === 'dockerhub' ? 'Docker Hub' : p.kind === 'quay' ? 'Quay.io' : p.kind === 'huggingface' ? 'Hugging Face' : p.kind === 'telegram' ? 'Telegram' : p.kind === 'radicle' ? 'Radicle' : p.kind === 'host' ? tp('Your own host', '你自己部機') : tp('A folder', '資料夾'));
+export const placeIcon = (k: Place['kind']): string => ({ github: 'code', dockerhub: 'deployed_code', quay: 'anchor', huggingface: 'mood', telegram: 'send', radicle: 'hub', host: 'dns', folder: 'hard_drive' })[k];
 const row = (i: string, a: unknown, b: unknown, bad = false) => html`<div class="f-fact ${bad ? 'bad' : ''}">${plain() ? nothing : icon(i)}<span>${a}</span><small>${b}</small></div>`;
 
 const addPlace = async (e: Event) => { const at = e.currentTarget as Element; (await import('./places-page')).connectHere(at); };
@@ -51,7 +51,7 @@ function atPlace(p: Place, x: Full): Pair {
   const e = x.where?.each?.[p.id], s = x.stand as Stand | undefined;
   if (p.away) return ['Another device sees to it', '另一部機睇住']; if (!e) return ['Checking', '睇緊'];
   if (e.safe) { const t = e.since ? when(e.since) : undefined; return t ? [`Safe since ${t[0]}`, `${t[1]} 起穩陣`] : ['Safe', '穩陣']; }
-  if (p.kind === 'radicle') return e.here ? ['Its parts are there', '佢嘅份都喺度'] : ['Only for starred files', '淨係放加星嘅檔案'];
+  if (EXTRA.includes(p.kind) && e.here) return ['Its parts are there', '佢嘅份都喺度']; if (p.kind === 'radicle') return ['Only for starred files', '淨係放加星嘅檔案'];
   if (e.why && e.error && (e.error.signIn || e.error.full || !e.error.again)) { const r = reason(e.why, places().find((y) => y.id === e.whyAt) ?? p); return [`Not sent: ${r[0]}`, `未送到：${r[1]}`]; }
   if (!e.known && s?.s === 'check') return ['Checking', '睇緊']; if (e.here && e.of) return ['All parts, file list still missing', '份份都到咗，爭張檔案清單']; if (e.parts) return PART(e);
   const first = (s?.next?.place ?? s?.place) !== p.id ? places().find((y) => y.id === (s?.next?.place ?? s?.place)) : undefined, n = nameOf(first);

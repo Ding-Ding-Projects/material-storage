@@ -13,7 +13,7 @@ import { redrawModals } from '../modal';
 import { formatTime, toast } from '../ui';
 import { bytes } from '../kit/format';
 import type { Item, Job, Place, Stand, State } from './client';
-import { act, jobsNow, me, onNews, open, tell, unseen } from './state';
+import { act, EXTRA, jobsNow, me, onNews, open, tell, unseen } from './state';
 
 export type Pair = readonly [en: string, yue: string];
 export type Tone = 'go' | 'wt' | 'no' | 'ok' | 'me';
@@ -26,7 +26,7 @@ export interface Around { jobs?: Job[]; online?: boolean; now?: number; device?:
 const two = (en: string, yue: string): Pair => [en, yue];
 const last = (s = '') => s.split(/[\\/]/).filter(Boolean).pop() ?? s;
 /** A place in the middle of a sentence. */
-export const nameOf = (p?: Place): Pair => (!p ? two('a storage place', '一個儲存地方') : p.kind === 'github' ? two('GitHub', 'GitHub') : p.kind === 'dockerhub' ? two('Docker Hub', 'Docker Hub') : p.kind === 'radicle' ? two('Radicle', 'Radicle') : p.kind === 'host' ? two('your own host', '你自己部機') : two(`the folder ${last(p.dir)}`, `資料夾 ${last(p.dir)}`));
+export const nameOf = (p?: Place): Pair => (!p ? two('a storage place', '一個儲存地方') : p.kind === 'github' ? two('GitHub', 'GitHub') : p.kind === 'dockerhub' ? two('Docker Hub', 'Docker Hub') : p.kind === 'quay' ? two('Quay.io', 'Quay.io') : p.kind === 'huggingface' ? two('Hugging Face', 'Hugging Face') : p.kind === 'telegram' ? two('Telegram', 'Telegram') : p.kind === 'radicle' ? two('Radicle', 'Radicle') : p.kind === 'host' ? two('your own host', '你自己部機') : two(`the folder ${last(p.dir)}`, `資料夾 ${last(p.dir)}`));
 const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const join = (l: Pair[]): Pair => two(l.length < 2 ? l[0]?.[0] ?? '' : `${l.slice(0, -1).map((x) => x[0]).join(', ')} and ${l.at(-1)![0]}`, l.length < 2 ? l[0]?.[1] ?? '' : `${l.slice(0, -1).map((x) => x[1]).join('、')} 同 ${l.at(-1)![1]}`);
 export const named = (ids: readonly string[], all: readonly Place[]): Pair => join(ids.map((id) => nameOf(all.find((p) => p.id === id))));
@@ -44,7 +44,7 @@ function left(s: State, now: number): Pair | undefined {
   const sec = (b.total - b.bytes) / b.rate, min = Math.max(1, Math.round(sec / 60));
   return sec < 60 ? two('less than a minute left', '唔使一分鐘') : min < 60 ? two(`about ${min} min left`, `大約仲要 ${min} 分鐘`) : two(`about ${Math.round(min / 60)} h left`, `大約仲要 ${Math.round(min / 60)} 個鐘`);
 }
-const firmOf = (l: readonly Place[]) => l.filter((p) => p.kind !== 'radicle');
+const firmOf = (l: readonly Place[]) => l.filter((p) => !EXTRA.includes(p.kind));
 // This device, drawn as what it is.
 const HERE_ICON = (d: Device = device()): string => (d === 'computer' ? 'computer' : 'mobile');
 const needs = (p: Place) => !!p.trouble?.signIn || !!p.trouble?.full;

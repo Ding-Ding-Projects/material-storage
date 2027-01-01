@@ -28,6 +28,8 @@ env:
   GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
   GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
   GOOGLE_CLIENT_SECRET: ${{ vars.GOOGLE_CLIENT_SECRET }}
+  TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+  TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
 jobs:
   windows:
     runs-on: windows-2022

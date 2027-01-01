@@ -8,7 +8,7 @@ import { openModal } from '../modal';
 import { formatTime } from '../ui';
 import { bytes } from '../kit/format';
 import type { Item, Place, Stand } from './client';
-import { act, copiesNow, full, me, places } from './state';
+import { act, copiesNow, EXTRA, full, me, places } from './state';
 import { bar, device, line, nameOf, named, press, resting, safetyLine, USE, wordFor } from './safety';
 import { detailsOf, placeIcon } from './details';
 import './thumb';
@@ -21,7 +21,7 @@ function words(x: Item, kind: 'sending' | 'waiting' | 'failed' | 'finished'): st
   if (kind === 'sending') { const to = nameOf(all.find((p) => p.id === (s?.next ?? s)?.place)), share = s?.next?.share ?? s?.share, p = share === undefined ? '' : ` ${Math.floor(share * 100)}%`; return tp(`Sending${p}, to ${to[0]}`, `送緊${p}，去 ${to[1]}`); }
   if (kind === 'finished') { const at = named(s?.at ?? [], all), t = formatTime((x as Item & { at: number }).at, { date: false, zone: false }); return tp(`Safe at ${at[0]}, ${t}`, `穩陣，喺 ${at[1]}，${t}`); }
   // A place that is held up is named. Otherwise the file is simply not at the front yet.
-  const held = all.filter((p) => !p.off && !p.away && p.kind !== 'radicle'), stuck = held.length && held.every((p) => p.trouble || (p.pausedUntil ?? 0) > Date.now()) ? nameOf(held[0]) : undefined;
+  const held = all.filter((p) => !p.off && !p.away && !EXTRA.includes(p.kind)), stuck = held.length && held.every((p) => p.trouble || (p.pausedUntil ?? 0) > Date.now()) ? nameOf(held[0]) : undefined;
   if (kind === 'waiting' && s?.s === 'wait') return stuck ? tp(`Waiting for ${stuck[0]}`, `等緊 ${stuck[1]}`) : tp('Waiting to be sent', '等緊送');
   // It is safe already, and the further copy waits for a place that is held up.
   const next = kind === 'waiting' && s?.s === 'safe' ? held.filter((p) => !s.at.includes(p.id)) : [];
@@ -40,7 +40,7 @@ let shut = (): void => {};
 const part = (title: string, n: number, body: unknown, more = 0) => (n ? html`<section><h3>${title} <small>${n}</small></h3><ul class="up-list">${body}</ul>${more > 0 ? html`<p class="muted">${tp(`and ${more} more`, `仲有 ${more} 個`)}</p>` : nothing}</section>` : nothing);
 
 export function copiesView(close: () => void): TemplateResult {
-  const c = copiesNow().value, bad = places().filter((p) => !p.off && !p.away && p.kind !== 'radicle' && (p.trouble?.signIn || p.trouble?.full)), group = (k: 'failed' | 'sending' | 'waiting') => c?.[k] ?? { count: 0, items: [] }, f = group('failed'), s = group('sending'), w = group('waiting'), done = c?.finished ?? [];
+  const c = copiesNow().value, bad = places().filter((p) => !p.off && !p.away && !EXTRA.includes(p.kind) && (p.trouble?.signIn || p.trouble?.full)), group = (k: 'failed' | 'sending' | 'waiting') => c?.[k] ?? { count: 0, items: [] }, f = group('failed'), s = group('sending'), w = group('waiting'), done = c?.finished ?? [];
   return html`${top(tp('Copies of your files', '檔案嘅副本'), close)}${safetyLine({ still: true })}${stay()}
     ${me().standing?.signedOut ? html`<p class="muted">${tp('This device is no longer signed in at your account. Files are still sent.', '呢部機已經登出咗你個戶口，檔案照送。')}</p>` : nothing}
     ${part(tp('Needs you', '要你幫手'), bad.length, bad.map(need))}

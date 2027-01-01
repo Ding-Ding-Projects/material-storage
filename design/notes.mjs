@@ -82,7 +82,12 @@ export const NOTES = {
   ShareLasting: ["Share: a link that lasts", "Optional. The plain address stays the first choice. One public page holds every lasting link, and each share gets one of them."],
   LastingSetup: ["Lasting link: set up once", "The person makes the public repository at GitHub, from a form that is filled in already. The app puts the page there and says first what is public."],
   LastingLinks: ["Your lasting links", "Each link is free again when its share ends. When a tunnel changes its address, the link follows while the app is open."],
+  Restaurant: ["In every image: the restaurant", "Whoever starts an image from Docker Hub sees this page. It says in plain sight that locked files are stored with the image."],
   LastingClosed: ["Visitor: the shop is closed", "Never a dead link: the page says so and looks again by itself."],
   PhoneLasting: ["Phone: on the way", "Seen for a moment. The key stays in the part of the link that no website gets."],
   LastingSignIn: ["Lasting link: sign in", "GitHub's own command line program does the sign-in. The app fetches it, shows the code and notices the yes."],
+  ConnectQuay: ["Connect Quay.io", "Like Docker Hub, run by Red Hat. The person makes the public repository, because a push would make a private one that costs money."],
+  ConnectHugging: ["An extra copy: Hugging Face", "The warning comes first. It is never counted as one of the copies."],
+  ConnectTelegram: ["An extra copy: Telegram", "What a sign-in there means is said before anything starts. Only the app's own private group is used."],
+  ScanTelegram: ["Telegram: scan the code", "Nothing to type. A phone number works as well."],
 };

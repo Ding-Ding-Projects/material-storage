@@ -16,7 +16,7 @@ export interface Crumb { id: string; name: string }
 export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean }
 export interface Full extends Item { path: Crumb[]; where?: { packs: number; places: Record<string, number>; here: number; each?: Record<string, AtPlace> }; inside: { size: number; files: number; folders: number }; history?: Version[] }
 export interface PlaceError { message: string; code?: string; signIn?: boolean; again?: boolean; until?: number; full?: boolean; empty?: boolean }
-export interface Place { id: string; kind: 'github' | 'dockerhub' | 'radicle' | 'host' | 'folder'; name?: string; repo?: string; owner?: string; user?: string; base?: string; dir?: string; web?: string; added?: number; away: boolean; off: boolean; pausedUntil?: number; trouble?: PlaceError; /** The last round in which everything was right here. */ safeAt?: number; bytes: number; parts: number }
+export interface Place { id: string; kind: 'github' | 'dockerhub' | 'quay' | 'huggingface' | 'telegram' | 'radicle' | 'host' | 'folder'; name?: string; repo?: string; owner?: string; user?: string; base?: string; dir?: string; web?: string; added?: number; away: boolean; off: boolean; pausedUntil?: number; trouble?: PlaceError; /** The last round in which everything was right here. */ safeAt?: number; bytes: number; parts: number }
 export type HostKind = { kind: 'firebase' } | { kind: 'device' } | { kind: 'own'; base: string };
 export interface VpnFile { id: string; name: string; kind: 'wireguard' | 'openvpn'; proto: string; server: string; user: boolean; added: number }
 export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stopped'; why: string; code: string; server: string; since: number; sent: number; got: number }
@@ -27,7 +27,7 @@ export interface State {
   kept?: Kept[];
   vpn?: Vpn;
   signedIn: boolean; /** Opened with a face, a finger or the code of the phone: the key lies behind that answer, or only the screen does. */ face?: 'bound' | 'screen'; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number }[]; copies?: number; settings?: any;
-  can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean }; ready: { firebase?: boolean; github?: boolean };
+  can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean }; ready: { firebase?: boolean; github?: boolean; telegram?: boolean };
   places?: Place[]; here?: { bytes: number; parts: number }; code?: { code: string; page: string; minutes: number } | null;
   sync?: { state: 'idle' | 'working' | 'trouble'; at: number; done: number; total: number; errors: (PlaceError & { place?: string })[]; holes: number; stage?: 'checking' | 'parts' | 'list'; place?: string; now?: { place: string; part: string; size: number; at: number } };
   standing?: Standing;

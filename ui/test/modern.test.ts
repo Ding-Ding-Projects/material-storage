@@ -134,7 +134,7 @@ describe('motion', () => {
 describe('important button shine', () => {
   // One main action per view. A new entry here is a decision, not an accident.
   const MAIN: Record<string, number> = {
-    'onboarding.ts': 1, 'files/auth.ts': 3, 'files/face-pages.ts': 1, 'files/lasting.ts': 3, 'files/dialogs.ts': 1, 'files/download-as.ts': 1, 'files/drives.ts': 2, 'files/link.ts': 1, 'files/pages.ts': 1, 'files/share.ts': 2, 'files/places-page.ts': 2, 'files/view.ts': 1,
+    'onboarding.ts': 1, 'files/auth.ts': 3, 'files/face-pages.ts': 1, 'files/lasting.ts': 3, 'files/dialogs.ts': 1, 'files/download-as.ts': 1, 'files/drives.ts': 2, 'files/link.ts': 1, 'files/pages.ts': 1, 'files/share.ts': 2, 'files/telegram.ts': 2, 'files/places-page.ts': 2, 'files/view.ts': 1,
     'views/updates.ts': 1, 'views/tools/converter.ts': 1,
   };
   it('is carried by exactly the listed buttons', () => {

@@ -149,6 +149,9 @@ export function createVpn({ run, kv, list, changed = () => {}, counts = () => {}
       if (!through(way)) return direct(url, o); if (is.state !== 'connected' || !on) throw new PlaceError('The VPN is not connected yet, so this waits.', { code: 'vpn', again: true });
       return on.fetch(url, o);
     },
+    /** For a connection that stays open and carries both ways: it goes through the VPN as soon as one way does. `way` changes whenever it has to be opened anew. */
+    get way() { return through('any') ? `vpn ${at} ${is.state}` : 'direct'; },
+    socket() { if (!through('any')) return undefined; if (is.state !== 'connected' || !on?.socket) throw new PlaceError('The VPN is not connected yet, so this waits.', { code: 'vpn', again: true }); return on.socket; },
     /** A storage place whose requests wait for the VPN and go on after it dropped. Folders and hosts at home are left alone. */
     guard(p) {
       if (!run || p.kind === 'folder') return p; const base = p.kind === 'host' ? p.base ?? p.id.slice(5) : '';
