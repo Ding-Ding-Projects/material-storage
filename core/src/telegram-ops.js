@@ -6,7 +6,7 @@ import { told } from './places/telegram.js';
 /** `app`: need, config, keep (this device's own locked drawer), places, addPlace, socket and way of the VPN, tell. */
 export function telegramOps(app) {
   let flow = null, open = null; const load = app.load ?? ((o) => import('./places/telegram-door.js').then((m) => m.openTelegram(o))), ready = () => !!(app.config.telegram?.id && app.config.telegram?.hash), mine = () => app.places().find((p) => p.kind === 'telegram');
-  const start = (session) => load({ app: app.config.telegram, session, wasm: app.wasm, socket: app.socket(), device: app.device });
+  const start = (session) => load({ app: app.config.telegram, session, wasm: app.wasm, socket: app.socket(), device: app.device, system: app.system });
   const shut = async () => { const o = open; open = null; const d = await o?.door.catch(() => null); await d?.close?.(); };
   /** This device's own way into the group, opened when it is first needed and again when the VPN came or went. */
   async function door(p) {
