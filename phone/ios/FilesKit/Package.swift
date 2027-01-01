@@ -14,7 +14,6 @@ let package = Package(
         .target(name: "FilesKit", dependencies: [.product(name: "Clibsodium", package: "swift-sodium")]),
         .target(name: "FilesExamples", dependencies: ["FilesKit"], path: "Tests/Support"),
         // Measures memory in a program of its own, because a test runner has a memory life of its own.
-        .executableTarget(name: "Ways", dependencies: ["FilesExamples"]),
         .executableTarget(name: "FilesProof", dependencies: ["FilesKit", "FilesExamples"]),
         .testTarget(name: "FilesKitTests", dependencies: ["FilesKit", "FilesExamples"])
     ]

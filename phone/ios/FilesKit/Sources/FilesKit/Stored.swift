@@ -1,20 +1,15 @@
 import Foundation
 
-/// A file for what is downloaded. Its name is taken away at once, so it is gone when nobody holds it any more, also when this
-/// program is stopped in the middle.
+/// An open file that closes itself. A download that is already deleted can still be read through it, so nothing is left behind.
 final class OpenFile {
-    static let prefix = "MaterialStorage-part-"
     let fd: Int32
-    private(set) var size = 0
-
-    init() throws {
-        var name = Array((NSTemporaryDirectory() as NSString).appendingPathComponent(OpenFile.prefix + "XXXXXX").utf8CString)
-        fd = mkostemp(&name, O_CLOEXEC)
-        guard fd >= 0 else { throw Trouble.writing(errno) }
-        unlink(name)
+    init(reading path: String) throws {
+        fd = Darwin.open(path, O_RDONLY | O_CLOEXEC)
+        guard fd >= 0 else { throw Trouble.disk(errno) }
     }
-    func add(_ b: UnsafeRawBufferPointer) throws { try writeAll(b, to: fd); size += b.count }
     deinit { close(fd) }
+
+    var size: Int { var s = stat(); return fstat(fd, &s) == 0 ? Int(s.st_size) : -1 }
 }
 
 private func writeAll(_ b: UnsafeRawBufferPointer, to fd: Int32) throws {

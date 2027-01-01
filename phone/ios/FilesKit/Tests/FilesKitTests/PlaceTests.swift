@@ -111,6 +111,25 @@ final class PlaceTests: PlaceCase {
         XCTAssertLessThan(Date().timeIntervalSince(began), 2)
         nothingLeft()
     }
+    /// What a program left that was stopped by the system goes when the next one begins, but never while something is fetched.
+    func testWhatWasLeftBeforeGoesAway() async throws {
+        let left = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(Leftovers.prefix + "left.tmp")
+        try Data("old".utf8).write(to: left)
+        Fetcher().close()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+        let file = examples.files[0], index = try examples.index([file], in: folder, at: at("slow")), good = try examples.index([file], in: folder, at: at("ok")), out = out, fetcher = fetcher!
+        let slow = Task { try await Opener(index, fetcher).open(index.item("0"), to: out.appendingPathExtension("slow")) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try Data("old".utf8).write(to: left)
+        Fetcher().close()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: left.path), "It was swept during a download.")
+        try await Opener(good, fetcher).open(good.item("0"), to: out)
+        slow.cancel()
+        _ = try? await slow.value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+        try FileManager.default.removeItem(at: out)
+        nothingLeft()
+    }
     /// Stops at many moments, also before the first request and after the last one.
     func testAStopAtAnyMoment() async throws {
         let file = examples.files[0], index = try examples.index([file], in: folder, at: at("ok")), out = out, fetcher = fetcher!
