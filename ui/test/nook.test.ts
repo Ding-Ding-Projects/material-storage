@@ -17,6 +17,7 @@ import { find } from '../src/files/pages';
 import { me } from '../src/files/state';
 import * as pick from '../src/files/pick';
 import { settings } from '../src/settings';
+import { withoutPages } from '../src/workspace-prefs';
 import { parse } from '../src/router';
 
 const PW = 'purple otters dance 41', PIN = '482915', NAME = 'Zanzibar', wait = (ms = 30) => new Promise((ok) => { setTimeout(ok, ms); });
@@ -89,9 +90,14 @@ describe('the private vault', () => {
     await close(); await until(() => !door().open, 'closed'); await go('#/vault'); await type('v-code', '739105'); await press('Open'); await until(() => /9 tries left/.test(document.body.textContent!), 'the tries'); await press('I forgot the PIN'); await type('v-words', sheet); await type('v-one', '739105'); await type('v-two', '739105'); await press('Open'); await until(() => door().open, 'the code opens it');
     await ask('nook.code', { old: '739105', kind: 'pin', code: PIN });
   }, 20_000);
+  it('a kept arrangement of windows forgets one page and keeps the rest', () => {
+    const leaf = (id: string, ...views: string[]) => ({ type: 'leaf', size: 500, data: { id, views, activeView: views[0] } }), of = (...data: any[]) => ({ grid: { root: { type: 'branch', size: 900, data }, width: 1000, height: 900, orientation: 'HORIZONTAL' }, panels: Object.fromEntries(data.flatMap((d) => d.data.views).map((k: string) => [k, { id: k }])), activeGroup: '1' });
+    const gone = (k: string) => k === 'vault'; expect(withoutPages(of(leaf('1', 'vault'), leaf('2', 'files', 'vault')), gone)).toEqual({ ...of(leaf('2', 'files')), activeGroup: undefined }); expect(withoutPages(of(leaf('1', 'vault')), gone)).toBeNull(); const same = of(leaf('1', 'files')); expect(withoutPages(same, gone)).toBe(same);
+  });
   it('hidden, it is named nowhere, and a word or holding the name opens the way', async () => {
+    { const w = settings.get().workspace, both = { grid: { root: { type: 'branch', size: 900, data: [{ type: 'leaf', size: 1000, data: { id: '1', views: ['files', 'vault'], activeView: 'vault' } }] }, width: 1000, height: 900, orientation: 'HORIZONTAL' }, panels: { files: { id: 'files' }, vault: { id: 'vault' } } }; settings.set({ workspace: { ...w, saved: [{ name: 'Mine', layout: both, at: 1 }] } }); }
     await go('#/vault/settings'); const sw = await until(() => [...document.querySelectorAll<any>('md-switch')].find((x) => x.getAttribute('aria-label') === 'Hide the vault'), 'the switch'); sw.selected = true; sw.dispatchEvent(new Event('change')); await type('v-word', 'grandmother'); await press('Hide it'); await until(() => door().hidden, 'hidden'); await close(); await until(() => !door().open, 'closed'); await go('#/files'); await wait(400);
-    expect(where(/vault/i, held().replace(/<style[\s\S]*?<\/style>/g, ''))).toEqual([]); expect(PAGES.some((p) => p.id === 'vault')).toBe(false); expect(buildCommands().some((c) => /vault/i.test(c.label + c.words))).toBe(false); expect(menuFor([(await ask('list', {})).items[0]]).map((m) => m.label).join()).not.toMatch(/vault/i);
+    expect(JSON.stringify(settings.get())).not.toMatch(/vault/i); expect(settings.get().workspace.saved.map((x) => x.name)).toEqual(['Mine']); expect(where(/vault/i, held().replace(/<style[\s\S]*?<\/style>/g, ''))).toEqual([]); expect(PAGES.some((p) => p.id === 'vault')).toBe(false); expect(buildCommands().some((c) => /vault/i.test(c.label + c.words))).toBe(false); expect(menuFor([(await ask('list', {})).items[0]]).map((m) => m.label).join()).not.toMatch(/vault/i);
     await go('#/vault'); expect(app.textContent).not.toMatch(/closed\. what is in it/i); await go('#/files'); expect(await knock({ word: 'grandma' })).toBe(false);
     const field = app.querySelector<HTMLInputElement>('#find')!; field.value = 'grandmother'; field.dispatchEvent(new Event('input')); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); await until(() => document.querySelector('#v-code'), 'the door'); await go('#/files'); await until(() => !door().made, 'nobody asks for it any more');
     app.querySelector('.brand')!.dispatchEvent(new Event('pointerdown', { bubbles: true })); await wait(HELD + 200); await until(() => document.querySelector('#v-code'), 'the door after holding the name'); await openIt(); await ask('nook.hide', { on: false });
