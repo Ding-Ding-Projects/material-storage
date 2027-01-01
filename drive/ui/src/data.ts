@@ -2,7 +2,7 @@
 import { redraw } from '../../../ui/src/load';
 import { redrawModals } from '../../../ui/src/modal';
 import { toast } from '../../../ui/src/ui';
-import { zh } from '../../../ui/src/cantonese';
+import { own } from './own';
 import type { Vpn } from '../../../ui/src/files/client';
 import { on, storage } from './door';
 
@@ -19,7 +19,7 @@ let now: Now | undefined, asking = false, again = false, listeners: (() => void)
 export const drive = (): Now | undefined => { if (!now) void look(); return now; };
 export const watch = (f: () => void): void => { listeners.push(f); };
 export async function look(): Promise<void> { if (asking) { again = true; return; } asking = true; try { const r = await storage('drive.now'); if (r?.value) now = r.value; } finally { asking = false; } for (const f of listeners) f(); if (again) { again = false; setTimeout(() => void look(), 250); } }
-export async function act(op: string, o?: any, done?: string): Promise<any> { const r = await storage(op, o); if (r?.failed) { toast(zh(r.failed.message) ?? r.failed.message, { tone: 'error' }); return undefined; } if (done) toast(done); void look(); return r?.value ?? {}; }
+export async function act(op: string, o?: any, done?: string): Promise<any> { const r = await storage(op, o); if (r?.failed) { toast(own(r.failed.message), { tone: 'error' }); return undefined; } if (done) toast(done); void look(); return r?.value ?? {}; }
 let timer: ReturnType<typeof setTimeout> | undefined; const soon = () => { timer ??= setTimeout(() => { timer = undefined; void look(); }, 150); };
 on('drive', soon); on('state', soon); on('files', soon); on('work', soon); setInterval(soon, 15_000);
 export const paint = (): void => { redraw(); redrawModals(); };

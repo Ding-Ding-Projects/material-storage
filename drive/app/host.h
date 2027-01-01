@@ -1,6 +1,7 @@
 // The program around the drive: one instance, the icon beside the clock, windows that exist only while they are open.
 #pragma once
 #include "drive.h"
+#include "wording.h"
 #include <windows.h>
 #include <deque>
 #include <filesystem>
@@ -24,13 +25,19 @@ template <class T> struct Com { T* p = nullptr; Com() = default; Com(T* x) : p(x
 struct Text { LPWSTR p = nullptr; ~Text() { CoTaskMemFree(p); } operator std::string() const { return p ? narrow(p) : ""; } };
 
 struct Host {
-  Pack pack; fs::path exe, data; bool portable = false, installed = false, quitting = false; std::string version = "0.0.0"; HWND h = nullptr; json words{{"language", "en"}, {"autoUpdate", true}}, first;
+  Pack pack; fs::path exe, data; bool portable = false, installed = false, quitting = false; std::string version = "0.0.0"; HWND h = nullptr; json words{{"language", "en"}, {"autoUpdate", true}, {"own", nullptr}}, first;
   std::shared_ptr<Drive> drive() { std::unique_lock l(m_); ready_.wait_for(l, std::chrono::seconds(60), [&] { return drive_ || quitting; }); if (!drive_) throw Fault("busy", "The drive is still starting.", true); return drive_; }
   std::shared_ptr<Drive> driveNow() { std::lock_guard l(m_); return drive_; } void drive(std::shared_ptr<Drive> d) { { std::lock_guard l(m_); drive_ = std::move(d); } ready_.notify_all(); }
   void ui(std::function<void()> f) { { std::lock_guard l(q_); jobs_.push_back(std::move(f)); } PostMessageW(h, WM_APP + 1, 0, 0); } void runUi() { for (;;) { std::function<void()> f; { std::lock_guard l(q_); if (jobs_.empty()) return; f = std::move(jobs_.front()); jobs_.pop_front(); } f(); } }
   void work(std::function<void()> f); void endWork();  // on another thread
-  std::string say(const char* en, const char* yue) const { return words.value("language", "en") == "yue" ? yue : en; } void remember();
+  std::string say(const char* en, const char* yue) const { return words.value("language", "en") == "yue" ? yue : en; }
+  /// The same for what Windows shows by itself, in the person's own words. A page puts those into what it gets on its own.
+  std::string tell(const char* en, const char* yue) { return words.value("language", "en") == "yue" ? yue : own(en); }
+  std::string own(std::string_view en) { std::lock_guard l(o_); return wording_(en); } void wording() { std::lock_guard l(o_); wording_ = Wording(words.value("own", json())); } void remember();
+  /// What the icon beside the clock says now.
+  void tip(const std::string& s) { std::lock_guard l(o_); tip_ = s; } std::string tip() { std::lock_guard l(o_); return tip_; }
  private:
+  std::mutex o_; Wording wording_; std::string tip_;
   std::mutex m_, q_; std::condition_variable ready_; std::shared_ptr<Drive> drive_; std::deque<std::function<void()>> jobs_; std::mutex w_; std::condition_variable some_; std::deque<std::function<void()>> todo_; std::vector<std::thread> hands_; size_t idle_ = 0;
 };
 extern Host host;

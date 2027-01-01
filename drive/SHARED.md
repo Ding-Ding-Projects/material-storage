@@ -8,7 +8,7 @@ This list is what the drive has to do itself: on its own pages, in Setup, in the
 | --- | --- | --- |
 | English, Cantonese, or both at once | Done | Every page, Setup and the small window |
 | Five levels of how playful the words are | Done | The headings of its pages and of Setup |
-| Your own words, and another name for the app | Done | |
+| Your own words, and another name for the app | Done | Every text of its pages, Setup, the small window, the icon beside the clock and the messages of Windows; a test swaps every word. The seven entries in the right-click menu keep theirs |
 | Reading a page aloud, and saying how Setup ended | Done | |
 | Sounds, with a switch | Done | |
 | Less movement, and quiet for the eyes | Done | The pieces that fly when Setup is ready stay away |

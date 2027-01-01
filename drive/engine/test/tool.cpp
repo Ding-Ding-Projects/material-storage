@@ -3,6 +3,7 @@
 #include "account.h"
 #include "vault.h"
 #include "vpn.h"
+#include "wording.h"
 #include <iostream>
 
 using namespace ms;
@@ -20,6 +21,7 @@ int main() {
     // `names` says where the names lead, the way atHome() sees them. null means that nobody has it.
     if (op == "atHome") { json asked = json::array(); bool r = atHome(s("url"), [&](const std::string& n) { asked.push_back(n); json l = o.value("names", json::object()).value(n, json()); if (!l.is_array()) throw Unreached("no such name"); return l.get<std::vector<std::string>>(); }); return {{"home", r}, {"asked", asked}}; }
     if (op == "fetch") { Request q; q.url = s("url"); q.seconds = 8; q.open = o.value("open", false); auto go = [&]() -> json { try { auto a = http.send(q); return {{"status", a.status}, {"text", str(view(a.body))}}; } catch (const Unreached& e) { return {{"unreached", e.what()}}; } }; if (!o.value("home", false) && !o.contains("lane")) return go(); Lane l; l.home = o.value("home", false); l.proxy = o.value("lane", ""); InLane in(l); return go(); }
+    if (op == "wording") { Wording w(o.at("entries")); json a = json::array(); for (auto& t : o.at("texts")) a.push_back(w(t.get<std::string>())); return a; }
     if (op == "weak") return weakness(s("password"), s("email"));
     if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here")); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
     if (op == "place") {
