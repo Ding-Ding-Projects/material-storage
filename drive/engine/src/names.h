@@ -1,6 +1,7 @@
 // Names that only the key of a drive can tell from others: docs/DRIVES.md, section 3. Every drive but the first uses them.
 #pragma once
 #include "places.h"
+#include <array>
 #include <mutex>
 
 namespace ms {
@@ -14,5 +15,8 @@ class HiddenNames {
   std::array<uint8_t, 8> mark(char kind, View r) const; Bytes key_;
 };
 /// A storage place as one drive sees it: its own parts alone, under the names it knows them by.
-PlacePtr hiddenPlace(PlacePtr p, std::shared_ptr<const HiddenNames> names);
+/// The same place for several drives, which then take turns.
+PlacePtr inTurns(PlacePtr p);
+/// `before` runs once, before the first part goes there.
+PlacePtr hiddenPlace(PlacePtr p, std::shared_ptr<const HiddenNames> names, std::function<void(const Stop*)> before = {});
 }  // namespace ms

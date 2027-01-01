@@ -18,7 +18,7 @@ This list is what the drive has to do itself: on its own pages, in Setup, in the
 | Lock any part | Done | |
 | A plain look that keeps every feature | Done | |
 | Accessibility tools from the first window | Done | Text size, contrast, focus, larger targets, movement, reading aloud |
-| Nothing cut off or on top of something else | Done | 240 looks of Setup and the small window, and ten pages at three widths on a real Windows, before every release |
+| Nothing cut off or on top of something else | Done | 408 looks of Setup and the small window, and ten pages at three widths on a real Windows, before every release |
 | Every choice says what it does | Done | |
 | What cannot be pressed says why | Done | |
 | Lists and menus with a search and patterns | Done | |
