@@ -349,10 +349,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     const mine = me.vault, r = await recordOf(p); need(); if (me.vault !== mine || (r?.vault && r.vault !== mine)) return false;
     const { rev } = me.record; await p.writeRecord(publicCopy(me.record, me.vk)); copied.set(p.id, rev); return true;
   }
-  /** Whether that copy really lies at the place, as read back from there. One that is gone or older is written again. */
+  /** Whether that copy really lies at the place, as read back from there. One that is gone or older is written again.
+   *  'taken' when the copy of another account lies there: asking again cannot change that. */
   async function recordAt(p) {
-    const { rev, slots } = publicCopy(me.record, me.vk), has = (r) => r?.vault === me.vault && r.rev >= rev; if (!await copyRecord(p)) return false; need(); let r = await recordOf(p); need();
-    if (!has(r)) { copied.delete(p.id); if (!await copyRecord(p)) return false; r = await recordOf(p); need(); }
+    const { rev, slots } = publicCopy(me.record, me.vk), has = (r) => r?.vault === me.vault && r.rev >= rev; if (!await copyRecord(p)) return 'taken'; need(); let r = await recordOf(p); need();
+    if (!has(r)) { copied.delete(p.id); if (!await copyRecord(p)) return 'taken'; r = await recordOf(p); need(); }
     return has(r) && JSON.stringify(r.slots?.recovery) === JSON.stringify(slots.recovery);
   }
   const copied = new Map(), dressed = new Set();

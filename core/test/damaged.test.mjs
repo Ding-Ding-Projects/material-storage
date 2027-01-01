@@ -190,6 +190,18 @@ test('nobody gives up a part because another one is known by name alone', async 
   const ghost = `p${'A'.repeat(n.length - 1)}`; for (const w of [v]) { w.tree.apply({ o: 'pack', p: ghost, c: w.tree.packChunks(n) }); } await v.tidy(); assert.equal(v.tree.idle(n), undefined); c.t += 15 * 86_400_000; await v.tidy(); assert.ok(p.m.has(n)); assert.ok((await body(v, id)).equals(Buffer.from(bytes)));
 });
 
+test('a part that lies nowhere and holds one piece more, left without the mark by an older app, takes the place of no good one', async () => {
+  // The older app saved a piece into a new part, sent that one, and let the damaged part stand as if it were good. Only the damaged one names the lost piece, so it is never spare.
+  const p = memoryPlace('p'), c = { t: Date.now() }, v = await vaultAt([p], { now: () => c.t }), bytes = random(600_000), id = await v.add(ROOT, 'a.bin', src(bytes)); await v.sync(); const [n] = packs(p), lost = await v.add(ROOT, 'b.bin', src(random(600_000))), [m] = v.tree.packs().filter((x) => x !== n), ghost = `p${'A'.repeat(n.length - 1)}`, [[piece, , len, plain, z]] = v.tree.packChunks(m);
+  v.tree.apply({ o: 'pack', p: ghost, c: [...v.tree.packChunks(n), [piece, 700_000, len, plain, z]] }); v.tree.apply({ o: 'drop', p: m, t: v.tree.tick() }); assert.deepEqual(v.tree.where(piece).map(([x]) => x), [ghost]); void lost;
+  await v.tidy(); assert.equal(v.tree.idle(n), undefined, 'the only one that lies anywhere is not given up'); c.t += 15 * 86_400_000; await v.tidy(); assert.ok(p.m.has(n)); assert.ok((await body(v, id)).equals(Buffer.from(bytes)));
+});
+
+test('a removal that could not be written down counts as missing everywhere until it was', async () => {
+  const local = memoryPlace('local'), p = memoryPlace('p'), v = await vaultAt([p], { local }), id = await v.add(ROOT, 'a.bin', src(random(1000))); await v.add(ROOT, 'b.bin', src(random(1000))); await v.sync(); assert.equal(v.without(['p']).lists, 0);
+  const put = local.put; local.put = async () => { throw Object.assign(new Error('no room left'), { code: 'ENOSPC' }); }; await assert.rejects(v.loosen([id])); assert.ok(v.without(['p']).lists > 0, 'the places still name the file'); assert.deepEqual(v.without(['p']).whole, []); local.put = put; await v.sync(); assert.equal(v.without(['p']).lists, 0); assert.deepEqual(v.without(['p']).whole, ['p']);
+});
+
 test('of two parts that hold the same one goes after two weeks, and the one at the place stays', async () => {
   const p = memoryPlace('p'), c = { t: Date.now() }, v = await vaultAt([p], { now: () => c.t }), bytes = random(600_000), id = await v.add(ROOT, 'a.bin', src(bytes)); await v.sync(); const [n] = packs(p), twin = `p${'A'.repeat(n.length - 1)}`; v.tree.apply({ o: 'pack', p: twin, c: v.tree.packChunks(n) }); p.m.set(twin, p.m.get(n)); await v.sync(); await v.tidy();
   const idle = [n, twin].filter((x) => v.tree.idle(x) !== undefined); assert.equal(idle.length, 1, 'never both'); c.t += 15 * 86_400_000; await v.tidy(); assert.deepEqual(v.tree.packs().length, 1); void id;

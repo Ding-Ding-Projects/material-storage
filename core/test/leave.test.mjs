@@ -234,6 +234,13 @@ test('asking never writes over the copy of another account that lies at the plac
   const [p] = (await a.call('state')).places; await a.call('place.remove', { id: p.id, now: true }); await a.call('copies', { n: 1 }); await a.call('place.docker', d.place); await a.call('sync'); r = await a.call('leave'); assert.equal(r.yes, true, JSON.stringify(r.why)); assert.deepEqual(r.others.map((x) => x.email), ['a@b.co']); assert.ok(await opens(), 'the recovery key of the first account still opens it');
 });
 
+test('a place with the copy of another account is named for that, because asking it again would not help', async () => {
+  // The first account has no files there yet, so nothing but its copy tells that the place is its own.
+  const { g, config, fetch: f } = await atGithub(), a = await begin({ config, more: { fetch: f } }); await a.call('place.github', { token: g.token }); await a.call('sync'); const record = () => JSON.parse([...g.s.repos.values()][0].files.get('record.json').data.toString()).vault, first = record();
+  await a.call('signOut'); await a.call('create', { email: 'second@b.co', password: PW, host: { kind: 'device' } }); await a.call('key.have', { yes: true }); await a.call('place.github', { token: g.token }); await a.call('sync'); const r = await a.call('leave'), [p] = (await a.call('state')).places;
+  assert.equal(r.yes, false); assert.deepEqual(r.why.filter((w) => ['taken', 'record'].includes(w.code)), [{ code: 'taken', places: [p.id] }], JSON.stringify(r.why)); assert.equal(record(), first);
+});
+
 test('a change that could not be written down is not shown as done, and with any that waits there is no Yes', async () => {
   let full = false; const d = await docker(), dir = tmp(), a = await app({ dir, config: d.config, more: (() => { const p = nodePlatform({ dir, secret, name: 'Phone' }), parts = p.parts; return { parts: async (v) => { const own = await parts.call(p, v), put = own.put; own.put = async (...o) => { if (full) throw Object.assign(new Error('no room left'), { code: 'ENOSPC' }); return put.call(own, ...o); }; return own; } }; })() });
   await a.call('create', { email: 'a@b.co', password: PW, host: { kind: 'device' } }); const { id } = await a.call('write', { name: 'a.txt', text: 'hello' }), { id: other } = await a.call('write', { name: 'b.txt', text: 'more' }); await a.call('copies', { n: 1 }); await a.call('place.docker', d.place); await a.call('sync'); await a.call('key.have', { yes: true }); assert.equal((await a.call('leave')).yes, true);

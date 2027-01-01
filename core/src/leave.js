@@ -38,7 +38,8 @@ export async function canLeave(o, fresh) {
 
   // Getting in again: an account at a host that answers, or the recovery key and a copy of the account beside the files.
   const who = o.me(), key = keyNote(who), remote = who.host.kind === 'firebase' || (who.host.kind === 'own' && elsewhere(who.host.base)), doorsNow = firm().filter((p) => outside(p) && counts(p, open0) && OPENS.includes(p.kind));
-  const [host, ...copies] = await Promise.all([remote ? within(async () => !!(await who.host.load(who.session)), o.patience) : false, ...doorsNow.map(async (p) => ((await within(() => o.recordAt(p), o.patience)) ? p.id : ''))]); o.need();
+  const [host, ...records] = await Promise.all([remote ? within(async () => !!(await who.host.load(who.session)), o.patience) : false, ...doorsNow.map((p) => within(() => o.recordAt(p), o.patience))]); o.need();
+  const withRecord = (r) => doorsNow.filter((_, i) => records[i] === r).map((p) => p.id), copies = withRecord(true), taken = withRecord('taken');
   const own = await o.own(firm().filter((p) => outside(p) && counts(p, open0)).map((p) => p.id)), others = await o.others(), chats = await o.chats(), downloads = await o.downloads(), drafts = await o.drafts(); o.need();
 
   // From here on nothing is waited for, so everything below is about one moment.
@@ -61,7 +62,7 @@ export async function canLeave(o, fresh) {
   if (drafts.length) why.push({ code: 'draft', n: drafts.length, drafts: drafts.map(({ id, name }) => ({ id, name })) });
   const doors = good.filter((p) => OPENS.includes(p.kind)), open = doors.filter((p) => copies.includes(p.id) && o.copied(p)), byKey = !!key && open.length > 0;
   if (!host && !byKey) {
-    if (remote) why.push({ code: 'host' }); else { if (!good.length) { /* said above */ } else if (!doors.length) why.push({ code: 'door' }); else if (!open.length) why.push({ code: 'record', places: ids(doors) }); if (!key) why.push({ code: 'key' }); }
+    if (remote) why.push({ code: 'host' }); else { if (!good.length) { /* said above */ } else if (!doors.length) why.push({ code: 'door' }); else if (!open.length) { const free = doors.filter((p) => !taken.includes(p.id)); why.push(free.length ? { code: 'record', places: ids(free) } : { code: 'taken', places: ids(doors) }); } if (!key) why.push({ code: 'key' }); }
   }
   // This account could go. Signed out after this, that is remembered of it for a while, counted from when the first of its places answered.
   o.safe(why.length ? undefined : { at: Math.min(...good.map((p) => vault.heard(p.id).at)), good: ids(good), out: ids(out) });

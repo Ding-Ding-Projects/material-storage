@@ -5,7 +5,7 @@ import { startShell } from '../src/shell';
 import { redraw } from '../src/load';
 import { settings } from '../src/settings';
 import { formatTime } from '../src/ui';
-import { applyVocabulary } from '../src/vocab';
+import { applyVocabulary, clearVocabulary, saveVocabulary } from '../src/vocab';
 
 const css = readFileSync('src/styles/files.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), plain = readFileSync('public/plain.css', 'utf8');
 /** What a selector is given, wherever it stands in the sheet. */
@@ -36,7 +36,7 @@ describe('a long list is drawn again without a pause', () => {
     try { for (let i = 0; i < 600; i++) formatTime(at + i * 60_000, { zone: false }); expect(made).toBe(1); expect(formatTime(at, { zone: false })).toBe('2026-01-05 07:00'); now += 61_000; formatTime(at); expect(made).toBe(2); settings.set({ timeZone: 'Asia/Hong_Kong' } as any); made = 0; for (let i = 0; i < 600; i++) expect(formatTime(at, { zone: false })).toBe('2026-01-05 20:00'); expect(made).toBeLessThanOrEqual(1); } finally { Intl.DateTimeFormat = was; settings.set({ timeZone: 'device' } as any); }
   });
   it('the settings are not read from their text again for every word', () => {
-    applyVocabulary('a file'); const read = vi.spyOn(JSON, 'parse'), parsed = () => read.mock.calls.filter(([t]) => String(t) === localStorage.getItem('material-storage.settings.v1')).length; for (let i = 0; i < 50; i++) applyVocabulary(`word ${i}`); expect(parsed()).toBe(0);
-    settings.set({ schoolMode: true } as any); for (let i = 0; i < 50; i++) applyVocabulary(`word ${i}`); expect(parsed(), 'once, and not for every word').toBeLessThan(10); settings.set({ schoolMode: false } as any);
+    expect(saveVocabulary(JSON.stringify({ version: 1, name: 'Mine', entries: { word: 'saying' } })).ok).toBe(true); expect(applyVocabulary('a word')).toBe('a saying'); const read = vi.spyOn(JSON, 'parse'), parsed = () => read.mock.calls.filter(([t]) => String(t) === localStorage.getItem('material-storage.settings.v1')).length; for (let i = 0; i < 50; i++) applyVocabulary(`word ${i}`); expect(parsed()).toBe(0);
+    settings.set({ schoolMode: true } as any); for (let i = 0; i < 50; i++) applyVocabulary(`word ${i}`); expect(parsed(), 'once, and not for every word').toBeLessThan(10); expect(applyVocabulary('a word'), 'and school mode counts at once').toBe('a word'); settings.set({ schoolMode: false } as any); clearVocabulary();
   });
 });
