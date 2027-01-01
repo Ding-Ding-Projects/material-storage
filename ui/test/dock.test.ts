@@ -5,7 +5,7 @@ import { html } from 'lit';
 import { syncDock, saveLayout, useLayout, resetLayout, layoutKeys, toggleLock, dockMenu, place } from '../src/dock';
 import { settings, defaults, sanitize } from '../src/settings';
 import { sanitizeWorkspace } from '../src/workspace-prefs';
-import { closeTab, ensureTab } from '../src/tabs';
+import { closeTab, ensureTab, renameTab } from '../src/tabs';
 import { hasKey } from '../src/i18n';
 
 
@@ -66,6 +66,21 @@ describe('docked workspace', () => {
     ensureTab('files');
     syncDock(host, page, false);
     expect(tabIds()).toEqual(['home', 'files']);
+  });
+  it('keeps a tab in its place when its address changes, without anyone going anywhere', async () => {
+    open(['home', 'files', 'help']);
+    place('files', 'right'); toggleLock('files');
+    const visits: string[] = [], heard = () => { visits.push(location.hash); };
+    location.hash = '#/files'; await new Promise((ok) => setTimeout(ok, 20)); syncDock(host, page, false);
+    addEventListener('hashchange', heard);
+    const groups = () => [...host.querySelectorAll('.dv-groupview')].map((g) => [...g.querySelectorAll<HTMLElement>('.mr-tab')].map((t) => t.dataset.key).join());
+    expect(groups().sort()).toEqual(['files', 'home,help']);
+    renameTab('files', 'photos'); syncDock(host, page, false);
+    expect(groups().sort()).toEqual(['home,help', 'photos']);
+    renameTab('home', 'inbox'); syncDock(host, page, false);
+    expect(groups().sort()).toEqual(['inbox,help', 'photos']);
+    await new Promise((ok) => setTimeout(ok, 20)); removeEventListener('hashchange', heard);
+    expect([location.hash, visits, settings.get().openTabs.slice().sort(), settings.get().workspace.locked]).toEqual(['#/photos', [], ['help', 'inbox', 'photos'], ['photos']]);
   });
   it('uses one group on a narrow window', () => {
     open(['home', 'files'], true);

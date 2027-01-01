@@ -2,6 +2,7 @@
 // and focus returns to where it was. The page behind is inert while it is open.
 import { Aside, onTop } from './layers';
 import { growFrom, opener, shrinkTo } from './motion/grow';
+import { focusBack } from './focus-back';
 import { moving } from './motion/list';
 import { nothing, render, TemplateResult } from 'lit';
 import { html } from './words';
@@ -18,7 +19,7 @@ export const redrawModals = (): void => { for (const m of [...shown]) m.redraw()
  *  `stays: false` closes it instead: a search that starts anew, a question that has to be asked again, or something the lock screen needs too.
  *  `forget` empties what may not wait behind the lock, such as the password of the account. */
 export function openModal(view: (m: Modal) => TemplateResult, o: { label: string; className?: string; alert?: boolean; onClose?: () => void; leave?: () => Promise<boolean>; stays?: boolean | (() => boolean); forget?: () => void }): Modal {
-  const before = document.activeElement as HTMLElement | null;
+  const back = focusBack();
   const from = opener();
   const host = document.createElement('div');
   document.body.append(host);
@@ -43,7 +44,7 @@ export function openModal(view: (m: Modal) => TemplateResult, o: { label: string
     close() {
       if (!open) return;
       open = false; shown.delete(modal);
-      if (!away) { shrinkTo(host.querySelector<HTMLElement>('.scrim > div'), 'dialogs', from); takeOut(); if (before?.isConnected) before.focus(); }
+      if (!away) { shrinkTo(host.querySelector<HTMLElement>('.scrim > div'), 'dialogs', from); takeOut(); back(); }
       o.onClose?.();
     },
   };

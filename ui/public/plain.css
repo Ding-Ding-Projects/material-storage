@@ -191,3 +191,18 @@ f-line { display: contents; } f-mark { display: inline-block; vertical-align: mi
 .dot-first { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0; padding: 4px 6px; border: 1px solid var(--line); } .dot-key { margin: 0 0 10px; } .dot-key dd { margin: 0 0 6px 26px; }
 .menu-about { display: flex; align-items: center; padding: 4px 8px; } .leave-list { list-style: none; margin: 0; padding: 0; } .leave-list li { margin-bottom: 10px; } .leave-list li :is(b, span) { display: block; overflow-wrap: anywhere; } .leave-key { border: 1px solid var(--line); padding: 8px; margin: 8px 0; }
 @media (forced-colors: active) { .dot { color: CanvasText !important; } }
+/* The document editor fills its panel. Its head, its tools and the Find box stay where they are, and only the page moves. */
+.dock-page > div:has(> .dx-host) { box-sizing: border-box; height: 100%; padding: 6px 8px; }
+.dx-host, .dx { display: flex; flex-direction: column; height: 100%; min-height: 0; } .dx > * { flex: none; }
+.dx-head, .dx-tool, .dx-group, .dx-tasks, .dx-under, .dx-foot, .dx-dock, .dx-findrow, .dx-ban { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; } .dx-tool { gap: 4px 12px; }
+.dx-head { padding-bottom: 4px; } .dx-head h1 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; } .dx-name { flex: 1 1 200px; min-width: 0; } .dx-head .dx-gap { display: none; }
+.dx-gap { flex: 1; } .dx-save { border: 0; padding: 0; background: none; text-align: start; } .dx-tool { max-height: 32%; overflow: auto; padding: 4px 0; border-block: 1px solid var(--line); }
+.dx-bans { max-height: 30%; overflow: auto; } .dx-ban { justify-content: space-between; padding: 4px 0; } .dx-ban span { display: block; }
+.dx > .dx-main { flex: 1; min-height: 0; display: flex; gap: 10px; } .dx-outline, .dx-side { flex: none; width: 220px; overflow: auto; } .dx-outline button { display: block; width: 100%; text-align: start; }
+.dx-desk { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; } .dx-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 4px; } .dx-scroll::before { content: ''; display: block; height: var(--dx-room, 0px); }
+.dx-find { flex: none; max-height: 60%; overflow: auto; padding: 6px 3px; border-bottom: 1px solid var(--line); } .dx-findrow + .dx-findrow { margin-top: 4px; } .dx-in { flex: 1 1 170px; min-width: 0; display: flex; align-items: center; gap: 6px; } .dx-in input { flex: 1; min-width: 0; }
+.dx-foot { padding-top: 4px; } .dx-dock { padding-top: 6px; border-top: 1px solid var(--line); }
+.dx.phone .dx-main { flex-direction: column; } .dx.phone .dx-side { width: auto; max-height: 50%; } .dx.phone button { min-height: 44px; } .dx.phone .dx-save { min-height: 24px; } .dx.phone .doc-text button, .dx.phone .dx-foot button { min-height: 0; }
+.dx.phone.finding :is(.dx-bans, .dx-foot) { display: none; } .dx-all { display: flex; flex-direction: column; max-height: 80vh; } .dx-tiles { overflow: auto; }
+/* Which tools are on. */
+.dx-i.on, .dx-task.on, .dx-rx[aria-pressed="true"] { background: var(--sel); font-weight: 600; }

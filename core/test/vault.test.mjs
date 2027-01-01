@@ -93,6 +93,7 @@ test('bin, versions, copies and paths', async () => {
   const v = await make(), d = await v.folders(ROOT, ['a', 'b']), id = await v.add(d, 'n.txt', src('1')); await v.write(id, src('22'));
   assert.equal(await v.folders(ROOT, ['A', 'B']), d);
   await v.bringBack(id, v.versions(id)[1].id); assert.equal(text(await v.read(id)), '1');
+  await assert.rejects(v.read(id, 0, Infinity, 'x'.repeat(8)), /That version is not there/);
   const top = v.find('a'), c = await v.copy(top, ROOT, 'copy'); assert.equal(text(await v.read(v.find('copy/b/n.txt'))), '1');
   await v.trash(top); assert.equal(v.find('a'), null); assert.ok(v.tree.inTrash(id)); assert.equal(v.list(ROOT, { trash: true }).length, 1);
   await v.trash(top, false); assert.deepEqual(v.tree.path(id), ['a', 'b', 'n.txt']);
@@ -126,4 +127,78 @@ test('a folder on disk keeps the vault over a restart', async (t) => {
   const a = await make({ local: folderPlace(dir) }), data = random(1_200_000), id = await a.add(ROOT, 'x', src(data));
   const b = await make({ local: folderPlace(dir) }); assert.deepEqual(await b.read(id), data); await b.folder(ROOT, 'y');
   const c = await make({ local: folderPlace(dir) }); assert.equal(c.list().length, 2);
+});
+
+// Two tabs of the web app: each has its own worker with its own picture of the files, over one store.
+test('a writer in a second window is noticed, and both are kept', async () => {
+  const local = memoryPlace('local'), first = await openVault({ vk, dev: 'aaa', local });
+  const id = await first.add(ROOT, 'note.txt', src('start'));
+  const second = await (await openVault({ vk, dev: 'aaa', local })).load(), base = second.item(id).version;
+  await first.writeIf(id, first.item(id).version, 'note (mine).txt', src('written in window one'));
+  const r = await second.writeIf(id, base, 'note (mine).txt', src('written in window two'));
+  assert.equal(r.kept, true);
+  assert.equal(text(await second.read(id)), 'written in window one');
+  assert.equal(text(await second.read(r.id)), 'written in window two');
+  // And after a restart, with everything that both wrote.
+  const after = await (await openVault({ vk, dev: 'aaa', local })).load();
+  assert.deepEqual([text(await after.read(id)), text(await after.read(r.id))], ['written in window one', 'written in window two']);
+});
+
+test('what a second window saved is there when the first one opens the file', async () => {
+  const local = memoryPlace('local'), heard = []; local.alone = (f) => f();
+  const first = await openVault({ vk, dev: 'aaa', local }), id = await first.add(ROOT, 'note.txt', src('start'));
+  const second = await openVault({ vk, dev: 'aaa', local, emit: (e) => heard.push(e) });
+  await first.writeIf(id, first.item(id).version, 'note (mine).txt', src('the newer words'));
+  await second.fresh();
+  assert.equal(text(await second.read(id)), 'the newer words');
+  assert.deepEqual(heard, [{ type: 'changed', heard: true }]);
+  // So a save on top of it is one of the same file, and no second file is made.
+  assert.equal((await second.writeIf(id, second.item(id).version, 'note (mine).txt', src('newer still'))).kept, false);
+  // Nothing new says nothing, and only names that are not known yet are asked for.
+  const asked = [], list = local.list.bind(local); local.list = (o) => { asked.push(o?.known?.size > 0); return list(o); };
+  heard.length = 0; await second.fresh(); assert.deepEqual([heard, asked], [[], [true]]);
+});
+
+test('a window tells the others what it wrote, and they read it at once', async () => {
+  const shared = memoryPlace('local'), ears = [], window = () => { const me = {}; ears.push(me); return { ...shared, tell: (names) => { for (const e of ears) if (e !== me) e.f?.(structuredClone(names)); }, hear: (f) => { me.f = f; } }; };
+  const first = await openVault({ vk, dev: 'aaa', local: window() }), second = await openVault({ vk, dev: 'aaa', local: window() });
+  const id = await first.add(ROOT, 'note.txt', src('start')); await second.done();
+  assert.equal(text(await second.read(id)), 'start');
+  await second.write(id, src('from the second')); await first.done();
+  assert.equal(text(await first.read(id)), 'from the second');
+});
+
+test('two tabs over the store of the browser know of each other', async () => {
+  const { tableParts } = await import('../src/platform/web.js'), tables = { parts: new Map(), app: new Map() };
+  globalThis.IDBKeyRange ??= { bound: (from, to) => ({ from, to }) };
+  const book = { get: async (s, k) => tables[s].get(k), set: async (s, k, v) => { tables[s].set(k, v); }, keys: async (s) => [...tables[s].keys()] };
+  const first = await openVault({ vk, dev: 'aaa', local: tableParts(book, 'v1') }), heard = [];
+  const second = await openVault({ vk, dev: 'aaa', local: tableParts(book, 'v1'), emit: (e) => heard.push(e) });
+  const id = await first.add(ROOT, 'note.txt', src('told at once'));
+  for (let i = 0; i < 100 && !second.item(id); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(text(await second.read(id)), 'told at once');
+  assert.deepEqual(heard, [{ type: 'changed', heard: true }]);
+  // Somebody who missed it finds it when a file is opened.
+  const third = await openVault({ vk, dev: 'aaa', local: { ...tableParts(book, 'v1'), hear: undefined } });
+  await first.writeIf(id, first.item(id).version, 'x.txt', src('found later')); assert.equal(text(await third.read(id)), 'told at once');
+  await third.fresh(); assert.equal(text(await third.read(id)), 'found later');
+});
+
+test('two windows saving at the same moment take turns', async () => {
+  const local = memoryPlace('local'); let line = Promise.resolve();
+  local.alone = (f) => { const r = line.then(f); line = r.catch(() => {}); return r; };
+  const first = await openVault({ vk, dev: 'aaa', local }), id = await first.add(ROOT, 'note.txt', src('start'));
+  const second = await (await openVault({ vk, dev: 'aaa', local })).load(), base = second.item(id).version;
+  const both = await Promise.all([first.writeIf(id, base, 'note (mine).txt', src('one')), second.writeIf(id, base, 'note (mine).txt', src('two'))]);
+  assert.deepEqual(both.map((r) => r.kept).sort(), [false, true]);
+});
+
+test('a sync sends what another window wrote into the same store', async () => {
+  const local = memoryPlace('local'), p = memoryPlace('p'), first = await openVault({ vk, dev: 'aaa', local });
+  const second = await openVault({ vk, dev: 'aaa', local, places: [p], copies: 1 });
+  const id = await first.add(ROOT, 'note.txt', src('only the first window knows this'));
+  assert.deepEqual((await second.sync()).errors, []);
+  const other = await openVault({ vk, dev: 'bbb', local: memoryPlace('other'), places: [p], copies: 1 });
+  await other.sync();
+  assert.equal(text(await other.read(id)), 'only the first window knows this');
 });

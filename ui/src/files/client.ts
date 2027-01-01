@@ -63,9 +63,44 @@ export const useDoor = (d: Door | undefined): void => { test = d; };
 const door = async (): Promise<Door> => test ?? desktop() ?? worker();
 export const inApp = (): boolean => !!desktop();
 
-export async function call<T = any>(op: string, o?: unknown): Promise<T> {
+/**
+ * Work that must be done before the files are locked or the account signed out, such as saving a document that is
+ * being written. Signing out is called off when one of these throws. A hook that saved something hands back what is to
+ * be done once that has left this device, such as letting go of its safe copy. `agreed` holds what the person already
+ * agreed to leave unsaved, so a second round does not ask again.
+ */
+type Op = 'lock' | 'signOut';
+type Sent = (() => Promise<void>) | void;
+const leaving = new Set<(op: Op, agreed: Set<string>) => Promise<Sent>>();
+export const beforeLeaving = (f: (op: Op, agreed: Set<string>) => Promise<Sent>): void => { leaving.add(f); };
+async function leave(op: Op, agreed = new Set<string>()): Promise<(() => Promise<void>)[]> {
+  const out: (() => Promise<void>)[] = [];
+  for (const f of leaving) { const then = await f(op, agreed); if (then) out.push(then); }
+  return out;
+}
+
+async function ask<T>(op: string, o?: unknown): Promise<T> {
   const r = await (await door()).call(op, o);
   if (r && r.failed) throw new Refused(r.failed);
   return r?.value as T;
+}
+export async function call<T = any>(op: string, o?: unknown): Promise<T> {
+  if (op === 'lock' || op === 'signOut') await leave(op);
+  return ask<T>(op, o);
+}
+/**
+ * Signs out in the order that loses nothing: first what is being written is saved, then `send` takes it to the storage,
+ * and only then do the files leave. What is written while sending is saved and sent too. `send` answers 'unsent' when
+ * the person signs out all the same, and the safe copies then stay. False when they chose to stay.
+ */
+export async function signOutAfter(send: () => Promise<'sent' | 'unsent' | 'stay'>, o: object = {}): Promise<boolean> {
+  const agreed = new Set<string>(), saved: (() => Promise<void>)[] = [];
+  let more = await leave('signOut', agreed), how: 'sent' | 'unsent' | 'stay';
+  do { saved.push(...more); how = await send(); more = how === 'stay' ? [] : await leave('signOut', agreed); } while (more.length);
+  // Staying keeps the words in the files here, so the safe copies are no longer needed either.
+  if (how !== 'unsent') for (const done of saved) await done().catch(() => {});
+  if (how === 'stay') return false;
+  await ask('signOut', o);
+  return true;
 }
 export function on<K extends keyof News>(name: K, fn: (v: News[K]) => void): void { void door().then((d) => d.on(name, fn)).catch(() => { /* a request says why, where it can be read */ }); }

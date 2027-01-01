@@ -10,7 +10,7 @@ import { copy, dialog, sound, toast } from '../ui';
 import { download } from '../exports';
 import { openModal, Modal } from '../modal';
 import { logoSrc } from '../personal/logo';
-import { call, HostKind, Kept } from './client';
+import { call, HostKind, Kept, signOutAfter } from './client';
 import { act, me } from './state';
 import { askLink } from './link';
 import { byCode, faceOn, isPhone, keptNow, named, offering, pick, useOther } from './face';
@@ -112,12 +112,23 @@ export async function signOut(): Promise<void> {
   if (stays) {
     const key = me().face === 'bound' ? byCode() ? named('Only {code} or your password opens them again.', '淨係 {code} 或者你嘅密碼先開得返。') : named('Only {name}, {code} or your password opens them again.', '淨係 {name}、{code} 或者你嘅密碼先開得返。') : named('This device cannot tie the key to {name}. It asks before it opens them again, and your password works too.', '呢部機冇辦法將鎖匙綁住 {name}，佢會問過先再打開，用密碼都得。');
     const a = await dialog(tp('Sign out?', '登出？'), html`<p>${tp('Your files close. This device keeps your account, your files and their key, all locked.', '啲檔案會閂埋。呢部機會留低你個戶口、啲檔案同條鎖匙，全部鎖住。')} ${key}</p><p>${tp('What was not sent yet waits here and goes on after that.', '未送嘅會喺度等，開返之後先繼續送。')}</p>`, [{ label: tp('Cancel', '取消'), value: 'cancel' }, { label: tp('Sign out and forget this phone', '登出兼忘記呢部電話'), value: 'forget' }, { label: tp('Sign out', '登出'), value: 'ok', primary: true }], 'confirm');
-    if (a === 'ok') { await act('signOut', {}); f.way = 'in'; redraw(); return; } if (a !== 'forget') return; forget = true;
+    if (a === 'ok') { try { if (!(await signOutAfter(async () => 'sent'))) return; } catch (e) { toast(zh((e as Error).message) ?? String(e), { tone: 'error' }); return; } f.way = 'in'; redraw(); return; } if (a !== 'forget') return; forget = true;
   }
   const only = me().host?.kind === 'device', left = !me().places?.some((p) => !p.off && !p.away);
-  const ok = (await dialog(forget ? tp('Sign out and forget this phone?', '登出兼忘記呢部電話？') : tp('Sign out?', '登出？'), only ? tp('This account lives on this device. The files stay here, locked, and open again with your password.', '呢個戶口擺喺呢部機。啲檔案會鎖住留喺度，用密碼就開返。') : left ? tp('Your files are not at any storage place yet. Signing out removes them from this device for good.', '你啲檔案仲未去到任何儲存地方。登出會永久喺呢部機刪除。') : tp('The files leave this device and stay at your storage places. What was not sent yet is sent first.', '啲檔案會離開呢部機，留喺你嘅儲存地方。未送嘅會先送出去。'), [{ label: tp('Cancel', '取消'), value: 'cancel' }, { label: tp('Sign out', '登出'), value: 'ok', primary: true }], only || !left ? 'confirm' : 'danger')) === 'ok';
-  if (!ok) return; if (!only && !left && !me().locked) { const r = await act('sync'); if (r?.errors?.length && (await dialog(tp('Not everything was sent', '仲未送晒'), tp('Sign out anyway? What is only here is lost.', '照登出？淨係喺度嘅嘢會冇咗。'), [{ label: tp('Stay', '留低'), value: 'cancel', primary: true }, { label: tp('Sign out', '登出'), value: 'ok' }], 'danger')) !== 'ok') return; }
-  await act('signOut', { forget }); f.way = 'in'; redraw();
+  const ok = (await dialog(forget ? tp('Sign out and forget this phone?', '登出兼忘記呢部電話？') : tp('Sign out?', '登出？'), me().locked && !only ? tp('It is locked, so nothing can be sent first. Anything not sent to your storage places yet would be lost. Open it first to keep it.', '鎖住咗，冇得先送出去。未送到儲存地方嘅嘢會冇咗。想留低就先打開佢。') : only ? tp('This account lives on this device. The files stay here, locked, and open again with your password.', '呢個戶口擺喺呢部機。啲檔案會鎖住留喺度，用密碼就開返。') : left ? tp('Your files are not at any storage place yet. Signing out removes them from this device for good.', '你啲檔案仲未去到任何儲存地方。登出會永久喺呢部機刪除。') : tp('The files leave this device and stay at your storage places. What was not sent yet is sent first.', '啲檔案會離開呢部機，留喺你嘅儲存地方。未送嘅會先送出去。'), [{ label: tp('Cancel', '取消'), value: 'cancel' }, { label: tp('Sign out', '登出'), value: 'ok', primary: true }], only || (!left && !me().locked) ? 'confirm' : 'danger')) === 'ok';
+  if (!ok) return;
+  try {
+    const gone = await signOutAfter(async () => {
+      if (only) return 'sent';
+      // Nothing can be sent while locked, and there may be nowhere to send it.
+      if (left || me().locked) return 'unsent';
+      const r = await act<{ errors?: unknown[]; stopped?: boolean }>('sync');
+      if (r && !r.stopped && !r.errors?.length) return 'sent';
+      return (await dialog(tp('Not everything was sent', '仲未送晒'), tp('Sign out anyway? What is only here is lost.', '照登出？淨係喺度嘅嘢會冇咗。'), [{ label: tp('Stay', '留低'), value: 'cancel', primary: true }, { label: tp('Sign out', '登出'), value: 'ok' }], 'danger')) === 'ok' ? 'unsent' : 'stay';
+    }, { forget });
+    if (!gone) return;
+  } catch (e) { toast(zh((e as Error).message) ?? String(e), { tone: 'error' }); return; }
+  f.way = 'in'; redraw();
 }
 function form(title: string, view: (m: Modal, s: { busy: boolean; wrong: string; v: Record<string, string> }) => TemplateResult, run: (v: Record<string, string>) => Promise<unknown>, yes: string): void {
   const s = { busy: false, wrong: '', v: {} as Record<string, string> };

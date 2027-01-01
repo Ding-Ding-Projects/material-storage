@@ -11,6 +11,7 @@ import { onTop } from '../layers';
 import { veil } from './veil';
 import { call, Item } from './client';
 import { blobOf } from './thumb';
+import { canEdit } from '../docs/engine';
 import { hands, lookStyle, plainLook, turn as turnIt, zoomTo } from './zoom';
 import { extOf, iconFor, mimeOf, shows, Shows, toneFor } from './kinds';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -158,10 +159,13 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   const hand = hands(() => look, () => draw(), (by) => void step(by));
   const closer = () => html`${iconBtn('zoom_out', tp('Smaller', '縮細'), () => { zoomTo(look, look.zoom / 1.4, canvas()); draw(); })}${iconBtn('zoom_in', tp('Larger', '放大'), () => { zoomTo(look, look.zoom * 1.4, canvas()); draw(); })}${iconBtn('rotate_right', tp('Turn', '轉'), () => { turnIt(look, canvas()); draw(); })}${list.length > 1 ? iconBtn(playing ? 'pause' : 'slideshow', playing ? tp('Stop the slides', '停止播放') : tp('Play as slides', '幻燈片播放'), slides) : nothing}`;
   const slides = () => { playing = !playing; clearInterval(timer); if (playing) timer = setInterval(() => void step(1), 5000); draw(); };
-  // The same list as everywhere, less “Open” (it is open) and with “Details” leading to the panel behind.
+  /** The editor is a page of the app, so this window makes way for it. */
+  const toEditor = () => { const { id } = x; void close().then(() => { if (!host) location.hash = `#/doc/${id}`; }); };
+  // The same list as everywhere, less what opens or shows it (it is open, and the editor has its button) and with
+  // “Details” leading to the panel behind.
   function menu(a: typeof import('./actions')) {
     const mine = x;
-    return a.menuFor([mine], 'list').filter((i) => i.icon !== 'open_in_full').map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true, mine); }) }));
+    return a.menuFor([mine], 'list').filter((i) => !['open_in_full', 'preview', 'edit_document'].includes(i.icon!)).map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true, mine); }) }));
   }
   /** On a phone the buttons of a picture stand under it, near the thumb, so that the ones at the top fit. */
   const small = () => typeof matchMedia === 'function' && matchMedia('(max-width: 700px)').matches;
@@ -171,6 +175,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
       <header>${iconBtn('arrow_back', tp('Close', '閂'), () => void close())}<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong class="f-name" data-user-text>${x.name}</strong><small>${bytes(x.size)}${list.length > 1 ? `, ${i + 1} / ${list.length}` : ''}</small><span class="f-gap"></span>
         ${how === 'picture' && !small() ? closer() : nothing}
         ${text ? (edit ? html`${dirty() ? btn(tp('Save', '儲存'), () => void save(), { icon: 'save' }) : nothing}${iconBtn('visibility', tp('Read', '閱讀'), () => { edit = false; draw(); })}` : iconBtn('edit', tp('Change the text', '改文字'), () => { edit = true; draw(); })) : nothing}
+        ${canEdit(x.name) && !version && !x.trash ? iconBtn('edit_document', tp('Open in Material Docs', '用 Material Docs 打開'), toEditor) : nothing}
         ${iconBtn('download', tp('Download', '下載'), async () => (await import('./actions')).download([x]))}${iconBtn('swap_horiz', tp('Download as…', '下載做…'), async () => (await import('./actions')).downloadAs([x]))}${iconBtn('more_vert', tp('More', '更多'), async (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), actions = await import('./actions'); contextMenu(r.left, r.bottom, menu(actions)); })}</header>
       <div class="f-stage">${list.length > 1 && !edit ? html`<button class="f-turn left" aria-label=${tp('The one before', '上一個')} @click=${() => void step(-1)}>${plain() ? '<' : icon('chevron_left')}</button>` : nothing}${body()}${list.length > 1 && !edit ? html`<button class="f-turn right" aria-label=${tp('The next one', '下一個')} @click=${() => void step(1)}>${plain() ? '>' : icon('chevron_right')}</button>` : nothing}</div>${how === 'picture' && small() ? html`<div class="f-closer">${closer()}</div>` : nothing}</div>`, box);
   }

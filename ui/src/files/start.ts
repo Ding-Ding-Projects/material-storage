@@ -12,7 +12,8 @@ import { askLink } from './link';
 import { faceKnown, start as startFace } from './face';
 import { start as startIdle } from './idle';
 import { start as startSafety } from './safety';
-import { everything, jobsNow, open, start as startState } from './state';
+import { startDocuments } from '../docs/way-in';
+import { everything, jobsNow, me, open, start as startState } from './state';
 
 const ICON: Record<string, string> = { in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin', share: 'link', web: 'download' };
 const WAY: Record<string, [string, string]> = { in: ['Locking', '上緊鎖'], out: ['Taking out', '攞緊出嚟'], check: ['Checking', '檢查緊'], keep: ['Fetching', '攞緊'], share: ['Sharing', '分享緊'], web: ['Downloading', '下載緊'] };
@@ -23,7 +24,7 @@ export function start(): void {
     pause: w.state === 'paused' ? undefined : () => void call('work.pause', { id: w.id }), resume: w.state === 'paused' ? () => void call('work.resume', { id: w.id }) : undefined, stop: () => void call('work.stop', { id: w.id }),
   })));
   nameFolders((id) => everything().value?.items.find((x) => x.id === id)?.name);
-  startSafety(); startState(); startFace(); startIdle(); if ((globalThis as any).Capacitor?.isNativePlatform?.()) void import('./phone').then((p) => p.start());
+  startSafety(); startState(); startFace(); startIdle(); startDocuments(); if ((globalThis as any).Capacitor?.isNativePlatform?.()) void import('./phone').then((p) => p.start());
   // What the desktop app says: where a pressed message leads, and a program it is fetching for itself.
   const told = (globalThis as any).materialStorage?.told; let coming: { id: string; name: string; step: string; done: number; total: number }[] = [];
   told?.go((href: string) => { location.hash = href; }); told?.bringing((l: typeof coming) => { coming = l; refresh(); });

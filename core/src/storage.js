@@ -184,7 +184,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     soon(200);
   }
   async function openIt() {
-    vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, emit: (e) => { if (e.type === 'changed') { changed(); soon(FIRST); } } });
+    vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, emit: (e) => { if (e.type === 'changed') { changed(); if (!e.heard) soon(FIRST); } } });
     forgetCopies(heldVault !== me.vault); safeAt = (await seenSafe.get('places', true).catch(() => null)) ?? {}; usePlaces(); live = true; vpn.start(); tellState(); changed();
   }
   /** Changes the locked record at the host. Works again by itself when another device was first. */
@@ -422,12 +422,15 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- What stays on this device alone, locked with a key of the vault: chats with a model here, the list of downloads, and when each place was right ----
   function drawer(kind) {
     const key = (opening) => { if (!opening) need(); if (!me.vk) throw new AccountError('signed-out', 'Sign in first.'); return hash(32, me.vk, utf8(`ms1 ${kind}s`)); }, at = (id, v = me.vault) => `${kind} ${v} ${id}`; let line = Promise.resolve();
+    // A change of a list is read, made and written: one at a time here, and one at a time between the windows that share
+    // the store where the browser has locks for that (a page over plain http has none).
+    const turn = (f) => (globalThis.navigator?.locks ? navigator.locks.request(`material-storage ${kind} ${me?.vault}`, f) : f());
     return {
       at,
       async put(id, value) { const nonce = random(24), k = key(); await kv.set(at(id), b64(concat(nonce, lock(k, nonce, utf8(`ms1 ${kind} ${id}`), utf8(JSON.stringify(value)))))); },
       /** `opening`: while the files are being opened they still count as locked. */
       async get(id, opening) { const k = key(opening), t = await kv.get(at(id)); if (!t) return undefined; const b = unb64(t), v = unlock(k, b.subarray(0, 24), utf8(`ms1 ${kind} ${id}`), b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; },
-      forget: (id) => { key(); return kv.delete(at(id)); }, inLine: (f) => { const r = line.then(f); line = r.catch(() => {}); return r; },
+      forget: (id) => { key(); return kv.delete(at(id)); }, inLine: (f) => { const r = line.then(() => turn(f)); line = r.catch(() => {}); return r; },
     };
   }
   // The names of the places say whose accounts and folders they are, so this is locked like the rest.
@@ -437,6 +440,20 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const tgKept = drawer('telegram'), telegram = telegramOps({ need: () => { need(); extraOnly(); }, config, keep: tgKept, places: () => me?.data?.places ?? [], wasm: platform.telegramWasm, load: platform.telegram, device: 'Material Storage', system: { windows: 'Windows', linux: 'Linux', iPhone: 'iPhone', Android: 'Android' }[platform.kind] ?? 'browser', socket: () => vpn.socket(), way: () => vpn.way, tell: () => tellState(),
     addPlace: async ({ instead, ...p }) => { if (instead) await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== instead) })); return addPlace(p, me); } });
   const chat = drawer('chat'), chatList = async () => (await chat.get('list')) ?? [];
+
+  // ---- Safe copies of documents being written: what is not saved yet, locked on this device until it is ----
+  const draft = drawer('draft'), draftList = async () => (await draft.get('list')) ?? [];
+  const draftOps = {
+    'draft.keep': ({ key, id, parent, name, base, bytes }) => draft.inLine(async () => {
+      const k = String(key), entry = { key: k, id, parent, name: String(name).slice(0, 240), base, at: now() };
+      // The copy first, then the list: a copy that is listed is always there.
+      await draft.put(k, { ...entry, data: b64(new Uint8Array(bytes)) });
+      await draft.put('list', [entry, ...(await draftList()).filter((x) => x.key !== k)]); return { at: entry.at };
+    }),
+    'draft.list': async () => { need(); return draftList(); },
+    'draft.open': async ({ key }) => { const d = await draft.get(String(key)); if (!d) return null; const { data, ...entry } = d; return { ...entry, bytes: unb64(data) }; },
+    'draft.drop': ({ key }) => draft.inLine(async () => { const k = String(key); if (k === 'list') return {}; await draft.put('list', (await draftList()).filter((x) => x.key !== k)); await draft.forget(k); return {}; }),
+  };
 
   // ---- Downloads from websites, straight into the locked files ----
   let webTurn = 0; const web = drawer('web'), webNow = new Map(), webList = async () => (await web.get('list')) ?? [];
@@ -557,7 +574,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
     // ---- Looking ----
     list: ({ id = ROOT } = {}) => { need(); if (!vault.item(id)) throw new Error('That folder is not there any more.'); return { folder: dress(vault.item(id)), path: path(id), items: vault.list(id).map(dress) }; },
-    item: ({ id }) => { need(); const it = vault.item(id); if (!it) return null; return { ...dress(it), path: path(id), where: it.kind === 'file' ? { ...vault.whereIs(id), each: eachPlace(id) } : undefined, inside: sizeOf(id), history: it.kind === 'file' ? vault.versions(id).map((v) => ({ id: v.id, size: v.size, mtime: v.mtime, at: v.t[0], device: (me.data.devices ?? []).find((d) => d.id === v.t[2])?.name, now: v.id === it.version })) : undefined }; },
+    /** With `fresh`, as it is now, also when another window saved it a moment ago. */
+    item: async ({ id, fresh: now }) => { need(); if (now) await vault.fresh().catch(() => {}); need(); const it = vault.item(id); if (!it) return null; return { ...dress(it), path: path(id), where: it.kind === 'file' ? { ...vault.whereIs(id), each: eachPlace(id) } : undefined, inside: sizeOf(id), history: it.kind === 'file' ? vault.versions(id).map((v) => ({ id: v.id, size: v.size, mtime: v.mtime, at: v.t[0], device: (me.data.devices ?? []).find((d) => d.id === v.t[2])?.name, now: v.id === it.version })) : undefined }; },
     /** What many picked files and folders are together. */
     about: ({ ids }) => { need(); return together(ids); },
     /** Can the app go from this device without losing anything, and what is needed to get in again? */
@@ -587,7 +605,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
     // ---- Changing ----
     folder: async ({ parent = ROOT, name }) => ({ id: await vaultNow().folder(parent, name) }),
-    write: async ({ id, parent = ROOT, name, text, bytes }) => { const { bytesSource } = await import('./vault.js'), b = bytes ?? new TextEncoder().encode(text ?? ''), s = bytesSource(new Uint8Array(b)); if (id) { await vaultNow().write(id, s, {}); return { id }; } return { id: await vaultNow().add(parent, name, s, {}) }; },
+    // With `base`, the version the writer opened: see vault.writeIf. The answer then names the file and version written.
+    write: async ({ id, parent = ROOT, name, text, bytes, base }) => { const { bytesSource } = await import('./vault.js'), b = bytes ?? new TextEncoder().encode(text ?? ''), s = bytesSource(new Uint8Array(b)); if (id && base !== undefined) return vaultNow().writeIf(id, base, name, s); if (id) { await vaultNow().write(id, s, {}); return { id }; } return { id: await vaultNow().add(parent, name, s, {}) }; },
     rename: async ({ id, name }) => { await vaultNow().rename(id, name); return {}; },
     move: async ({ ids, parent }) => { const was = ids.map((id) => [id, vault.item(id)?.parent]); await vaultNow().move(ids, parent); return { was }; },
     copy: async ({ ids, parent }) => { const out = []; for (const id of ids) out.push(await vaultNow().copy(id, parent)); return { ids: out }; },
@@ -608,7 +627,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'work.pause': ({ id }) => work.pause(id), 'work.resume': ({ id }) => work.resume(id), 'work.stop': ({ id }) => work.stop(id), 'work.clear': () => work.clear(),
 
     // ---- Storage places ----
-    sync: () => syncNow(),
+    // A run already going may have started before the last change, so the one answered here begins after it.
+    sync: async () => { await going?.catch(() => {}); return syncNow(); },
     /** Every file that is on its way, waits, failed or was finished lately. */
     'sync.files': ({ most } = {}) => { need(); return copiesList(most); },
     copies: async ({ n }) => { if (![1, 2, 3].includes(n)) throw new Error('One, two or three copies.'); await change((d) => ({ ...d, copies: n })); usePlaces(); soon(100); return {}; },
@@ -648,6 +668,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     keepHere: ({ ids }) => { need(); const list = [...tree(ids)].filter((e) => e.kind === 'file'), names = new Set(list.flatMap((e) => (vault.tree.version(e.id)?.c ?? []).map((c) => vault.tree.where(c)[0]?.[0]).filter(Boolean))); const w = work.start('keep', list.length === 1 ? list[0].path.at(-1) : 'Files for this device', async (h) => { let n = 0; for (const p of names) { await h.step({ done: n++, total: names.size, unit: 'parts' }); await vault.hold(p); } tellState(); changed(); }, { unit: 'parts', total: names.size }); w.ended.catch(() => {}); return { work: w.id }; },
 
     // ---- Chats ----
+    ...draftOps,
     chats: () => chatList(),
     'chat.open': async ({ id }) => (id === 'list' ? null : (await chat.get(String(id))) ?? null),
     'chat.keep': ({ id, title, model, turns }) => chat.inLine(async () => {

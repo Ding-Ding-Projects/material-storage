@@ -8,13 +8,23 @@ import { inApp, Item } from './client';
 import * as pick from './pick';
 import { askClash, askColor, askExport, askFolder, askName, askNote } from './dialogs';
 import { askShare } from './share';
+import { canEdit } from '../docs/engine';
+import { docOpen, outsideOpener } from '../docs/opening';
 import { view } from './viewer';
 import { shows } from './kinds';
 import { canHand } from './save';
 import { whenOpen } from './face';
 
 export const go = (id: string): void => { location.hash = id === 'root' ? '#/files' : `#/files/${id}`; };
-export function openItem(x: Item): void { if (x.kind === 'folder') go(x.id); else view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
+export function openItem(x: Item): void {
+  if (x.kind === 'folder') return go(x.id);
+  const how = canEdit(x.name) && !x.trash ? docOpen() : 'show';
+  if (how === 'here') location.hash = `#/doc/${x.id}`;
+  else if (how === 'other') void outsideOpener()!(x.id);
+  else lookAt(x);
+}
+/** Shows it without editing, whatever a double click does with it. */
+export function lookAt(x: Item): void { view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
 const names = (l: Item[]) => (l.length === 1 ? l[0].name : tp(`${l.length} items`, `${l.length} 樣嘢`));
 const undo = (text: string, back: () => unknown) => toast(text, { action: tp('Undo', '還原'), onAction: () => void back(), timeout: 8000 });
 
@@ -62,7 +72,7 @@ export const share = (l: Item[]): void => askShare(l);
 export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', parent = 'root'): MenuItem[] {
   const one = l.length === 1 ? l[0] : undefined, file = one?.kind === 'file', can = me().can;
   if (!l.length) return [
-    { label: tp('New folder', '新資料夾'), icon: 'create_new_folder', shortcut: 'Shift+F', run: () => void newFolder(parent) }, { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(parent) },
+    { label: tp('New folder', '新資料夾'), icon: 'create_new_folder', shortcut: 'Shift+F', run: () => void newFolder(parent) }, { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(parent) }, { label: tp('New document', '新文件'), icon: 'description', run: () => void import('../docs/way-in').then((m) => m.newDocument(parent)) },
     { label: tp('Add files', '加檔案'), icon: 'upload_file', shortcut: 'Shift+U', run: () => choose(parent, 'files') }, { label: tp('Add a folder', '加成個資料夾'), icon: 'drive_folder_upload', shortcut: 'Shift+I', run: () => choose(parent, 'folder') },
     ...(pick.clip.ids.length ? [{ label: tp(`Paste ${pick.clip.ids.length}`, `貼上 ${pick.clip.ids.length} 樣`), icon: 'content_paste', shortcut: 'Ctrl+V', run: () => void paste(parent) }] : []), { label: tp('Pick everything', '全部揀晒'), icon: 'select_all', shortcut: 'Ctrl+A', run: pick.all },
   ];
@@ -71,6 +81,9 @@ export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', pa
     ...(one ? [{ label: tp('Open', '打開'), icon: 'open_in_full', shortcut: 'Enter', run: () => openItem(one) }] : []),
     { label: tp('More info', '更多資料'), icon: 'info', shortcut: 'I', run: () => details(true, l) },
     ...(one?.kind === 'folder' ? [{ label: tp('Open in a new tab', '喺新分頁打開'), icon: 'tab', shortcut: 'Ctrl+Enter', run: () => { location.hash = `#/folder/${one.id}`; } }] : []),
+    // With a double click set to something else, the editor is still one step away.
+    ...(file && canEdit(one!.name) && docOpen() !== 'here' ? [{ label: tp('Open in Material Docs', '用 Material Docs 打開'), icon: 'edit_document', run: () => { location.hash = `#/doc/${one!.id}`; } }] : []),
+    ...(file && canEdit(one!.name) && docOpen() !== 'show' ? [{ label: tp('Preview', '預覽'), icon: 'preview', shortcut: 'Space', run: () => lookAt(one!) }] : []),
     ...(file && can.disk && (globalThis as any).materialStorage?.storage?.outside ? [{ label: tp('Open in another program', '用第二個程式開'), group: tp('Take it out', '攞出嚟'), groupIcon: 'output', icon: 'open_in_new', run: () => void (globalThis as any).materialStorage.storage.outside(one!.id) }] : []),
     { label: tp('Share a locked link', '分享上咗鎖嘅連結'), icon: 'link', run: () => share(l) },
     ...(canHand() ? [{ label: tp('Send to another app', '送去第二個程式'), group: tp('Take it out', '攞出嚟'), groupIcon: 'output', icon: 'ios_share', run: () => void hand(l) }] : []),

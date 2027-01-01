@@ -23,7 +23,10 @@ export const EXTRA = ['radicle', 'huggingface', 'telegram'];
 /** The places that hold a copy of every file and that this device reaches. */
 export const copyPlaces = (): Place[] => places().filter((p) => !p.off && !p.away && !EXTRA.includes(p.kind));
 export const stampNow = (): number => stamp;
-const both = () => { redraw(); redrawModals(); };
+const watchers = new Set<() => void>();
+/** Told whenever the account, the lock or the files may have changed. */
+export const watch = (f: () => void): void => { watchers.add(f); };
+const both = () => { for (const f of watchers) f(); redraw(); redrawModals(); };
 
 // ---- Folders and lists: the last answer stays on screen until the newer one is there ----
 type Slot<T> = { value?: T; error?: Error; at: number; asking: boolean };
