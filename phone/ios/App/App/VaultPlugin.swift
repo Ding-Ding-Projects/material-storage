@@ -60,7 +60,8 @@ public class VaultPlugin: CAPPlugin, CAPBridgedPlugin {
                 case .biometryNotAvailable, .biometryNotEnrolled, .passcodeNotSet: why = "none"
                 default: why = "no"
                 }
-                call.resolve(["yes": false, "why": why])
+                // The number only helps to read a log.
+                call.resolve(["yes": false, "why": why, "code": (error as NSError?)?.code ?? 0])
             }
         }
     }

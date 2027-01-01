@@ -53,7 +53,8 @@ function ios() {
       execFileSync('xcrun', ['simctl', 'install', phone, app], { timeout: 240_000 }); told('the app is on it'); tell('-s', `${bio}.enrollmentChanged`, '1'); tell('-p', `${bio}.enrollmentChanged`);
       for (let i = 1; i < 4; i++) { const r = spawnSync('xcrun', ['simctl', 'launch', '--terminate-running-process', `--stdout=${files[0]}`, `--stderr=${files[1]}`, phone, id], { timeout: 180_000 }); told(`opened the app: ${r.status === 0 ? 'yes' : `no, ${i}`}`); if (r.status === 0) return; }
     },
-    yes: () => tell('-p', `${bio}_Sim.pearl.match`), no: () => tell('-p', `${bio}_Sim.pearl.nomatch`),
+    // Not waited for: a slow computer would be late with the next face.
+    yes: () => { spawn('xcrun', ['simctl', 'spawn', phone, 'notifyutil', '-p', `${bio}_Sim.pearl.match`], { stdio: 'ignore', timeout: 30_000 }); }, no: () => tell('-p', `${bio}_Sim.pearl.nomatch`),
     /** Another app takes the screen. The picture that the system took of ours, for the list of open apps, is a file. */
     async leave() {
       sim('launch', phone, 'com.apple.Preferences'); await wait(12_000); picture('left'); const data = String(sim('get_app_container', phone, id, 'data')).trim(); let n = 0;
@@ -71,8 +72,8 @@ for (const end = Date.now() + (kind === 'ios' ? 25 : 12) * 60_000; Date.now() < 
   if (/TRY FAILED|FATAL EXCEPTION/.test(text)) { p.picture('failed'); break; }
   if (text.includes('TRY VAULT DONE')) { code = 0; break; }
   const asks = [...new Set([...text.matchAll(/TRY ASKS (\w+\.\d)/g)].map((m) => m[1]))].at(-1);
-  if (asks && !text.includes(`TRY ANSWER ${asks} `) && !(asks.startsWith('new') && text.includes('TRY NEW FINGER'))) { if (!did.has(asks)) { did.add(asks); await wait(2500); p.picture(`asks-${asks}`); } p.yes(); }
-  await once('TRY NO PLEASE', text, async () => { await wait(5000); p.picture('asks-no'); for (let i = 0; i < 12 && !p.log().includes('TRY after a no'); i++) { p.no(); await wait(2500); if (kind === 'ios' && i === 4) told('::warning::it still asks after five faces that do not fit'); } });
+  if (asks && !text.includes(`TRY ANSWER ${asks} `) && !(asks.startsWith('new') && text.includes('TRY NEW FINGER'))) { if (!did.has(asks)) { did.add(asks); await wait(2500); if (kind !== 'ios') p.picture(`asks-${asks}`); } p.yes(); }
+  await once('TRY NO PLEASE', text, async () => { await wait(5000); if (kind !== 'ios') p.picture('asks-no'); for (let i = 0; i < 12 && !p.log().includes('TRY after a no'); i++) { p.no(); await wait(2500); if (kind === 'ios' && i === 4) told('::warning::it still asks after five faces that do not fit'); } });
   await once('TRY LEAVE NOW', text, async () => { p.picture('open-vault'); await p.leave(); });
   await once('TRY BACK AGAIN', text, async () => p.picture('back-again'));
   await once('TRY ANOTHER FINGER', text, () => p.another());
