@@ -25,13 +25,15 @@ const LIMITS: Record<Place['kind'], [string, string]> = {
 };
 const about = (p: Place) => (p.kind === 'github' ? `${p.owner}/${p.repo}` : p.kind === 'dockerhub' || p.kind === 'huggingface' ? `${p.user}/${p.repo}` : p.kind === 'quay' ? `${p.user!.split('+')[0]}/${p.repo}` : p.kind === 'telegram' ? p.name : p.kind === 'host' ? p.base : p.kind === 'folder' ? p.dir : tp('Starred files', '加星嘅檔案'));
 const botLabel = () => tp('Telegram bot', 'Telegram 機械人');
+const alreadyConnected = (kind: Place['kind'], list: DisplayPlace[]) =>
+  list.some(p => kind === 'telegram' && botReady() ? p.storedKind === 'telegramBot' : p.kind === kind && !p.storedKind);
 const addLabel = (kind: Place['kind']) => kind === 'telegram' && botReady() ? botLabel() : placeName({ kind });
 function card(p: DisplayPlace): TemplateResult {
   const bot = p.storedKind === 'telegramBot';
   const name = bot ? botLabel() : placeName(p);
   const menu = (e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, [
     ...(p.web ? [{ label: tp('See it on its website', '去佢個網站睇'), icon: 'open_in_new', run: web(p.web) }] : []), { label: p.off ? tp('Use it again', '再用返') : tp('Rest it for now', '暫時唔用'), icon: p.off ? 'play_arrow' : 'pause', run: () => void act('place.off', { id: p.id, off: !p.off }) },
-    ...(p.trouble?.signIn ? [{ label: tp('Connect again', '再接駁'), icon: 'login', run: () => connect(p.storedKind ?? p.kind) }] : []), ...(p.trouble?.code === 'open' ? [{ label: tp('Change its address', '改佢個地址'), icon: 'edit', run: () => { const h = me().host; connect('host', undefined, h?.kind === 'own' && h.base === p.base); } }] : []), { label: tp('Remove it', '移除'), icon: 'link_off', run: () => void remove(p) }]); };
+    ...((bot && botReady() && p.away) || (p.trouble?.signIn && (!bot || botReady())) ? [{ label: tp('Connect again', '再接駁'), icon: 'login', run: () => connect(p.storedKind ?? p.kind) }] : []), ...(p.trouble?.code === 'open' ? [{ label: tp('Change its address', '改佢個地址'), icon: 'edit', run: () => { const h = me().host; connect('host', undefined, h?.kind === 'own' && h.base === p.base); } }] : []), { label: tp('Remove it', '移除'), icon: 'link_off', run: () => void remove(p) }]); };
   return html`<li class="f-place ${p.trouble ? 'bad' : ''} ${p.off ? 'off' : ''}"><span class="f-mk" data-kind=${p.kind}>${plain() ? nothing : icon(placeIcon(p.kind))}</span><div class="f-place-text"><strong>${name}</strong><small data-user-text>${about(p)}</small><p class="muted">${p.away ? tp('Another device looks after this one.', '呢個由另一部機睇住。') : p.trouble ? zh(p.trouble.message) : p.off ? tp('Resting. Nothing is sent there.', '休息緊，唔會送嘢去。') : bot ? tp('Extra encrypted backup. Keep the index message pinned.', '額外加密備份。記得保留置頂嘅索引訊息。') : tp(...LIMITS[p.kind])}</p></div><div class="f-place-size"><strong>${bytes(p.bytes)}</strong><small>${tp(p.parts === 1 ? '1 part' : `${p.parts} parts`, `${p.parts} 份`)}</small></div>${iconBtn('more_vert', `${tp('More for', '更多')} ${name}`, menu)}</li>`;
 }
 async function remove(p: Place): Promise<void> {
@@ -87,10 +89,10 @@ const KINDS: { kind: Place['kind']; en: string; yue: string; ok?: () => boolean;
 /** Connects a place from wherever its lack was noticed, so nobody has to go to another page and come back. */
 export function connectHere(at: Element, then?: () => void): void {
   const r = at.getBoundingClientRect(), l = places();
-  contextMenu(r.left, r.bottom, KINDS.filter((k) => (!k.ok || k.ok()) && (k.kind === 'folder' || !l.some((p) => p.kind === k.kind))).map((k) => ({ label: addLabel(k.kind), icon: placeIcon(k.kind), run: () => connect(k.kind, then) })));
+  contextMenu(r.left, r.bottom, KINDS.filter((k) => (!k.ok || k.ok()) && (k.kind === 'folder' || !alreadyConnected(k.kind, l))).map((k) => ({ label: addLabel(k.kind), icon: placeIcon(k.kind), run: () => connect(k.kind, then) })));
 }
 export function placesPage(): TemplateResult {
-  const l = places(), s = me(), y = s.sync, left = KINDS.filter((k) => k.kind === 'folder' || !l.some((p) => p.kind === k.kind));
+  const l = places(), s = me(), y = s.sync, left = KINDS.filter((k) => k.kind === 'folder' || !alreadyConnected(k.kind, l));
   return html`<div class="f-page"><section class="f-sheet"><header class="f-head"><div><h1>${tp('Storage places', '儲存地方')}</h1><p class="muted">${tp('Your own accounts. Each place gets locked parts with random names and nothing else.', '全部係你自己嘅戶口。每個地方淨係收到改咗亂名、上咗鎖嘅部分。')}</p></div><div class="f-tools">${l.length ? btn(y?.state === 'working' ? tp('Working', '做緊') : tp('Send now', '即刻送'), () => void act('sync'), { kind: 'tonal', icon: 'sync', disabled: y?.state === 'working' }) : nothing}${l.length ? iconBtn('more_vert', tp('More', '更多'), (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, [{ label: tp('Check every part', '檢查每一份'), icon: 'verified', run: () => void act('check', { deep: true }) }, { label: tp('Check quickly', '快速檢查'), icon: 'bolt', run: () => void act('check', { deep: false }) }]); }) : nothing}</div></header>
     ${l.length ? html`<ul class="f-places">${l.map(card)}</ul><p class="muted" role="status">${y?.state === 'working' ? (y.total ? tp(`Sending part ${Math.min(y.done + 1, y.total)} of ${y.total}`, `送緊第 ${Math.min(y.done + 1, y.total)} 份，總共 ${y.total}`) : tp('Looking for changes', '睇緊有冇改動')) : y?.at ? tp(`Up to date at ${formatTime(y.at)}`, `${formatTime(y.at)} 更新好`) : ''}</p>
       <div class="f-set">${select(tp('Copies of every file', '每個檔案幾多份副本'), String(s.copies ?? 2), [['1', tp('One. Uses the least room.', '一份，最慳位')], ['2', tp('Two. One place can fail.', '兩份，壞一個地方都得')], ['3', tp('Three. Two places can fail.', '三份，壞兩個地方都得')]], (v) => void act('copies', { n: Number(v) }))}
