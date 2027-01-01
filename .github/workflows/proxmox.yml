@@ -1,5 +1,6 @@
 name: Proxmox
-# Tries the Proxmox manager: the connections of both phones against a pretend server, and every page in the real app.
+# Tries the Proxmox manager and SSH: the connection of the Android app against a pretend server (that of the iPhone is in
+# proxmox-iphone.yml), and every page in the real app.
 on:
   push:
     branches: [main]
@@ -11,19 +12,6 @@ env:
   # The server's own list of commands, from the source of its documentation. It is only read, and is no part of the app.
   LISTING: https://raw.githubusercontent.com/proxmox/pve-docs/master/api-viewer/apidata.js
 jobs:
-  iphone:
-    name: The connection of the iPhone app
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci --ignore-scripts --workspace core
-      - run: mkdir -p out && swiftc -O -swift-version 5 -o out/try phone/ios/App/App/PinnedLines.swift phone/line-check/main.swift
-      - run: node --test core/test/proxmox.test.mjs core/test/ssh.test.mjs
-        env: { PVE_PHONE: out/try }
-      - run: node phone/line-check/trust.mjs out/try
   android:
     name: The connection of the Android app
     runs-on: ubuntu-24.04
@@ -54,6 +42,16 @@ jobs:
       - run: node --test core/test/ssh.test.mjs
       - run: node --test core/test/ssh.test.mjs
         env: { PVE_PHONE: played }
+  windows:
+    name: SSH on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --workspace core
+      - run: node --test core/test/ssh.test.mjs
   pages:
     name: 'Every page, ${{ matrix.look }}'
     runs-on: ubuntu-24.04
