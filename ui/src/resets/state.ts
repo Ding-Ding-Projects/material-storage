@@ -26,17 +26,20 @@ export const setPrefs = (change: Partial<ResetPrefs>): void => { settings.set({ 
 export const isNew = (id: string): boolean => Date.now() - (born.get(id) ?? 0) < 60_000;
 /** A part that shows the meter says so while it is drawn. Without one, and without notices, nothing is read. */
 export const onScreen = (): void => { seen = Date.now(); if (!asked) queueMicrotask(() => void look()); };
+/** The iPhone app reads it itself; elsewhere the desktop side does. */
+let phone: ((o: { read: boolean; again: boolean }) => Promise<Reading>) | undefined; export const readsWith = (f: typeof phone): void => { phone = f; };
+export const canRead = (): boolean => canAct() || !!phone;
 let burst: (e: Event) => void = () => {}; export const onReset = (f: typeof burst): void => { burst = f; };
 
 export async function look(again = false): Promise<void> {
-  if (!canAct() || asking) return; asking = true; asked = Date.now(); if (again) redraw();
+  if (!canRead() || asking) return; asking = true; asked = Date.now(); if (again) redraw();
   try {
-    const r = await askBridge({ op: 'resets-now', read: prefs().read, again } as any); if (!r.ok) throw new Error(r.error); const x = JSON.parse(r.output) as Reading; if (!Array.isArray(x?.events)) return; now = x;
+    const o = { read: prefs().read, again }; let x: Reading; if (phone) x = await phone(o); else { const r = await askBridge({ op: 'resets-now', ...o } as any); if (!r.ok) throw new Error(r.error); x = JSON.parse(r.output); } if (!Array.isArray(x?.events)) return; now = x;
     for (const e of x.fresh) { born.set(e.id, Date.now()); if (e.kind === 'reset') burst(e); if (prefs().notify && prefs().kinds.includes(e.kind)) notifications.add({ source: 'watch', tone: 'info', title: `Codex: ${KINDS[e.kind].name()}`, detail: `${e.words ? `${e.words} ` : ''}${tp(`Announced ${said(e.at)}. Data: codex-reset.com`, `${said(e.at)} 公佈。資料：codex-reset.com`)}`, href: '#/resets' }); }
   } catch { /* the page says what it has */ } finally { asking = false; redraw(); }
 }
 export const busy = (): boolean => asking;
-setInterval(() => { if (canAct() && prefs().read && (Date.now() - seen < 25_000 && !document.hidden || prefs().notify) && Date.now() - asked >= 20_000) void look(); }, 5_000);
+setInterval(() => { if (canRead() && prefs().read && (Date.now() - seen < 25_000 && !document.hidden || prefs().notify) && Date.now() - asked >= 20_000) void look(); }, 5_000);
 
 export interface Own { at: number; share: number; full: boolean; check: boolean }
 /** One of the person's own two readings: how far its window has run, and whether the time still stands. */

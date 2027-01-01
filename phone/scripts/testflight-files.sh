@@ -15,18 +15,19 @@ has_group() { value "$1" "${2:-}com.apple.security.application-groups" | sed 's/
 
 parts() { # app, version, build: both programs are there, for an iPhone, and belong together
   local app=$1 version=$2 build=$3 name p program
-  for name in app extension; do
-    if [ "$name" = app ]; then p=$app program=App want=$id; else p=$app/PlugIns/Files.appex program=Files want=$id.files; fi
+  for name in app extension 'widget part'; do
+    case $name in app) p=$app program=App want=$id ;; extension) p=$app/PlugIns/Files.appex program=Files want=$id.files ;; *) p=$app/PlugIns/Live.appex program=Live want=$id.live ;; esac
     [ -f "$p/Info.plist" ] || stop "The $name is missing."
     [ "$(value "$p/Info.plist" CFBundleIdentifier)" = "$want" ] || stop "The $name has another bundle ID than $want."
     [ "$(value "$p/Info.plist" CFBundleShortVersionString) $(value "$p/Info.plist" CFBundleVersion)" = "$version $build" ] || stop "The $name is not version $version ($build)."
     [ "$(lipo -archs "$p/$program" 2> /dev/null)" = arm64 ] || stop "The $name is not made for an iPhone."
   done
 }
-signed() { # app: the group is in both signatures
+where() { case $2 in app) echo "$1" ;; extension) echo "$1/PlugIns/Files.appex" ;; *) echo "$1/PlugIns/Live.appex" ;; esac; } # app, which part of it
+signed() { # app: the group is in all three signatures
   local name p
-  for name in app extension; do
-    p=$1; [ "$name" = app ] || p=$1/PlugIns/Files.appex
+  for name in app extension 'widget part'; do
+    p=$(where "$1" "$name")
     codesign -d --entitlements - --xml "$p" > "$tmp/$name.plist" 2> /dev/null && [ -s "$tmp/$name.plist" ] || stop "The $name has no signature with rights in it."
     has_group "$tmp/$name.plist" || stop "The group $group is missing in the signature of the $name."
   done
@@ -41,23 +42,23 @@ case ${1:-} in
     parts "$app" "$version" "$build"; node scripts/check-ios-targets.mjs paid "$app"
     # From the inside to the outside: a signature holds the ones of what lies in it.
     find "$app" \( -name '*.dylib' -o -name '*.framework' \) -prune -exec codesign --force --sign - --timestamp=none {} \;
-    codesign --force --sign - --timestamp=none --entitlements $here/Files/Files.entitlements "$app/PlugIns/Files.appex"
+    for part in Files Live; do codesign --force --sign - --timestamp=none --entitlements $here/$part/$part.entitlements "$app/PlugIns/$part.appex"; done
     codesign --force --sign - --timestamp=none --entitlements $here/App/App.entitlements "$app"
     codesign --verify --deep --strict "$app"; signed "$app"
     for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion ITSAppUsesNonExemptEncryption DTXcode DTSDKName; do echo "$k $(value "$app/Info.plist" $k)"; done
     value "$archive/Info.plist" ApplicationProperties
-    echo "The group is in the app and in the extension." ;;
+    echo "The group is in the app and in both extensions." ;;
   check)
     unzip -q "$2" -d "$tmp/ipa" || stop 'The finished file cannot be opened.'
     app=$tmp/ipa/Payload/App.app; parts "$app" "$3" "$4"; signed "$app"
-    for name in app extension; do
-      p=$app; [ "$name" = app ] || p=$app/PlugIns/Files.appex
+    for name in app extension 'widget part'; do
+      p=$(where "$app" "$name")
       security cms -D -i "$p/embedded.mobileprovision" > "$tmp/$name.profile" 2> /dev/null && [ -s "$tmp/$name.profile" ] || stop "The $name has no profile from Apple."
       has_group "$tmp/$name.profile" Entitlements: || stop "The group $group is missing in Apple's profile of the $name."
       # A file that may be looked into by a debugger, or for named phones only, is not one for TestFlight.
       [ "$(value "$tmp/$name.plist" get-task-allow)" != true ] || stop "The $name is signed for development."
       [ -z "$(value "$tmp/$name.profile" ProvisionedDevices)" ] || stop "Apple's profile of the $name is for some phones only."
     done
-    echo "The app and the extension are version $3 ($4), and both have the group, in the signature and in Apple's profile." ;;
+    echo "The app and its two extensions are version $3 ($4), and all have the group, in the signature and in Apple's profile." ;;
   *) echo 'testflight-files.sh archive <version> <build> <App.xcarchive> | check <App.ipa> <version> <build>'; exit 2 ;;
 esac

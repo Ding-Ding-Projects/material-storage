@@ -53,4 +53,24 @@ final class Touches: XCTestCase {
         for w in wrong { print("TOUCH WRONG \(w)") }
         print("TOUCH DONE \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
     }
+
+    /// The live activities and the widgets, as the system itself draws them.
+    func testTheLockScreen() {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard"), lock = NSSelectorFromString("pressLockButton")
+        app.launchArguments = ["-newLook", "YES"]; app.launch(); rest(6)
+        step("the lock screen's switches"); tap("Account:"); rest(1.2); tap("Settings"); rest(1.6)
+        for _ in 0..<6 where !any("On the lock screen").isHittable { app.swipeUp(); rest(0.5) }
+        tap("On the lock screen"); rest(1.2); picture("30-switches"); tap("Codex reset, estimate"); rest(5); picture("31-switched")
+        step("the island"); XCUIDevice.shared.press(.home); rest(2.5); picture("32-island")
+        let i = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03)); i.press(forDuration: 1.2); rest(1.5); picture("33-island-large"); XCUIDevice.shared.press(.home); rest(1.5)
+        step("locked"); XCUIDevice.shared.perform(lock); rest(2); XCUIDevice.shared.perform(lock); rest(2.5); picture("34-locked")
+        let allow = home.buttons["Allow"]; if allow.exists { allow.tap(); rest(1.5); picture("35-allowed") }
+        home.swipeUp(); rest(1.5); XCUIDevice.shared.press(.home); rest(1.5)
+        step("the widgets"); home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2.2); rest(1.5)
+        let edit = home.buttons["Edit"]; if edit.waitForExistence(timeout: 3) { edit.tap(); rest() }; let plus = home.buttons["Add Widget"]; if plus.waitForExistence(timeout: 3) { plus.tap(); rest(2) }
+        let f = home.searchFields.firstMatch; if f.waitForExistence(timeout: 4) { f.tap(); f.typeText("Material"); rest(2); picture("36-found"); let c = home.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Material Storage' OR label BEGINSWITH 'App'")).firstMatch; if c.exists { c.tap(); rest(2) } }
+        picture("37-widget"); home.swipeLeft(); rest(1.5); picture("38-widget-wide")
+        XCUIDevice.shared.press(.home); rest(); XCUIDevice.shared.press(.home)
+        for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE the lock screen, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
+    }
 }

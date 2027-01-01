@@ -21,6 +21,7 @@ class StorageViewController: CAPBridgeViewController {
         }
         #if FILES_PLACE
         bridge?.registerPluginInstance(FilesPlacePlugin())
+        bridge?.registerPluginInstance(LivePlugin())
         #endif
     }
 

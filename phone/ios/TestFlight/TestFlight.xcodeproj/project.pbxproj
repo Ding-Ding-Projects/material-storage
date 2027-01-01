@@ -46,6 +46,21 @@
 		F11E5A000000000000000044 /* FilesKit in Frameworks */ = {isa = PBXBuildFile; productRef = F11E5A000000000000000045 /* FilesKit */; };
 		F11E5A000000000000000046 /* FilesKit in Frameworks */ = {isa = PBXBuildFile; productRef = F11E5A000000000000000047 /* FilesKit */; };
 		F11E5A00000000000000004A /* Files.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F11E5A00000000000000001D /* Files.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F11E5A000000000000000110 /* LivePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000107 /* LivePlugin.swift */; };
+		F11E5A000000000000000111 /* LiveAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000101 /* LiveAttributes.swift */; };
+		F11E5A000000000000000112 /* LiveShelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000102 /* LiveShelf.swift */; };
+		F11E5A000000000000000113 /* LiveResets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000103 /* LiveResets.swift */; };
+		F11E5A000000000000000114 /* Live.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F11E5A00000000000000010E /* Live.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F11E5A00000000000000011E /* LiveAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000101 /* LiveAttributes.swift */; };
+		F11E5A00000000000000011F /* LiveShelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000102 /* LiveShelf.swift */; };
+		F11E5A000000000000000120 /* LiveResets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000103 /* LiveResets.swift */; };
+		F11E5A000000000000000121 /* LiveInk.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000104 /* LiveInk.swift */; };
+		F11E5A000000000000000122 /* LiveCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000105 /* LiveCard.swift */; };
+		F11E5A000000000000000123 /* LiveWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000106 /* LiveWidgets.swift */; };
+		F11E5A000000000000000124 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000108 /* PrivacyInfo.xcprivacy */; };
+		F11E5A000000000000000125 /* StorageSans.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F11E5A00000000000000010B /* StorageSans.ttf */; };
+		F11E5A000000000000000126 /* StorageSymbols.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F11E5A00000000000000010C /* StorageSymbols.ttf */; };
+		F11E5A000000000000000127 /* symbols.json in Resources */ = {isa = PBXBuildFile; fileRef = F11E5A00000000000000010D /* symbols.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -63,6 +78,13 @@
 			remoteGlobalIDString = F11E5A000000000000000051;
 			remoteInfo = AppTestFlight;
 		};
+		F11E5A000000000000000119 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F11E5A000000000000000064 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F11E5A000000000000000115;
+			remoteInfo = Live;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -72,6 +94,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				F11E5A000000000000000114 /* Live.appex in Embed Foundation Extensions */,
 				F11E5A00000000000000004A /* Files.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
@@ -111,6 +134,20 @@
 		F11E5A00000000000000001C /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F11E5A00000000000000001D /* Files.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Files.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F11E5A00000000000000001E /* FilesTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FilesTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		F11E5A000000000000000101 /* LiveAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveAttributes.swift; path = Live/LiveAttributes.swift; sourceTree = "<group>"; };
+		F11E5A000000000000000102 /* LiveShelf.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveShelf.swift; path = Live/LiveShelf.swift; sourceTree = "<group>"; };
+		F11E5A000000000000000103 /* LiveResets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveResets.swift; path = Live/LiveResets.swift; sourceTree = "<group>"; };
+		F11E5A000000000000000104 /* LiveInk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveInk.swift; path = Live/LiveInk.swift; sourceTree = "<group>"; };
+		F11E5A000000000000000105 /* LiveCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCard.swift; path = Live/LiveCard.swift; sourceTree = "<group>"; };
+		F11E5A000000000000000106 /* LiveWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveWidgets.swift; path = Live/LiveWidgets.swift; sourceTree = "<group>"; };
+		F11E5A000000000000000107 /* LivePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LivePlugin.swift; path = App/LivePlugin.swift; sourceTree = "<group>"; };
+		F11E5A000000000000000108 /* LivePrivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; name = PrivacyInfo.xcprivacy; path = Live/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		F11E5A000000000000000109 /* LiveInfo */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Live/Info.plist; sourceTree = "<group>"; };
+		F11E5A00000000000000010A /* Live.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = Live.entitlements; path = Live/Live.entitlements; sourceTree = "<group>"; };
+		F11E5A00000000000000010B /* StorageSans.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = StorageSans.ttf; path = ../Look/Sources/Look/Resources/StorageSans.ttf; sourceTree = "<group>"; };
+		F11E5A00000000000000010C /* StorageSymbols.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = StorageSymbols.ttf; path = ../Look/Sources/Look/Resources/StorageSymbols.ttf; sourceTree = "<group>"; };
+		F11E5A00000000000000010D /* symbols.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = symbols.json; path = ../Look/Sources/Look/Resources/symbols.json; sourceTree = "<group>"; };
+		F11E5A00000000000000010E /* Live.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Live.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -139,12 +176,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F11E5A000000000000000118 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		F11E5A00000000000000004B = {
 			isa = PBXGroup;
 			children = (
+				F11E5A00000000000000010F /* Live */,
 				F11E5A00000000000000004C /* The app, shared with App.xcodeproj */,
 				F11E5A00000000000000004D /* App */,
 				F11E5A00000000000000004E /* Files */,
@@ -212,11 +257,32 @@
 		F11E5A000000000000000050 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				F11E5A00000000000000010E /* Live.appex */,
 				F11E5A00000000000000001C /* App.app */,
 				F11E5A00000000000000001D /* Files.appex */,
 				F11E5A00000000000000001E /* FilesTests.xctest */,
 			);
 			name = "Products";
+			sourceTree = "<group>";
+		};
+		F11E5A00000000000000010F /* Live */ = {
+			isa = PBXGroup;
+			children = (
+				F11E5A000000000000000101 /* LiveAttributes.swift */,
+				F11E5A000000000000000102 /* LiveShelf.swift */,
+				F11E5A000000000000000103 /* LiveResets.swift */,
+				F11E5A000000000000000104 /* LiveInk.swift */,
+				F11E5A000000000000000105 /* LiveCard.swift */,
+				F11E5A000000000000000106 /* LiveWidgets.swift */,
+				F11E5A000000000000000107 /* LivePlugin.swift */,
+				F11E5A000000000000000108 /* LivePrivacy */,
+				F11E5A000000000000000109 /* LiveInfo */,
+				F11E5A00000000000000010A /* Live.entitlements */,
+				F11E5A00000000000000010B /* StorageSans.ttf */,
+				F11E5A00000000000000010C /* StorageSymbols.ttf */,
+				F11E5A00000000000000010D /* symbols.json */,
+			);
+			name = Live;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -234,6 +300,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				F11E5A00000000000000011A /* PBXTargetDependency */,
 				F11E5A000000000000000057 /* PBXTargetDependency */,
 			);
 			name = AppTestFlight;
@@ -286,6 +353,23 @@
 			productReference = F11E5A00000000000000001E /* FilesTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		F11E5A000000000000000115 /* Live */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F11E5A00000000000000011B /* Build configuration list for PBXNativeTarget "Live" */;
+			buildPhases = (
+				F11E5A000000000000000116 /* Sources */,
+				F11E5A000000000000000118 /* Frameworks */,
+				F11E5A000000000000000117 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Live;
+			productName = Live;
+			productReference = F11E5A00000000000000010E /* Live.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -326,6 +410,7 @@
 			targets = (
 				F11E5A000000000000000051 /* AppTestFlight */,
 				F11E5A000000000000000058 /* Files */,
+				F11E5A000000000000000115 /* Live */,
 				F11E5A00000000000000005D /* FilesTests */,
 			);
 		};
@@ -362,6 +447,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F11E5A000000000000000117 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F11E5A000000000000000124 /* PrivacyInfo.xcprivacy in Resources */,
+				F11E5A000000000000000125 /* StorageSans.ttf in Resources */,
+				F11E5A000000000000000126 /* StorageSymbols.ttf in Resources */,
+				F11E5A000000000000000127 /* symbols.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -369,6 +465,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F11E5A000000000000000113 /* LiveResets.swift in Sources */,
+				F11E5A000000000000000112 /* LiveShelf.swift in Sources */,
+				F11E5A000000000000000111 /* LiveAttributes.swift in Sources */,
+				F11E5A000000000000000110 /* LivePlugin.swift in Sources */,
 				F11E5A000000000000000020 /* App.swift in Sources */,
 				F11E5A000000000000000021 /* StoragePlugin.swift in Sources */,
 				F11E5A000000000000000080 /* LookPlugin.swift in Sources */,
@@ -411,6 +511,19 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F11E5A000000000000000116 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F11E5A00000000000000011E /* LiveAttributes.swift in Sources */,
+				F11E5A00000000000000011F /* LiveShelf.swift in Sources */,
+				F11E5A000000000000000120 /* LiveResets.swift in Sources */,
+				F11E5A000000000000000121 /* LiveInk.swift in Sources */,
+				F11E5A000000000000000122 /* LiveCard.swift in Sources */,
+				F11E5A000000000000000123 /* LiveWidgets.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -423,6 +536,11 @@
 			isa = PBXTargetDependency;
 			target = F11E5A000000000000000051 /* AppTestFlight */;
 			targetProxy = F11E5A000000000000000065 /* PBXContainerItemProxy */;
+		};
+		F11E5A00000000000000011A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F11E5A000000000000000115 /* Live */;
+			targetProxy = F11E5A000000000000000119 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -683,6 +801,53 @@
 			};
 			name = Release;
 		};
+		F11E5A00000000000000011C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Live/Live.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Live/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.dingding.materialstorage.live;
+				PRODUCT_NAME = Live;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F11E5A00000000000000011D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Live/Live.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = Live/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.dingding.materialstorage.live;
+				PRODUCT_NAME = Live;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -718,6 +883,15 @@
 			buildConfigurations = (
 				F11E5A00000000000000006C /* Debug */,
 				F11E5A00000000000000006D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F11E5A00000000000000011B /* Build configuration list for PBXNativeTarget "Live" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F11E5A00000000000000011C /* Debug */,
+				F11E5A00000000000000011D /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

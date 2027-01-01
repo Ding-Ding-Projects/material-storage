@@ -25,7 +25,7 @@ jobs:
           npm ci --no-audit --no-fund; (cd phone && npm ci --no-audit --no-fund); node scripts/config.mjs
           VITE_TRY_LOOK=1 npm run build --workspace ui; (cd phone && npm run sync -- ios)
           set -o pipefail
-          xcodebuild -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/sim" build 2>&1 | grep -E "error:|warning: .*Look|BUILD|\*\*" || { echo 'It did not build.'; exit 1; }
+          xcodebuild -project phone/ios/TestFlight/TestFlight.xcodeproj -scheme AppTestFlight -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/sim" build 2>&1 | grep -E "error:|BUILD|\*\*" | sort -u || { echo 'It did not build.'; exit 1; }
           test -d "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)"
       - name: Press it
         timeout-minutes: 40

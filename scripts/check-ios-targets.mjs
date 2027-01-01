@@ -1,5 +1,5 @@
-// The iPhone app is built twice: App.xcodeproj for everybody, and TestFlight.xcodeproj with the part for the Files app, which
-// needs a paid account. Both are made from the same files. This fails when they drift apart, or when something of the paid
+// The iPhone app is built twice: App.xcodeproj for everybody, and TestFlight.xcodeproj with the parts for the Files app and the
+// lock screen, which need a paid account. Both are made from the same files. This fails when they drift apart, or when something of the paid
 // version gets into the free one.
 //   node scripts/check-ios-targets.mjs                   compares the two projects
 //   node scripts/check-ios-targets.mjs free <App.app>    looks through a finished app: nothing of the paid part may be in it
@@ -64,7 +64,7 @@ export function problems(of = (p) => readFileSync(join(root, p), 'utf8')) {
   const lists = (t, kind) => [...(t.phases[kind] ?? [])].sort(), same = (p, q) => JSON.stringify(p) === JSON.stringify(q);
   for (const kind of new Set([...Object.keys(x.phases), ...Object.keys(y.phases)])) {
     // What only the paid version has lies in its own folder, or is one of these.
-    const extra = (f) => f.startsWith(OWN) || (kind === 'PBXFrameworksBuildPhase' && f === 'FilesKit') || (kind === 'PBXCopyFilesBuildPhase' && f === 'Files.appex');
+    const extra = (f) => f.startsWith(OWN) || (kind === 'PBXFrameworksBuildPhase' && f === 'FilesKit') || (kind === 'PBXCopyFilesBuildPhase' && ['Files.appex', 'Live.appex'].includes(f));
     const p = lists(x, kind), q = lists(y, kind).filter((f) => !extra(f));
     for (const f of p) if (!q.includes(f)) wrong.push(`Only the free app has ${f}.`);
     for (const f of q) if (!p.includes(f)) wrong.push(`Only the TestFlight app has ${f}.`);
@@ -79,15 +79,18 @@ export function problems(of = (p) => readFileSync(join(root, p), 'utf8')) {
     p.PRODUCT_NAME = p.PRODUCT_NAME === '$(TARGET_NAME)' ? 'App' : p.PRODUCT_NAME;
     p.INFOPLIST_FILE = posix.join(a.home, p.INFOPLIST_FILE ?? ''); q.INFOPLIST_FILE = posix.join(b.home, q.INFOPLIST_FILE ?? '');
     for (const k of new Set([...Object.keys(p), ...Object.keys(q)])) if (!same(p[k], q[k])) wrong.push(`${name}: ${k} is ${JSON.stringify(p[k])} in the free app and ${JSON.stringify(q[k])} in the TestFlight app.`);
-    const part = b.targets.Files?.settings[name]; if (!part) { wrong.push(`${name}: there is no extension.`); continue; }
-    if (part.PRODUCT_BUNDLE_IDENTIFIER !== `${q.PRODUCT_BUNDLE_IDENTIFIER}.files`) wrong.push(`${name}: the name of the extension does not begin with the one of the app.`);
-    for (const k of ['MARKETING_VERSION', 'CURRENT_PROJECT_VERSION', 'IPHONEOS_DEPLOYMENT_TARGET']) if (part[k] !== q[k]) wrong.push(`${name}: ${k} of the extension is another one.`);
+    // The part for the Files app, and the one for the lock screen and the widgets.
+    for (const [ext, end] of [['Files', 'files'], ['Live', 'live']]) {
+      const part = b.targets[ext]?.settings[name]; if (!part) { wrong.push(`${name}: there is no extension ${ext}.`); continue; }
+      if (part.PRODUCT_BUNDLE_IDENTIFIER !== `${q.PRODUCT_BUNDLE_IDENTIFIER}.${end}`) wrong.push(`${name}: the name of the extension ${ext} does not begin with the one of the app.`);
+      for (const k of ['MARKETING_VERSION', 'CURRENT_PROJECT_VERSION', 'IPHONEOS_DEPLOYMENT_TARGET']) if (part[k] !== q[k]) wrong.push(`${name}: ${k} of the extension ${ext} is another one.`);
+    }
   }
-  for (const f of ['App/App.entitlements', 'Files/Files.entitlements']) {
+  for (const f of ['App/App.entitlements', 'Files/Files.entitlements', 'Live/Live.entitlements']) {
     const t = of(OWN + f); if (t.match(/<key>.*?<\/key>/g)?.join() !== '<key>com.apple.security.application-groups</key>' || t.match(/<string>.*?<\/string>/g)?.join() !== `<string>${GROUP}</string>`) wrong.push(`${f} asks for something else than the group.`);
   }
   // Inside the files that both use, the paid part stays behind its flag.
-  for (const f of x.phases.PBXSourcesBuildPhase) { const t = of(f).replace(/#if FILES_PLACE\r?\n.*?#endif/gs, ''); for (const w of ['FilesPlace', 'FILES_PLACE', GROUP, 'FilesKit', 'FileProvider']) if (t.includes(w)) wrong.push(`${f} mentions ${w} outside of #if FILES_PLACE.`); }
+  for (const f of x.phases.PBXSourcesBuildPhase) { const t = of(f).replace(/#if FILES_PLACE\r?\n.*?#endif/gs, ''); for (const w of ['FilesPlace', 'LivePlugin', 'FILES_PLACE', GROUP, 'FilesKit', 'FileProvider']) if (t.includes(w)) wrong.push(`${f} mentions ${w} outside of #if FILES_PLACE.`); }
   return wrong;
 }
 

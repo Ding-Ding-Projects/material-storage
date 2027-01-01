@@ -76,4 +76,5 @@ addEventListener('drop', async (e) => {
 });
 
 startFiles();
+if (phone) void import('./ios/live').then((l) => l.start());
 if (settings.get().onboarded) maybeDimSum();

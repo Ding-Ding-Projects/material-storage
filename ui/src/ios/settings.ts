@@ -9,6 +9,7 @@ import { accentPicker, accentRainbow, keptColours, openPicker, rainbowStore } fr
 import type { Line, Page, Part } from './describe';
 import { field, searchOf } from './files';
 import { drawSheets, sheet, sifted } from './menus';
+import { choices as lockScreen, here as hasLockScreen } from './live';
 
 const go = (hash: string) => () => { location.hash = hash; };
 const SAYS = (): Partial<Record<(typeof SECTIONS)[number], string>> => ({ appearance: tp('Colours, rainbow, light and dark', '顏色、彩虹、光暗'), wording: tp('Your own words in the app', '用你自己嘅字眼'), access: tp('Larger text, calmer movement', '大啲字，郁得慢啲'), data: tp('Take the settings out or bring them in', '匯出或者匯入設定') });
@@ -20,7 +21,7 @@ export function settingsScreen(): Page {
     f.items.length ? { id: 'found', style: 'lines', items: f.items.map((i): Line => ({ id: i.id, title: t(i.label), sub: sectionTitle(i.section), icon: SECTION_ICONS[i.section], after: i.flip ? (i.flip.get(settings.get()) ? 'on' : 'off') : 'next', run: i.flip ? () => { i.flip!.set(!i.flip!.get(settings.get())); redraw(); } : go(`#/settings/${i.section}/${i.id}`) })) } : { id: 'none', style: 'empty', items: [{ id: 'none', title: t('command.none'), icon: 'search_off', tone: 'sc' }] },
   ] : [
     { id: 'colours', style: 'tiles', items: [{ id: 'colours', title: tp('Colours', '顏色'), icon: 'palette', tone: 'p', run: colours }, { id: 'look', title: t('nav.appearance'), icon: 'format_paint', tone: 'tc', run: go('#/appearance') }, { id: 'locks', title: t('nav.locks'), icon: 'lock', tone: 'sc', run: go('#/locks') }] },
-    { id: 'sections', style: 'lines', items: [...SECTIONS.map((id) => ({ id, title: sectionTitle(id), sub: SAYS()[id], icon: SECTION_ICONS[id], after: 'next', run: go(`#/settings/${id}`) })), { id: 'motion', title: t('motion.title'), icon: 'animation', after: 'next', run: go('#/settings/motion') }] },
+    { id: 'sections', style: 'lines', items: [...SECTIONS.map((id) => ({ id, title: sectionTitle(id), sub: SAYS()[id], icon: SECTION_ICONS[id], after: 'next', run: go(`#/settings/${id}`) })), { id: 'motion', title: t('motion.title'), icon: 'animation', after: 'next', run: go('#/settings/motion') }, hasLockScreen() && { id: 'lock screen', title: tp('On the lock screen', '喺鎖機畫面'), sub: tp('Live activities and widgets', '即時動態同小工具'), icon: 'screen_lock_portrait', after: 'next', run: () => void lockScreen() }] },
   ] };
 }
 /** The colour of the app, the rainbow, light or dark and the glass, each one tap away. */

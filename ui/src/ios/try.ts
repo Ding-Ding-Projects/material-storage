@@ -4,6 +4,8 @@ import { call } from '../files/client';
 import { act, me, open } from '../files/state';
 import { bringFiles } from '../files/actions';
 import { settings } from '../settings';
+import { setOwn, setPrefs } from '../resets/state';
+import { choice, filesCard } from './live';
 
 async function drawn(a: string, b: string, c: string): Promise<Blob> {
   const e = document.createElement('canvas'); e.width = 1200; e.height = 900; const g = e.getContext('2d')!;
@@ -25,5 +27,8 @@ export async function start(): Promise<void> {
       if (a?.id) await bringFiles(a.id, [f('Evening hills.jpg', p[1], 21), f('City at night.jpg', p[2], 22), f('Boat trip.jpg', p[3], 24), f('Cake.jpg', p[4], 35), f('Leaves.jpg', p[5], 62)]);
     }
     console.log('TRY the files are in');
+    // For the pictures of the lock screen: a time of one's own and work in the middle. The real source is not asked.
+    setPrefs({ read: false, notify: false }); setOwn('five', Date.now() + 2.8 * 3_600_000);
+    for (;;) { await wait(1000); if (!choice().codex) continue; const c = filesCard({ jobs: [], copies: 'busy', places: 2, online: true, names: false, added: 0, left: 118_000, sync: { state: 'working', at: 0, done: 11, total: 40, errors: [], holes: 0 } as any }); console.log(`TRY on the lock screen: ${JSON.stringify(await (globalThis as any).Capacitor.nativePromise('Live', 'put', { id: 'try', route: 'activity', ...c, stale: 600, weight: 90 }))}`); break; }
   } catch (e) { console.log(`TRY FAILED ${(e as Error).message}`); }
 }
