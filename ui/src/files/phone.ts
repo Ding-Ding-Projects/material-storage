@@ -90,7 +90,7 @@ async function take(): Promise<void> {
   } finally { taking = false; }
 }
 export function start(): void {
-  if (import.meta.env.VITE_TRY) void (import.meta.env.VITE_TRY === 'vault' ? import('./try-vault') : import('./try-phone')).then((x) => x.start());
+  if (import.meta.env.VITE_TRY) void (import.meta.env.VITE_TRY === 'vault' ? import('./try-vault') : import('./try-away')).then((x) => x.start());
   document.documentElement.dataset.phone = cap().getPlatform();
   void import('./away').then((a) => a.start());
   cap().addListener?.('Storage', 'arrived', () => void take()); void take();

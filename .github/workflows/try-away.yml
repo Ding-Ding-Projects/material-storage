@@ -1,0 +1,20 @@
+name: Try the background
+on:
+  push:
+    branches: [try/away7]
+permissions: { contents: read }
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: |
+          npm ci --no-audit --no-fund; (cd phone && npm ci --no-audit --no-fund); node scripts/config.mjs
+          xcodebuild -version; swift --version
+          VITE_TRY=1 npm run build --workspace ui
+          (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" build
+      - run: sh phone/scripts/try-away-ios.sh "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)"
