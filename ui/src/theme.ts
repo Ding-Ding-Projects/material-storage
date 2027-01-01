@@ -43,6 +43,10 @@ export function schemeFor(seed: string, dark: boolean): Record<string, string> {
   return out;
 }
 
+let ofDrive = '';
+/** The open drive lends the app its colour, so nobody has to read which one it is. Empty: the person's own colour. */
+export function driveColour(seed: string): void { if (seed === ofDrive) return; ofDrive = seed; applyTheme(); }
+
 export function applyTheme(s: Settings = settings.effective()): void {
   const root = document.documentElement;
   const plain = s.look === 'plain';
@@ -73,7 +77,7 @@ export function applyTheme(s: Settings = settings.effective()): void {
   const glass = glassFor(s);
   root.dataset.glass = glass;
   root.dataset.style = calm(glass) ? 'google' : 'panes';
-  const roles = coloursFor(s.seedColor, prefersDark(s), glass);
+  const roles = coloursFor(ofDrive || s.seedColor, prefersDark(s), glass);
   const scheme = materialFrom(roles, prefersDark(s));
   for (const [k, v] of Object.entries(roles)) root.style.setProperty(`--${k}`, v);
   for (const [k, v] of Object.entries(scheme)) root.style.setProperty(`--md-sys-color-${kebab(k)}`, v);

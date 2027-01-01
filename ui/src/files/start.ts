@@ -14,8 +14,8 @@ import { start as startIdle } from './idle';
 import { startDocuments } from '../docs/way-in';
 import { everything, jobsNow, me, open, start as startState } from './state';
 
-const ICON: Record<string, string> = { in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin', share: 'link', web: 'download' };
-const WAY: Record<string, [string, string]> = { in: ['Locking', '上緊鎖'], out: ['Taking out', '攞緊出嚟'], check: ['Checking', '檢查緊'], keep: ['Fetching', '攞緊'], share: ['Sharing', '分享緊'], web: ['Downloading', '下載緊'] };
+const ICON: Record<string, string> = { in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin', share: 'link', web: 'download', clear: 'delete_forever', move: 'move_up' };
+const WAY: Record<string, [string, string]> = { in: ['Locking', '上緊鎖'], out: ['Taking out', '攞緊出嚟'], check: ['Checking', '檢查緊'], keep: ['Fetching', '攞緊'], share: ['Sharing', '分享緊'], web: ['Downloading', '下載緊'], clear: ['Removing', '移除緊'], move: ['Moving', '搬緊'] };
 /** The engine counts in English; a name of a file stays as it is. */
 const titleOf = (s = ''): string => { const m = /^(\d+) files$/.exec(s); return m ? tp(s, `${m[1]} 個檔案`) : s === 'Files' ? tp('Files', '檔案') : s; };
 export function start(): void {

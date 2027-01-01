@@ -10,6 +10,7 @@ import { filterBy, newSearch, searchBox } from '../regex/search-box';
 import { bytes } from '../kit/format';
 import { call, inApp, Item } from './client';
 import { act, everything, folders, me, places } from './state';
+import { hereName } from './my-drives';
 import { FOLDER_COLORS } from './kinds';
 
 const head = (m: Modal, title: string) => html`<div class="sheet-head"><h2 data-user-text>${title}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${() => m.close()}>×</button></div>`;
@@ -47,7 +48,7 @@ export function askFolder(title: string, not: string[]): Promise<string | null> 
       const row = (id: string, name: string, deep: number, color = ''): TemplateResult => { const kids = byParent.get(id) ?? [], isOpen = openOnes.has(id); return html`<li><div class="f-branch ${at === id ? 'on' : ''}" style="--deep:${deep}">${kids.length ? html`<button class="f-twist" aria-label=${isOpen ? tp(`Fold ${name}`, `摺埋 ${name}`) : tp(`Unfold ${name}`, `打開 ${name}`)} aria-expanded=${String(isOpen)} @click=${() => { if (isOpen) openOnes.delete(id); else openOnes.add(id); m.redraw(); }}>${plain() ? (isOpen ? '-' : '+') : icon(isOpen ? 'expand_more' : 'chevron_right')}</button>` : html`<span class="f-twist"></span>`}<button class="f-pick" aria-pressed=${String(at === id)} @click=${() => { at = id; m.redraw(); }} @dblclick=${() => { out = id; m.close(); }}><span class="f-ic" data-tone=${color || 'folder'}>${icon(id === 'root' ? 'home_storage' : 'folder')}</span><span data-user-text>${name}</span></button></div>${isOpen && kids.length ? html`<ul>${[...kids].sort((a, b) => a.name.localeCompare(b.name)).map((k) => row(k.id, k.name, deep + 1, k.color))}</ul>` : nothing}</li>`; };
       const found = search.text ? filterBy(search, list, (f) => f.name, () => m.redraw()).items : null;
       return html`${head(m, title)}${searchBox({ label: tp('Search folders', '搵資料夾'), state: search, onChange: () => m.redraw(), id: 'folder-search' })}
-        <ul class="f-tree" role="tree">${found ? found.slice(0, 200).map((f) => row(f.id, f.name, 0, f.color)) : row('root', tp('My files', '我的檔案'), 0)}</ul>${found && !found.length ? html`<p class="muted">${tp('No folder matches that.', '冇資料夾啱呢個字。')}</p>` : nothing}
+        <ul class="f-tree" role="tree">${found ? found.slice(0, 200).map((f) => row(f.id, f.name, 0, f.color)) : row('root', hereName(), 0)}</ul>${found && !found.length ? html`<p class="muted">${tp('No folder matches that.', '冇資料夾啱呢個字。')}</p>` : nothing}
         <div class="actions row">${btn(tp('New folder here', '喺度開個新資料夾'), async () => { const n = await askName(tp('New folder', '新資料夾')); if (!n) return; const r = await act('folder', { parent: at, name: n }); if (r) { openOnes.add(at); at = r.id; m.redraw(); } }, { kind: 'text', icon: 'create_new_folder' })}<span class="f-gap"></span>${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(tp('Choose', '揀呢個'), () => { out = at; m.close(); })}</div>`;
     }, { label: title, className: 'sheet f-mid', onClose: () => ok(out) });
   });

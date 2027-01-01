@@ -1,55 +1,72 @@
 # Drives
 
-One account holds as many drives as a person wants. Each drive has files, a bin, storage places, shared links and a key
-of its own. What an account holds today is its first drive: nothing is moved, locked again or sent again.
-
-This replaces the plan for several accounts inside one sign-in (`INNER-ACCOUNTS.md`).
+One account holds as many drives as a person wants. Each drive has files, a bin, storage places, shared links and a key of its own. What an account
+held before there were drives is its first drive: nothing of it is moved, locked again or sent again.
 
 ## 1. Keys
 
-- **The account key** is the vault key `VK` of today ([vault format](VAULT-FORMAT.md), section 1). The password, the
-  recovery key, a key in Google Drive, a face or a finger open it, as before. It is also the key of the first drive.
-- **Every other drive has a vault key of its own**: 32 new random bytes. Sections 1, 3, 4 and 5 of the vault format apply to
-  it unchanged, with that key and with the id of the drive as the vault id. It is not worked out from `VK`, so a drive can
-  later be moved out or brought in without locking a file again.
-- The keys of the other drives lie in the locked `data` of the account record. So whoever opens the account opens every
-  drive in it, and the key of one drive opens only that drive.
-- The recovery key also locks each drive's own key (a `recovery` slot like the one of an account). So the recovery key and
-  any one storage place of a drive bring back that drive, also when the account host and everything else is gone.
+- **The account key** is the vault key `VK` ([vault format](VAULT-FORMAT.md), section 1). The password, the recovery key, a key in Google Drive, a face or a
+  finger open it, as before. It is also the key of the first drive.
+- **Every other drive has a vault key of its own**: 32 new random bytes. Sections 1, 3, 4 and 5 of the vault format apply to it unchanged, with that key and with
+  the id of the drive as the vault id. It is not worked out from `VK`.
+- The keys of the other drives lie in the locked `data` of the account record. Whoever opens the account opens every drive in it. The key of one drive opens only that drive.
+- **Every storage place of any drive gets the copy of the account record** (section 2 of the format). So the recovery key and any one place bring back every
+  drive, also when the account host and everything else is gone.
 
-## 2. What is new in the account record
+## 2. In the account record
 
 It stays `v: 1`. Every field is optional, and apps that do not know them keep them as they are.
 
-    data = { ...as today, which belongs to the first drive and to the account,
+    data = { ...as before, which belongs to the first drive and to the account,
       first:   { name, color, icon },         how the first drive looks
       drives:  text,                          b64(DEFLATE(JSON)) of { v: 1, list: [drive, ...], gone: [[id, time], ...] }
-      signIns: { ref: { token, ... } },       sign-ins at storage places, each kept once however many drives use it
-      back:    text }                         b64(K_r), the key that the recovery key gives (section 1.2 of the format)
+      signIns: { ref: { token, ... } } }      sign-ins at storage places, each kept once however many drives use it
 
-    drive = { id, vk, rev, at, name, color, icon, slot, data: { places, off, copies, shares, made } }
+    drive = { id, vk, at, name, color, icon, aside?, leaving?, data: { made, copies, places, off, shares } }
 
-- `vk` is never called `key`: the copy at a storage place leaves out every field called `token`, `secret`, `password`,
-  `refresh` or `key`, and the keys of the drives must be in it.
-- A place inside a drive names its sign-in with `ref`. The secrets lie in `signIns` in plain JSON, so that also an older app
-  leaves them out of the copy at a storage place.
-- `drives` is squeezed because a host takes records of up to 200,000 characters. `core/test/drives.test.mjs` measures how
-  many drives fit.
-- `back` is safe there: it opens `VK`, and only `VK` opens the record. It is checked against the recovery slot before it is
-  used, because an older app may have made a new recovery key.
-- `gone` lists drives that were removed for good, so that other devices let go of their copies.
+- Fields called `token`, `secret`, `password`, `refresh` and `key` never lie inside `drives`. An object that has some carries `$: ref` instead, and they are in
+  `signIns[ref]` in plain JSON. So an older app, too, leaves them out of the copy at a storage place. The `key` of a shared link is its `link`, written as `$k: 1`.
+- `drives` is squeezed because a host takes records of up to 200,000 characters. About 1,250 drives with two repositories of their own fit, measured in `core/test/drives.test.mjs`.
+  An account that lives on one device only has no such limit.
+- `gone` lists drives that were removed for good, so that other devices let go of their copies. A drive that is missing for any other reason is left alone.
+- `aside`: kept at its places, opened nowhere. `leaving`: its parts are being erased. Its key goes last, so a removal that was cut off can go on.
 
-## 3. Room for a second lock
+## 3. Names at a storage place
 
-A drive may have `shut` in place of `vk`, `slot` and `data`:
+The first drive names its parts as the vault format says. Every other drive uses names that only its key can tell from others, so drives can lie in one repository:
 
-    drive = { id, rev, at, of, shut: record }
+    K_name = hash(32, key of the drive, "ms1 hidden names")
+    core   = r || the first 8 bytes of hash(16, K_name, kind || r)        r: 8 random bytes, kind: "l" or "p"
+    name inside  = kind || base32(core)             used for the key of the object and in lists of changes
+    name outside = "p"  || base32(core)             what the place sees
 
-`of` is the id of the drive it belongs to. `record` is a whole account record as in section 2 of the vault format, with its
-own `kdf`, its own `password` slot and its own locked `data`, in which its name, its places and its shares lie. The account
-key does not open it. Nobody who has only the account password can read more than that something is there.
+- A place cannot tell which part belongs to which drive, which are lists of changes, or how many drives there are. It sees that there are more parts than one drive names, their
+  padded sizes and when they came.
+- The person chooses for each drive: together with the others, or repositories of its own. `drives.move` changes it later. Every part is copied to the new place
+  first and only then leaves the old one.
+- **A `p` part that no list names is never deleted, and never called damaged.** Clearing a place takes only the parts of the drive that is cleared. Before the first drive lets
+  go of a place, parts that no drive knows are copied to another place as they are, or the place stays ([the private vault](PRIVATE-VAULT.md) keeps its parts so).
 
-- The engine treats it as one more drive once it is open. While it is shut, the engine gives its id and `of`, nothing else.
-- Whether the recovery key opens it is decided by whether `record.slots.recovery` is made. Without it, a forgotten second
-  password means that its files are lost, and the screen has to say so.
-- It has repositories of its own. Their number can be seen at GitHub or Docker Hub, as for every drive.
+An app from before there were drives calls the parts of other drives unreadable when it checks every part, and leaves them where they are. It takes them along when a person lets it
+erase a whole place. Another copy, or the device that has them, then sends them again.
+
+## 4. Engines
+
+`core/src/drives.js` looks like one storage from outside. Inside, the engine of the first drive also looks after the account, and each other drive has an engine of its own while it is
+needed: when it is shown, when something of it waits to be sent, when work of it runs, or when it has a letter. A phone keeps two open and a computer twelve. Going to another drive stops nothing.
+
+- A request names its drive with `in`, or goes to the one that is shown. A file is found in whichever drive has it, so an editor saves into the drive its file came from.
+- Drives that use the same repository and sign-in share one object for it: they never send at the same moment, and one list serves all of them. All repositories of one person at one service keep one pace.
+- What a device knows of drives that are closed (how many files, what waits) lies on that device, locked with a key of the account.
+
+## 5. Limits that are not ours
+
+- Windows has 23 letters for drives, and disks take some of them. Drives without a letter open in the app. On Linux each one is a folder.
+- GitHub takes files of up to 2 GB and asks for about one new file a second. Docker Hub lets 200 downloads through in 6 hours. Drives that share a place share these.
+- Quay.io, Hugging Face and Telegram let only the person make a repository, a bucket or a group, so a drive shares the one that is there unless they make another. Your own host keeps all drives together.
+- Radicle works with the first drive only.
+
+## 6. Open
+
+- The C++ drive of Windows shows the first drive only.
+- Two different accounts in one repository: the copy of the record there would be that of the one that wrote last. The app does not stop this yet.

@@ -113,7 +113,7 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     const own = (k) => (k === 'device' || k.startsWith('dressed ') ? k : `${id} ${k}`);
     return createStorage({ ...platform, kv: { get: (k) => kv.get(own(k)), set: (k, v) => kv.set(own(k), v), delete: (k) => kv.delete(own(k)) }, drive: undefined, ...(platform.live ? { live: Object.create(platform.live, { close: { value: async () => {} } }) } : {}) }, { now, cost, inner, pool, kin, emit: (name, value) => heard(id, name, value) });
   }
-  async function shut(id) { const e = open.get(id); if (!e) return; const s = await e.ready.catch(() => null); if (open.get(id) === e) open.delete(id); works.delete(id); if (s) { if (s.vault && !s.me?.hold) note(id, s); await s.close(); } }
+  async function shut(id) { const e = open.get(id); if (!e) return; const s = await e.ready.catch(() => null); if (open.get(id) === e) open.delete(id); works.delete(id); await platform.driveOff?.(id).catch(() => {}); if (s) { if (s.vault && !s.me?.hold) note(id, s); await s.close(); } }
   /** Nothing of it is going on and nothing waits to be sent, so it can be closed. */
   const calm = (e) => { const s = e.s; if (!s || e.id === shown || e.held || platform.driveOn?.(e.id)) return false; if (!s.vault || s.inside.busy()) return false; if (s.vault.alone() && s.vault.places.length && !s.inside.trouble.size) return false; return !(s.me?.data.shares ?? []).some((x) => x.live?.run === 'app' && platform.live?.runs?.(x.id)); };
   function trim() { const l = [...open.values()].filter(calm).sort((a, b) => a.used - b.used); for (const e of l) if (open.size > most || now() - e.used > idle) void shut(e.id).catch(() => {}); }
@@ -268,7 +268,7 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     return all.find((x) => x.vault.item(id)) ?? s;
   }
   async function call(name, o = {}) {
-    if (Object.hasOwn(ops, name)) return ops[name](o); const s = await route(name, o), { in: _, ...rest } = o; const r = await s.call(name, name === 'draft.keep' && (o.in || shown) ? { ...rest, drive: o.in || shown } : rest);
+    if (Object.hasOwn(ops, name)) return ops[name](o); const s = await route(name, o), { in: _, ...rest } = o; let r = await s.call(name, name === 'draft.keep' && (o.in || shown) ? { ...rest, drive: o.in || shown } : rest); if (name === 'list' && s.me?.vault) r = { ...r, drive: s.me.vault };
     if (s === main && signedIn()) { await enter(); if (name === 'fromPlace') await cameBack(r); }
     if (/^place\.(github|docker|quay|huggingface|host)$/.test(name) && r?.id) await spread((s.me?.data.places ?? []).find((p) => p.id === r.id)).catch(() => {}); return r;
   }
@@ -289,7 +289,9 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   return {
     call, get vault() { return main.vault; }, get me() { return main.me; }, get work() { return main.work; }, takeIn: main.takeIn, tree: main.tree, soon: main.soon,
     /** The engine of a drive, for a drive letter or a file that is open in another program. `null` while it is closed. */
-    of: (id) => engineNow(id) ?? null, open: engine, get shown() { return shown || first(); },
+    of: (id) => engineNow(id) ?? null, open: engine, name: (id) => entry(id)?.name ?? '',
+    /** The open engine that has this file. */
+    holds: (id) => [main, ...[...open.values()].map((e) => e.s)].find((s) => s?.vault && !s.me?.hold && s.vault.item(id)) ?? null, get shown() { return shown || first(); },
     async follow() { for (const s of [main, ...[...open.values()].map((e) => e.s).filter(Boolean)]) await s.follow(); },
     async close() { closed = true; clearInterval(timer); await keepFacts(); for (const t of later.values()) clearTimeout(t); for (const id of [...open.keys()]) await shut(id); await keepFacts(); clearTimeout(factsTimer); await main.close(); clearTimeout(telling); },
   };
