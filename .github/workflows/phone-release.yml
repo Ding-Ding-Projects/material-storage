@@ -68,7 +68,11 @@ jobs:
           done
           tail -40 "$RUNNER_TEMP/phone.log"; "$ANDROID_HOME/platform-tools/adb" devices; exit 1
       - name: Let the app try itself
-        run: sh phone/scripts/try-android.sh "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"
+        timeout-minutes: 25
+        # A pretend phone can stop answering, and then every command to it waits for ever. It gets a second chance.
+        run: |
+          go() { timeout -k 10 600 sh phone/scripts/try-android.sh "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"; }
+          go || { r=$?; [ "$r" = 124 ] || [ "$r" = 137 ] || exit "$r"; echo 'The pretend phone stopped answering. Once more.'; timeout 20 adb kill-server || true; timeout 60 adb reboot || true; timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; timeout 60 adb uninstall dev.dingding.materialstorage || true; go; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-try, path: '${{ runner.temp }}/try', if-no-files-found: ignore }
