@@ -88,6 +88,8 @@ export interface Sheet {
   pinned: Range[];
   /** Cells with a comment, link or anchored shape kept by position: they cannot be sorted. */
   stuck: Range[];
+  /** Where the file styles positions that hold no cell (long runs, rows, columns); the first match counts. */
+  styled: (Range & { s: number })[];
   /** Insertions and deletions since the file was opened, for ranges kept outside the cells. */
   shifts: { axis: 'r' | 'c'; at: number; n: number }[];
   dirty: boolean;
@@ -145,7 +147,7 @@ export const normal = (g: Range): Range => ({ r1: Math.min(g.r1, g.r2), c1: Math
 export const overlaps = (a: Range, b: Range) => a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2;
 
 export function newSheet(wb: Pick<Workbook, 'nextSheetId'>, name: string): Sheet {
-  return { id: wb.nextSheetId++, name, cells: new Map(), rows: new Map(), cols: new Map(), merges: [], frozen: { rows: 0, cols: 0 }, locked: [], pinned: [], stuck: [], shifts: [], dirty: true };
+  return { id: wb.nextSheetId++, name, cells: new Map(), rows: new Map(), cols: new Map(), merges: [], frozen: { rows: 0, cols: 0 }, locked: [], pinned: [], stuck: [], styled: [], shifts: [], dirty: true };
 }
 
 export function createWorkbook(format: Format = 'xlsx', names: string[] = ['Sheet1']): Workbook {
@@ -158,6 +160,17 @@ export const sheetByName = (wb: Workbook, name: string) => {
   const low = name.toLowerCase();
   return wb.sheets.find((s) => s.name.toLowerCase() === low);
 };
+
+/** The most areas of `styled` kept for one sheet. */
+const STYLED = 10_000;
+/** Notes that the file styles an area, joined to the last one where they continue each other. */
+export function addStyled(sheet: Sheet, area: Range & { s: number }) {
+  const last = sheet.styled[sheet.styled.length - 1];
+  if (last && last.s === area.s && last.c1 === area.c1 && last.c2 === area.c2 && last.r2 + 1 === area.r1) last.r2 = area.r2;
+  else if (sheet.styled.length < STYLED) sheet.styled.push({ ...area });
+}
+/** The style a position without a cell has. */
+export const styleUnder = (styled: Sheet['styled'], r: number, c: number) => styled.find((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2)?.s ?? 0;
 
 /** The last row and column that hold a cell, or -1. */
 export function extent(sheet: Sheet): { r: number; c: number } {

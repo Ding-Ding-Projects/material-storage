@@ -1,12 +1,13 @@
 // Saving OpenDocument. A table that did not change is left exactly as it was. In a changed one, every
 // row, cell, column, group and header that was not edited keeps its own XML, repeats included.
-import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Line as SheetLine, Range, Sheet, SheetError, Style, Value, Workbook, colOf, keyOf, rowOf, sameValue } from '../model';
+import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Line as SheetLine, Range, Sheet, SheetError, Value, Workbook, colOf, keyOf, rowOf, sameValue, styleUnder } from '../model';
 import { XNode, Splice, append, attrs, escapeXml, kid, kids, parseXml, retag, splice } from '../xml';
 import { formatValue, fromSerial, isDateFormat } from '../format';
-import { quoteSheet } from '../formula/tokens';
+import { quoteSheet, renameRefs } from '../formula/tokens';
+import { styleXml } from './ods-style';
 import { Entries, part, utf8, writePackage } from './package';
-import { toOdf } from './ods-formula';
-import { cellValue, isCell, lines, META, OdsMeta, RowRecord, SIDES, spanOf, TableRecord } from './ods';
+import { fromOdf, toOdf } from './ods-formula';
+import { cellValue, isCell, lines, META, OdsMeta, RowRecord, saysMore, spanOf, TableRecord } from './ods';
 import { lower, pieces, repeated, repeatOf, segments, unmoved, walker } from './ods-axis';
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n';
@@ -22,57 +23,6 @@ const NONE = { [COLS]: undefined, 'table:number-columns-spanned': undefined, 'ta
 const VALUE_ATTRS = ['table:formula', 'office:value-type', 'office:value', 'office:boolean-value', 'office:date-value', 'office:time-value', 'office:string-value', 'office:currency', 'calcext:value-type'];
 
 const textXml = (s: string) => s.split('\n').map((line) => `<text:p>${escapeXml(line).replace(/\t/g, '<text:tab/>').replace(/^ | (?= )|(?<= ) $/g, '<text:s/>')}</text:p>`).join('');
-
-/** Formats that can be written as OpenDocument number styles; others are left out. */
-function formatStyle(name: string, code: string): string {
-  if (code === 'General') return '';
-  if (code === '@') return `<number:text-style style:name="${name}"><number:text-content/></number:text-style>`;
-  const first = code.split(';')[0].replace(/\[[^\[\]]*\]/g, '');
-  if (isDateFormat(code)) {
-    let body = '', last = '';
-    for (const m of first.matchAll(/AM\/PM|y+|m+|d+|h+|s+|"([^"]*)"|\\(.)|./gi)) {
-      const t = m[0].toLowerCase();
-      const long = t.length > 1 ? ' number:style="long"' : '';
-      if (t[0] === 'y') body += `<number:year${t.length > 2 ? ' number:style="long"' : ''}/>`;
-      else if (t[0] === 'd') body += t.length > 2 ? `<number:day-of-week${t.length > 3 ? ' number:style="long"' : ''}/>` : `<number:day${long}/>`;
-      else if (t[0] === 'h') body += `<number:hours${long}/>`;
-      else if (t[0] === 's') body += `<number:seconds${long}/>`;
-      else if (t === 'am/pm') body += '<number:am-pm/>';
-      else if (t[0] === 'm') body += last === 'h' && t.length <= 2 ? `<number:minutes${long}/>` : `<number:month${t.length > 2 ? ` number:textual="true"${t.length > 3 ? ' number:style="long"' : ''}` : long}/>`;
-      else body += `<number:text>${escapeXml(m[1] ?? m[2] ?? m[0])}</number:text>`;
-      if (/^[ymdhs]/.test(t)) last = t[0];
-    }
-    return `<number:date-style style:name="${name}">${body}</number:date-style>`;
-  }
-  const m = /[#0][#0,]*(\.0+)?/.exec(first);
-  if (!m) return '';
-  const literal = (s: string) => { const t = s.replace(/["\\]|_./g, ''); return t ? `<number:text>${escapeXml(t)}</number:text>` : ''; };
-  const number = `<number:number number:decimal-places="${m[1] ? m[1].length - 1 : 0}" number:min-integer-digits="1"${m[0].includes(',') ? ' number:grouping="true"' : ''}/>`;
-  const tag = first.includes('%') ? 'percentage-style' : 'number-style';
-  return `<number:${tag} style:name="${name}">${literal(first.slice(0, m.index))}${number}${literal(first.slice(m.index + m[0].length))}</number:${tag}>`;
-}
-
-/** An automatic cell style for one of ours, starting from the style it was made from. */
-function styleXml(name: string, st: Style, base: XNode | undefined): string {
-  const group = (local: string, managed: Record<string, string | undefined>) => {
-    const own: Record<string, string | undefined> = { ...kid(base, local)?.attrs, ...managed };
-    const xml = attrs(own);
-    return xml ? `<style:${local}${xml}/>` : '';
-  };
-  const cell: Record<string, string | undefined> = { 'fo:background-color': st.fill, 'fo:wrap-option': st.wrap ? 'wrap' : undefined, 'fo:border': undefined };
-  for (const side of SIDES) {
-    const e = st.border?.[side];
-    cell[`fo:border-${side}`] = e ? `${e.style === 'medium' || e.style === 'thick' ? '2pt' : '0.75pt'} ${e.style === 'dashed' || e.style === 'dotted' || e.style === 'double' ? e.style : 'solid'} ${e.color ?? '#000000'}` : undefined;
-  }
-  const data = formatStyle(`${name}n`, st.numFmt);
-  const head = attrs({ 'style:name': name, 'style:family': 'table-cell', 'style:parent-style-name': base?.attrs['style:parent-style-name'], 'style:data-style-name': data ? `${name}n` : undefined });
-  return `${data}<style:style${head}>${group('table-cell-properties', cell)}${group('paragraph-properties', { 'fo:text-align': st.align === 'right' ? 'end' : st.align === 'left' ? 'start' : st.align })}${group('text-properties', {
-    'fo:font-weight': st.bold ? 'bold' : undefined,
-    'fo:font-style': st.italic ? 'italic' : undefined,
-    'style:text-underline-style': st.underline ? 'solid' : undefined,
-    'fo:color': st.color,
-  })}</style:style>`;
-}
 
 function valueAttrs(cell: Cell, fmt: string, date1904: boolean): Record<string, string | undefined> {
   const { v } = cell;
@@ -139,7 +89,10 @@ interface Writer {
   fmtOfName: (name: string | undefined) => string;
 }
 
-function cellXml(w: Writer, spot: Spot): string {
+/** The format an element was read with: that of its style, or what its place gives. */
+const fmtOfCell = (w: Writer, node: XNode, under: number) => (node.attrs['table:style-name'] ? w.fmtOfName(node.attrs['table:style-name']) : w.fmt(under));
+
+function cellXml(w: Writer, spot: Spot, under: number): string {
   const { base, span } = spot;
   let { cell } = spot;
   if (cell && !w.own) cell = { ...cell, raw: undefined, note: undefined, orig: undefined };
@@ -163,8 +116,14 @@ function cellXml(w: Writer, spot: Spot): string {
     return element(tag, { ...node.attrs, ...NONE, ...spans }, inner(cell.raw, node));
   }
   const style = w.styleName(cell.s);
-  if (cell.orig !== undefined) return keptXml(cell, tag, { ...spans, 'table:style-name': style }, w.fmt(cell.s), w.date1904, w.fmtOfName(kids(parseXml(cell.orig))[0].attrs['table:style-name']));
-  return element(tag, { 'table:style-name': style, 'table:formula': formulaOf(cell), ...spans, ...valueAttrs(cell, w.fmt(cell.s), w.date1904) }, (cell.note ?? '') + shown(cell, w.fmt(cell.s), w.date1904));
+  if (cell.orig !== undefined) return keptXml(cell, tag, { ...spans, 'table:style-name': style }, w.fmt(cell.s), w.date1904, fmtOfCell(w, kids(parseXml(cell.orig))[0], under));
+  const own = { 'table:style-name': style, 'table:formula': formulaOf(cell), ...spans, ...valueAttrs(cell, w.fmt(cell.s), w.date1904) };
+  // A value and format that are as the element here had them keep the words it showed them with.
+  if (base && !saysMore(base) && sameValue(cellValue(base, w.date1904), cell.v) && fmtOfCell(w, base, under) === w.fmt(cell.s)) {
+    const words = kids(base, 'p').map((k) => w.text.slice(k.start, k.end)).join('');
+    if (words) return element(tag, own, (cell.note ?? '') + words);
+  }
+  return element(tag, own, (cell.note ?? '') + shown(cell, w.fmt(cell.s), w.date1904));
 }
 
 /** Merged areas that are not where and as the file had them: their positions are written again. */
@@ -205,12 +164,14 @@ interface TableOut {
   sheet: Sheet;
   node: XNode | undefined;
   was: TableRecord | undefined;
-  columnStyle: (size: number) => string;
-  rowStyle: (size: number) => string;
+  columnStyle: (size: number, from?: string) => string;
+  rowStyle: (size: number, from?: string) => string;
+  /** What the names of this sheet are written as now; null when the file's element stays. */
+  named: string | null;
   spent: { merged: number; written: number };
 }
 
-function tableXml({ w, sheet, node, was, columnStyle, rowStyle, spent }: TableOut): string {
+function tableXml({ w, sheet, node, was, columnStyle, rowStyle, spent, named }: TableOut): string {
   const { text } = w;
   const rowSegs = segments(sheet.shifts, 'r', MAX_ROWS), colSegs = segments(sheet.shifts, 'c', MAX_COLS);
   const merges = changedMerges(sheet, was?.merges ?? [], rowSegs, colSegs, spent);
@@ -310,7 +271,7 @@ function tableXml({ w, sheet, node, was, columnStyle, rowStyle, spent }: TableOu
           unseen: !cellNode || !held?.[at.get(cellNode)!],
           covered: cellNode && !changed ? cellNode.local === 'covered-table-cell' : merges.covered.has(key),
           span: changed || !cellNode ? merges.spans.get(key) : spanned!.wide > 1 || spanned!.tall > 1 ? spanned : undefined,
-        }));
+        }, styleUnder(sheet.styled, r, c)));
       },
     });
     let out = '', from = base?.inner ?? 0;
@@ -335,7 +296,7 @@ function tableXml({ w, sheet, node, was, columnStyle, rowStyle, spent }: TableOu
     const line = sheet.rows.get(r), expected = lineAt(record(k), offset);
     const own: Record<string, string | undefined> = { ...row?.attrs, [ROWS]: undefined };
     if (line !== expected && line) {
-      if (line.size !== undefined && line.size !== expected?.size) own['table:style-name'] = rowStyle(line.size);
+      if (line.size !== undefined && line.size !== expected?.size) own['table:style-name'] = rowStyle(line.size, own['table:style-name']);
       if (line.hidden !== undefined && line.hidden !== !!expected?.hidden) own['table:visibility'] = line.hidden ? (sheet.filter ? 'filter' : 'collapse') : undefined;
     }
     return add(`<table:table-row${attrs(own)}>${cells(row, k, r, edited.get(r)!) || '<table:table-cell/>'}</table:table-row>`);
@@ -378,7 +339,7 @@ function tableXml({ w, sheet, node, was, columnStyle, rowStyle, spent }: TableOu
       const line = sheet.cols.get(c), expected = lineAt(was?.cols[k], offset);
       const own: Record<string, string | undefined> = { ...n?.attrs, [COLS]: undefined };
       if (line) {
-        if (line.size !== undefined && line.size !== expected?.size) own['table:style-name'] = columnStyle(line.size);
+        if (line.size !== undefined && line.size !== expected?.size) own['table:style-name'] = columnStyle(line.size, own['table:style-name']);
         else if (!n && w.own) Object.assign(own, line.attrs, { [COLS]: undefined });
         if (!!line.hidden !== !!expected?.hidden) own['table:visibility'] = line.hidden ? 'collapse' : undefined;
       }
@@ -394,9 +355,15 @@ function tableXml({ w, sheet, node, was, columnStyle, rowStyle, spent }: TableOu
   children.forEach((n, i) => { if (isColish(n)) lastCol = i; if (isRowish(n)) lastRow = i; });
 
   let out = '', from = node?.inner ?? 0, columnsDone = false, rowsDone = false;
+  let namesDone = false;
   children.forEach((child, i) => {
     out += text.slice(from, child.start);
     from = child.end;
+    if (child.local === 'named-expressions' && named !== null) {
+      out += named;
+      namesDone = true;
+      return;
+    }
     if (lastCol < 0 && !columnsDone && isRowish(child)) { out += columnsNeeded(); columnsDone = true; }
     out += (isColish(child) ? columns.take(child) : isRowish(child) ? rows.take(child) : null) ?? text.slice(child.start, child.end);
     if (i === lastCol) { out += columnsNeeded(); columnsDone = true; }
@@ -404,14 +371,68 @@ function tableXml({ w, sheet, node, was, columnStyle, rowStyle, spent }: TableOu
   });
   if (!columnsDone) out += columnsNeeded();
   if (!rowsDone) out += rows.rest() || (node ? '' : '<table:table-row><table:table-cell/></table:table-row>');
+  // The names of a sheet are the last thing in its table.
+  if (!namesDone && named) out += named;
 
   const open = node ? retag(node, { 'table:name': sheet.name }) : `<table:table${attrs({ 'table:name': sheet.name })}>`;
   return `${open}${out}</${node?.name ?? 'table:table'}>`;
 }
 
+/** A new or changed name: a range when it is one address, otherwise an expression. */
+function namedXml(wb: Workbook, d: DefinedName, node: XNode | undefined): string {
+  const odf = toOdf(d.formula);
+  const first = `$${quoteSheet(wb.sheets[d.sheet ?? 0].name)}.`;
+  const range = /^of:=\[([^\[\]]*)\]$/.exec(odf)?.[1].replace(/(^|:)\./g, `$1${first}`);
+  const own: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(node?.attrs ?? d.attrs ?? {})) if (k.startsWith('table:')) own[k] = v;
+  own['table:name'] = d.name;
+  const expression = !range || node?.local === 'named-expression';
+  delete own[expression ? 'table:cell-range-address' : 'table:expression'];
+  if (expression) own['table:expression'] = odf;
+  else own['table:cell-range-address'] = range;
+  return `<table:${expression ? 'named-expression' : 'named-range'}${attrs(own)}/>`;
+}
+
+/** The names of the workbook or of one sheet, as they are written now; null when nothing changed. */
+function namesXml(wb: Workbook, meta: OdsMeta, text: string, container: XNode | undefined, sheet: number | undefined): string | null {
+  const left = new Map(wb.names.filter((d) => d.sheet === sheet).map((d) => [d.name.toLowerCase(), d]));
+  /** Where a name is read from follows its sheet when that was renamed. */
+  const rebased = (node: XNode, xml: string) => {
+    const base = node.attrs['table:base-cell-address'];
+    const formula = base === undefined ? null : fromOdf(`of:=[${base}]`);
+    if (!formula) return xml;
+    let moved = formula;
+    for (const s of wb.sheets) {
+      const was = meta.tables.get(s.id)?.name;
+      if (was !== undefined && was !== s.name) moved = renameRefs(moved, was, s.name);
+    }
+    if (moved === formula) return xml;
+    const next = toOdf(moved).slice(5, -1);
+    return xml.replace(/table:base-cell-address="[^"]*"/, () => `table:base-cell-address="${escapeXml(next)}"`);
+  };
+  let inside = '', from = container?.inner ?? 0, changed = false;
+  for (const node of kids(container)) {
+    const read = meta.named.get(node.start);
+    let xml = text.slice(node.start, node.end);
+    if (read) {
+      const now = left.get(read.name.toLowerCase());
+      left.delete(read.name.toLowerCase());
+      const next = !now ? '' : rebased(node, now.formula === read.formula ? xml : namedXml(wb, now, node));
+      changed ||= next !== xml;
+      xml = next;
+    }
+    inside += text.slice(from, node.start) + xml;
+    from = node.end;
+  }
+  if (!changed && !left.size) return null;
+  inside += container ? text.slice(from, container.close) : '';
+  inside += [...left.values()].map((d) => namedXml(wb, d, undefined)).join('');
+  return inside && `<table:named-expressions>${inside}</table:named-expressions>`;
+}
+
 export function writeOds(wb: Workbook): Uint8Array {
   const own = wb.format === 'ods' && !!wb.source && META.has(wb);
-  const meta: OdsMeta = own ? META.get(wb)! : { styleNames: new Map(), styleCount: 1, names: [], tables: new Map() };
+  const meta: OdsMeta = own ? META.get(wb)! : { styleNames: new Map(), styleCount: 1, named: new Map(), tables: new Map() };
   const files: Entries = own ? { ...wb.source!.files } : {
     mimetype: utf8('application/vnd.oasis.opendocument.spreadsheet'),
     'META-INF/manifest.xml': utf8(`${HEAD}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>`),
@@ -423,6 +444,10 @@ export function writeOds(wb: Workbook): Uint8Array {
   const body = kid(kid(root, 'body'), 'spreadsheet')!;
   const tables = kids(body, 'table');
   const byName = new Map(kids(automatic).filter((n) => n.local === 'style').map((n) => [n.attrs['style:name'], n]));
+  const stylesPart = own ? part(files, 'styles.xml') : null;
+  const shared = kids(kid(stylesPart ? kids(stylesPart.root)[0] : undefined, 'styles'));
+  // No new style may take a name the file already uses, for a style of any kind.
+  const taken = new Set([...kids(automatic), ...shared].map((n) => n.attrs['style:name']));
   const added: string[] = [];
   const made = new Map<number, string>();
   const styleName = (i: number): string | undefined => {
@@ -431,24 +456,34 @@ export function writeOds(wb: Workbook): Uint8Array {
     let name = made.get(i);
     if (!name) {
       let n = i;
-      while (byName.has(`ms${n}`)) n += wb.styles.length;
+      while (taken.has(`ms${n}`) || taken.has(`ms${n}n`)) n += wb.styles.length;
       made.set(i, (name = `ms${n}`));
       const st = wb.styles[i];
-      const base = own && st.base !== undefined ? byName.get(meta.styleNames.get(st.base)!) : undefined;
-      added.push(styleXml(name, st, base));
+      // The style it was made from: an automatic one is copied, a named one becomes the parent.
+      const from = own && st.base !== undefined ? meta.styleNames.get(st.base) : undefined;
+      const node = from === undefined ? undefined : byName.get(from);
+      const was = from === undefined ? wb.styles[0] : wb.styles[st.base!];
+      added.push(styleXml(name, st, was, { text: doc.text, node, parent: node ? undefined : from }));
     }
     return name;
   };
-  /** A new style for a column width or a row height, one for each size. */
+  /** A style for a column width or a row height: a copy of the old one with that one property changed. */
   const sized = (prefix: string, family: string, property: string) => {
-    const names = new Map<number, string>();
+    const names = new Map<string, string>();
     let n = 0;
-    return (size: number) => {
-      let name = names.get(size);
+    return (size: number, from?: string) => {
+      const key = `${size} ${from ?? ''}`;
+      let name = names.get(key);
       if (!name) {
-        while (byName.has(`${prefix}${n}`)) n++;
-        names.set(size, (name = `${prefix}${n++}`));
-        added.push(`<style:style style:name="${name}" style:family="${family}"><style:${family}-properties ${property}="${((size * 2.54) / 96).toFixed(3)}cm"${family === 'table-row' ? ' style:use-optimal-row-height="false"' : ''}/></style:style>`);
+        while (taken.has(`${prefix}${n}`)) n++;
+        names.set(key, (name = `${prefix}${n++}`));
+        const old = from === undefined ? undefined : byName.get(from);
+        const held = kid(old, `${family}-properties`);
+        const own: Record<string, string | undefined> = { ...held?.attrs, [property]: `${((size * 2.54) / 96).toFixed(3)}cm` };
+        if (family === 'table-row') own['style:use-optimal-row-height'] = 'false';
+        const head = old ? { ...old.attrs, 'style:name': name } : { 'style:name': name, 'style:family': family, 'style:parent-style-name': from };
+        const inside = held ? doc.text.slice(held.inner, held.close) : '';
+        added.push(`<style:style${attrs(head)}><style:${family}-properties${attrs(own)}${inside ? `>${inside}</style:${family}-properties>` : '/>'}</style:style>`);
       }
       return name;
     };
@@ -467,23 +502,24 @@ export function writeOds(wb: Workbook): Uint8Array {
   };
   const spent = { merged: 0, written: 0 };
 
-  let xml = wb.sheets.map((sheet) => {
+  let xml = wb.sheets.map((sheet, index) => {
     const was = meta.tables.get(sheet.id);
     const node = was ? tables[was.index] : undefined;
-    if (node && !sheet.dirty) return doc.text.slice(node.start, node.end);
-    return tableXml({ w: writer, sheet, node, was, columnStyle, rowStyle, spent });
+    const local = kid(node, 'named-expressions');
+    const named = namesXml(wb, meta, doc.text, local, index);
+    if (node && !sheet.dirty) {
+      if (named === null) return doc.text.slice(node.start, node.end);
+      const [a, b] = local ? [local.start, local.end] : [node.close, node.close];
+      return doc.text.slice(node.start, a) + named + doc.text.slice(b, node.end);
+    }
+    return tableXml({ w: writer, sheet, node, was, columnStyle, rowStyle, spent, named });
   }).join('');
   const edits: Splice[] = [];
-  if (wb.names !== meta.names) {
-    const list = wb.names.map((d) => {
-      const address = toOdf(d.formula).slice(4).replace(/^\[|\]$/g, '').replace(/^\./, `$${quoteSheet(wb.sheets[0].name)}.`);
-      return `<table:named-range${attrs({ 'table:name': d.name, 'table:cell-range-address': address })}/>`;
-    }).join('');
-    const group = list && `<table:named-expressions>${list}</table:named-expressions>`;
-    const old = kid(body, 'named-expressions');
+  const old = kid(body, 'named-expressions');
+  const group = namesXml(wb, meta, doc.text, old, undefined);
+  if (group !== null) {
     if (old) edits.push([old.start, old.end, group]);
-    // Named ranges come after the tables.
-    else if (tables.length) edits.push([body.close, body.close, group]);
+    // Named ranges come right after the tables.
     else xml += group;
   }
   if (tables.length) edits.push([tables[0].start, tables[0].end, xml], ...tables.slice(1).map((t): Splice => [t.start, t.end, '']));

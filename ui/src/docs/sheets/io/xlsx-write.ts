@@ -272,8 +272,20 @@ function writeBook(files: Entries, wb: Workbook, meta: XlsxMeta, parts: Map<numb
     if (view && Number(view.attrs.activeTab ?? 0) >= wb.sheets.length) edits.push([view.start, view.inner, retag(view, { activeTab: '0', firstSheet: undefined }, view.close === view.end)]);
   }
   if (namesChanged) {
-    const names = wb.names.map((d) => `<${p}definedName${attrs({ name: d.name, ...d.attrs, localSheetId: d.sheet })}>${escapeXml(fileFormula(d.formula))}</${p}definedName>`);
-    put('definedNames', names.length ? `<${p}definedNames>${names.join('')}</${p}definedNames>` : '');
+    // A name the file had keeps its element; only what changed in it is written again. A changed
+    // name is a copy that still holds the same attributes object, which tells it from a new one.
+    const nodes = kids(kid(root, 'definedNames'), 'definedName');
+    const read = new Map(own ? meta.names.map((d, i) => [d.attrs, { d, node: nodes[i] }]) : []);
+    const names = wb.names.map((d) => {
+      const was = read.get(d.attrs);
+      if (was?.d === d) return doc.text.slice(was.node.start, was.node.end);
+      const said = was ? was.node.attrs : { name: d.name, ...Object.fromEntries(Object.entries(d.attrs ?? {}).filter(([k]) => !k.startsWith('table:'))) };
+      const inside = was && was.d.formula === d.formula ? doc.text.slice(was.node.inner, was.node.close) : escapeXml(fileFormula(d.formula));
+      return `<${p}definedName${attrs({ ...said, localSheetId: d.sheet })}>${inside}</${p}definedName>`;
+    });
+    const old = kid(root, 'definedNames');
+    // A list that reads as before is left alone.
+    if (names.join('') !== nodes.map((n) => doc.text.slice(n.start, n.end)).join('')) put('definedNames', names.length ? `<${p}definedNames${attrs({ ...old?.attrs })}>${names.join('')}</${p}definedNames>` : '');
   }
   if (formulas) {
     // Asks the next program to work every formula out again, including those kept as they were here.

@@ -127,8 +127,12 @@ export function extendStyles(text: string, styles: Style[], from: number, sameFi
     }
     if (!same([style.bold, style.italic, style.underline, style.color], [old.bold, old.italic, old.underline, old.color])) {
       const font = c.fonts[Number(own.fontId ?? 0)];
-      const keep = kids(font).filter((n) => !['b', 'i', 'u', ...(style.color === old.color ? [] : ['color'])].includes(n.local)).map((n) => text.slice(n.start, n.end)).join('');
-      added.fonts.push(`<${p}font>${style.bold ? `<${p}b/>` : ''}${style.italic ? `<${p}i/>` : ''}${style.underline ? `<${p}u/>` : ''}${style.color === old.color ? '' : colourXml(`${p}color`, style.color)}${keep}</${p}font>`);
+      // Only what was changed is written anew: a double underline stays one when the font turns bold.
+      const changed: Record<string, string> = {};
+      for (const [tag, now, before] of [['b', style.bold, old.bold], ['i', style.italic, old.italic], ['u', style.underline, old.underline]] as const) if (!!now !== !!before) changed[tag] = now ? `<${p}${tag}/>` : '';
+      if (style.color !== old.color) changed.color = colourXml(`${p}color`, style.color);
+      const keep = kids(font).filter((n) => changed[n.local] === undefined).map((n) => text.slice(n.start, n.end)).join('');
+      added.fonts.push(`<${p}font>${Object.values(changed).join('')}${keep}</${p}font>`);
       own.fontId = String(c.fonts.length + added.fonts.length - 1);
       own.applyFont = '1';
     }
@@ -141,8 +145,24 @@ export function extendStyles(text: string, styles: Style[], from: number, sameFi
       own.applyFill = '1';
     }
     if (!same(style.border, old.border)) {
-      const side = (name: string, e?: Edge) => (e ? `<${p}${name}${attrs({ style: e.style })}>${colourXml(`${p}color`, e.color)}</${p}${name}>` : `<${p}${name}/>`);
-      added.borders.push(`<${p}border>${SIDES.map((s) => side(s, style.border?.[s])).join('')}<${p}diagonal/></${p}border>`);
+      const side = (name: string, e?: Edge) => {
+        const ink = colourXml(`${p}color`, e?.color);
+        return `<${p}${name}${attrs({ style: e?.style })}${ink ? `>${ink}</${p}${name}>` : '/>'}`;
+      };
+      const border = c.borders[Number(own.borderId ?? 0)];
+      const changed = SIDES.filter((s) => !same(style.border?.[s], old.border?.[s]));
+      const parts = kids(border).map((n) => ({ local: n.local, xml: text.slice(n.start, n.end) }));
+      for (const name of changed) {
+        // "start" and "end" are what newer files call left and right.
+        const at = parts.findIndex((n) => n.local === name || n.local === (name === 'left' ? 'start' : name === 'right' ? 'end' : name));
+        if (at >= 0) parts[at].xml = side(name, style.border?.[name]);
+        else {
+          const order = ['start', 'left', 'end', 'right', 'top', 'bottom', 'diagonal', 'vertical', 'horizontal'];
+          const next = parts.findIndex((n) => order.indexOf(n.local) > order.indexOf(name));
+          parts.splice(next < 0 ? parts.length : next, 0, { local: name, xml: side(name, style.border?.[name]) });
+        }
+      }
+      added.borders.push(`<${p}border${attrs({ ...border?.attrs })}>${parts.map((n) => n.xml).join('')}</${p}border>`);
       own.borderId = String(c.borders.length + added.borders.length - 1);
       own.applyBorder = '1';
     }

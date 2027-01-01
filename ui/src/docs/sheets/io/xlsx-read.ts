@@ -1,5 +1,5 @@
 // Reading xlsx. Only what the editor works with is taken out; the package is kept beside it.
-import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Value, Workbook, keyOf, newSheet, parseRange, parseRef } from '../model';
+import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Value, Workbook, addStyled, keyOf, newSheet, parseRange, parseRef } from '../model';
 import { XNode, attr, find, kid, kids, textOf } from '../xml';
 import { translate, tokenize } from '../formula/tokens';
 import { parseDate } from '../format';
@@ -108,13 +108,16 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
   const pane = kid(kid(kid(root, 'sheetViews'), 'sheetView'), 'pane');
   if (pane?.attrs.state?.startsWith('frozen')) sheet.frozen = { rows: Math.min(1000, Number(pane.attrs.ySplit) || 0), cols: Math.min(100, Number(pane.attrs.xSplit) || 0) };
 
+  const columns: Sheet['styled'] = [];
   for (const col of kids(kid(root, 'cols'), 'col')) {
     const { min, max, ...rest } = col.attrs;
     const to = Math.min(MAX_COLS, Number(max));
     // Spans written over and over would keep the app busy from a very small file.
     spent.columns += Math.max(0, to - Math.max(1, Number(min)) + 1) || 0;
     if (spent.columns > 4 * MAX_COLS) throw new SheetError('This workbook describes its column widths too many times over.', '呢本活頁簿重複設定欄闊太多次，開唔到。');
-    for (let c = Math.max(1, Number(min)) - 1; c < to; c++) {
+    const from = Math.max(1, Number(min)) - 1, s = Number(rest.style) || 0;
+    if (s && wb.styles[s] && from < to) columns.push({ r1: 0, c1: from, r2: MAX_ROWS - 1, c2: to - 1, s });
+    for (let c = from; c < to; c++) {
       sheet.cols.set(c, { size: rest.width === undefined ? undefined : px(Number(rest.width)), hidden: rest.hidden === '1' || rest.hidden === 'true', attrs: rest });
     }
   }
@@ -130,6 +133,9 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
     const own = tall || gone || Object.keys(rest).some((k) => !k.includes(':'));
     if (own && ++spent.rows > LIMITS.lines) throw new SheetError('This workbook has more rows with their own settings than can be opened.', '呢本活頁簿有自己設定嘅行太多，開唔到。');
     if (own) sheet.rows.set(r, { size: ht === undefined ? undefined : Math.round((Number(ht) * 96) / 72), hidden: gone, attrs: rest });
+    const rowStyle = rest.customFormat === '1' || rest.customFormat === 'true' ? Number(rest.s) || 0 : 0;
+    // A row's style stands over a column's, so rows are noted first.
+    if (rowStyle && wb.styles[rowStyle]) addStyled(sheet, { r1: r, c1: 0, r2: r, c2: MAX_COLS - 1, s: rowStyle });
     let c = -1;
     for (const node of row.kids) {
       if (typeof node === 'string' || node.local !== 'c') continue;
@@ -196,6 +202,8 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
       if (++count + before > LIMITS.cells) throw new SheetError('This workbook has more cells than can be opened.', '呢本活頁簿嘅儲存格太多，開唔到。');
     }
   }
+
+  for (const area of columns) addStyled(sheet, area);
 
   const merges = kids(kid(root, 'mergeCells'), 'mergeCell');
   if ((spent.merges += merges.length) > LIMITS.merges) throw new SheetError('This workbook has too many merged cells.', '呢本活頁簿嘅合併儲存格太多喇。');

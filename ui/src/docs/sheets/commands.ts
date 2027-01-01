@@ -1,7 +1,7 @@
 // Every change to a workbook goes through here, so it can be undone, redone and recalculated.
 // A change is a list of swaps: each one holds the value it replaced, and swapping it again puts the
 // new value back, so undo and redo are the same walk in two directions.
-import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Value, Workbook, colOf, extent, keyOf, newSheet, normal, overlaps, rowOf, styleIndex } from './model';
+import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Value, Workbook, colOf, extent, keyOf, newSheet, normal, overlaps, rowOf, styleIndex, styleUnder } from './model';
 import { Engine, Report } from './formula/engine';
 import { renameRefs, shiftRefs, shiftSpan, translate } from './formula/tokens';
 import { compare } from './formula/values';
@@ -145,7 +145,7 @@ export class Editor {
       for (const item of list) {
         if (!(item.r >= 0 && item.r < MAX_ROWS && item.c >= 0 && item.c < MAX_COLS)) throw new SheetError('That cell is outside the sheet.', '嗰格喺工作表外面。');
         const key = keyOf(item.r, item.c), old = sheet.cells.get(key);
-        let s = old?.s ?? 0;
+        let s = old?.s ?? styleUnder(sheet.styled, item.r, item.c);
         let v: Value = item.value ?? null, f = item.formula?.replace(/^=/, '');
         if (item.input !== undefined) {
           if (this.workbook.styles[s].numFmt === '@') v = item.input;
@@ -156,7 +156,7 @@ export class Editor {
           }
         } else if (f !== undefined) v = new CellError('#NAME?');
         const note = old?.note, orig = old?.orig;
-        this.putCell(sheet, key, v === null && f === undefined && !s && !note && !orig ? undefined : { v, f, s, note, orig });
+        this.putCell(sheet, key, v === null && f === undefined && (!old || (!s && !note && !orig)) ? undefined : { v, f, s, note, orig });
       }
       if (sheet.cells.size > LIMITS.cells) throw new SheetError('This sheet cannot hold more cells.', '呢張工作表放唔落更多儲存格。');
     });
@@ -207,11 +207,19 @@ export class Editor {
   setStyle(sheet: Sheet, range: Range, patch: StylePatch) {
     this.command(() => {
       const g = this.bounded(sheet, range), made = new Map<number, number>();
+      const styled = sheet.styled.filter((a) => overlaps(a, g));
+      // The file's own xlsx cell keeps everything it said; only the style it names changes.
+      const renamed = (raw: string | undefined, s: number) => {
+        if (raw === undefined || this.workbook.format !== 'xlsx') return undefined;
+        const end = raw.indexOf('>');
+        const open = raw.slice(0, raw[end - 1] === '/' ? end - 1 : end).replace(/\ss=(["'])\d*\1/, '');
+        return `${open}${s ? ` s="${s}"` : ''}${raw.slice(raw[end - 1] === '/' ? end - 1 : end)}`;
+      };
       for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) {
-        const key = keyOf(r, c), cell = sheet.cells.get(key), was = cell?.s ?? 0;
+        const key = keyOf(r, c), cell = sheet.cells.get(key), was = cell?.s ?? styleUnder(styled, r, c);
         let s = made.get(was);
         if (s === undefined) made.set(was, (s = this.restyle(was, patch)));
-        if (s !== was) this.putCell(sheet, key, cell ? { ...cell, s, raw: undefined } : { v: null, s });
+        if (s !== was) this.putCell(sheet, key, cell ? { ...cell, s, raw: renamed(cell.raw, s) } : { v: null, s });
       }
     });
   }
@@ -261,7 +269,7 @@ export class Editor {
     const end = axis === 'r' ? 'r2' : 'c2';
     if (sheet.pinned.some((g) => g[end] >= at)) throw new SheetError('A chart, rule, filter, shape or control in this file points at cells there and cannot be moved here, so nothing was changed.', '檔案入面有圖表、規則、篩選、圖形或者控制項指住嗰邊嘅儲存格，喺呢度移唔到，所以乜都冇改。');
     if (sheet.locked.some((g) => g[end] >= at)) throw new SheetError('A table or pivot table is in the way. Rows and columns cannot be moved through it here.', '有表格或者樞紐分析表擋住，喺呢度唔可以移行或者欄穿過佢。');
-    const moveRange = (g: Range): Range | null => {
+    const moveRange = <T extends Range>(g: T): T | null => {
       const [a, b] = axis === 'r' ? [g.r1, g.r2] : [g.c1, g.c2];
       const span = shiftSpan(a, b, at, n);
       if (!span || span[0] >= max) return null;
@@ -326,6 +334,9 @@ export class Editor {
         this.put(sheet, 'frozen', axis === 'r' ? { ...sheet.frozen, rows: next } : { ...sheet.frozen, cols: next });
       }
       this.put(sheet, 'stuck', sheet.stuck.flatMap((g) => moveRange(g) ?? []));
+      // Inserted lines take no style from the file, so an area they fall into is cut in two.
+      const start = axis === 'r' ? 'r1' : 'c1';
+      this.put(sheet, 'styled', sheet.styled.flatMap((g) => (n > 0 && g[start] < at && g[end] >= at ? [{ ...g, [end]: at - 1 }, { ...g, [start]: at }] : [g])).flatMap((g) => moveRange(g) ?? []));
       this.put(sheet, 'shifts', [...sheet.shifts, { axis, at, n }]);
       this.names((d) => shiftRefs(d.formula, '', sheet.name, axis, at, n));
     });

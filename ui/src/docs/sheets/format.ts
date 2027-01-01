@@ -53,8 +53,9 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 type Piece = { lit: string } | { code: string };
-function sections(fmt: string): { pieces: Piece[]; color?: string }[] {
-  const out: { pieces: Piece[]; color?: string }[] = [{ pieces: [] }];
+type Section = { pieces: Piece[]; color?: string; when?: { op: string; than: number } };
+function sections(fmt: string): Section[] {
+  const out: Section[] = [{ pieces: [] }];
   const re = /"([^"]*)"?|\\(.)|_(.)|\*(.)|\[([^\[\]]*)\]|(;)|(General)|(AM\/PM|A\/P)|([yY]+|[mM]+|[dD]+|[hH]+|[sS]+)|(E[+-])|([0#?.,%@/])|([\s\S])/giy;
   let m: RegExpExecArray | null;
   while ((m = re.exec(fmt))) {
@@ -65,7 +66,9 @@ function sections(fmt: string): { pieces: Piece[]; color?: string }[] {
     else if (m[4] !== undefined) continue;
     else if (m[5] !== undefined) {
       const tag = m[5].toLowerCase();
-      if (COLORS[tag]) now.color = COLORS[tag];
+      const when = /^(>=|<=|<>|=|>|<)(-?\d+(?:\.\d+)?)$/.exec(tag);
+      if (when) now.when = { op: when[1], than: Number(when[2]) };
+      else if (COLORS[tag]) now.color = COLORS[tag];
       else if (/^(h+|m+|s+)$/.test(tag)) now.pieces.push({ code: `[${tag}]` });
       else if (tag.startsWith('$')) now.pieces.push({ lit: m[5].slice(1).split('-')[0] });
     } else if (m[6]) out.push({ pieces: [] });
@@ -110,8 +113,32 @@ function dateText(pieces: Piece[], value: number, date1904: boolean): string | n
   }).join('');
 }
 
+/** "# ?/?" and the like: the nearest fraction whose bottom number fits the marks, or the one written. */
+function fractionText(fmt: string, value: number): string | null {
+  const m = /(?:([#0]+) +)?([?#0]+)\/([?#0]+|[1-9]\d*)/.exec(fmt);
+  if (!m) return null;
+  const [all, whole, , below] = m;
+  const units = whole === undefined ? 0 : Math.floor(value);
+  const rest = value - units;
+  let top = 0, bottom = /^[1-9]/.test(below) ? Number(below) : 1;
+  if (/^[1-9]/.test(below)) top = Math.round(rest * bottom);
+  else for (let d = 1, best = Infinity; d < 10 ** Math.min(below.length, 3) && best > 0; d++) {
+    const n = Math.round(rest * d), off = Math.abs(rest - n / d);
+    if (off < best - 1e-12) { best = off; top = n; bottom = d; }
+  }
+  const carried = whole !== undefined && top === bottom ? 1 : 0;
+  const first = whole === undefined ? '' : String(units + carried);
+  const part = carried || (whole !== undefined && !top) ? '' : `${top}/${bottom}`;
+  const text = [first === '0' && part && !whole!.includes('0') ? '' : first, part].filter(Boolean).join(' ');
+  return fmt.slice(0, m.index).replace(/["\\]/g, '') + text + fmt.slice(m.index + all.length).replace(/["\\]/g, '');
+}
+
 function numberText(pieces: Piece[], value: number): string {
   const codes = pieces.map((x) => ('code' in x ? x.code : ''));
+  if (codes.includes('/')) {
+    const fraction = fractionText(pieces.map((x) => ('lit' in x ? (/^[ \d]+$/.test(x.lit) ? x.lit : `"${x.lit}"`) : x.code)).join(''), value);
+    if (fraction !== null) return fraction;
+  }
   if (codes.includes('general')) return pieces.map((x) => ('lit' in x ? x.lit : x.code === 'general' ? general(value) : x.code)).join('');
   const digit = (c: string) => c === '0' || c === '#' || c === '?';
   const first = codes.findIndex((c) => digit(c) || c === '.');
@@ -161,7 +188,14 @@ export function formatValue(value: Value, fmt: string, date1904: boolean): { tex
   }
   if (!fmt || fmt === 'General' || fmt === '@') return { text: general(value) };
   let pick = list[0], n = value, sign = value < 0 ? '-' : '';
-  if (value < 0 && list[1]) { pick = list[1]; n = -value; sign = ''; }
+  if (list.some((s) => s.when)) {
+    // Sections with conditions: the first that holds, or else the first without one.
+    const holds = ({ op, than }: NonNullable<Section['when']>) => (op === '>' ? value > than : op === '<' ? value < than : op === '>=' ? value >= than : op === '<=' ? value <= than : op === '=' ? value === than : value !== than);
+    pick = list.find((s) => s.when && holds(s.when)) ?? list.find((s) => !s.when) ?? list[0];
+    // A section only negative numbers reach writes its own minus sign.
+    const w = pick.when;
+    if (w && ((w.op === '<' && w.than <= 0) || ((w.op === '<=' || w.op === '=') && w.than < 0))) { n = Math.abs(value); sign = ''; }
+  } else if (value < 0 && list[1]) { pick = list[1]; n = -value; sign = ''; }
   else if (value === 0 && list[2]) pick = list[2];
   if (pick.pieces.some(isDatePiece)) return { text: dateText(pick.pieces, n, date1904) ?? '########', color: pick.color };
   return { text: sign + numberText(pick.pieces, Math.abs(n)), color: pick.color };

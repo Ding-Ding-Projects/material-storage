@@ -1,12 +1,13 @@
 // Reading OpenDocument spreadsheets. What was read from each row and column element is noted, so
 // that saving can tell what was edited and keep the rest of the file as it was (ods-write.ts).
-import { Borders, Cell, CellError, LIMITS, Line, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Value, Workbook, colIndex, colOf, keyOf, newSheet, rowOf } from '../model';
+import { Cell, CellError, DefinedName, LIMITS, Line, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Value, Workbook, addStyled, colOf, keyOf, newSheet, rowOf, styleUnder } from '../model';
 import { XNode, find, kid, kids, textOf } from '../xml';
 import { parseDate } from '../format';
 import { Entries, part } from './package';
 import { fromOdf } from './ods-formula';
 import { addresses } from './ods-address';
-import { colour } from './common';
+import { formatCode, readStyle } from './ods-style';
+import { tokenize } from '../formula/tokens';
 
 /** One row element as it was read: the line and the cells the model was given from it. */
 export interface RowRecord {
@@ -16,11 +17,12 @@ export interface RowRecord {
   /** By the order of the cell elements; absent when the row's cells were not taken. */
   cells?: (Cell | null)[];
 }
-export interface TableRecord { index: number; rows: RowRecord[]; cols: { line?: Line; taken: number }[]; merges: Range[] }
+export interface TableRecord { index: number; name: string; rows: RowRecord[]; cols: { line?: Line; taken: number }[]; merges: Range[] }
 export interface OdsMeta {
   styleNames: Map<number, string>;
   styleCount: number;
-  names: Workbook['names'];
+  /** The names read from the file, by where their element starts. */
+  named: Map<number, DefinedName>;
   /** Each sheet's table as it was read, by sheet id. */
   tables: Map<number, TableRecord>;
 }
@@ -30,63 +32,6 @@ const pixels = (length: string | undefined) => {
   const m = /^([\d.]+)(cm|mm|in|pt|px)$/.exec(length ?? '');
   return m ? Math.round(Number(m[1]) * { cm: 96 / 2.54, mm: 96 / 25.4, in: 96, pt: 96 / 72, px: 1 }[m[2] as 'cm']) : undefined;
 };
-
-// Number formats are elements of their own; this writes one as the format code used elsewhere.
-function formatCode(n: XNode): string {
-  const literal = (s: string) => (/^[$\-+/():!^&'~{}<>= .,%€£¥]*$/.test(s) ? s : `"${s.replace(/"/g, '')}"`);
-  if (n.local === 'boolean-style') return 'General';
-  return kids(n).map((k) => {
-    const long = k.attrs['number:style'] === 'long';
-    switch (k.local) {
-      case 'text': return literal(textOf(k));
-      case 'currency-symbol': return `"${textOf(k)}"`;
-      case 'text-content': return '@';
-      case 'number': case 'scientific-number': {
-        const decimals = Number(k.attrs['number:decimal-places'] ?? 0);
-        const ints = Number(k.attrs['number:min-integer-digits'] ?? 1);
-        const base = k.attrs['number:grouping'] === 'true' ? (ints > 1 ? '#,#00' : '#,##0') : '0'.repeat(Math.max(1, Math.min(ints, 30)));
-        const tail = decimals > 0 ? `.${'0'.repeat(Math.min(decimals, 30))}` : '';
-        return k.local === 'number' ? base + tail : `${base}${tail}E+00`;
-      }
-      case 'year': return long ? 'yyyy' : 'yy';
-      case 'month': return k.attrs['number:textual'] === 'true' ? (long ? 'mmmm' : 'mmm') : long ? 'mm' : 'm';
-      case 'day': return long ? 'dd' : 'd';
-      case 'day-of-week': return long ? 'dddd' : 'ddd';
-      case 'hours': return long ? 'hh' : 'h';
-      case 'minutes': return long ? 'mm' : 'm';
-      case 'seconds': return long ? 'ss' : 's';
-      case 'am-pm': return 'AM/PM';
-      default: return '';
-    }
-  }).join('') || 'General';
-}
-
-export const SIDES = ['top', 'right', 'bottom', 'left'] as const;
-function readStyle(style: XNode, formats: Map<string, string>): Style {
-  const out: Style = { numFmt: formats.get(style.attrs['style:data-style-name']) ?? 'General' };
-  const text = kid(style, 'text-properties')?.attrs ?? {}, cell = kid(style, 'table-cell-properties')?.attrs ?? {}, para = kid(style, 'paragraph-properties')?.attrs ?? {};
-  if (text['fo:font-weight'] === 'bold') out.bold = true;
-  if (text['fo:font-style'] === 'italic') out.italic = true;
-  if (text['style:text-underline-style'] && text['style:text-underline-style'] !== 'none') out.underline = true;
-  out.color = colour(text['fo:color']);
-  if (out.color === '#000000') delete out.color;
-  out.fill = colour(cell['fo:background-color']);
-  const border: Borders = {};
-  for (const side of SIDES) {
-    const value = cell[`fo:border-${side}`] ?? cell['fo:border'];
-    if (value && value !== 'none') {
-      const [width, kind] = value.split(/\s+/);
-      border[side] = { style: kind === 'dashed' || kind === 'dotted' || kind === 'double' ? kind : (parseFloat(width) > 1.5 ? 'medium' : 'thin'), color: colour(value.split(/\s+/)[2]) };
-    }
-  }
-  if (Object.keys(border).length) out.border = border;
-  const align = para['fo:text-align'];
-  if (align === 'center') out.align = 'center';
-  if (align === 'end' || align === 'right') out.align = 'right';
-  if (align === 'start' || align === 'left') out.align = 'left';
-  if (cell['fo:wrap-option'] === 'wrap') out.wrap = true;
-  return out;
-}
 
 /** The most spaces that `text:s` counts may stand for in one file. */
 const SPACES = 10_000_000;
@@ -127,23 +72,35 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
   wb.date1904 = kid(kid(body, 'calculation-settings'), 'null-date')?.attrs['table:date-value']?.startsWith('1904') ?? false;
 
   const automatic = kids(kid(root!, 'automatic-styles'));
-  const formats = new Map(automatic.filter((n) => n.name.startsWith('number:')).map((n) => [n.attrs['style:name'], formatCode(n)]));
-  const byName = new Map(automatic.filter((n) => n.local === 'style').map((n) => [n.attrs['style:name'], n]));
-  const meta: OdsMeta = { styleNames: new Map(), styleCount: 1, names: wb.names, tables: new Map() };
+  const stylesPart = part(files, 'styles.xml');
+  const shared = kids(kid(stylesPart ? kids(stylesPart.root)[0] : undefined, 'styles'));
+  const namedOf = (list: XNode[], local: (n: XNode) => boolean) => new Map(list.filter(local).map((n) => [n.attrs['style:name'], n]));
+  const isStyle = (n: XNode) => n.local === 'style' && n.attrs['style:family'] !== 'table-column' && n.attrs['style:family'] !== 'table-row';
+  const byName = namedOf(automatic, (n) => n.local === 'style');
+  const common = namedOf(shared, isStyle);
+  const ownData = namedOf(automatic, (n) => n.name.startsWith('number:')), commonData = namedOf(shared, (n) => n.name.startsWith('number:'));
+  const dataNode = (name: string) => ownData.get(name) ?? commonData.get(name);
+  const codes = new Map<string, string | undefined>();
+  const format = (name: string) => {
+    if (!codes.has(name)) { const n = dataNode(name); codes.set(name, n && formatCode(n, dataNode)); }
+    return codes.get(name);
+  };
+  const meta: OdsMeta = { styleNames: new Map(), styleCount: 1, named: new Map(), tables: new Map() };
   const styleOf = new Map<string, number>();
   const style = (name: string | undefined) => {
     if (!name) return 0;
     let i = styleOf.get(name);
     if (i === undefined) {
-      const node = byName.get(name);
-      // Each name keeps its own entry, so a saved cell can point back at it.
-      i = node ? wb.styles.push({ ...readStyle(node, formats), base: wb.styles.length }) - 1 : 0;
+      // Each name keeps its own entry, so a saved cell can point back at it, whatever the name is of.
+      i = wb.styles.push({ ...readStyle(byName.get(name) ?? common.get(name), (n) => common.get(n), format), base: wb.styles.length }) - 1;
       if (i >= LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.', '呢本活頁簿嘅儲存格樣式太多喇。');
       styleOf.set(name, i);
       meta.styleNames.set(i, name);
     }
     return i;
   };
+  /** The style a row or column gives to cells that name none. */
+  const defaultOf = (n: XNode) => { const name = n.attrs['table:default-cell-style-name']; return name === 'Default' ? 0 : style(name); };
   // Each size is looked up once, however many rows name the same style.
   const sizes = new Map<string, number | undefined>();
   const widthOf = (name: string, child: string, attribute: string) => {
@@ -171,7 +128,8 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
     const sheet = newSheet(wb, table.attrs['table:name'] ?? `Sheet${index + 1}`);
     sheet.dirty = false;
     wb.sheets.push(sheet);
-    const record: TableRecord = { index, rows: [], cols: [], merges: [] };
+    const record: TableRecord = { index, name: sheet.name, rows: [], cols: [], merges: [] };
+    const columns: Sheet['styled'] = [];
     let c = 0;
     for (const col of lines(table, 'table-column')) {
       const many = spanOf(col, 'table:number-columns-repeated');
@@ -183,6 +141,8 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
         for (let i = 0; i < many && c + i < MAX_COLS && take(hidden); i++, note.taken++) sheet.cols.set(c + i, line);
       }
       record.cols.push(note);
+      const given = defaultOf(col);
+      if (given && c < MAX_COLS) columns.push({ r1: 0, c1: c, r2: MAX_ROWS - 1, c2: Math.min(MAX_COLS, c + many) - 1, s: given });
       c += many;
     }
     let r = 0;
@@ -207,6 +167,17 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
         at += many;
       }
       const repeat = content || down <= 1000 ? down : 0;
+      // Styled runs that are not held as cells are noted, so that a change there starts from them.
+      const rowStyle = defaultOf(row);
+      let from = 0;
+      for (const node of kids(row)) {
+        const many = spanOf(node, 'table:number-columns-repeated');
+        const name = node.attrs['table:style-name'];
+        const left = name && isCell(node) && (!repeat || many > 256) && !node.kids.some((k) => typeof k !== 'string') && node.attrs['office:value-type'] === undefined;
+        if (left && r < MAX_ROWS && from < MAX_COLS) addStyled(sheet, { r1: r, c1: from, r2: Math.min(MAX_ROWS, r + down) - 1, c2: Math.min(MAX_COLS, from + many) - 1, s: style(name) });
+        from += many;
+      }
+      if (rowStyle && r < MAX_ROWS) addStyled(sheet, { r1: r, c1: 0, r2: Math.min(MAX_ROWS, r + down) - 1, c2: MAX_COLS - 1, s: rowStyle });
       const note: RowRecord = { taken: 0 };
       if ((hidden || (size !== undefined && down <= 1000)) && down <= 10_000) {
         const line = (note.line = { size, hidden, attrs: { ...row.attrs } });
@@ -217,7 +188,10 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
       // Each cell element is read once, and only those that hold something or merge are repeated.
       // So every turn of the loops below makes a cell or a merge, and their limits bound the work.
       const items = (repeat ? nodes : []).flatMap((item) => {
-        const cell = readCell(doc.text, item.node, style(item.node.attrs['table:style-name']), wb, spent);
+        const name = item.node.attrs['table:style-name'];
+        const s = name ? style(name) : rowStyle || styleUnder(columns, r, item.c);
+        // An empty cell is held for a style the file really has; the plain one says nothing.
+        const cell = readCell(doc.text, item.node, s, !!name && name !== 'Default' && (byName.has(name) || common.has(name)), wb, spent);
         note.cells![item.slot] = cell;
         return cell || item.wide > 1 || item.tall > 1 ? [{ ...item, cell }] : [];
       });
@@ -237,19 +211,37 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
       }
       r += down;
     }
+    for (const area of columns) addStyled(sheet, area);
     record.merges = [...sheet.merges];
     meta.tables.set(sheet.id, record);
   });
 
-  for (const named of kids(kid(body, 'named-expressions'), 'named-range')) {
-    const address = named.attrs['table:cell-range-address'] ?? '';
-    const formula = fromOdf(`of:=[${address}]`);
-    if (formula) wb.names.push({ name: named.attrs['table:name'] ?? '', formula });
+  // Names of the whole workbook, then those of one sheet.
+  const containers = [[kid(body, 'named-expressions'), undefined] as const, ...tables.map((t, i) => [kid(t, 'named-expressions'), i] as const)];
+  for (const [container, sheet] of containers) for (const node of kids(container)) {
+    const formula = namedFormula(node);
+    if (formula === null) continue;
+    const name: DefinedName = { name: node.attrs['table:name'] ?? '', formula, sheet, attrs: { ...node.attrs } };
+    wb.names.push(name);
+    meta.named.set(node.start, name);
   }
-  pinRanges(files, body, wb);
+  pinRanges(files, body, wb, meta.named);
   meta.styleCount = wb.styles.length;
   META.set(wb, meta);
   return wb;
+}
+
+/**
+ * What a named range or expression stands for; null when it stays in the file only. An expression
+ * with a relative reference means something else in every cell, so it is not taken.
+ */
+function namedFormula(node: XNode): string | null {
+  if (node.local === 'named-range') return fromOdf(`of:=[${node.attrs['table:cell-range-address'] ?? ''}]`) || null;
+  if (node.local !== 'named-expression') return null;
+  const formula = fromOdf(node.attrs['table:expression'] ?? '');
+  if (!formula || formula.length > LIMITS.formula) return null;
+  const fixed = (p: { r?: number; c?: number; absR?: boolean; absC?: boolean }) => (p.r === undefined || p.absR) && (p.c === undefined || p.absC);
+  return tokenize(formula).every((t) => t.t !== 'ref' || (fixed(t.ref.a) && (!t.ref.b || fixed(t.ref.b)))) ? formula : null;
 }
 
 /** The value an OpenDocument cell states. */
@@ -272,10 +264,10 @@ export function cellValue(node: XNode, date1904: boolean, spent?: { spaces: numb
 
 /** What a cell can be written from again, out of its value and style alone. */
 const PLAIN = new Set(['table:style-name', 'table:formula', 'table:number-columns-repeated', 'table:number-columns-spanned', 'table:number-rows-spanned', 'office:value-type', 'office:value', 'office:boolean-value', 'office:date-value', 'office:time-value', 'office:string-value', 'calcext:value-type']);
-const saysMore = (node: XNode) => Object.keys(node.attrs).some((k) => !PLAIN.has(k)) || node.attrs['office:value-type'] === 'currency'
+export const saysMore = (node: XNode) => Object.keys(node.attrs).some((k) => !PLAIN.has(k)) || node.attrs['office:value-type'] === 'currency'
   || kids(node).some((k) => k.local !== 'annotation' && (k.local !== 'p' || kids(k).some((x) => !['s', 'tab', 'line-break'].includes(x.local))));
 
-function readCell(text: string, node: XNode, s: number, wb: Workbook, spent: { spaces: number }): Cell | null {
+function readCell(text: string, node: XNode, s: number, styled: boolean, wb: Workbook, spent: { spaces: number }): Cell | null {
   const v = cellValue(node, wb.date1904, spent);
   let f: string | undefined, fx: Record<string, string> | undefined;
   const formula = node.attrs['table:formula'];
@@ -286,7 +278,7 @@ function readCell(text: string, node: XNode, s: number, wb: Workbook, spent: { s
     else f = plain;
   }
   const annotated = node.kids.some((k) => typeof k !== 'string');
-  if (v === null && f === undefined && !s && !annotated) return null;
+  if (v === null && f === undefined && !styled && !annotated) return null;
   const comment = kid(node, 'annotation');
   const raw = text.slice(node.start, node.end);
   return { v, f, s, fx, raw, note: comment && text.slice(comment.start, comment.end), orig: saysMore(node) ? raw : undefined };
@@ -295,7 +287,7 @@ function readCell(text: string, node: XNode, s: number, wb: Workbook, spent: { s
 // What points at cells from somewhere else in the file (charts, rules, filters, print areas, shape
 // anchors) is not rewritten here, so rows and columns are not moved under it.
 const ADDRESSED = /(-address|-addresses|-ranges)$|^(table:condition|table:expression|calcext:value|calcext:formula)$/;
-function pinRanges(files: Entries, body: XNode, wb: Workbook) {
+function pinRanges(files: Entries, body: XNode, wb: Workbook, read: Map<number, unknown>) {
   const byName = new Map(wb.sheets.map((s) => [s.name.toLowerCase(), s]));
   // One box for each sheet is enough to answer "is anything at or past here?". An address that
   // names no sheet counts for all of them, and is added to them once at the end.
@@ -307,8 +299,9 @@ function pinRanges(files: Entries, body: XNode, wb: Workbook) {
     if (!box) boxes.set(sheet, { r1: r, c1: c, r2: r, c2: c });
     else { box.r1 = Math.min(box.r1, r); box.c1 = Math.min(box.c1, c); box.r2 = Math.max(box.r2, r); box.c2 = Math.max(box.c2, c); }
   };
-  const walk = (node: XNode, table: string | undefined) => {
-    if (node.local === 'named-range' || node.local === 'named-expression') return;
+  const walk = (node: XNode, table: string | undefined, content = true) => {
+    // Names that were read are moved and written with the rest of the workbook.
+    if ((node.local === 'named-range' || node.local === 'named-expression') && content && read.has(node.start)) return;
     if (node.name === 'table:table') table = node.attrs['table:name'];
     const found = Object.entries(node.attrs).filter(([name]) => ADDRESSED.test(name)).map(([name, value]) => ({ base: name.endsWith('base-cell-address'), list: addresses(value) }));
     // Where a condition is read from matters only when the condition itself points somewhere.
@@ -321,10 +314,10 @@ function pinRanges(files: Entries, body: XNode, wb: Workbook) {
         pin(sheet, a.r, a.c);
       }
     }
-    for (const k of kids(node)) walk(k, table);
+    for (const k of kids(node)) walk(k, table, content);
   };
   walk(body, undefined);
-  for (const name of Object.keys(files)) if (/\/content\.xml$/.test(name)) { const doc = part(files, name); if (doc) walk(doc.root, undefined); }
+  for (const name of Object.keys(files)) if (/\/content\.xml$/.test(name)) { const doc = part(files, name); if (doc) walk(doc.root, undefined, false); }
   const everywhere = boxes.get(null);
   for (const sheet of wb.sheets) {
     for (const box of [boxes.get(sheet), everywhere]) {
