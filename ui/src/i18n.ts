@@ -80,6 +80,8 @@ export function tr(key: string, lang: 'en' | 'yue'): string {
 /** A renamed School mode is only ever called by the chosen name. */
 function renamed(text: string): string {
   const name = settings.effective().schoolModeName;
+  // In the iPhone app a long touch does what the right button does on a computer.
+  if (typeof document !== 'undefined' && document.documentElement.dataset.shell === 'ios') text = text.replace(/\bRight-click\b(?! and)/g, 'Touch and hold').replace(/\bright-click it\b/g, 'touch and hold it').replace(/\bright-click menu\b/g, 'menu').replace(/按右鍵/g, '撳住').replace(/右鍵選單/g, '選單');
   return name === 'School mode' ? text : text.replace(/School mode|學校模式/g, () => name);
 }
 

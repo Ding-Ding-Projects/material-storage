@@ -91,7 +91,7 @@ import WebKit
         case "leaving": (top as? WebScreen)?.freeze()
         case "at": go(o["route"] as? String ?? "", native: o["native"] as? Bool ?? false, title: o["title"] as? String ?? "", tab: o["tab"] as? String, focus: o["focus"] as? Bool ?? false)
         case "drawn": (top as? WebScreen)?.thaw()
-        case "title": for n in ways.values { for v in n.viewControllers { if let v = v as? WebScreen, v.route == o["route"] as? String { v.name(o["title"] as? String ?? "", o["tools"] as? Bool ?? false) } } }
+        case "title": for n in ways.values { for v in n.viewControllers { if let v = v as? WebScreen, v.route == o["route"] as? String { v.rename(o["title"] as? String ?? "") } } }
         case "over":
             let on = o["on"] as? Bool ?? false; guard on != over else { return }
             if on { (top as? WebScreen)?.freeze() }
@@ -121,7 +121,7 @@ import WebKit
             viewer = v; highest.present(v, animated: true)
         case "full": viewer?.take(o["id"] as? String ?? "", (o["path"] as? String).flatMap { URL(string: $0) })
         case "shutViewer": viewer?.leave()
-        case "knock": Tones.shared.knock(["light": .light, "medium": .medium, "heavy": .heavy, "soft": .soft, "rigid": .rigid][o["how"] as? String ?? "light"] ?? .light)
+        case "knock": Tones.shared.knock(o["how"] as? String == "medium" ? .medium : .light)
         case "cheer": Tones.shared.cheer(o["good"] as? Bool ?? true)
         default: NSLog("LOOK does not know %@", what)
         }
@@ -250,7 +250,7 @@ extension ListScreen: Routed { var name: String { screen?.title ?? top.title } }
         host(TopBar(top: top), low: false)
     }
     func paint() { view.backgroundColor = Tones.shared.ui("bg") }
-    func name(_ t: String, _ tools: Bool) { if !t.isEmpty { top.title = t } }
+    func rename(_ t: String) { if !t.isEmpty { top.title = t } }
     func freeze() {
         guard still == nil, let w = view.subviews.first(where: { $0 is WKWebView }), let s = w.snapshotView(afterScreenUpdates: false) else { return }
         s.frame = w.frame; view.insertSubview(s, aboveSubview: w); still = s

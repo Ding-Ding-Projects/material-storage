@@ -23,6 +23,14 @@ def words(part, family, name):
 def symbols():
     f = TTFont(root / 'node_modules/material-symbols/material-symbols-rounded.woff2')
     by = {g: c for c, g in f.getBestCmap().items() if c >= 0xE000}
+    # Some names are only another word for a symbol with a newer name, and the font knows them by their letters.
+    letter = {g: chr(c) for c, g in f.getBestCmap().items() if 32 < c < 127}
+    for look in f['GSUB'].table.LookupList.Lookup:
+        for part in look.SubTable:
+            for first, all_ in getattr(getattr(part, 'ExtSubTable', part), 'ligatures', {}).items():
+                for l in all_:
+                    name = ''.join(letter.get(g, '?') for g in [first, *l.Component])
+                    if l.LigGlyph in by: by.setdefault(name, by[l.LigGlyph])
     used = set()
     for p in [*root.glob('ui/src/**/*.ts'), *here.glob('Sources/**/*.swift')]:
         used |= set(re.findall(r"""['"]([a-z][a-z0-9_]{1,40})['"]""", p.read_text('utf8')))

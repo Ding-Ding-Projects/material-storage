@@ -14,6 +14,7 @@ import { me } from '../files/state';
 import type { Line, Page } from './describe';
 import { field, searchOf } from './files';
 import { topTools } from './top';
+import { colours } from './settings';
 
 const go = (hash: string) => () => { location.hash = hash; };
 /** Each page in a few words, so that nobody has to open it to know what it is for. */
@@ -32,7 +33,7 @@ export function moreScreen(): Page {
   }
   const shown = PAGES.filter((p) => !['home', 'files', 'photos', 'shared'].includes(p.id) && (p.id !== 'drives' || me().can.drive));
   return { ...base, parts: [
-    { id: 'first', style: 'tiles', items: [{ id: 'tools', title: t('nav.tools'), icon: 'handyman', tone: 'p', run: go('#/tools') }, { id: 'appearance', title: t('nav.appearance'), icon: 'palette', tone: 'tc', run: go('#/appearance') }, { id: 'duck', title: '🐤', tone: 'sc', run: go('#/confusion') }] },
+    { id: 'first', style: 'tiles', items: [{ id: 'tools', title: t('nav.tools'), icon: 'handyman', tone: 'p', run: go('#/tools') }, { id: 'colours', title: tp('Colours', '顏色'), icon: 'palette', tone: 'tc', run: colours }, { id: 'duck', title: '🐤', tone: 'sc', run: go('#/confusion') }] },
     ...PAGE_GROUPS.map((g) => ({ id: g, style: 'lines' as const, title: t(`catalog.group.${g}`), items: shown.filter((p) => p.group === g && p.id !== 'confusion').map(line) })),
     { id: 'settings', style: 'lines', title: t('nav.settings'), items: [...SECTIONS.map((id) => ({ id: `s ${id}`, title: sectionTitle(id), icon: SECTION_ICONS[id], after: 'next', run: go(`#/settings/${id}`) })), { id: 'motion', title: t('motion.title'), icon: 'animation', after: 'next', run: go('#/settings/motion') }, { id: 'access', title: t('a11y.button'), icon: 'accessibility_new', after: 'next', run: openAccess }] },
     { id: 'open', style: 'lines', title: tp('Open pages', '開咗嘅頁'), items: [{ id: 'tabs', title: t('dock.find'), icon: 'tab', after: 'next', run: openTabSearch }, { id: 'every', title: t('action.openEveryTab'), icon: 'tab_group', run: openEveryTab }, { id: 'back', title: t('tabs.reopen'), icon: 'restore_page', run: reopenTab }, { id: 'layouts', title: t('dock.layouts'), icon: 'dashboard', after: 'next', run: openLayouts }, { id: 'reset', title: t('dock.reset'), icon: 'restart_alt', run: resetLayout }, { id: 'any', title: t('palette.placeholder'), icon: 'tune', after: 'next', run: openPalette }, { id: 'again', title: t('command.reload'), icon: 'refresh', run: () => location.reload() }] },

@@ -43,7 +43,7 @@ export function person(): void {
       ] },
       { id: 'app', style: 'lines', items: [
         { id: 'find', title: t('palette.placeholder'), icon: 'tune', after: 'next', run: openPalette }, { id: 'access', title: t('a11y.button'), icon: 'accessibility_new', after: 'next', run: openAccess },
-        { id: 'look', title: t('nav.appearance'), icon: 'palette', after: 'next', run: go('#/appearance') }, { id: 'settings', title: t('nav.settings'), icon: 'settings', after: 'next', run: go('#/settings') },
+        { id: 'look', title: tp('Colours and rainbow', '顏色同彩虹'), icon: 'palette', after: 'next', run: () => void import('./settings').then((m) => m.colours()) }, { id: 'settings', title: t('nav.settings'), icon: 'settings', after: 'next', run: go('#/settings') },
       ] },
     ]) };
   });

@@ -6,7 +6,7 @@ import { parse, Location } from '../router';
 import { redraw } from '../load';
 import { settings } from '../settings';
 import { prefersDark, reducedMotion } from '../theme';
-import { coloursFor, glassFor } from '../glass';
+import { glassFor } from '../glass';
 import { wear } from '../skin';
 import { allWork } from '../workbar';
 import { BOTTOM_BAR, PAGES } from '../pages';
@@ -28,22 +28,26 @@ import { forget, Page, pageOf, pressed, show } from './describe';
 import { binScreen, folderScreen, home, listScreen, photosScreen, searchScreen, things, when } from './files';
 import { drawSheets, fileMenu, holdMenu, menu, menuAnswered, searchSheet, sheetShut } from './menus';
 import { moreScreen } from './more';
+import { settingsScreen } from './settings';
 import { add, person, share } from './top';
 import { watchModals } from './over';
 
 /** The pages that the phone draws itself. */
 const OWN: Record<string, (l: Location) => Page> = {
-  home, files: (l) => folderScreen(l.params[0] || 'root', routeOf(l)), folder: (l) => folderScreen(l.params[0] || 'root', routeOf(l)), recent: () => listScreen('recent'), starred: () => listScreen('starred'), bin: binScreen, photos: photosScreen, search: searchScreen, more: moreScreen,
+  home, files: (l) => folderScreen(l.params[0] || 'root', routeOf(l)), folder: (l) => folderScreen(l.params[0] || 'root', routeOf(l)), recent: () => listScreen('recent'), starred: () => listScreen('starred'), bin: binScreen, photos: photosScreen, search: searchScreen, more: moreScreen, settings: settingsScreen,
 };
 const routeOf = (l: Location): string => (l.name === 'folder' ? `files/${l.params[0]}` : l.raw.replace(/\/$/, '') || 'home');
 const TABS = [...BOTTOM_BAR, 'more'];
 const ICON: Record<string, string> = { files: 'folder', more: 'more_horiz' };
-const own = (l: Location): boolean => Object.hasOwn(OWN, l.name);
+const own = (l: Location): boolean => Object.hasOwn(OWN, l.name) && (l.name !== 'settings' || !l.params[0]);
 
+const ROLES = ['bg', 'on', 'on2', 'ln', 'ln2', 'p', 'onp', 'pc', 'onpc', 'sc', 'onsc', 't', 'tc', 'ontc', 'e', 'ec', 'onec', 'g', 's1', 's2', 's3', 's4'];
 let told = '', tones = '', bar = '', covered: boolean | undefined, soon: ReturnType<typeof setTimeout> | undefined;
 function colours(): void {
   const s = settings.effective(), dark = prefersDark(s), plain = s.look === 'plain', glass = glassFor(s);
-  const o = { colours: coloursFor(s.seedColor, dark, glass), dark, plain, still: reducedMotion(s), solid: glass === 'solid', vibrates: !s.adhd.lowStimulation, scale: s.fontScale }, now = JSON.stringify(o);
+  // As the page wears them now, so a moving rainbow and a schedule are in them too.
+  const style = document.documentElement.style, worn = Object.fromEntries(ROLES.map((r) => [r, style.getPropertyValue(`--${r}`)]).filter(([, v]) => v));
+  const o = { colours: worn, dark, plain, still: reducedMotion(s), solid: glass === 'solid', vibrates: !s.adhd.lowStimulation, scale: s.fontScale }, now = JSON.stringify(o);
   if (now !== tones) { tones = now; say('tones', o); }
 }
 function foot(): void {
@@ -130,6 +134,7 @@ function did(what: string, o: any): void {
     case 'sheetShut': sheetShut(o.id); break;
     case 'viewer': viewerDid(o.id, o.act); break;
     case 'full': void full(o.id); break;
+    case 'colours': void import('./settings').then((m) => m.colours()); break;
     case 'again all': tones = bar = told = ''; forget(); redraw(); break;
   }
 }
@@ -148,6 +153,7 @@ export function start(): void {
     look,
   });
   watchModals();
+  new MutationObserver(colours).observe(r, { attributes: true, attributeFilter: ['style', 'data-dark', 'data-look', 'data-glass'] });
   // In a list a file can be swiped, so that is how it begins on a phone.
   if (!localStorage.getItem('material-storage.look.v1')) lookOf.mode = 'list';
   if (import.meta.env.VITE_TRY_LOOK) void import('./try').then((x) => x.start());

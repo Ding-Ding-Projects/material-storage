@@ -2,7 +2,7 @@
 // is open the page lets what lies under it show through. A sheet follows the finger and closes when it is pulled down.
 import { say } from './native';
 
-const OVER = '.scrim, md-dialog[open], .plain-dialog, .f-viewer, .mr-moment, .guide-card, .onboarding';
+const OVER = '.scrim, md-dialog[open], .plain-dialog, .f-viewer, .mr-moment, .guide-card, .onboarding, .float-panel';
 let on = false;
 function look(): void {
   const now = !!document.body.querySelector(OVER); if (now === on) return; on = now;
@@ -10,16 +10,30 @@ function look(): void {
 }
 export function watchModals(): void {
   new MutationObserver(look).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
-  pull();
+  pull(); holds();
+  // A panel has no ground of its own to press beside it.
+  addEventListener('click', (e) => { const p = document.querySelector<HTMLElement>('.float-panel'); if (p && (e.target === document.documentElement || e.target === document.body) ) p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
   // The keyboard takes the foot of the screen; a sheet moves up by as much.
   const v = window.visualViewport, keys = () => document.documentElement.style.setProperty('--keys', `${Math.max(0, Math.round(innerHeight - (v?.height ?? innerHeight)))}px`); v?.addEventListener('resize', keys);
+}
+/** A long touch on a page opens the menu that the right button opens on a computer. The system sends nothing for it. */
+function holds(): void {
+  let timer: ReturnType<typeof setTimeout> | undefined, at = { x: 0, y: 0 }, held = false;
+  const off = () => { clearTimeout(timer); timer = undefined; };
+  addEventListener('touchstart', (e) => {
+    off(); held = false; const t = e.target as HTMLElement, one = e.touches[0]; if (e.touches.length !== 1 || t.closest('input, textarea, [contenteditable], canvas, .hold-btn, .colour-field, pre, code, .cm-editor, .f-viewer')) return;
+    at = { x: one.clientX, y: one.clientY }; timer = setTimeout(() => { held = true; say('knock', { how: 'medium' }); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: at.x, clientY: at.y, button: 2 })); }, 480);
+  }, { passive: true });
+  addEventListener('touchmove', (e) => { const o = e.touches[0]; if (timer && Math.hypot(o.clientX - at.x, o.clientY - at.y) > 10) off(); }, { passive: true });
+  // Letting go after the menu came is no press.
+  addEventListener('touchend', (e) => { off(); if (held) { held = false; e.preventDefault(); } }, { passive: false }); addEventListener('touchcancel', off);
 }
 const still = () => document.documentElement.dataset.motion === 'reduced';
 /** Pulling a sheet down by its top, or from anywhere in it once it is scrolled to its start. */
 function pull(): void {
   let el: HTMLElement | null = null, from = 0, at = 0, when = 0, by = 0, sure = false;
   addEventListener('touchstart', (e) => {
-    el = null; if (e.touches.length !== 1) return; const t = e.target as HTMLElement, s = t.closest<HTMLElement>('.scrim > :is(.sheet, .palette, .super-confirm, .onboarding)'); if (!s || t.closest('input, textarea, select, input[type=range], canvas, .cm-editor, [data-no-pull], .hold-btn')) return;
+    el = null; if (e.touches.length !== 1) return; const t = e.target as HTMLElement, s = t.closest<HTMLElement>('.scrim > :is(.sheet, .palette, .super-confirm, .onboarding), .float-panel'); if (!s || t.closest('input, textarea, select, input[type=range], canvas, .colour-field, .cm-editor, [data-no-pull], .hold-btn')) return;
     for (let p: HTMLElement | null = t; p && p !== s.parentElement; p = p.parentElement) if (p.scrollTop > 0) return;
     el = s; from = at = e.touches[0].clientY; when = performance.now(); by = 0; sure = false;
   }, { passive: true });
