@@ -22,6 +22,7 @@ struct Dot: View {
     @ObservedObject private var tones = Tones.shared
     let state: String; let label: String?; let share: Double?
     var size: CGFloat = 16
+    static let green = Color(red: 0.1, green: 0.56, blue: 0.27), amber = Color(red: 0.95, green: 0.61, blue: 0.07), red = Color(red: 0.84, green: 0.19, blue: 0.17), grey = Color(red: 0.45, green: 0.48, blue: 0.56)
     var body: some View {
         Group {
             if state == "go" {
@@ -30,8 +31,9 @@ struct Dot: View {
                     if let share { Text(verbatim: "\(Int(share * 100))%").font(tones.font(13, 560)).monospacedDigit() }
                 }.foregroundStyle(tones["p"])
             } else {
-                let look: (String, String) = ["done": ("cloud_done", "g"), "here": ("mobile", "t"), "bad": ("error", "e"), "wait": ("schedule", "on2")][state] ?? ("schedule", "on2")
-                Symbol(look.0, size + 1, fill: true).foregroundStyle(tones[look.1])
+                // A dot of colour, with a sign in it for whoever cannot tell the colours apart.
+                let look: (String?, Color) = ["done": ("check", Self.green), "here": (nil, Self.amber), "bad": ("close", Self.red), "wait": ("more_horiz", Self.grey)][state] ?? (nil, Self.grey)
+                Circle().fill(look.1).frame(width: look.0 == nil ? size - 5 : size - 1, height: look.0 == nil ? size - 5 : size - 1).overlay { if let s = look.0 { Symbol(s, size - 4).foregroundStyle(.white) } }.frame(width: size, height: size)
             }
         }
         .accessibilityElement(children: .ignore).accessibilityLabel(label ?? "")

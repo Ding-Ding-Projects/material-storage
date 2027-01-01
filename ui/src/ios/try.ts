@@ -5,6 +5,7 @@ import { act, me, open } from '../files/state';
 import { bringFiles } from '../files/actions';
 import { settings } from '../settings';
 import { setOwn, setPrefs } from '../resets/state';
+import { say } from './native';
 import { choice, filesCard } from './live';
 
 async function drawn(a: string, b: string, c: string): Promise<Blob> {
@@ -14,6 +15,9 @@ async function drawn(a: string, b: string, c: string): Promise<Blob> {
 }
 export async function start(): Promise<void> {
   const wait = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
+  // What goes wrong in the page is not in the log of the phone by itself.
+  const told = (k: string) => (e: unknown) => { const x = (e as ErrorEvent).error ?? (e as PromiseRejectionEvent).reason ?? e; say('log', { text: `${k} ${(x as Error)?.message ?? x} ${(x as Error)?.stack?.slice(0, 200) ?? ''}` }); };
+  addEventListener('error', told('FAULT')); addEventListener('unhandledrejection', told('FAULT')); for (const k of ['warn', 'error', 'log'] as const) { const f = console[k]; console[k] = (...a: unknown[]) => { f(...a); told(k)(a.map((x) => (x as Error)?.message ?? String(x)).join(' ')); }; }
   try {
     settings.set({ onboarded: true });
     for (let n = 0; n < 200 && !me().device.id && !open(); n++) await wait(100);

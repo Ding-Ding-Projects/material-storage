@@ -4,7 +4,7 @@
 const { app, BrowserWindow } = require('electron'), fs = require('fs'), path = require('path');
 const [url, out, ...only] = process.argv.slice(process.argv.findIndex((a) => a.endsWith('iphone-pages.cjs')) + 1);
 const symbols = JSON.parse(fs.readFileSync(path.join(__dirname, '../phone/ios/Look/Sources/Look/Resources/symbols.json'), 'utf8'));
-app.commandLine.appendSwitch('force-prefers-reduced-motion'); app.commandLine.appendSwitch('touch-events', 'enabled');
+if (!process.env.MOTION) app.commandLine.appendSwitch('force-prefers-reduced-motion'); app.commandLine.appendSwitch('touch-events', 'enabled');
 app.setPath('userData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'iphone-pages-')));
 const STAND_IN = `globalThis.told = []; globalThis.did = () => {}; globalThis.Capacitor = { getPlatform: () => 'ios', isNativePlatform: () => false, PluginHeaders: [{ name: 'Look' }], addListener: (p, e, f) => { if (p === 'Look') globalThis.did = (what, o = {}) => f({ ...o, what }); }, nativePromise: async (p, w, o) => { if (p === 'Look') told.push(o.json ? { ...o, json: undefined, it: JSON.parse(o.json) } : o); return {}; } };`;
 const PAGES = ['home', 'files', 'photos', 'shared', 'more', 'recent', 'starred', 'bin', 'search', 'places', 'downloads', 'vpn', 'host', 'account', 'activity', 'notifications', 'tools', 'resets', 'draw', 'extensions', 'appearance', 'locks', 'tickets', 'authenticator', 'confusion', 'history', 'changelog', 'updates', 'questions', 'problems', 'data', 'help', 'settings', 'settings/appearance', 'settings/connection', 'tools/colour'];
@@ -46,5 +46,10 @@ app.whenReady().then(async () => {
     await say('press', { screen: 'files', section: 'files', id: first.id, act: 'more' }); await wait(200);
     await say('swipe', { screen: 'files', section: 'files', id: first.id, act: 'share' }); await wait(700); if (!await js(`return told.some((t) => t.what === 'over' && t.on)`)) wrong('the phone was not told of a dialog'); await shot('2-share');
   }
+  await js(`document.querySelectorAll('.scrim .sheet-close, .f-viewer button').forEach((b) => b.click()); location.hash = '#/home'`); await wait(700);
+  const one = await js(`did('again all'); await new Promise((r) => setTimeout(r, 300)); return told.filter((t) => t.what === 'screen' && t.it.id === 'home').at(-1)?.it.sections.find((s) => s.id === 'files')?.items[0]?.id`);
+  await say('hold', { screen: 'home', section: 'files', id: one }); await say('pickFrom', { screen: 'home' }); await wait(200); await say('picked', { screen: 'home', ids: [one] }); await wait(400); const hp = await js(`return told.filter((t) => t.what === 'screen').at(-1)?.it.picking`); console.log(`picking on Home: ${hp?.title}`); if (!hp) wrong('holding and moving on picks nothing on Home'); await say('press', { screen: 'home', section: '@tools', id: '@done', act: '' });
+  // A tab that was never open: the page has to say where it is, or the phone stays where it was.
+  for (const tab of ['photos', 'more', 'shared']) { await say('tab', { tab }); await wait(500); const w = await last('at'); if (w?.route !== tab) wrong(`pressing the tab ${tab} led to ${w?.route}`); }
   console.log(bad ? `${bad} wrong` : 'All as it should be.'); app.exit(bad ? 1 : 0);
 }).catch((e) => { console.log('WRONG', e.stack); app.exit(1); });

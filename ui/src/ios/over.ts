@@ -10,7 +10,7 @@ function look(): void {
 }
 export function watchModals(): void {
   new MutationObserver(look).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
-  pull(); holds();
+  pull(); holds(); edge();
   // A panel has no ground of its own to press beside it.
   addEventListener('click', (e) => { const p = document.querySelector<HTMLElement>('.float-panel'); if (p && (e.target === document.documentElement || e.target === document.body) ) p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
   // The keyboard takes the foot of the screen; a sheet moves up by as much.
@@ -29,6 +29,21 @@ function holds(): void {
   addEventListener('touchend', (e) => { off(); if (held) { held = false; e.preventDefault(); } }, { passive: false }); addEventListener('touchcancel', off);
 }
 const still = () => document.documentElement.dataset.motion === 'reduced';
+/** A file that is open in a page of its own goes away with the swipe from the edge, like any other page. */
+function edge(): void {
+  let el: HTMLElement | null = null, from = 0, high = 0, at = 0, when = 0, by = 0, sure = false;
+  addEventListener('touchstart', (e) => { el = null; const o = e.touches[0]; if (e.touches.length !== 1 || o.clientX > 26 || document.querySelector('.scrim, md-dialog[open]')) return; el = document.querySelector('.f-viewer'); from = at = o.clientX; high = o.clientY; when = performance.now(); by = 0; sure = false; }, { passive: true });
+  addEventListener('touchmove', (e) => {
+    if (!el) return; const o = e.touches[0], d = o.clientX - from; if (!sure) { if (Math.abs(o.clientY - high) > 14) { el = null; return; } if (d < 8) return; sure = true; }
+    by = o.clientX - at; at = o.clientX; when = performance.now(); e.preventDefault(); el.style.transition = 'none'; el.style.transform = `translateX(${Math.max(0, d)}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (!el || !sure) { el = null; return; } const s = el, far = at - from > innerWidth * 0.35 || (by > 5 && performance.now() - when < 80); el = null; s.style.transition = still() ? 'none' : 'transform .26s cubic-bezier(.2,.9,.3,1)';
+    if (!far) { s.style.transform = ''; return; }
+    s.style.transform = 'translateX(100%)'; setTimeout(() => { s.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); setTimeout(() => { if (s.isConnected) s.style.transform = ''; }, 60); }, still() ? 0 : 200);
+  };
+  addEventListener('touchend', end); addEventListener('touchcancel', end);
+}
 /** Pulling a sheet down by its top, or from anywhere in it once it is scrolled to its start. */
 function pull(): void {
   let el: HTMLElement | null = null, from = 0, at = 0, when = 0, by = 0, sure = false;

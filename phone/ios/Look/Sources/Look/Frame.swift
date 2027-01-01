@@ -7,6 +7,8 @@ import WebKit
 @MainActor public final class Frame: UIViewController, UINavigationControllerDelegate, UIGestureRecognizerDelegate, UIAdaptivePresentationControllerDelegate {
     public var tell: Tell = { _, _ in } { didSet { Pictures.shared.tell = { [weak self] w, o in self?.tell(w, o) } } }
     private let web: UIViewController
+    /// For a try: says in the log what goes to and fro. Never on by itself, because file names are in it.
+    public static let talks = UserDefaults.standard.bool(forKey: "lookTalks")
     private let park = UIView(), stage = UIView(), lid = UIView(), gate = UIView()
     private var ways: [String: UINavigationController] = [:], at = ""
     private var screens: [String: Screen] = [:]
@@ -23,6 +25,8 @@ import WebKit
     public override func viewDidLoad() {
         super.viewDidLoad()
         for v in [park, stage] { v.frame = view.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(v) }
+        // Nothing that waits under the other screens is read out or pressed.
+        park.accessibilityElementsHidden = true; park.isUserInteractionEnabled = false
         footHost = host(FootBar(foot: foot), low: true); wordHost = host(WordBar(words: words), low: true)
         for v in [lid, gate] { v.frame = view.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(v); v.isHidden = true }
         let m = UIHostingController(rootView: MenuView(model: menu)); m.view.backgroundColor = .clear; m.view.isHidden = true; addChild(m); m.view.frame = view.bounds; m.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(m.view); m.didMove(toParent: self); menuHost = m
@@ -71,6 +75,7 @@ import WebKit
     // MARK: What the page says
 
     public func take(_ what: String, _ o: [String: Any]) {
+        if Self.talks { NSLog("%@", "LOOK < \(what) \(String(((o["text"] ?? o["route"] ?? o["id"] ?? o["json"]) as? String ?? "").prefix(300)))") }
         func decoded<T: Decodable>(_ t: T.Type) -> T? {
             guard let j = o["json"] as? String else { return nil }
             do { return try JSONDecoder().decode(t, from: Data(j.utf8)) } catch { NSLog("LOOK could not read %@: %@", what, "\(error)"); return nil }
@@ -124,6 +129,7 @@ import WebKit
         case "knock": Tones.shared.knock(o["how"] as? String == "medium" ? .medium : .light)
         // The private vault has closed: no picture of it stays behind a page or in a viewer.
         case "wipe": viewer?.leave(); Pictures.shared.clear(); for n in ways.values { for v in n.viewControllers { (v as? WebScreen)?.forget() } }
+        case "log": break
         case "cheer": Tones.shared.cheer(o["good"] as? Bool ?? true)
         default: NSLog("LOOK does not know %@", what)
         }
@@ -184,7 +190,7 @@ import WebKit
         let pick = foot.picking; if pick != nil { return }
         if id == at { if let n = nav, n.viewControllers.count > 1 { back(all: true) } else if let l = top as? ListScreen { l.isAtTop ? tell("again", ["tab": id]) : l.toTop() } else { tell("top", [:]) }; return }
         // Each tab is as it was left.
-        if let n = ways[id], let r = (n.topViewController as? Routed)?.route { (top as? WebScreen)?.freeze(); show(n, tab: id); settle(); hide(); tell("went", ["route": r, "tab": id]) } else { tell("went", ["route": id, "tab": id]) }
+        if let n = ways[id], let r = (n.topViewController as? Routed)?.route { (top as? WebScreen)?.freeze(); show(n, tab: id); settle(); hide(); tell("went", ["route": r, "tab": id]) } else { (top as? WebScreen)?.freeze(); tell("tab", ["tab": id]) }
     }
     private func back(all: Bool = false) {
         guard let n = nav, n.viewControllers.count > 1 else { return }

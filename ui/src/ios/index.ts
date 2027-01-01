@@ -132,6 +132,8 @@ function did(what: string, o: any): void {
     case 'search': if (!searchSheet(o.screen, o.text, o.regex)) pageOf(o.screen)?.search?.onType?.(o.text, o.regex); break;
     case 'refresh': pageOf(o.screen)?.onRefresh?.(); break;
     case 'went': { told = o.route; const to = `#/${o.route}`; if (location.hash !== to) location.hash = to; else redraw(); break; }
+    // A tab that was not open yet: where it leads is said back, and the phone goes there then.
+    case 'tab': location.hash = `#/${o.tab}`; break;
     case 'top': document.querySelector<HTMLElement>('#content .dock-page:not([hidden])')?.scrollTo({ top: 0, behavior: 'smooth' }); break;
     case 'again': if (o.tab === 'photos' || o.tab === 'files') void a.ready(); break;
     case 'menu': menuAnswered(o.id, o.pick); break;

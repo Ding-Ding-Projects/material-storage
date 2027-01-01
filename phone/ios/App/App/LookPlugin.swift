@@ -17,7 +17,7 @@ public class LookPlugin: CAPPlugin, CAPBridgedPlugin {
     static var on: Bool { UIDevice.current.userInterfaceIdiom == .phone && UserDefaults.standard.bool(forKey: "newLook") }
 
     override public func load() {
-        DispatchQueue.main.async { [weak self] in self?.ground?.tell = { [weak self] what, o in self?.notifyListeners("did", data: o.merging(["what": what]) { $1 }) } }
+        DispatchQueue.main.async { [weak self] in self?.ground?.tell = { [weak self] what, o in if Frame.talks { NSLog("%@", "LOOK > \(what) \(o)") }; self?.notifyListeners("did", data: o.merging(["what": what]) { $1 }) } }
     }
 
     @objc func say(_ call: CAPPluginCall) {

@@ -108,7 +108,7 @@ import UIKit
         c.backgroundConfiguration = .clear()
         c.contentConfiguration = UIHostingConfiguration {
             HStack { Text(verbatim: s.title ?? "").font(tones.font(20, 620, wide: true)).accessibilityAddTraits(.isHeader); Spacer(); if let m = s.more { Button { [weak self] in self?.press("@more \(s.id)", "", waits: false) } label: { Text(verbatim: m).font(Tones.shared.font(15, 600)).padding(8) }.buttonStyle(Press()).foregroundStyle(tones["p"]) } }
-                .foregroundStyle(tones["on"]).padding(.leading, 4).frame(minHeight: 40)
+                .foregroundStyle(tones["on"]).padding(.leading, 20).padding(.trailing, 12).frame(minHeight: 40)
         }.margins(.all, 0)
     }
 
@@ -186,6 +186,7 @@ import UIKit
             default: sec = rows(60); sec.interGroupSpacing = 10
             }
             sec.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+            sec.supplementaryContentInsetsReference = .none
             if s?.title != nil { sec.boundarySupplementaryItems = [NSCollectionLayoutBoundarySupplementaryItem(layoutSize: size(.fractionalWidth(1), .estimated(44)), elementKind: UICollectionView.elementKindSectionHeader, alignment: .top)] }
             return sec
         }, configuration: all)

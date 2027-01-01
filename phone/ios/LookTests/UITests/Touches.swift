@@ -19,13 +19,13 @@ final class Touches: XCTestCase {
     private func step(_ s: String) { print("TOUCH \(s)") }
 
     func testLook() {
-        app.launchArguments = ["-newLook", "YES"]; app.launch()
+        app.launchArguments = ["-newLook", "YES", "-lookTalks", "YES"]; app.launch()
         if !any("Lake at dawn.jpg").waitForExistence(timeout: 420) { picture("00-nothing"); print("TOUCH TREE \(app.debugDescription.prefix(6000))"); XCTFail("The files never came."); return }
         rest(2.5); picture("01-home")
         let size = app.frame.size
         step("the files"); tap("tab-files"); rest(); picture("02-files")
         let row = any("Lake at dawn.jpg"); var y = row.frame.midY
-        step("a short swipe"); at(size.width - 60, y).press(forDuration: 0.05, thenDragTo: at(size.width - 250, y), withVelocity: .slow, thenHoldForDuration: 0.1); rest(); picture("03-swipe-left"); at(size.width / 2, 110).tap(); rest()
+        step("a short swipe"); at(size.width - 60, y).press(forDuration: 0.05, thenDragTo: at(size.width - 250, y), withVelocity: .slow, thenHoldForDuration: 0.1); rest(); picture("03-swipe-left"); at(size.width - 250, y).press(forDuration: 0.05, thenDragTo: at(size.width - 20, y), withVelocity: .slow, thenHoldForDuration: 0.1); rest()
         step("a swipe from the left"); at(40, y).press(forDuration: 0.05, thenDragTo: at(size.width - 20, y), withVelocity: .fast, thenHoldForDuration: 0); rest(1.4); picture("04-starred")
         step("holding"); row.press(forDuration: 1); rest(); picture("05-hold")
         let field = app.textFields.firstMatch; if app.keyboards.count > 0 { wrong.append("the menu opened the keyboard") }
@@ -37,7 +37,7 @@ final class Touches: XCTestCase {
         step("picking with a drag"); tap("Select"); y = any("Budget 2027.xlsx").frame.midY
         at(40, y).press(forDuration: 0.05, thenDragTo: at(44, y + 215), withVelocity: .slow, thenHoldForDuration: 0.2); rest(); picture("08-picked"); tap("Pick nothing"); rest()
         step("holding and moving on"); at(size.width / 2, y).press(forDuration: 0.8, thenDragTo: at(size.width / 2, y + 150), withVelocity: .slow, thenHoldForDuration: 0.2); rest(); picture("09-hold-drag"); tap("Pick nothing"); rest()
-        step("a folder and the way back"); tap("Holidays"); rest(); picture("10-folder")
+        step("a folder and the way back"); let f = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Holidays'")).firstMatch; if f.waitForExistence(timeout: 4) { f.tap() } else { wrong.append("the folder is not there") }; rest(); picture("10-folder")
         at(3, size.height / 2).press(forDuration: 0.05, thenDragTo: at(size.width - 30, size.height / 2), withVelocity: .fast, thenHoldForDuration: 0); rest(1.2); picture("11-back"); if !there("tab-files") || !any("Budget 2027.xlsx").exists { wrong.append("the swipe back did not go back") }
         step("photos"); tap("tab-photos"); rest(1.2); picture("12-photos"); at(70, size.height * 0.36).tap(); rest(1.6); picture("13-picture")
         at(size.width / 2, size.height / 2).doubleTap(); rest(1.2); picture("14-closer"); at(size.width / 2, size.height / 2).doubleTap(); rest(1)
@@ -57,7 +57,7 @@ final class Touches: XCTestCase {
     /// The live activities and the widgets, as the system itself draws them.
     func testTheLockScreen() {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard"), lock = NSSelectorFromString("pressLockButton")
-        app.launchArguments = ["-newLook", "YES"]; app.launch(); rest(6)
+        app.launchArguments = ["-newLook", "YES", "-lookTalks", "YES"]; app.launch(); rest(6)
         step("the lock screen's switches"); tap("Account:"); rest(1.2); tap("Settings"); rest(1.6)
         for _ in 0..<6 where !any("On the lock screen").isHittable { app.swipeUp(); rest(0.5) }
         tap("On the lock screen"); rest(1.2); picture("30-switches"); tap("Codex reset, estimate"); rest(5); picture("31-switched")
@@ -68,7 +68,7 @@ final class Touches: XCTestCase {
         home.swipeUp(); rest(1.5); XCUIDevice.shared.press(.home); rest(1.5)
         step("the widgets"); home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2.2); rest(1.5)
         let edit = home.buttons["Edit"]; if edit.waitForExistence(timeout: 3) { edit.tap(); rest() }; let plus = home.buttons["Add Widget"]; if plus.waitForExistence(timeout: 3) { plus.tap(); rest(2) }
-        let f = home.searchFields.firstMatch; if f.waitForExistence(timeout: 4) { f.tap(); f.typeText("Material"); rest(2); picture("36-found"); let c = home.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Material Storage' OR label BEGINSWITH 'App'")).firstMatch; if c.exists { c.tap(); rest(2) } }
+        let f = home.searchFields.firstMatch; if f.waitForExistence(timeout: 4) { f.tap(); f.typeText("Material"); rest(2); picture("36-found"); home.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.292)).tap(); rest(2) }
         picture("37-widget"); home.swipeLeft(); rest(1.5); picture("38-widget-wide")
         XCUIDevice.shared.press(.home); rest(); XCUIDevice.shared.press(.home)
         for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE the lock screen, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))

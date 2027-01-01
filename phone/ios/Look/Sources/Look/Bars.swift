@@ -37,7 +37,7 @@ struct TopBar: View {
         .padding(.leading, 16).padding(.trailing, top.picking == nil ? 8 : 16).frame(height: Top.height).foregroundStyle(tones["on"])
         .background(alignment: .bottom) {
             Group { if tones.solid || tones.plain { tones["bg"] } else { Rectangle().fill(.ultraThinMaterial).overlay(tones["bg"].opacity(0.7)) } }
-                .environment(\.colorScheme, tones.dark ? .dark : .light).opacity(Double(top.folded)).ignoresSafeArea()
+                .environment(\.colorScheme, tones.dark ? .dark : .light).opacity(Double(top.folded)).padding(.top, -80)
         }
         .animation(Move.quick, value: top.picking == nil)
     }
