@@ -11,8 +11,8 @@ import * as pick from './pick';
 import { forgetThumbs } from './thumb';
 
 export const NOOK = 'nook';
-/** Off until its tests show that nothing of it is seen while it is closed. */
-let ON = (() => { try { return localStorage.getItem('material-storage.vault.try') === 'on'; } catch { return false; } })();
+/** One switch for all of it, for a try without it. */
+let ON = true;
 export const switchOn = (v: boolean): void => { ON = v; know(); };
 
 export const door = (): Nook => me().nook ?? { made: false, face: false };
