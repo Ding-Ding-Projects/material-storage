@@ -11,9 +11,9 @@ import { fontNames } from './font';
 import { Mail, readMail } from './mail';
 import { insideRaw } from './photo';
 import { hexDump, kindOf, textOf } from './sniff';
-import { Deck, odp, pptx } from './slides';
+import type { Deck } from './slides';
 import { damaged, locked, Src, tooLarge, whole } from './source';
-import { odsSheets, parquetSheets, Sheet, sheetNote, textSheet, xlsxSheets } from './tables';
+import { parquetSheets, Sheet, sheetNote, textSheet } from './tables';
 import { openZip } from './zip';
 
 export type Preview =
@@ -59,6 +59,9 @@ async function listed(s: Src): Promise<Preview> {
 
 // How long each may take, and how much page a document may turn into.
 const COLOUR_TIME = 3000, DOC_TIME = 20_000, PAGE_MOST = 40 << 20;
+
+/** Sheets and slides are read where it can be ended: their XML can take any length of time. */
+const read = <T>(name: 'sheets' | 'slides', kind: string, s: Src) => slow<T>({ name, args: [kind, s.name, s.size] }, DOC_TIME, undefined, s);
 
 /** The same archive again, holding only what was really unpacked from it and counted, stored as it is. The
  *  readers go by the sizes an archive's list declares, so they are never given the file itself. */
@@ -107,11 +110,11 @@ export async function load(s: Src, how: Shows): Promise<Preview> {
   switch (how) {
     case 'text': return text(s, false);
     case 'sheet': {
-      const sheets = ext === 'parquet' ? await parquetSheets(s) : ext === 'ods' ? await odsSheets(s) : await xlsxSheets(s);
+      const sheets = ext === 'parquet' ? await parquetSheets(s) : await read<Sheet[]>('sheets', ext, s);
       return { as: 'sheet', sheets, on: 0, note: sheetNote(sheets) };
     }
     case 'slides': {
-      const deck = ext === 'odp' ? await odp(s) : await pptx(s);
+      const deck = await read<Deck>('slides', ext, s);
       const notes = [SLIDE_NOTE(), deck.total > deck.slides.length ? tp(`Showing ${deck.slides.length} of ${deck.total} slides.`, `${deck.total} 張入面顯示緊 ${deck.slides.length} 張。`) : '', deck.undrawn ? tp(`Pictures not drawn: ${deck.undrawn}.`, `冇畫出嚟嘅圖：${deck.undrawn} 張。`) : ''];
       return { as: 'slides', deck, note: notes.filter(Boolean).join(' ') };
     }

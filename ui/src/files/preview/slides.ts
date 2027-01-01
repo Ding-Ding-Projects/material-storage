@@ -46,9 +46,19 @@ export async function pptx(s: Src): Promise<Deck> {
   const rels = async (part: string) => new Map(all(xml(part ? await read(`${part.slice(0, part.lastIndexOf('/') + 1)}_rels/${part.slice(part.lastIndexOf('/') + 1)}.rels`) : undefined), 'Relationship').map((r) => [r.at.Id, r.at.TargetMode === 'External' ? '' : beside(part, r.at.Target)]));
   const links = await rels('ppt/presentation.xml'), p = pictures(z), slides: Slide[] = [];
   const text = (n: Node): string => n.kids.map((k) => (k.tag === 'a:t' ? words(k) : k.tag === 'a:br' ? '\n' : text(k))).join('');
+  // Several slides may name one part: it is parsed once, and counted every time, as its words are shown again.
+  const done = new Map<string, { size: number; lines: string[]; pictures: string[] }>();
   for (const id of ids.slice(0, SLIDES)) {
-    const part = links.get(id.at['r:id']) ?? '', doc = xml(await read(part)), own = await rels(part), slide: Slide = { lines: all(doc, 'a:p').map(text).filter((l) => l.trim()), pictures: [] };
-    for (const b of all(doc, 'a:blip')) await p.add(slide, own.get(b.at['r:embed']) ?? '');
+    const part = links.get(id.at['r:id']) ?? '';
+    let was = done.get(part);
+    if (was) { if ((spent += was.size) > WORDS) throw tooLarge(WORDS); }
+    else {
+      const raw = await read(part), doc = xml(raw), before = spent, own = await rels(part);
+      was = { size: raw.length + spent - before, lines: all(doc, 'a:p').map(text).filter((l) => l.trim()), pictures: all(doc, 'a:blip').map((b) => own.get(b.at['r:embed']) ?? '') };
+      done.set(part, was);
+    }
+    const slide: Slide = { lines: was.lines, pictures: [] };
+    for (const name of was.pictures) await p.add(slide, name);
     slides.push(slide);
   }
   return { slides, total: ids.length, undrawn: p.deck.undrawn };

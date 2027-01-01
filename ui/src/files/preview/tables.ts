@@ -10,7 +10,7 @@ import { damaged, Src, tooLarge } from './source';
 import { all, bare, Node, odfText, paragraphs, words, xml } from './xml';
 import { openZip, Zip } from './zip';
 
-export interface Sheet { name: string; rows: string[][]; more: boolean }
+export interface Sheet { name: string; rows: string[][]; more: boolean; /** On the last one shown: sheets after it are left out, as there are too many, or the file was only read in part. */ later?: 'many' | 'cut' }
 export const ROWS = 200, COLUMNS = 50, SHEETS = 20;
 const CELL = 500, PART = 8 << 20, SHEET_PART = 2 << 20;
 const short = (s: string) => (s.length > CELL ? `${s.slice(0, CELL)}…` : s);
@@ -101,10 +101,10 @@ export async function xlsxSheets(s: Src): Promise<Sheet[]> {
     return show ? show(Number(raw)) : raw;
   };
   const out: Sheet[] = [];
-  for (const entry of listed.slice(0, SHEETS)) {
-    // The relationship prefix is usually r, but any name may be bound to it.
-    const id = Object.entries(entry.at).find(([k]) => k.endsWith(':id'))?.[1], target = links.get(id ?? '') ?? '';
-    const sheet = await prefix(z, target.startsWith('/') ? target.slice(1) : `xl/${target}`, SHEET_PART, 'row', (p) => `</${p}sheetData></${p}worksheet>`);
+  // Several sheets may name one part: it is unpacked and parsed once.
+  const done = new Map<string, { rows: string[][]; more: boolean }>();
+  const drawn = async (name: string) => {
+    const sheet = await prefix(z, name, SHEET_PART, 'row', (p) => `</${p}sheetData></${p}worksheet>`);
     const rows: string[][] = []; let more = sheet.cut, next = 0;
     // Only the rows of the sheet itself: a drawing's anchor has elements named row too.
     for (const r of all(part(sheet.text), 'sheetData').flatMap((d) => d.kids.filter((k) => k.tag === 'row'))) {
@@ -116,16 +116,24 @@ export async function xlsxSheets(s: Src): Promise<Sheet[]> {
         if (x >= 0 && x < COLUMNS) row[x] = short(cell(c)); else more = true;
       }
     }
-    out.push({ name: short(entry.at.name ?? ''), rows: squared(rows), more });
+    return { rows: squared(rows), more };
+  };
+  for (const entry of listed.slice(0, SHEETS)) {
+    // The relationship prefix is usually r, but any name may be bound to it.
+    const id = Object.entries(entry.at).find(([k]) => k.endsWith(':id'))?.[1], target = links.get(id ?? '') ?? '';
+    const name = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
+    if (!done.has(name)) done.set(name, await drawn(name));
+    out.push({ name: short(entry.at.name ?? ''), ...done.get(name)! });
   }
+  if (listed.length > SHEETS) out[out.length - 1].later = 'many';
   return out;
 }
 
 export async function odsSheets(s: Src): Promise<Sheet[]> {
   const z = await openZip(s); if (!z.has('content.xml')) throw damaged();
   const part = await prefix(z, 'content.xml', PART, 'table:table-row', () => '</table:table></office:spreadsheet></office:body></office:document-content>');
-  const tables = all(xml(part.text), 'table:table'); if (!tables.length) throw damaged();
-  return tables.slice(0, SHEETS).map((t, index) => {
+  const tables = all(xml(part.text), 'table:table'); if (!tables.length) throw part.cut && !part.text ? tooLarge(PART) : damaged();
+  const out = tables.slice(0, SHEETS).map((t, index): Sheet => {
     const rows: string[][] = []; let more = part.cut && index === tables.length - 1, empty = 0;
     for (const r of all(t, 'table:table-row')) {
       const row: string[] = []; let x = 0;
@@ -143,6 +151,8 @@ export async function odsSheets(s: Src): Promise<Sheet[]> {
     }
     return { name: short(t.at['table:name'] ?? ''), rows: squared(rows), more };
   });
+  if (tables.length > SHEETS) out[out.length - 1].later = 'many'; else if (part.cut) out[out.length - 1].later = 'cut';
+  return out;
 }
 
 const BUDGET = 64 << 20, UNPACKED = 128 << 20, VALUES = 5_000_000;
@@ -192,4 +202,11 @@ export async function parquetSheets(s: Src): Promise<Sheet[]> {
   } catch { if (over) throw tooLarge(UNPACKED); throw damaged(); }
 }
 
-export const sheetNote = (sheets: Sheet[]): string | undefined => (sheets.some((x) => x.more) ? tp(`Only the first ${ROWS} rows and ${COLUMNS} columns are shown, or less for a very large sheet.`, `淨係顯示頭 ${ROWS} 行同 ${COLUMNS} 欄，好大嘅表會再少啲。`) : undefined);
+export function sheetNote(sheets: Sheet[]): string | undefined {
+  const later = sheets[sheets.length - 1]?.later;
+  return [
+    sheets.some((x) => x.more) ? tp(`Only the first ${ROWS} rows and ${COLUMNS} columns are shown, or less for a very large sheet.`, `淨係顯示頭 ${ROWS} 行同 ${COLUMNS} 欄，好大嘅表會再少啲。`) : '',
+    later === 'many' ? tp(`Only the first ${SHEETS} sheets are shown. Later sheets are left out.`, `淨係顯示頭 ${SHEETS} 張工作表，之後嘅工作表冇顯示。`)
+      : later === 'cut' ? tp('Only the start of this file was read, so any later sheets are not shown.', '淨係讀咗呢個檔嘅開頭，所以之後嘅工作表（如果有）唔會顯示。') : '',
+  ].filter(Boolean).join(' ') || undefined;
+}

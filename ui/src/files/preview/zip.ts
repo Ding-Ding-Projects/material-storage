@@ -1,7 +1,6 @@
 // A ZIP read the way it is meant to be read: its list from the end, then only the members asked for.
 import { Inflate } from 'fflate';
-import { damaged, join, locked, Src, tooLarge } from './source';
-import { tp } from '../../i18n';
+import { damaged, join, locked, packed, Src, tooLarge } from './source';
 
 export interface ZipEntry { name: string; size: number; packed: number; at: number; method: number; locked: boolean; time: number; dir: boolean }
 export interface Zip {
@@ -61,7 +60,7 @@ export async function openZip(s: Src): Promise<Zip> {
     const h = await s.read(e.at, 30); if (h.length < 30 || view(h).getUint32(0, true) !== 0x04034b50) throw damaged();
     const start = e.at + 30 + view(h).getUint16(26, true) + view(h).getUint16(28, true);
     if (e.method === 0) { const b = await s.read(start, Math.min(e.packed, most)); spend(b.length); return { bytes: b, cut: e.packed > most }; }
-    if (e.method !== 8) throw new Error(tp('Part of this file is packed in a way that cannot be read here.', '呢個檔有部分嘅壓縮方法，呢度讀唔到。'));
+    if (e.method !== 8) throw packed();
     const parts: Uint8Array[] = []; let got = 0, done = false;
     const z = new Inflate((c, final) => { parts.push(c.slice()); got += c.length; if (final) done = true; });
     for (let at = 0; at < e.packed && !done && got <= most; at += PIECE) {

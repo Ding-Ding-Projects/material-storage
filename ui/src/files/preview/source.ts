@@ -22,9 +22,15 @@ export async function told(id: string, version?: string): Promise<Item> {
   return { ...it, size: v.size, mtime: v.mtime, version };
 }
 
-export const damaged = (): Error => new Error(tp('This file is damaged, or it is not what its name says.', '呢個檔壞咗，或者同個名講嘅唔同。'));
-export const tooLarge = (most: number): Error => new Error(tp(`This file is too large to show here. The limit is ${bytes(most)}.`, `呢個檔太大，呢度顯示唔到。上限係 ${bytes(most)}。`));
-export const locked = (): Error => new Error(tp('This file is locked with a password, so it cannot be shown.', '呢個檔有密碼鎖住，顯示唔到。'));
+// Each says which it is as well, so that one made in the worker, which has no settings, can be made again
+// here in the person's language.
+export type Why = 'damaged' | 'tooLarge' | 'locked' | 'packed';
+const because = (why: Why, message: string, most?: number): Error => Object.assign(new Error(message), { why, most });
+export const damaged = (): Error => because('damaged', tp('This file is damaged, or it is not what its name says.', '呢個檔壞咗，或者同個名講嘅唔同。'));
+export const tooLarge = (most: number): Error => because('tooLarge', tp(`This file is too large to show here. The limit is ${bytes(most)}.`, `呢個檔太大，呢度顯示唔到。上限係 ${bytes(most)}。`), most);
+export const locked = (): Error => because('locked', tp('This file is locked with a password, so it cannot be shown.', '呢個檔有密碼鎖住，顯示唔到。'));
+export const packed = (): Error => because('packed', tp('Part of this file is packed in a way that cannot be read here.', '呢個檔有部分嘅壓縮方法，呢度讀唔到。'));
+export const again = (why: Why, most = 0): Error => (why === 'tooLarge' ? tooLarge(most) : why === 'locked' ? locked() : why === 'packed' ? packed() : damaged());
 
 export async function whole(s: Src, most: number): Promise<Uint8Array> {
   if (s.size > most) throw tooLarge(most);
