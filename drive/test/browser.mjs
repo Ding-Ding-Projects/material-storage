@@ -22,10 +22,10 @@ async function tab() {
     await send('Page.navigate', { url: `${at}/icon.svg` }, s); await wait(60); await send('Page.navigate', { url: `${at}/${page}` }, s); for (let i = 0; i < 70; i++) { await wait(60); if (await run(`location.href.includes(${JSON.stringify(page.split('#')[0])}) && !!(${drawn})`).catch(() => false)) break; } await wait(120);
   } };
 }
-/** Shares the jobs among a few tabs and puts everything away afterwards. */
-export async function each(jobs, f, tabs = 6) {
+/** Shares the jobs among a few tabs and puts everything away afterwards, unless there is `more` to do. */
+export async function each(jobs, f, tabs = 6, more = false) {
   let next = 0; const left = [...jobs];
   try { await Promise.all(Array.from({ length: Math.min(tabs, jobs.length) }, async () => { const t = await tab(); while (next < left.length) await f(left[next++], t); })); }
-  finally { ws.close(); chrome.kill(); web.close(); await wait(300); try { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* the browser still writes for a moment */ } }
+  finally { if (!more) { ws.close(); chrome.kill(); web.close(); await wait(300); try { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* the browser still writes for a moment */ } } }
 }
 export { wait };

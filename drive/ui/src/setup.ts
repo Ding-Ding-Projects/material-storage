@@ -11,10 +11,12 @@ import { say as speakAloud } from '../../../ui/src/personal/narrator';
 import { settings } from '../../../ui/src/settings';
 import { copy, sound, toast } from '../../../ui/src/ui';
 import { access, dress, language, languages, lines, look, menus, speak } from './around';
+import { own } from './own';
+import { loadVocabulary, saveVocabulary } from '../../../ui/src/vocab';
 import mine from './setup.css?inline';
 
 const REPO = 'https://github.com/Ding-Ding-Projects/material-storage', visit = (u: string) => void open(u, '_blank', 'noreferrer');
-interface About { version: string; update: boolean; build: number; dir?: string; need?: number; language?: string; leaving?: { here: number; online: number; notUp: number } }
+interface About { version: string; update: boolean; build: number; dir?: string; need?: number; language?: string; own?: Record<string, string> | null; leaving?: { here: number; online: number; notUp: number } }
 type Step = 'ask' | 'work' | 'offer' | 'windows' | 'done' | 'wrong';
 const leaving = location.search.includes('leaving'), want = { start: true, menu: true, desktop: false };
 let stopped = false, step: Step = 'ask', share = 0, wrong = '', where = '', said = '', dir = '', about: About = { version: '', update: false, build: 26100 }, passed: { at: Date; name: string }[] = [];
@@ -30,15 +32,15 @@ async function go(): Promise<void> {
   try {
     const r = await setup(leaving ? { op: 'leave' } : { op: 'go', ...want, dir, language: language(), look: settings.get().look, open: true });
     where = r?.where ?? ''; step = r?.offer ? 'offer' : 'done'; draw(); sound('tada'); aloud(); if (step === 'done') { cheer(); if (!leaving) finished(); }
-  } catch (e) { if (stopped) { step = 'ask'; draw(); return; } wrong = (e as Error).message; step = 'wrong'; draw(); sound('error'); aloud(); }
+  } catch (e) { if (stopped) { step = 'ask'; draw(); return; } wrong = own((e as Error).message); step = 'wrong'; draw(); sound('error'); aloud(); }
 }
 /** The folder opens. When there is nothing left to read, this window goes away by itself. */
 function finished(): void { void setup({ op: 'open' }); if (where !== 'more') setTimeout(end, 4000); }
 /** The one question of Windows. Whatever comes of it, everything else is in place already. */
 async function askWindows(): Promise<void> {
   step = 'windows'; said = ''; draw(); aloud();
-  try { const r = await setup({ op: 'ask' }); where = r?.where ?? where; said = r?.answer === 'yes' ? '' : r?.answer === 'no' ? tp('Windows was told no, or nobody answered. Nothing changed.', 'Windows 收到「唔好」，或者冇人答。乜都冇變。') : `${tp('Windows did not let it in. Nothing changed.', 'Windows 冇畀入。乜都冇變。')} ${r?.why ?? ''}`.trim(); }
-  catch (e) { said = (e as Error).message; }
+  try { const r = await setup({ op: 'ask' }); where = r?.where ?? where; said = r?.answer === 'yes' ? '' : r?.answer === 'no' ? tp('Windows was told no, or nobody answered. Nothing changed.', 'Windows 收到「唔好」，或者冇人答。乜都冇變。') : `${tp('Windows did not let it in. Nothing changed.', 'Windows 冇畀入。乜都冇變。')} ${own(r?.why ?? '')}`.trim(); }
+  catch (e) { said = own((e as Error).message); }
   step = 'done'; draw(); sound(where === 'first' ? 'tada' : 'toggle'); aloud(); if (where === 'first') cheer(); finished();
 }
 const aloud = () => { const h = document.querySelector('h1')?.textContent; if (h) speakAloud(h, step === 'wrong' ? 'error' : 'info'); };
@@ -110,4 +112,4 @@ function draw(): void {
 dress(mine);
 menus(() => [{ label: tp('What is new', '有咩新嘢'), icon: 'article', run: news }, ...(step === 'work' || step === 'windows' ? [] : [{ label: tp('Close Setup', '閂咗安裝'), icon: 'close', shortcut: 'Alt+F4', run: end }])], draw);
 draw();
-void setup({ op: 'about', leaving }).then((a: About | null) => { if (!a) return; about = a; if (a.language === 'yue' && !localStorage.getItem('setup-seen')) speak('yue'); localStorage.setItem('setup-seen', '1'); draw(); });
+void setup({ op: 'about', leaving }).then((a: About | null) => { if (!a) return; about = a; if (a.own && !loadVocabulary()) saveVocabulary(JSON.stringify({ entries: a.own })); if (a.language === 'yue' && !localStorage.getItem('setup-seen')) speak('yue'); localStorage.setItem('setup-seen', '1'); draw(); });

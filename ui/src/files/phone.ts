@@ -1,6 +1,7 @@
 // The phone's side of the app: the page asks the Storage plugin (phone/android and phone/ios) for what a page
 // cannot do by itself. Only fetched inside the phone app.
 import { tp } from '../i18n';
+import { applyVocabulary } from '../vocab';
 import { act, me, open as ready } from './state';
 import { askFolder } from './dialogs';
 import { bringFiles } from './actions';
@@ -50,7 +51,7 @@ export async function answer(_n: number, op: string, o: any): Promise<Answer> {
 /** A finished file: to another app, or to a place on the phone that the person picks. False when called off. */
 export async function hand(name: string, blob: Blob, share: boolean): Promise<boolean> { const id = await put(blob), r = await ask(share ? 'share' : 'save', { id, name, type: typeOf(name) }); return (share ? r?.shared : r?.saved) !== false; } // Android cannot tell whether a share was called off, so it says nothing
 /** The phone makes sure its owner is there, then the files open. */
-export async function unlockWithPhone(): Promise<boolean> { const r = await ask('ask', { why: tp('Open your files', '打開你啲檔案') }).catch(() => ({ yes: false })); if (r.yes) await act('unlockHere'); return !!r.yes; }
+export async function unlockWithPhone(): Promise<boolean> { const r = await ask('ask', { why: applyVocabulary(tp('Open your files', '打開你啲檔案')) }).catch(() => ({ yes: false })); if (r.yes) await act('unlockHere'); return !!r.yes; }
 
 /** Files that another app shared with this one. They wait until the files are open. */
 let taking = false;

@@ -20,7 +20,7 @@ describe('every menu has the search and pattern bar', () => {
     // A right-click or a "more" button that is answered anywhere leads to that one menu.
     const bad: string[] = [];
     // Slides shown to an audience have no menu: a right-click does nothing there.
-    for (const f of files(ui).filter((x) => !x.replace(/\\/g, '/').endsWith('/docs/deck/show.ts'))) { const s = read(f); if (/@contextmenu|addEventListener\('contextmenu'|aria-haspopup="menu"/.test(s) && !/contextMenu\(|rowMenu\(|\bmenu\(|w\.menu|onmenu/i.test(s)) bad.push(f); }
+    for (const f of files(ui).filter((x) => !x.replace(/\\/g, '/').endsWith('/docs/deck/show.ts'))) { const s = read(f); if (/@contextmenu|addEventListener\('contextmenu'|aria-haspopup="menu"/.test(s) && !/contextMenu\(|rowMenu\(|\bmenu\(|w\.menu|onmenu/i.test(s) && !/[\\/]hold\.ts$/.test(f)) bad.push(f); } // hold.ts only keeps a long touch from opening one
     expect(bad).toEqual([]);
     // Every window of the app gets the menus of its text fields.
     for (const f of files(desktop)) if (/new BrowserWindow\(/.test(read(f))) expect(read(f), f).toContain('giveMenus(win');

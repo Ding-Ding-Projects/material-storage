@@ -87,3 +87,20 @@ test('a changed or cut part does not open', async (t) => {
   const [n] = [...(await p.list()).keys()].filter((x) => x[0] === 'p'), b = await p.get(n); const c = Uint8Array.from(b); c[300_000] ^= 1; await p.put(n, c); await assert.rejects(e('read', { id }), { code: 'damaged' }); await p.put(n, b.subarray(0, b.length - 5)); await assert.rejects(e('read', { id })); await p.put(n, b); assert.equal((await e('read', { id })).size, 400_000);
 });
 export { publicCopy };
+test('a private vault of the app: the drive shows nothing of it and never breaks it', async (t) => {
+  const dir = temp(t), host = await createHost({ dir: join(dir, 'host'), open: true }), at = await host.listen(0, '127.0.0.1'), base = `http://127.0.0.1:${at.port}`; t.after(() => host.close());
+  const secret = { put: async (x) => x, get: async (x) => x }, s = await createStorage(nodePlatform({ dir: join(dir, 'js'), secret, name: 'Other', config: {} }), { cost }); t.after(() => s.close());
+  const e = tool(t), email = 'sam@example.com', password = 'three small boats at noon', code = '482915', wait = async (f) => { for (let i = 0; i < 400; i++) { if (await f()) return; await new Promise((ok) => setTimeout(ok, 25)); } assert.fail('It never came.'); };
+  await s.call('create', { email, password, host: { kind: 'own', base } }); await s.call('write', { name: 'plain.txt', text: 'for everybody' });
+  const { sheet } = await s.call('nook.plan', { kind: 'pin', code }); await s.call('nook.make', { last: sheet.slice(-4) }); const inside = await s.call('write', { parent: 'nook', name: 'Zanzibar.txt', text: 'nobody may read it '.repeat(9000) });
+  await s.call('nook.hide', { on: true }); const shut = async () => { await s.call('nook.shut'); await wait(async () => { const n = (await s.call('state')).nook; return !n.open && !n.busy; }); }; await shut(); await s.call('sync');
+  await e('signIn', { base, email, password }); await e('open', { dev: 'cpp', dir: join(dir, 'cpp') }); await e('place', { kind: 'host', base });
+  const look = async () => { const r = await e('sync'); assert.deepEqual(r.errors, []); assert.equal(r.holes, 0); assert.deepEqual(cpaths(await e('tree')).map((x) => x.split(' ')[0]), names); }; let names = ['/plain.txt']; await look();
+  const all = Object.values((await e('usage')).places)[0].parts, own = Object.values((await e('usage', { own: true })).places)[0].parts; assert.ok(own < all, `${own} of ${all} parts are its own`);
+  // The drive writes, throws away for good what nobody needs, makes one list of many and changes the record. All of it stays away from the vault.
+  const id = await e('add', { parent: ROOT, name: 'drive.txt', text: 'from the drive' }); names = ['/drive.txt', '/plain.txt']; await look(); await e('write', { id, text: 'again' }); await e('sync'); await e('tidy', { force: true, grace: 0 }); await e('change', { key: 'drive', value: { on: true } }); await e('makeRoom'); await look();
+  await s.call('sync'); assert.deepEqual(s.me.data.drive, { on: true }); await s.call('nook.open', { code }); assert.match(Buffer.from(await s.call('read', { id: inside.id })).toString(), /^nobody may read it/);
+  // And a fresh device, which has to fetch everything, opens it too.
+  const s2 = await createStorage(nodePlatform({ dir: join(dir, 'new'), secret, name: 'New', config: {} }), { cost }); t.after(() => s2.close()); await s2.call('signIn', { email, password, host: { kind: 'own', base } }); await s2.call('sync'); await s2.call('nook.recover', { sheet, code: '739105' }); await s2.call('sync'); await wait(async () => (await s2.call('list', { id: 'nook' })).items.length === 1);
+  assert.equal(Buffer.from(await s2.call('read', { id: inside.id })).length, 19 * 9000);
+});

@@ -18,12 +18,14 @@ import { watchFrames } from './glass';
 import { settings } from './settings';
 import { startShell, initTabs } from './shell';
 import { saveVocabulary } from './vocab';
+import { startOwnWords } from './own-words';
 import { celebrate } from './celebrate';
 import { sound, toast } from './ui';
 import { maybeDimSum } from './dimsum';
 import { t } from './i18n';
 import { start as startFiles } from './files/start';
 import filesCss from './styles/files.css?inline';
+import vaultCss from './styles/vault.css?inline';
 import docsCss from './styles/docs.css?inline';
 import docsBothCss from './styles/docs-both.css?inline';
 import hubCss from './styles/hub.css?inline';
@@ -33,6 +35,8 @@ import webCss from './styles/web.css?inline';
 import machinesCss from './styles/machines.css?inline';
 import glassCss from './styles/glass.css?inline';
 import googleCss from './styles/google.css?inline';
+import polishCss from './styles/polish.css?inline';
+import { watchSliders } from './fill';
 
 keepScale();
 
@@ -42,7 +46,7 @@ dock.textContent = `${dockviewCss}\n${docsBothCss}`;
 document.head.prepend(dock);
 const modern = document.createElement('style');
 modern.id = 'modern-look';
-modern.textContent = [modernCss, shellCss, recordsCss, lookCss, personalCss, workspaceCss, toolsCss, apiCss, machinesCss, webCss, hubCss, glassCss, googleCss, filesCss, docsCss].join('\n');
+modern.textContent = [modernCss, shellCss, recordsCss, lookCss, personalCss, workspaceCss, toolsCss, apiCss, machinesCss, webCss, hubCss, glassCss, googleCss, filesCss, vaultCss, docsCss, polishCss].join('\n');
 document.head.append(modern);
 for (const [name, value] of Object.entries(shapeVars())) document.documentElement.style.setProperty(name, value);
 // What was answered during the one-command setup.
@@ -51,9 +55,11 @@ applyTheme();
 watchSystem();
 watchFrames(() => applyTheme());
 watchPress();
+watchSliders();
 let shade = themeKey();
 settings.subscribe(() => { const now = themeKey(); if (now === shade) applyTheme(); else { shade = now; spread(() => applyTheme()); } });
 setInterval(() => applyTheme(), 60_000); // schedules can switch looks while the app is open
+startOwnWords();
 initTabs();
 startShell(document.getElementById('app')!);
 

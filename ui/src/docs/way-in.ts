@@ -1,4 +1,5 @@
 // How a document is reached and how it is left: its tab, a new one, and saving before anything that would end it.
+import { askFiles } from '../files/picker';
 import { TemplateResult } from 'lit';
 import { html } from '../words';
 import { tp } from '../i18n';
@@ -7,7 +8,8 @@ import { confirm, toast } from '../ui';
 import { beforeLeaving, call, inApp } from '../files/client';
 import { act, me, open, stampNow, watch } from '../files/state';
 import { askLine, askName } from '../files/dialogs';
-import { closeTab, guardTabs, nameDocuments, renameTab } from '../tabs';
+import { beforeClosing, isIn, NOOK, note, whenClosed } from '../files/nook';
+import { closeTab, dropTabs, guardTabs, nameDocuments, renameTab } from '../tabs';
 import type { Asks } from './engine';
 import type { Session } from './session';
 import { waiting } from './alive';
@@ -20,11 +22,7 @@ const all = () => [...views.values()].filter(mine);
 
 const ask: Asks = {
   text: askLine,
-  picture: () => new Promise((ok) => {
-    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/png,image/jpeg,image/gif,image/bmp,image/webp';
-    i.onchange = () => { const f = i.files?.[0]; void (f ? f.arrayBuffer().then((b) => new Uint8Array(b)) : Promise.resolve(null)).then(ok); };
-    i.oncancel = () => ok(null); i.click();
-  }),
+  picture: async () => { const [f] = await askFiles({ accept: 'image/png,image/jpeg,image/gif,image/bmp,image/webp' }); return f ? new Uint8Array(await f.arrayBuffer()) : null; },
   say: (message) => toast(message, { tone: 'error' }),
 };
 
@@ -46,6 +44,7 @@ function follow(view: View): void {
   if (from === to || views.get(from) !== view) return;
   const focus = document.activeElement as HTMLElement | null, caret = focus && s.sheet.contains(focus) ? s.doc?.hold() : undefined;
   const scroll = view.el.querySelector('.dx-scroll'), top = scroll?.scrollTop ?? 0;
+  if (isIn(from)) note([{ id: to, in: NOOK } as any]);
   views.delete(from); views.set(to, view); view.tab = to;
   renameTab(`doc/${from}`, `doc/${to}`);
   // The page stands in another panel now, and what is moved in a page loses the focus.
@@ -123,7 +122,7 @@ async function newFile(parent: string, end: string, title: string, first: string
   const taken = await act<string[]>('clashes', { parent, names: [name] });
   if (taken?.length) { toast(tp('There is already a file with that name here.', '呢度已經有個同名嘅檔案。'), { tone: 'error' }); return; }
   const r = await act<{ id: string }>('write', { parent, name, bytes: await make() });
-  if (r?.id) location.hash = `#/doc/${r.id}`;
+  if (r?.id) { if (isIn(parent)) note([{ id: r.id, in: NOOK } as any]); location.hash = `#/doc/${r.id}`; }
 }
 
 /** What the command search offers while a document is in front. */
@@ -188,6 +187,14 @@ export function startDocuments(): void {
       }
     }
     return saved.length ? release : undefined;
+  });
+  // The private vault: what is written in it is kept before it closes, and then its pages and tabs are gone.
+  beforeClosing(async (own) => { for (const v of all()) { v.session.settle(); if (own(v.session.id) && v.session.dirty) await secure(v.session); } });
+  whenClosed(() => {
+    const at = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1];
+    for (const [id, v] of [...views]) if (isIn(id) || isIn(v.session.id)) { views.delete(id); pages.delete(id); v.dispose(); v.session.destroy(); }
+    if (at && isIn(decodeURIComponent(at))) location.replace('#/vault');
+    dropTabs((k) => k.startsWith('doc/') && isIn(k.slice(4)));
   });
   let was = false, stamp = stampNow(), account = '';
   watch(() => {

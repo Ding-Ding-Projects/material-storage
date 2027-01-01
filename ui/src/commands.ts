@@ -3,6 +3,7 @@ import { tp } from './i18n';
 import { documentCommands, newDocument, newSlides } from './docs/way-in';
 import { openInEditor } from './editor';
 import { PAGES } from './pages';
+import { isIn, isOpen as vaultOpen } from './files/nook';
 import { TOOLS } from './views/tools/registry';
 import { openAccess } from './a11y';
 import { settings } from './settings';
@@ -19,7 +20,7 @@ import { resetLayout, openTabSearch, openLayouts } from './dock';
 export interface Command { id: string; group: 'pages' | 'settings' | 'actions' | 'files'; label: string; detail?: string; words?: string; run: () => void }
 
 /** The folder on screen, or the top one. */
-export const hereFolder = (): string => { const l = parse(location.hash); return ['files', 'folder'].includes(l.name) && l.params[0] ? l.params[0] : 'root'; };
+export const hereFolder = (): string => { const l = parse(location.hash); if (l.name === 'vault' && vaultOpen()) return isIn(l.params[0] ?? '') ? l.params[0] : 'nook'; return ['files', 'folder'].includes(l.name) && l.params[0] ? l.params[0] : 'root'; };
 const go = (hash: string) => () => { location.hash = hash; };
 const both = (key: string) => `${tr(key, 'en')} ${tr(key, 'yue')}`;
 

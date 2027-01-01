@@ -10,7 +10,7 @@ import { sendTo } from './send-to.mjs';
 import { saveMade } from './save-made.mjs';
 import { scheduleFetch } from './schedule-fetch.mjs';
 
-export function registerHandlers({ engine, workspace, localRun, editors, pathInfo, vault, machines, need, saves = () => app.getPath('downloads') }) {
+export function registerHandlers({ said = {}, engine, workspace, localRun, editors, pathInfo, vault, machines, need, saves = () => app.getPath('downloads') }) {
   // Without any editor here, a free one is brought along.
   const editor = async () => { if (!editors.list().editors.length && need) await need('codium').catch(() => {}); };
   const shown = new Set(); // kept here, or a message could be cleared away before it is pressed
@@ -52,7 +52,7 @@ export function registerHandlers({ engine, workspace, localRun, editors, pathInf
   handle('editor:choose', (_e, id) => editors.choose(id));
   handle('editor:add', async (event, args) => {
     // The program is picked in a dialog the main process opens, so the page cannot name one.
-    const r = await dialog.showOpenDialog(windowOf(event), { title: 'Choose your editor program', properties: ['openFile'] });
+    const r = await dialog.showOpenDialog(windowOf(event), { title: said.editor ?? 'Choose your editor program', properties: ['openFile'] });
     return r.canceled ? { ok: false, message: '' } : editors.add(r.filePaths[0], args || undefined);
   });
   handle('editor:get', async () => { try { await need('codium'); return { ok: true }; } catch (e) { return { ok: false, message: e.message }; } });

@@ -1,4 +1,5 @@
 // What the app needs from a computer: a place for its own data, files coming in and files going out.
+import { pinnedNode } from './pinned-node.js';
 import { createReadStream } from 'node:fs';
 import { createRequire } from 'node:module';
 import { lstat, mkdir, open, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -22,10 +23,11 @@ const LEAVE = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini', '$RECYCLE.BIN', 
 /** Walks what a person picked. Links are left out, so nothing outside of it comes along. */
 export async function look({ paths = [] }) {
   const found = [];
-  const go = async (path, at) => { const s = await lstat(path); if (s.isSymbolicLink() || LEAVE.has(basename(path))) return; const p = [...at, basename(path)]; if (s.isDirectory()) { found.push({ kind: 'folder', path: p, disk: path, mtime: s.mtimeMs }); for (const n of (await readdir(path)).sort()) await go(join(path, n), p); } else if (s.isFile()) found.push({ kind: 'file', path: p, disk: path, size: s.size, mtime: s.mtimeMs }); };
+  const said = (e) => (e.code === 'ENOENT' ? 'It is not there any more.' : ['EACCES', 'EPERM', 'EBUSY'].includes(e.code) ? 'This computer does not let the app read it.' : e.message);
+  const go = async (path, at) => { let s; try { s = await lstat(path); } catch (e) { found.push({ kind: 'file', path: [...at, basename(path)], size: 0, trouble: said(e) }); return; } if (s.isSymbolicLink() || LEAVE.has(basename(path))) return; const p = [...at, basename(path)]; if (s.isDirectory()) { found.push({ kind: 'folder', path: p, disk: path, mtime: s.mtimeMs }); let l; try { l = (await readdir(path)).sort(); } catch (e) { found.push({ kind: 'file', path: p, size: 0, trouble: said(e) }); return; } for (const n of l) await go(join(path, n), p); } else if (s.isFile()) found.push({ kind: 'file', path: p, disk: path, size: s.size, mtime: s.mtimeMs }); };
   for (const p of paths) await go(resolve(p), []);
   const files = found.filter((f) => f.kind === 'file');
-  return { files: files.length, folders: found.length - files.length, bytes: files.reduce((n, f) => n + f.size, 0), title: paths.length === 1 ? basename(paths[0]) : `${files.length} files`, entries: (async function* () { for (const f of found) yield f.kind === 'folder' ? f : { ...f, source: await fileSource(f.disk, (await stat(f.disk)).size) }; })() };
+  return { files: files.length, folders: found.length - files.length, bytes: files.reduce((n, f) => n + f.size, 0), title: paths.length === 1 ? basename(paths[0]) : `${files.length} files`, entries: (async function* () { for (const f of found) { if (f.kind === 'folder' || f.trouble) { yield f; continue; } let source; try { source = await fileSource(f.disk, (await stat(f.disk)).size); } catch (e) { yield { ...f, trouble: said(e) }; continue; } yield { ...f, source }; } })() };
 }
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 /** A name that Windows takes too. */
@@ -67,7 +69,7 @@ export function nodePlatform({ dir, secret, name, kind = process.platform === 'w
   return {
     kv: folderKv(join(dir, 'app')), secret, name, kind, config, look, load, tryFolder, telegramWasm,
     parts: (v) => folderPlace(parts(v), 'here'), wipe: (v) => rm(parts(v), { recursive: true, force: true }), target: folderTarget,
-    can: { folder: true, drive: !!more.drive, radicle: !!more.radicle && !more.radicle.lacks?.(), disk: true, web: true }, ...more,
+    can: { folder: true, drive: !!more.drive, radicle: !!more.radicle && !more.radicle.lacks?.(), disk: true, web: true }, pinned: pinnedNode(), ...more,
     makePlace(p, o) { if (p.kind === 'folder') return p.device === o.device.id ? folderPlace(p.dir, p.id) : null; return more.makePlace?.(p, o); },
   };
 }

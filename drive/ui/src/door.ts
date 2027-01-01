@@ -18,7 +18,7 @@ export const setup = (o: unknown): Promise<any> => ask('setup', o);
   window: { minimize: () => void ask('window', 'minimize'), maximize: () => void ask('window', 'maximize'), close: () => void ask('window', 'close') },
   storage: { call: storage, on, url: (id: string, version?: string, type?: string) => `https://files.drive/${encodeURIComponent(id)}?${new URLSearchParams({ ...(version ? { v: version } : {}), type: type ?? '' })}`, pickFolder: host('pickFolder'), outside: (id: string) => storage('drive.path', { id }).then((r) => storage('drive.open', { path: r.value?.path ?? '' })) },
   save: host('save'), computer: { now: host('computer') }, notice: { show: host('notice') }, told: { go: (f: (h: string) => void) => on('go', f), bringing: () => {} },
-  updates: { status: host('updateStatus'), download: host('updateDownload'), cancel: host('updateCancel'), restart: host('updateRestart') },
+  tray: () => ask('tray'), updates: { status: host('updateStatus'), download: host('updateDownload'), cancel: host('updateCancel'), restart: host('updateRestart') },
   paths: { of: () => '', info: host('pathInfo'), browse: host('browse') }, vault: { available: async () => true, put: host('secretPut'), get: host('secretGet'), remove: host('secretRemove') },
   dataFolder: { path: host('dataFolder'), open: host('openDataFolder') }, schedule: { fetch: host('fetchText') }, accessibility: { screenReader: host('screenReader') },
 };

@@ -15,6 +15,9 @@ const shown = new Set<Modal>();
 /** Draws every open dialog again, for something that has just been loaded. */
 export const redrawModals = (): void => { for (const m of [...shown]) m.redraw(); };
 
+/** Ends every open window, such as when what they show was locked. */
+export const closeModals = (): void => { for (const m of [...shown]) m.close(); };
+
 export function openModal(view: (m: Modal) => TemplateResult, o: { label: string; className?: string; alert?: boolean; onClose?: () => void; leave?: () => Promise<boolean> }): Modal {
   const back = focusBack();
   const from = opener();
