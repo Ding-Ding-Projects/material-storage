@@ -60,6 +60,12 @@ test('what the version before left behind the face waits for one press or the pa
   const c = await app(p, s.dir); assert.equal((await state(c)).locked, false); assert.equal(await reads(c), 'mine'); assert.deepEqual(p.asked, ['open']); await c.close();
 });
 
+test('closing waits for what is still being saved, so nothing is written behind the next start', async () => {
+  let slow = 0; const s = await app(phone(), undefined, { secret: { ...secret, put: async (t) => { await new Promise((r) => setTimeout(r, slow)); return secret.put(t); } } });
+  await s.call('create', { email: 'a@b.co', password: PW, host: { kind: 'device' } }); slow = 200; const said = s.call('key.have', { yes: true }); await new Promise((r) => setTimeout(r, 30)); await s.close();
+  const then = await kept(s); await said; await new Promise((r) => setTimeout(r, 500)); assert.deepEqual(await kept(s), then);
+});
+
 test('a phone that lost the key takes the password once, then has a new one without a question', async () => {
   const p = phone(), s = await made(p); await s.call('face.on'); await s.call('lock'); await s.close(); p.key = 99;
   const b = await app(p, s.dir); p.asked.length = 0; assert.deepEqual(await b.call('face.open'), { yes: false, why: 'gone' }); assert.equal((await state(b)).locked, true);

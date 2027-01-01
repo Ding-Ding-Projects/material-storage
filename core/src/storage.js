@@ -779,7 +779,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    follow, async close() { webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); },
+    follow, async close() { webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); let late; await Promise.race([writing, new Promise((ok) => { late = setTimeout(ok, 5000); })]); clearTimeout(late); await platform.drive?.unmount().catch(() => {}); }, // what is being saved is finished first, but a host that never answers does not hold it up
   };
 }
 /** Errors keep their plain words on the way to the page. */
