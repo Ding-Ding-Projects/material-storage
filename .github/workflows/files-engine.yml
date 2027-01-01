@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, work/files-app]
-    paths: ['phone/ios/**', '!phone/ios/**/*.md', 'phone/scripts/try-ios.sh', 'scripts/check-ios-targets.mjs', 'core/src/object.js', 'core/src/bytes.js', 'core/src/keys.js', 'core/src/sodium.js', 'core/src/squeeze.js', 'core/test/reader-vectors*', '.github/workflows/files-engine.yml']
+    paths: ['phone/ios/**', '!phone/ios/**/*.md', 'phone/scripts/try-ios.sh', 'phone/scripts/*testflight-files.sh', 'scripts/check-ios-targets.mjs', 'core/src/object.js', 'core/src/bytes.js', 'core/src/keys.js', 'core/src/sodium.js', 'core/src/squeeze.js', 'core/test/reader-vectors*', '.github/workflows/files-engine.yml']
 
 permissions:
   contents: read
@@ -61,6 +61,44 @@ jobs:
             if (a.growth >= 4 * MIB || b.growth >= 4 * MIB) throw new Error("That is too much memory.");
             if (b.second - b.first > MIB / 2) throw new Error("The memory grows with the file.");
           ' "$RUNNER_TEMP/memory.txt"
+
+  # What testflight.yml does for the choice "files-test", as far as it goes without Apple's key: built, signed for nobody, and looked at.
+  signing:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 3
+      - uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: { node-version: 24, cache: npm }
+      - name: Fetch what the build needs
+        timeout-minutes: 5
+        run: |
+          npm ci --no-audit --no-fund
+          (cd phone && npm ci --no-audit --no-fund)
+          node scripts/config.mjs; xcodebuild -version
+      - name: Put the app together and mark it with the group
+        timeout-minutes: 15
+        run: |
+          npm run build --workspace ui
+          (cd phone && npm run sync -- ios)
+          bash phone/scripts/testflight-files.sh archive 0.1.7 7.1 "$RUNNER_TEMP/App.xcarchive"
+      - name: A file without the group is never sent
+        timeout-minutes: 6
+        run: bash phone/scripts/try-testflight-files.sh "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" 0.1.7 7.1
+      - name: TRIAL
+        if: always()
+        timeout-minutes: 5
+        run: |
+          xcrun altool --help 2>&1 | head -150 || true
+          printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>export</string><key>signingStyle</key><string>automatic</string><key>teamID</key><string>ABCDE12345</string><key>manageAppVersionAndBuildNumber</key><false/><key>uploadSymbols</key><true/></dict></plist>' > "$RUNNER_TEMP/e.plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportPath "$RUNNER_TEMP/out" -exportOptionsPlist "$RUNNER_TEMP/e.plist" 2>&1 | tail -20 || true
+          for d in "$TMPDIR"/*.xcdistributionlogs; do ls "$d"; grep -rniE 'application-groups|entitlement|profile' "$d" | cut -c1-400 | head -60; done || true
 
   # The app for everybody and the one for TestFlight, which has the part for the Files app: both try themselves on a pretend iPhone.
   apps:
