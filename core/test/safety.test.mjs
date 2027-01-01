@@ -1,7 +1,7 @@
 // What may be called safe. A file is safe at a place only when the place has said yes to every part of it and to the lists that name it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bytesSource, memoryPlace, newVaultKey, openVault, ROOT, utf8 } from '../src/index.js';
@@ -167,4 +167,45 @@ test('after a start nobody knows what a resting place holds, so it is only said 
   const p = memoryPlace('p'), q = memoryPlace('q'), local = memoryPlace('local'), a = await make({ places: [p], local }), id = await a.add(ROOT, 'a.txt', src('hello')); await a.sync(); assert.ok(await a.makeRoom(0) > 0);
   const b = await make({ local }); b.setPlaces([q], 1, [{ id: 'p' }]); await b.sync(); assert.deepEqual(b.stand(id).why.rest, { place: 'p', sure: false });
   b.setPlaces([q], 1, [{ id: 'p', extra: true }]); assert.equal(b.stand(id).why.rest, undefined, 'a place for a few files only is not a guess'); b.setPlaces([q], 1); assert.equal(b.stand(id).why.rest, undefined); assert.equal(b.stand(id).why.error.only, true, 'then it is really missing');
+});
+
+// ---- A second place that only takes a little at a time ----
+/** An app with two folders as places. `second(no)` lets the second one take one part in each round and then fail with `no()`. */
+async function twoPlaces(files = 6) {
+  const a = await begin(), one = tmp(), two = tmp(); await a.call('place.folder', { dir: one }); await a.call('place.folder', { dir: two }); const q = a.vault.places[1], put = q.put; let left = 0, no = null;
+  q.put = async (n, b, o) => { if (no && left-- <= 0) throw no(); return put(n, b, o); }; for (let i = 0; i < files; i++) await a.vault.add(ROOT, `${i}.bin`, src(random(3 * MB)));
+  return Object.assign(a, { first: a.vault.places[0].id, second: q.id, round: async (error) => { no = error; left = 1; await a.call('sync'); await wait(80); return a.call('state'); } });
+}
+test('a second place that asks for a break again and again is waited for, and the end is told once', async () => {
+  const a = await twoPlaces(), until = Date.now() + 600_000, pause = () => new PlaceError('GitHub asked for a pause.', { again: true, until }), bytes = [];
+  for (let i = 0; i < 3; i++) {
+    const s = await a.round(pause), c = s.standing; assert.deepEqual([c.waiting, c.short, c.open], [0, 6, 6], `round ${i}`); assert.deepEqual(c.everywhere, [a.first]); assert.deepEqual(c.held, [a.second], 'the place that is waited for is named'); assert.equal(s.places.find((p) => p.id === a.second).trouble.until, until);
+    assert.equal(c.batch.files, 6, 'the same batch goes on'); bytes.push(c.batch.bytes); const l = await a.call('sync.files'); assert.equal(l.waiting.count, 6); assert.deepEqual(l.waiting.items[0].stand.at, [a.first]);
+  }
+  assert.ok(bytes[1] > bytes[0] && bytes[2] > bytes[1], `the count goes on: ${bytes}`); assert.deepEqual(a.ends, []);
+  const c = (await a.round(null)).standing; assert.deepEqual([c.short, c.open, c.batch, c.held], [0, 0, null, []]); assert.equal(a.ends.length, 1); assert.equal(a.ends[0].files, 6); assert.deepEqual([...a.ends[0].places].sort(), [a.first, a.second].sort());
+});
+test('a second place that takes one part and then gives up for good does not make the same files news again', async () => {
+  const a = await twoPlaces(), full = () => new PlaceError('The disk is full.', { full: true });
+  for (let i = 0; i < 3; i++) { const c = (await a.round(full)).standing; assert.deepEqual([c.short, c.open], [6, 0]); }
+  assert.deepEqual(a.ends.map((e) => [e.files, e.places]), [[6, [a.first]]]); assert.equal((await a.call('sync.files')).finished.length, 6);
+  await a.round(null); assert.equal(a.ends.length, 2, 'the second copy is news'); assert.equal(a.ends[1].places.length, 2);
+});
+
+// ---- A disk that is out ----
+async function usbOnly() {
+  const s = await begin(), root = tmp(), usb = join(root, 'Usb'), box = join(root, 'Box'); await s.call('copies', { n: 1 }); const { id: one } = await s.call('place.folder', { dir: usb }), { id } = await s.call('write', { name: 'a.txt', text: 'hello' }); await s.call('sync'); const { id: two } = await s.call('place.folder', { dir: box }); await s.call('sync');
+  assert.ok((await s.call('makeRoom', { keep: 0 })).freed > 0); return { s, usb, one, two, id, out: () => renameSync(usb, `${usb} away`), back: () => renameSync(`${usb} away`, usb) };
+}
+test('a folder whose disk is out is not an empty folder, and its files are not lost', async () => {
+  const { s, usb, one, two, id, out, back } = await usbOnly(); out(); await s.call('sync');
+  let st = await s.call('state'); assert.deepEqual([st.standing.failed, st.standing.fails, st.standing.waiting], [0, [], 0]); assert.equal(st.places.find((p) => p.id === one).trouble.code, 'unplugged'); assert.equal(st.places.find((p) => p.id === two).trouble, undefined, 'the other folder did nothing wrong'); assert.equal(existsSync(usb), false, 'no new folder is made in its place');
+  assert.deepEqual((await s.call('item', { id })).stand.at, [one]); await assert.rejects(s.vault.read(id), (e) => e.code === 'unplugged');
+  await s.call('copies', { n: 2 }); await s.call('sync'); st = await s.call('state'); assert.deepEqual([st.standing.open, st.standing.held, st.standing.fails], [1, [one], []], 'the next copy waits for the disk'); back(); await s.call('sync'); assert.deepEqual((await s.call('item', { id })).stand.at.sort(), [one, two].sort());
+});
+test('after a start with the disk out nobody calls its files lost either', async () => {
+  const { s, one, two, id, out, back } = await usbOnly(); out(); await s.close(); const b = await app(s.dir); await b.call('sync'); let st = await b.call('state'); assert.deepEqual([st.standing.unknown, st.standing.fails, st.standing.held], [1, [], [one]]); assert.equal(st.places.find((p) => p.id === two).trouble, undefined); back(); await b.call('sync'); assert.equal((await b.call('item', { id })).stand.s, 'safe');
+});
+test('a part that no place has any more is still called missing', async () => {
+  const { s, usb, id } = await usbOnly(); rmSync(usb, { recursive: true }); mkdirSync(usb); await s.call('sync'); assert.equal((await s.call('item', { id })).stand.why.reason, 'gone');
 });

@@ -63,7 +63,7 @@ export function nodePlatform({ dir, secret, name, kind = process.platform === 'w
     kv: folderKv(join(dir, 'app')), secret, name, kind, config, look, load, tryFolder,
     parts: (v) => folderPlace(parts(v), 'here'), wipe: (v) => rm(parts(v), { recursive: true, force: true }), target: folderTarget,
     can: { folder: true, drive: !!more.drive, radicle: !!more.radicle && !more.radicle.lacks?.(), disk: true, web: true }, ...more,
-    makePlace(p, o) { if (p.kind === 'folder') return p.device === o.device.id ? folderPlace(p.dir, p.id) : null; return more.makePlace?.(p, o); },
+    makePlace(p, o) { if (p.kind === 'folder') return p.device === o.device.id ? folderPlace(p.dir, p.id, { kept: true }) : null; return more.makePlace?.(p, o); },
   };
 }
 export { createReadStream };

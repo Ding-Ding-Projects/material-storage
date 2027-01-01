@@ -1,5 +1,5 @@
 // The line on the page with the real engine behind it, and a folder as the storage place: nobody pretends the numbers here.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { Blob as NodeBlob } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,4 +40,11 @@ it('names the resting place when the only copy is there, and the button uses it 
   const { id: first } = await s.call('place.folder', { dir: box }), { id } = await s.call('write', { name: 'a.txt', text: 'hello' }); await s.call('sync'); await s.call('place.folder', { dir: usb }); await s.call('makeRoom', { keep: 0 }); await s.call('place.off', { id: first, off: true }); await s.call('sync');
   const l = await say(); expect(l.text[0]).toBe('What is missing is at the folder Box, which is resting.'); expect(l.button).toMatchObject({ do: 'use', place: { id: first } }); expect(wordFor(await s.call('item', { id }), (await s.call('state')).places)!.text[0]).toBe('Not sent: what is missing is at the folder Box, which is resting');
   await s.call('place.off', { id: l.button!.place!.id, off: false }); expect((await say()).tone).not.toBe('no'); await s.call('sync'); expect((await say()).kind).toBe('safe');
+});
+it('says what the second copy waits for when its place asked for a break or its disk is out', async () => {
+  const say = async () => standing(await s.call('state'), { device: 'computer', online: true }), root = tmp(), box = join(root, 'Box'), usb = join(root, 'Usb'); mkdirSync(box); mkdirSync(usb);
+  s = await createStorage(nodePlatform({ dir: tmp(), secret, name: 'Test' }), { cost: { ops: 2, mem: 64 << 20 }, emit: () => {} }); await s.call('create', { email: 'a@b.co', password: 'purple otters dance 41', host: { kind: 'device' } }); await s.call('place.folder', { dir: box }); await s.call('place.folder', { dir: usb }); await s.call('write', { name: 'a.txt', text: 'hello' });
+  const q = s.vault.places[1], put = q.put, until = Date.now() + 900_000; q.put = async () => { throw Object.assign(new Error('GitHub asked for a pause.'), { again: true, until }); }; await s.call('sync'); let l = await say();
+  expect(l.kind).toBe('pause'); expect(l.text[0]).toMatch(/^Your files are safe at the folder Box\. 1 waits for a further copy\. Goes on at \d\d:\d\d\.$/);
+  q.put = put; renameSync(usb, `${usb} away`); await s.call('sync'); l = await say(); expect(l.kind).toBe('unplugged'); expect(l.head[0]).toBe('The folder Usb is not connected'); expect(l.text[0]).toContain('Plug in its disk.'); renameSync(`${usb} away`, usb); await s.call('sync'); expect((await say()).kind).toBe('safe');
 });

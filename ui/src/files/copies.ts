@@ -23,6 +23,9 @@ function words(x: Item, kind: 'sending' | 'waiting' | 'failed' | 'finished'): st
   // A place that is held up is named. Otherwise the file is simply not at the front yet.
   const held = all.filter((p) => !p.off && !p.away && p.kind !== 'radicle'), stuck = held.length && held.every((p) => p.trouble || (p.pausedUntil ?? 0) > Date.now()) ? nameOf(held[0]) : undefined;
   if (kind === 'waiting' && s?.s === 'wait') return stuck ? tp(`Waiting for ${stuck[0]}`, `等緊 ${stuck[1]}`) : tp('Waiting to be sent', '等緊送');
+  // It is safe already, and the further copy waits for a place that is held up.
+  const next = kind === 'waiting' && s?.s === 'safe' ? held.filter((p) => !s.at.includes(p.id)) : [];
+  if (next.length && next.every((p) => p.trouble || (p.pausedUntil ?? 0) > Date.now())) { const at = named(s!.at, all), to = nameOf(next[0]); return tp(`Safe at ${at[0]}. A further copy waits for ${to[0]}`, `喺 ${at[1]} 穩陣，多一份等緊 ${to[1]}`); }
   return w ? tp(...w.text) : '';
 }
 function row(x: Item, kind: 'sending' | 'waiting' | 'failed' | 'finished'): TemplateResult {

@@ -21,6 +21,7 @@ const G = { id: 'g', kind: 'github', owner: 'me', repo: 'r', away: false, off: f
 const calm = { files: 128, waiting: 0, short: 0, failed: 0, fails: [], unknown: 0, spread: 0, open: 0, least: 2, checked: true, places: ['g', 'd'], everywhere: ['g', 'd'], used: ['g', 'd'], spreadAt: [], since: NOW, batch: null, finished: null, mark: 1 };
 const batch = { files: 12, done: 5, bytes: 310 * MB, total: 740 * MB, parts: 5, of: 12, last: NOW - 1000 };
 const SEND = { waiting: 7, open: 7, everywhere: [], batch }, PARTS = { state: 'working', at: 0, done: 5, total: 12, errors: [], holes: 0, stage: 'parts', now: { place: 'g', part: 'p1', size: 60 * MB, at: NOW - 1000 } }, IDLE = { state: 'idle', at: 0, done: 0, total: 0, errors: [], holes: 0 };
+const SECOND = { short: 6, open: 6, least: 1, everywhere: ['g'], used: ['g'], held: ['d'], batch: { ...batch, files: 6, done: 0, bytes: 20 * MB, total: 30 * MB } };
 const base = { signedIn: true, email: 'a@b.co', host: { kind: 'device' }, device: { id: 'd', name: 'PC', kind: 'windows' }, devices: [], copies: 2, can: { folder: true }, ready: {}, here: { bytes: 1, parts: 1 } };
 const state = (c: object = {}, o: object = {}) => ({ ...base, places: [G, D], sync: IDLE, standing: { ...calm, ...c }, ...o }) as any;
 const time = () => ['today 14:05', '今日 14:05'] as const;
@@ -44,7 +45,7 @@ describe('the one true thing', () => {
     ['odd', state({}, { places: [bad(G, { message: 'GitHub did not accept that.' }), D] }), {}, 'GitHub has a problem / Your files are safe at Docker Hub. GitHub did not accept that. / Try again', 'GitHub 有啲問題 / 啲檔案喺 Docker Hub 穩陣。GitHub 唔收。 / 再試'],
     ['odd', state({ ...SEND, failed: 7, fails: [{ place: 'g', reason: 'nowhere', n: 7 }] }, { places: [bad(G, { message: 'GitHub has nothing there.' })] }), {}, 'GitHub has a problem / 7 files wait. GitHub has nothing there. / Try again', 'GitHub 有啲問題 / 7 個檔案等緊。GitHub 嗰度冇嘢。 / 再試'],
     ['odd', state(SEND, { places: [G, bad(D, { message: 'Docker Hub did not accept that.' })], sync: PARTS }), {}, 'Docker Hub has a problem / 7 files wait. Docker Hub did not accept that. Still sending to GitHub, 41%. / Try again', 'Docker Hub 有啲問題 / 7 個檔案等緊。Docker Hub 唔接受。仲送緊去 GitHub，41%。 / 再試'],
-    ['send', state({ ...SEND, batch: { ...batch, files: 1, done: 0 } }, { places: [bad(G, {}), D], sync: PARTS }), {}, 'Sending 1 file / 310 MB of 740 MB, to GitHub.', '送緊 1 個檔案 / 740 MB 送咗 310 MB，送去 GitHub。'],
+    ['send', state({ ...SEND, batch: { ...batch, files: 1, done: 0 } }, { places: [bad(G, {}), D], sync: { ...PARTS, errors: [{ message: 'The disk is full.' }] } }), {}, 'Sending 1 file / 310 MB of 740 MB, to GitHub.', '送緊 1 個檔案 / 740 MB 送咗 310 MB，送去 GitHub。'],
     ['offline', state({ ...SEND, waiting: 1 }), { online: false }, 'Waiting for the internet / 1 file left, 430 MB. It goes on by itself.', '等緊網絡 / 仲有 1 個檔案，430 MB。有返網會自己繼續。'],
     ['offline', state(SEND, { places: [bad(G, { again: true, code: 'reach' }), bad(D, { again: true, code: 'reach' })] }), {}, 'Waiting for the internet / 7 files left, 430 MB. It goes on by itself.', '等緊網絡 / 仲有 7 個檔案，430 MB。有返網會自己繼續。'],
     ['offline', state({ unknown: 128, checked: false, everywhere: [], used: [] }), { online: false }, 'Waiting for the internet / It goes on by itself.', '等緊網絡 / 有返網會自己繼續。'],
@@ -52,6 +53,13 @@ describe('the one true thing', () => {
     ['pause', state(SEND, { places: [{ ...bad(G, { again: true }), pausedUntil: NOW + 15 * 60_000 }] }), {}, 'GitHub asked for a break / 7 files left. Goes on at 14:20.', 'GitHub 叫停一停 / 仲有 7 個檔案。14:20 繼續。'],
     ['quiet', state(SEND, { places: [bad({ ...F, kind: 'host' }, { again: true, code: 'reach' })] }), {}, 'Your own host does not answer / 7 files left. Tries again by itself. / Try now', '你自己部機 冇回應 / 仲有 7 個檔案。會自己再試。 / 即刻試'],
     ['quiet', state(SEND, { places: [bad(G, { again: true })] }), {}, 'GitHub has a problem right now / 7 files left. Tries again by itself. / Try now', 'GitHub 而家有啲問題 / 仲有 7 個檔案。會自己再試。 / 即刻試'],
+    ['pause', state(SECOND, { places: [G, bad(D, { again: true, until: NOW + 15 * 60_000 })] }), {}, 'Docker Hub asked for a break / Your files are safe at GitHub. 6 wait for a further copy. Goes on at 14:20.', 'Docker Hub 叫停一停 / 啲檔案喺 GitHub 穩陣，6 個等緊多一份。14:20 繼續。'],
+    ['quiet', state(SECOND, { places: [G, bad(D, { again: true })] }), {}, 'Docker Hub has a problem right now / Your files are safe at GitHub. 6 wait for a further copy. Tries again by itself. / Try now', 'Docker Hub 而家有啲問題 / 啲檔案喺 GitHub 穩陣，6 個等緊多一份。會自己再試。 / 即刻試'],
+    ['unplugged', state({ ...SECOND, held: ['f'] }, { places: [G, bad(F, { again: true, code: 'unplugged' })] }), {}, 'The folder Box is not connected / Your files are safe at GitHub. 6 wait for a further copy. Plug in its disk. Then it goes on by itself. / Try now', '資料夾 Box 未接駁 / 啲檔案喺 GitHub 穩陣，6 個等緊多一份。插返隻碟，就會自己繼續。 / 即刻試'],
+    ['unplugged', state(SEND, { places: [bad(F, { again: true, code: 'unplugged' })] }), { online: false }, 'The folder Box is not connected / 7 files left. Plug in its disk. Then it goes on by itself. / Try now', '資料夾 Box 未接駁 / 仲有 7 個檔案。插返隻碟，就會自己繼續。 / 即刻試'],
+    ['wait', state({ ...SECOND, held: [] }, { places: [G, bad(D, { again: true }), F] }), {}, '6 files wait to be sent / 10 MB. Starts in a moment.', '6 個檔案等緊送 / 10 MB，就快開始。'],
+    ['list', state(SECOND, { places: [G, bad(D, { again: true })], sync: { ...PARTS, stage: 'list', place: 'd', now: undefined } }), {}, 'Almost done / Writing the file list at Docker Hub.', '就快搞掂 / 寫緊檔案清單去 Docker Hub。'],
+    ['halt', state(SEND, { sync: { ...IDLE, state: 'trouble', errors: [{ message: 'The disk is full.' }] } }), {}, 'Sending stopped / 7 files wait. The disk is full. / Try again', '停咗送 / 7 個檔案等緊。隻碟滿咗。 / 再試'],
     ['off', state({}, { places: [{ ...G, off: true }] }), {}, 'Your places are resting / Nothing is sent until you use one again. / Use again', '啲地方暫停緊 / 再用返一個之前，唔會送嘢。 / 再用返'],
     ['away', state({}, { places: [{ ...F, away: true }] }), {}, 'Only on this device / Only another device reaches the folder Box. / Connect a place', '淨係喺呢部機 / 淨係另一部機先去到 資料夾 Box。 / 接駁地方'],
     ['check', state({ unknown: 128, checked: false, everywhere: [], used: [] }, { sync: { ...IDLE, state: 'working', stage: 'checking' } }), {}, 'Checking your places / Looking at what is already there.', '睇緊啲地方 / 睇吓嗰邊已經有啲乜。'],
@@ -135,6 +143,10 @@ describe('on the page', () => {
   it('asks the lists again when a part has arrived', async () => { show(folderPage('root')); await settle(); const n = () => asked.filter(([op]) => op === 'list').length, was = n(); tell(state({ mark: 99 })); await settle(250); show(folderPage('root')); await settle(); expect(n()).toBeGreaterThan(was); });
   it('is not said a second time by the bar at the foot, and the last line says the same', () => { expect(allWork().filter((w) => w.id === 'f:sync')).toHaveLength(0); expect(show(statusLine()).textContent).toContain('Sending 12 files, 5 done, 41%'); });
   it('fits a narrow screen: the words wrap and the button never pushes them out', () => { const css = readFileSync('src/styles/files.css', 'utf8'); expect(css).toMatch(/\.up-text \{ flex: 1; min-width: 0; \}/); expect(css).not.toMatch(/\.up[^{]*\{[^}]*(text-overflow|white-space: nowrap)/); expect(css).toMatch(/@media \(max-width: 700px\) \{ \.up:not\(\.sheet \.up\) \{ position: sticky/); });
+  it('stays at the top of a long list, and its button has room for two languages', () => {
+    const css = readFileSync('src/styles/files.css', 'utf8'), rule = (s: string) => css.split('\n').find((l) => l.startsWith(s))!;
+    expect(rule('.f-page {'), 'as tall as its list, or the line leaves with it').toMatch(/^\.f-page \{ flex: none;/); expect(rule('.up { position')).toMatch(/flex-wrap: wrap/); expect(rule('.up > :is(md-outlined-button')).toMatch(/max-width: calc\(100% - 14px\)/); expect(rule('.up-go {')).toMatch(/flex: 1 1 190px/);
+  });
 });
 
 describe('the sheet', () => {
@@ -143,6 +155,10 @@ describe('the sheet', () => {
     const el = await sheet(), t = el.textContent!; for (const x of ['Not sent', 'Sending now', 'Waiting', 'Finished lately', 'Sending 31%, to GitHub', 'Waiting to be sent', 'Not sent: GitHub did not accept it', 'and 53 more', 'Try all again', 'Storage places']) expect(t).toContain(x); expect(t).toMatch(/Safe at GitHub and Docker Hub, \d\d:\d\d/);
     expect(el.querySelector('li[data-key=a] [role=progressbar]')!.getAttribute('aria-valuenow')).toBe('31'); expect(t).not.toContain('Keep the app open');
     const again = [...el.querySelectorAll<HTMLElement>('li[data-key=x] md-text-button')][0]; again.click(); await settle(); expect(asked.some(([op]) => op === 'sync')).toBe(true);
+  });
+  it('says of a file that is safe what its next copy waits for', async () => {
+    const was = answers['sync.files'], none = { count: 0, items: [] }; answers['sync.files'] = () => ({ sending: none, failed: none, finished: [], waiting: { count: 1, items: [item('s', 'Odd.bin', { stand: { s: 'safe', at: ['g'], short: true, done: false } })] } });
+    try { tell(state(SECOND, { places: [G, bad(D, { again: true })] })); ears.get('files')!({ stamp: 3 }); await settle(); expect((await sheet()).querySelector('li[data-key=s]')!.textContent).toContain('Safe at GitHub. A further copy waits for Docker Hub'); } finally { answers['sync.files'] = was; }
   });
   it('offers the resting place beside a file whose missing part is there, and not to try again', async () => {
     const was = answers['sync.files'], all = state({ ...SEND, failed: 1, fails: [{ place: 'f', reason: 'rest', n: 1 }] }, { places: [G, { ...F, off: true }] }), none = { count: 0, items: [] }; answers['sync.files'] = () => ({ sending: none, waiting: none, finished: [], failed: { count: 1, items: [item('x', 'Odd.bin', { stand: { s: 'fail', at: [], why: { place: 'f', reason: 'rest' } } })] } });

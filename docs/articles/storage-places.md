@@ -18,6 +18,8 @@ One line stands at the top of every page with files. It says what is true right 
 
 A file is called safe at a place only when the place has taken every part of it and the list that names it. Until then it says so. If a place is not there any more, the files in it are no longer called safe there, and the line names that place first. If what is missing is at a place that is resting, it says so and offers to use that place again.
 
+When a file is safe at one place and the next copy has to wait, the line says where it is safe, which place it waits for and, if the place gave a time, when it goes on. A folder on a disk that is not plugged in is not a lost file: plug the disk in and it goes on by itself.
+
 On an iPhone, sending stops when you leave the app or the screen locks, and goes on when you come back. On Android it may stop.
 
 When a place is taken off the list, choose whether its blocks stay there or are removed.

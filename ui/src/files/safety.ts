@@ -66,6 +66,8 @@ export function standing(s: State, o: Around = {}): Line {
   const at = y?.stage === 'parts' ? on.find((p) => p.id === y.now?.place) : undefined, b = c.batch, share = b && b.of >= 2 && b.total > 0 ? Math.min(0.99, b.bytes / b.total) : null, percent = share === null ? '' : `, ${Math.floor(share * 100)}%`;
   // A place that refuses for good, and is not being sent to right now. Nothing is called safe there while that lasts.
   const busyAt = y?.stage === 'parts' ? y.now?.place : y?.stage === 'list' ? y.place : undefined, odds = on.filter((p) => p.trouble && !needs(p) && !p.trouble.again && p.trouble.code !== 'vpn' && p.trouble.code !== 'part' && p.id !== busyAt), odd = odds[0];
+  // A round that stopped for a reason that is not about one place. The places then say nothing about it.
+  const halt = y?.errors?.find((e) => !e.place);
   const P = (l: Place[]) => named(l.map((p) => p.id), all), safeAt = P(all.filter((p) => (odd ? c.everywhere.includes(p.id) && !odds.includes(p) : c.used.includes(p.id))));
   const size = b ? Math.max(0, b.total - b.bytes) : 0, mb: Pair = size ? two(`, ${bytes(size)}`, `，${bytes(size)}`) : two('', '');
   /** What waits, said only as far as it is known: right after a start nobody has looked at the places yet. */
@@ -85,13 +87,17 @@ export function standing(s: State, o: Around = {}): Line {
   if (odd) { const n = nameOf(odd); return { kind: 'odd', tone: 'no', icon: 'warning', head: two(`${big(n[0])} has a problem`, `${n[1]} 有啲問題`), text: wait(plus(two(odd.trouble!.message, inCantonese(odd.trouble!.message)), still([odd]))), button: AGAIN }; }
 
   // Then what it waits for. While something does go out, that is said instead.
-  const busy = !!at && !!b, due = c.open > 0 || c.unknown > 0 || c.short > 0, count = (n: number): Pair => two(`${files(n)[0]} left${mb[0]}.`, `仲有 ${files(n)[1]}${mb[1]}。`), plainCount = (n: number): Pair => two(`${files(n)[0]} left.`, `仲有 ${files(n)[1]}。`);
-  const far = (p: Place) => p.kind === 'github' || p.kind === 'dockerhub', quiet = (p: Place) => p.trouble?.code === 'reach', stuck = on.filter((p) => p.trouble || (p.pausedUntil ?? 0) > now);
+  const busy = !!b && (!!at || (y?.stage === 'list' && c.open > 0)), due = c.open > 0 || c.unknown > 0 || c.short > 0, count = (n: number): Pair => two(`${files(n)[0]} left${mb[0]}.`, `仲有 ${files(n)[1]}${mb[1]}。`), plainCount = (n: number): Pair => two(`${files(n)[0]} left.`, `仲有 ${files(n)[1]}。`);
+  const far = (p: Place) => p.kind === 'github' || p.kind === 'dockerhub', quiet = (p: Place) => p.trouble?.code === 'reach', out = (p: Place) => p.trouble?.code === 'unplugged', until = (p: Place) => Math.max(p.pausedUntil ?? 0, p.trouble?.until ?? 0), stuck = on.filter((p) => p.trouble || until(p) > now);
+  // What is open waits for these places. One that works does not help when it already has its copy.
+  const held = c.held?.length ? stuck.filter((p) => c.held!.includes(p.id)) : stuck.length === on.length ? on : [];
   if (due && !busy) {
-    if ((o.online === false && on.every((p) => far(p) || p.trouble)) || (on.every(quiet) && on.some(far))) return { kind: 'offline', tone: 'wt', icon: 'wifi_off', head: two('Waiting for the internet', '等緊網絡'), text: wait(two('It goes on by itself.', '有返網會自己繼續。'), count) };
+    if (halt) return { kind: 'halt', tone: 'no', icon: 'warning', head: two('Sending stopped', '停咗送'), text: wait(two(halt.message, inCantonese(halt.message))), button: AGAIN };
+    if ((o.online === false && on.every((p) => far(p) || (p.trouble && !out(p)))) || (on.every(quiet) && on.some(far))) return { kind: 'offline', tone: 'wt', icon: 'wifi_off', head: two('Waiting for the internet', '等緊網絡'), text: wait(two('It goes on by itself.', '有返網會自己繼續。'), count) };
     const v = on.find((p) => p.trouble?.code === 'vpn'); if (v) return { kind: 'vpn', tone: 'wt', icon: 'shield', head: two('Waiting for the VPN', '等緊 VPN'), text: wait(two('Goes on when it is connected.', '接通咗就繼續。'), plainCount) };
-    const rest = on.find((p) => (p.pausedUntil ?? 0) > now); if (rest && stuck.length === on.length) { const n = nameOf(rest), t = clock(rest.pausedUntil!); return { kind: 'pause', tone: 'wt', icon: 'schedule', head: two(`${big(n[0])} asked for a break`, `${n[1]} 叫停一停`), text: wait(two(`Goes on at ${t}.`, `${t} 繼續。`), plainCount) }; }
-    const mute = on.find((p) => p.trouble?.again); if (mute && stuck.length === on.length) { const n = nameOf(mute), still = quiet(mute); return { kind: 'quiet', tone: 'wt', icon: 'schedule', head: still ? two(`${big(n[0])} does not answer`, `${n[1]} 冇回應`) : two(`${big(n[0])} has a problem right now`, `${n[1]} 而家有啲問題`), text: wait(two('Tries again by itself.', '會自己再試。'), plainCount), button: { do: 'again', label: two('Try now', '即刻試') } }; }
+    const rest = held.find((p) => until(p) > now); if (rest) { const n = nameOf(rest), t = clock(until(rest)); return { kind: 'pause', tone: 'wt', icon: 'schedule', head: two(`${big(n[0])} asked for a break`, `${n[1]} 叫停一停`), text: wait(two(`Goes on at ${t}.`, `${t} 繼續。`), plainCount) }; }
+    const gone = held.find(out); if (gone) { const n = nameOf(gone); return { kind: 'unplugged', tone: 'wt', icon: 'schedule', head: two(`${big(n[0])} is not connected`, `${n[1]} 未接駁`), text: wait(two('Plug in its disk. Then it goes on by itself.', '插返隻碟，就會自己繼續。'), plainCount), button: { do: 'again', label: two('Try now', '即刻試') } }; }
+    const mute = held.find((p) => p.trouble?.again); if (mute) { const n = nameOf(mute), still = quiet(mute); return { kind: 'quiet', tone: 'wt', icon: 'schedule', head: still ? two(`${big(n[0])} does not answer`, `${n[1]} 冇回應`) : two(`${big(n[0])} has a problem right now`, `${n[1]} 而家有啲問題`), text: wait(two('Tries again by itself.', '會自己再試。'), plainCount), button: { do: 'again', label: two('Try now', '即刻試') } }; }
     if (c.unknown && !c.checked) return { kind: 'check', tone: 'me', icon: 'search', head: two('Checking your places', '睇緊啲地方'), text: two('Looking at what is already there.', '睇吓嗰邊已經有啲乜。'), share: null };
   }
 

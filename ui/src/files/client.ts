@@ -31,7 +31,7 @@ export interface State {
 }
 /** What all files say together: counted by the engine, which calls a file safe only when a place has its parts and the lists that name it. */
 export interface Standing {
-  files: number; waiting: number; short: number; failed: number; fails: { place: string; reason: Why; n: number }[]; unknown: number; spread: number; open: number; least: number; checked: boolean; places: string[]; everywhere: string[]; used: string[]; spreadAt: string[]; since: number;
+  files: number; waiting: number; short: number; failed: number; fails: { place: string; reason: Why; n: number }[]; unknown: number; spread: number; open: number; least: number; checked: boolean; places: string[]; everywhere: string[]; used: string[]; spreadAt: string[]; /** The places that everything still open waits for, when none of it can go on anywhere. */ held?: string[]; since: number;
   batch: { files: number; done: number; bytes: number; total: number; parts: number; of: number; rate?: number; last: number } | null; finished: { no: number; files: number; name?: string; places: string[]; each: boolean; at: number } | null; signedOut?: boolean; mark: number;
 }
 /** Every file that is on its way, waits, failed or was finished lately. */

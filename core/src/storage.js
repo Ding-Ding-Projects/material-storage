@@ -143,10 +143,15 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   function look(force = false) {
     const t = performance.now(); if (!force && seen && seen.stamp === vault.tree.stamp && seen.places === vault.places && seen.known !== vault.known && t - seenAt < seenCost * 20) return seen.v;
     const v = vault.survey(); seenCost = performance.now() - t; seenAt = performance.now(); const same = seen?.v === v; seen = { known: vault.known, stamp: vault.tree.stamp, places: vault.places, v }; if (same) { tally(v); return v; }
-    if (v.undone.length) { batch ??= { files: new Map(), done: 0, sent: 0, parts: 0, from: 0, good: [] }; for (const it of v.undone) batch.files.set(it.id, it.version); }
+    if (v.undone.length) { batch ??= { files: new Map(), done: 0, sent: 0, parts: 0, from: 0, good: [], to: new Set() };
+      for (const it of v.undone) if (batch.files.get(it.id)?.version !== it.version) batch.files.set(it.id, { version: it.version, at: v.by.get(it.id).at }); }
     if (batch) {
       const open = new Set(v.undone.map((x) => x.id)), ready = [];
-      for (const id of batch.files.keys()) { const s = v.by.get(id); if (open.has(id) || s?.s === 'check') continue; batch.files.delete(id); if (s?.s === 'safe' || s?.s === 'spread') { batch.done++; ready.push(id); } }
+      for (const [id, was] of batch.files) {
+        const s = v.by.get(id); if (open.has(id) || s?.s === 'check') continue; batch.files.delete(id); if (s?.s !== 'safe' && s?.s !== 'spread') continue; batch.done++;
+        // It is only news when something went to a place that did not have all of it before. A place that gives up changes nothing.
+        if (s.at.some((p) => !was.at.includes(p) && batch.to.has(p))) ready.push(id);
+      }
       for (const id of ready) { const i = finished.findIndex((x) => x.id === id); if (i >= 0) finished.splice(i, 1); finished.unshift({ id, at: now(), places: v.by.get(id).at }); (batch.ready ??= new Set()).add(id); } finished.length = Math.min(finished.length, 20);
       if (!batch.files.size) {
         const ids = [...batch.ready ?? []].filter((id) => ['safe', 'spread'].includes(v.by.get(id)?.s)), all = ids.map((id) => v.by.get(id).at), common = all.length ? all[0].filter((p) => all.every((l) => l.includes(p))) : [];
@@ -162,7 +167,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     const firm = vault.places.filter((p) => !p.extra), times = (v.everywhere.length ? v.everywhere : v.used).map((p) => safeAt[p]);
     return {
       files: v.files, waiting: v.waiting, short: v.short, failed: v.failed, fails: v.fails.slice(0, 5).map((f) => ({ ...why(f), n: f.n })), unknown: v.unknown, spread: v.spread, open: v.undone.length, least: Number.isFinite(v.least) ? v.least : 0, checked: v.checked, places: firm.map((p) => p.id),
-      everywhere: v.everywhere, used: v.used, spreadAt: v.spreadAt, since: times.length && times.every(Boolean) ? Math.min(...times) : 0,
+      everywhere: v.everywhere, used: v.used, spreadAt: v.spreadAt, held: v.held, since: times.length && times.every(Boolean) ? Math.min(...times) : 0,
       batch: batch && { files: batch.files.size + batch.done, done: batch.done, bytes: batch.sent, total: Math.max(batch.sent, batch.total), parts: batch.parts, of: Math.max(batch.parts, batch.of), rate: enough ? size / (ms / 1000) : undefined, last: batch.last ?? 0 },
       finished: lastEnd, signedOut, mark: vault.known,
     };
@@ -192,9 +197,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       Object.assign(sync, { state: 'working', stage: 'checking', now: undefined, done: 0, total: 0 }); tellState();
       try {
         await fresh().then(() => { signedOut = false; }, async (e) => { if (e.code === 'open') await toHttps(); if (e.code === 'signed-out') signedOut = true; });
-        const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total, stage, place, now: at, sent }) => {
+        const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total, stage, place, now: at, sent, listed }) => {
           Object.assign(sync, { done, total, stage, place, now: at ?? undefined });
-          if (sent) { if (!batch) look(); if (batch) { batch.sent += sent.size; batch.parts++; batch.last = now(); batch.good = [...batch.good, sent].slice(-12); } } else if (at && batch) batch.from ||= at.at;
+          if (sent) { if (!batch) look(); if (batch) { batch.sent += sent.size; batch.parts++; batch.last = now(); batch.good = [...batch.good, sent].slice(-12); batch.to.add(sent.place); } } else if (at && batch) batch.from ||= at.at;
+          if (listed) batch?.to.add(listed);
           tellState();
         } });
         trouble.clear(); for (const e of r.errors) if (!trouble.has(e.place)) trouble.set(e.place, plainError(e.error));
