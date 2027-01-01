@@ -34,6 +34,8 @@ export function parseInput(text: string, date1904: boolean): { v: Value; f?: str
   }
   if (/^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(t)) return { v: Number(t.replace(/,/g, '')), fmt: t.includes('.') ? '#,##0.00' : '#,##0' };
   if (/^-?(0|[1-9]\d*)(\.\d+)?%$/.test(t)) return { v: Number(t.slice(0, -1)) / 100, fmt: t.includes('.') ? '0.00%' : '0%' };
+  const time = /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d(?:\.\d+)?))?$/.exec(t);
+  if (time) return { v: (Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3] ?? 0)) / 86_400, fmt: time[3] === undefined ? 'h:mm' : 'h:mm:ss' };
   const date = parseDate(t, date1904);
   if (date) return { v: date.serial, fmt: date.time ? 'yyyy-mm-dd h:mm' : 'yyyy-mm-dd' };
   return { v: text };

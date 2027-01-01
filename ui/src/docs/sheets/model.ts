@@ -112,7 +112,7 @@ export interface Workbook {
   nextSheetId: number;
   /** The package as opened, for writing back what this editor does not understand. */
   source?: { bytes: Uint8Array; files: Record<string, Uint8Array> };
-  csv?: { sep: string; eol: string; bom: boolean; trailing: boolean };
+  csv?: { sep: string; eol: string; bom: boolean; trailing: boolean; encoding?: import('./io/encoding').Encoding };
 }
 
 export const keyOf = (r: number, c: number) => r * MAX_COLS + c;

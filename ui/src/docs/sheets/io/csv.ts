@@ -3,19 +3,15 @@
 import { parseCsv, writeCsv } from '../../../tools/convert/data';
 import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Workbook, colOf, createWorkbook, keyOf, rowOf } from '../model';
 import { formatValue } from '../format';
-import { utf8 } from './package';
+import { Written, decode, encode } from './encoding';
 
 /** The width of every row as it was, so trailing empty cells come back. */
 const WIDTHS = new WeakMap<Workbook, number[]>();
+const WRITTEN = new WeakMap<Workbook, Written>();
 
 export function readDelimited(bytes: Uint8Array, format: 'csv' | 'tsv', name: string): Workbook {
-  const wide = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
-  let text: string;
-  try {
-    text = new TextDecoder(wide, { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    text = new TextDecoder('windows-1252').decode(bytes);
-  }
+  const read = decode(bytes);
+  let { text } = read;
   const bom = text.charCodeAt(0) === 0xfeff;
   if (bom) text = text.slice(1);
   const head = text.slice(0, text.search(/[\r\n]|$/));
@@ -31,7 +27,8 @@ export function readDelimited(bytes: Uint8Array, format: 'csv' | 'tsv', name: st
   const title = name.replace(/^.*[\\/]/, '').replace(/\.[^.]*$/, '').replace(/[\[\]:*?\/\\']/g, ' ').slice(0, 31).trim();
   const wb = createWorkbook(format, [title || 'Sheet1']);
   wb.dirty = false;
-  wb.csv = { sep, eol, bom, trailing: /[\r\n]$/.test(text) };
+  wb.csv = { sep, eol, bom, trailing: /[\r\n]$/.test(text), encoding: read.encoding };
+  if (read.written) WRITTEN.set(wb, read.written);
   const sheet = wb.sheets[0];
   sheet.dirty = false;
   let count = 0;
@@ -89,5 +86,5 @@ export function writeDelimited(wb: Workbook, format: 'csv' | 'tsv', index = 0): 
   // Nothing left in any record is an empty file, not a run of blank lines.
   if (sheet.shifts.length && rows.every((r) => !r.length)) rows.length = 0;
   const text = rows.map((r) => writeCsv([r], sep).slice(0, -1)).join(shape.eol) + (shape.trailing && rows.length ? shape.eol : '');
-  return utf8((shape.bom ? '\ufeff' : '') + text);
+  return encode((shape.bom ? '\ufeff' : '') + text, shape.encoding ?? 'utf-8', WRITTEN.get(wb));
 }

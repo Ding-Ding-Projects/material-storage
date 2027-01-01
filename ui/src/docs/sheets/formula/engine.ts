@@ -5,7 +5,7 @@
 import { CellError, Sheet, Value, Workbook, MAX_COLS, MAX_ROWS, extent, keyOf, refName, rowOf, colOf, sameValue, sheetByName } from '../model';
 import { Node, parse } from './parse';
 import { quoteSheet, tokenize } from './tokens';
-import { Area, Ctx, Matrix, Result, TooMuchWork, checkSize, compare, scalar, toNumber, toText } from './values';
+import { Area, Ctx, Matrix, Result, TooMuchWork, checkSize, compare, scalar, textCost, toNumber, toText } from './values';
 import { Arg, FUNCTIONS } from './functions';
 import './functions-more';
 
@@ -269,7 +269,12 @@ export class Engine {
     const d = this.now();
     const local = d.getTime() - d.getTimezoneOffset() * 60_000;
     const spend = (n: number) => { if ((this.work -= n) < 0) throw new TooMuchWork('This workbook asks for too much calculation.'); };
-    const value = (s: Sheet, row: number, col: number): Value => s.cells.get(keyOf(row, col))?.v ?? null;
+    // Long text is counted each time a formula takes it up, not only the cell it sits in.
+    const value = (s: Sheet, row: number, col: number): Value => {
+      const v = s.cells.get(keyOf(row, col))?.v ?? null;
+      if (typeof v === 'string' && v.length > 64) spend(textCost(v));
+      return v;
+    };
     return {
       sheet, r, c,
       date1904: this.wb.date1904,
@@ -345,6 +350,8 @@ export class Engine {
         const op = (p: Value, q: Value): Value => {
           if (p instanceof CellError) throw p;
           if (q instanceof CellError) throw q;
+          const cost = textCost(p) + textCost(q);
+          if (cost) x.spend(cost);
           switch (n.op) {
             case '&': { const s = toText(p) + toText(q); if (s.length > 32_767) throw new CellError('#VALUE!'); return s; }
             case '=': return compare(p, q) === 0;
@@ -358,7 +365,8 @@ export class Engine {
           if (n.op === '/' && !t) throw new CellError('#DIV/0!');
           const out = n.op === '+' ? s + t : n.op === '-' ? s - t : n.op === '*' ? s * t : n.op === '/' ? s / t : s ** t;
           if (!Number.isFinite(out)) throw new CellError('#NUM!');
-          return out;
+          // 0.1+0.2-0.3 leaves only what the binary fractions missed by, which is nothing.
+          return (n.op === '+' || n.op === '-') && Math.abs(out) <= Math.max(Math.abs(s), Math.abs(t)) * 2 ** -50 ? 0 : out;
         };
         // In a plain formula a range stands for the cell beside it; arrays work item by item.
         const many = (v: Result): v is Matrix | Area => Array.isArray(v) || (v instanceof Area && this.inArray > 0);

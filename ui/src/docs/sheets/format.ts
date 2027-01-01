@@ -1,5 +1,5 @@
 // Number formats as spreadsheets write them, and the two ways of counting dates.
-import { CellError, Value } from './model';
+import { CellError, LIMITS, Value } from './model';
 
 const DAY = 86_400_000;
 const EPOCH_1900 = Date.UTC(1899, 11, 30);
@@ -52,6 +52,10 @@ const COLORS: Record<string, string> = { black: '#000000', red: '#d00000', green
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+/** A format longer than this is no real format, and would be walked again for every cell drawn. */
+const MAX_FORMAT = 5000;
+const usable = (fmt: string) => (fmt.length > MAX_FORMAT ? 'General' : fmt);
+
 type Piece = { lit: string } | { code: string };
 type Section = { pieces: Piece[]; color?: string; when?: { op: string; than: number } };
 function sections(fmt: string): Section[] {
@@ -80,7 +84,9 @@ function sections(fmt: string): Section[] {
 }
 
 const isDatePiece = (p: Piece) => 'code' in p && /^(\[|y|m|d|h|s|am\/pm|a\/p)/i.test(p.code);
-export const isDateFormat = (fmt: string) => fmt !== 'General' && sections(fmt)[0].pieces.some(isDatePiece);
+/** A real percent sign, not one that is quoted or escaped as text. */
+export const isPercentFormat = (fmt: string) => sections(usable(fmt))[0].pieces.some((p) => 'code' in p && p.code === '%');
+export const isDateFormat = (fmt: string) => usable(fmt) !== 'General' && sections(fmt)[0].pieces.some(isDatePiece);
 
 function dateText(pieces: Piece[], value: number, date1904: boolean): string | null {
   const p = fromSerial(value, date1904);
@@ -115,7 +121,8 @@ function dateText(pieces: Piece[], value: number, date1904: boolean): string | n
 
 /** "# ?/?" and the like: the nearest fraction whose bottom number fits the marks, or the one written. */
 function fractionText(fmt: string, value: number): string | null {
-  const m = /(?:([#0]+) +)?([?#0]+)\/([?#0]+|[1-9]\d*)/.exec(fmt);
+  // A run of marks is tried from its first one only, so a long run costs its length once.
+  const m = /(?:(?<![#0])([#0]+) +)?(?<![?#0])([?#0]+)\/([?#0]+|[1-9]\d*)/.exec(fmt);
   if (!m) return null;
   const [all, whole, , below] = m;
   const units = whole === undefined ? 0 : Math.floor(value);
@@ -171,7 +178,12 @@ function numberText(pieces: Piece[], value: number): string {
   while (frac.length > minDecimals && frac.endsWith('0')) frac = frac.slice(0, -1);
   if (whole === '0' && minInts === 0) whole = '';
   whole = whole.padStart(minInts, '0');
-  if (thousands) whole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  if (thousands) {
+    const lead = whole.length % 3 || 3;
+    const groups = [whole.slice(0, lead)];
+    for (let i = lead; i < whole.length; i += 3) groups.push(whole.slice(i, i + 3));
+    whole = groups.join(',');
+  }
   const tail = eAt >= 0 ? pieces.slice(eAt + 1).filter((x) => !('code' in x && digit(x.code))) : pieces.slice(last + 1);
   return lits(pieces.slice(0, first)) + whole + (frac ? `.${frac}` : '') + exp + lits(tail);
 }
@@ -181,12 +193,17 @@ export function formatValue(value: Value, fmt: string, date1904: boolean): { tex
   if (value === null) return { text: '' };
   if (value instanceof CellError) return { text: value.code };
   if (typeof value === 'boolean') return { text: value ? 'TRUE' : 'FALSE' };
-  const list = sections(fmt || 'General');
+  fmt = usable(fmt || 'General');
+  const list = sections(fmt);
   if (typeof value === 'string') {
     const text = list[3] ?? (list[0].pieces.some((p) => 'code' in p && p.code === '@') ? list[0] : null);
-    return text ? { text: text.pieces.map((p) => ('lit' in p ? p.lit : p.code === '@' ? value : '')).join(''), color: text.color } : { text: value };
+    if (!text) return { text: value };
+    // "@" written over and over would make a text far longer than any cell may hold.
+    const times = text.pieces.filter((p) => 'code' in p && p.code === '@').length;
+    const shown = times * value.length > LIMITS.text ? value : text.pieces.map((p) => ('lit' in p ? p.lit : p.code === '@' ? value : '')).join('');
+    return { text: shown, color: text.color };
   }
-  if (!fmt || fmt === 'General' || fmt === '@') return { text: general(value) };
+  if (fmt === 'General' || fmt === '@') return { text: general(value) };
   let pick = list[0], n = value, sign = value < 0 ? '-' : '';
   if (list.some((s) => s.when)) {
     // Sections with conditions: the first that holds, or else the first without one.

@@ -92,6 +92,8 @@ export function compare(a: Value, b: Value): number {
   if (a === null) a = typeof b === 'string' ? '' : typeof b === 'boolean' ? false : 0;
   if (b === null) b = typeof a === 'string' ? '' : typeof a === 'boolean' ? false : 0;
   if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  // Binary fractions sit a hair off what was typed: 0.1+0.2 equals 0.3 to the 15 digits kept.
+  if (typeof a === 'number') return a === b ? 0 : Number(a.toPrecision(15)) - Number((b as number).toPrecision(15));
   if (typeof a === 'string') {
     const x = a.toLowerCase(), y = (b as string).toLowerCase();
     return x < y ? -1 : x > y ? 1 : 0;
@@ -99,41 +101,59 @@ export function compare(a: Value, b: Value): number {
   return Number(a) - Number(b);
 }
 
-/** Matching with * and ?, written so that no pattern can take more than length times length steps. */
-export function wildcard(pattern: string, text: string): boolean {
+/** Work for handling a long text once; the cheap part of what a formula is counted for. */
+export const textCost = (v: Value) => (typeof v === 'string' ? v.length >> 6 : 0);
+export type Spend = (n: number) => void;
+
+/**
+ * A test of text against a pattern with * and ?. No pattern can take more than length times length
+ * steps, and `spend` counts them, so long text cannot keep the device busy unnoticed.
+ */
+export function matcher(pattern: string, spend: Spend): (text: string) => boolean {
   const p: { c: string; lit: boolean }[] = [];
   for (let i = 0; i < pattern.length; i++) {
     if (pattern[i] === '~' && i + 1 < pattern.length) p.push({ c: pattern[++i].toLowerCase(), lit: true });
     else p.push({ c: pattern[i].toLowerCase(), lit: false });
   }
-  const s = text.toLowerCase();
-  let i = 0, j = 0, star = -1, mark = 0;
-  while (i < s.length) {
-    if (j < p.length && !p[j].lit && p[j].c === '*') { star = j++; mark = i; }
-    else if (j < p.length && (p[j].c === s[i] || (!p[j].lit && p[j].c === '?'))) { i++; j++; }
-    else if (star >= 0) { j = star + 1; i = ++mark; }
-    else return false;
-  }
-  while (j < p.length && !p[j].lit && p[j].c === '*') j++;
-  return j === p.length;
+  return (text) => {
+    // The text is copied once to lower its case, however early the pattern fails.
+    spend(text.length >> 4);
+    const s = text.toLowerCase();
+    let i = 0, j = 0, star = -1, mark = 0, steps = 0;
+    while (i < s.length) {
+      if (++steps === 1024) { spend(steps); steps = 0; }
+      if (j < p.length && !p[j].lit && p[j].c === '*') { star = j++; mark = i; }
+      else if (j < p.length && (p[j].c === s[i] || (!p[j].lit && p[j].c === '?'))) { i++; j++; }
+      else if (star >= 0) { j = star + 1; i = ++mark; }
+      else break;
+    }
+    while (j < p.length && !p[j].lit && p[j].c === '*') j++;
+    spend(steps);
+    return i === s.length && j === p.length;
+  };
 }
 
 /** The test of COUNTIF and its relations: ">5", "<>x", "a*" or a plain value. */
-export function criterion(want: Value): (v: Value) => boolean {
+export function criterion(want: Value, spend: Spend): (v: Value) => boolean {
   if (want instanceof CellError) return (v) => v instanceof CellError && v.code === want.code;
-  if (typeof want !== 'string') return (v) => (want === null ? v === 0 : typeof v === typeof want && v === want);
+  if (typeof want !== 'string') return (v) => (want === null ? v === 0 : typeof want === 'number' ? typeof v === 'number' && compare(v, want) === 0 : v === want);
   const [, op, rest] = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(want)!;
   const num = readNumber(rest);
   const bool = /^(true|false)$/i.test(rest) ? rest.toUpperCase() === 'TRUE' : null;
+  const match = rest === '' || num !== null || bool !== null || (op && op !== '=' && op !== '<>') ? null : matcher(rest, spend);
   const equal = (v: Value): boolean => {
     if (rest === '') return v === null || v === '';
-    if (num !== null) return typeof v === 'number' && v === num;
+    if (num !== null) return typeof v === 'number' && compare(v, num) === 0;
     if (bool !== null) return v === bool;
-    return typeof v === 'string' && wildcard(rest, v);
+    return typeof v === 'string' && match!(v);
   };
   if (!op || op === '=') return equal;
   if (op === '<>') return (v) => !equal(v);
   const test = (d: number) => (op === '<' ? d < 0 : op === '>' ? d > 0 : op === '<=' ? d <= 0 : d >= 0);
-  if (num !== null) return (v) => typeof v === 'number' && test(v - num);
-  return (v) => typeof v === 'string' && test(compare(v, rest));
+  if (num !== null) return (v) => typeof v === 'number' && test(compare(v, num));
+  return (v) => {
+    if (typeof v !== 'string') return false;
+    spend(textCost(v) + textCost(rest));
+    return test(compare(v, rest));
+  };
 }

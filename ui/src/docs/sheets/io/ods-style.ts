@@ -2,7 +2,7 @@
 // copies the style a cell had and changes only the properties that were edited.
 import { Borders, Style } from '../model';
 import { XNode, attrs, escapeXml, kid, kids, textOf } from '../xml';
-import { isDateFormat } from '../format';
+import { isDateFormat, isPercentFormat } from '../format';
 import { colour } from './common';
 
 export const SIDES = ['top', 'right', 'bottom', 'left'] as const;
@@ -179,13 +179,13 @@ function dateBody(code: string): string {
 function sectionStyle(name: string, section: string, maps: string): string {
   const shade = /\[(Black|Red|Green|Blue|White|Yellow|Magenta|Cyan)\]/i.exec(section)?.[1].toLowerCase();
   const paint = shade ? `<style:text-properties fo:color="${Object.entries(COLOURS).find(([k]) => k.toLowerCase() === shade)![1]}"/>` : '';
-  const code = section.replace(/\[\$([^\[\]\-]*)[^\[\]]*\]/g, '"$1"').replace(/\[[^\[\]]*\]/g, '');
+  const code = section.replace(/\[\$([^\[\]\-]*)(?:-[^\[\]]*)?\]/g, '"$1"').replace(/\[[^\[\]]*\]/g, '');
   const style = (tag: string, body: string) => `<number:${tag} style:name="${name}">${paint}${body}${maps}</number:${tag}>`;
   if (code === 'General') return style('number-style', '<number:number number:min-integer-digits="1"/>');
   if (code === '@') return style('text-style', '<number:text-content/>');
   if (isDateFormat(code)) return style('date-style', dateBody(code));
   const literal = (s: string) => { const t = s.replace(/["\\]|_./g, ''); return t ? `<number:text>${escapeXml(t)}</number:text>` : ''; };
-  const fraction = /(?:([#0]+) +)?([?#0]+)\/([?#0]+|[1-9]\d*)/.exec(code);
+  const fraction = /(?:(?<![#0])([#0]+) +)?(?<![?#0])([?#0]+)\/([?#0]+|[1-9]\d*)/.exec(code);
   if (fraction) {
     const [all, whole, above, below] = fraction;
     const digits = /^[1-9]/.test(below) ? `number:denominator-value="${below}"` : `number:min-denominator-digits="${below.length}"`;
@@ -199,11 +199,13 @@ function sectionStyle(name: string, section: string, maps: string): string {
   const number = m[2]
     ? `<number:scientific-number${places} number:min-exponent-digits="${m[2].length - 2}"/>`
     : `<number:number${places}${m[0].includes(',') ? ' number:grouping="true"' : ''}/>`;
-  return style(code.includes('%') ? 'percentage-style' : 'number-style', `${literal(code.slice(0, m.index))}${number}${literal(code.slice(m.index + m[0].length))}`);
+  return style(isPercentFormat(code) ? 'percentage-style' : 'number-style', `${literal(code.slice(0, m.index))}${number}${literal(code.slice(m.index + m[0].length))}`);
 }
 
 /** The data styles for a format code: the one named `name`, and those its style:map picks. */
 export function formatStyle(name: string, code: string): string {
+  // A code no real format reaches is written as General.
+  if (code.length > 5000) code = 'General';
   const parts = sectionsOf(code).slice(0, 3);
   if (parts.length === 1) return sectionStyle(name, parts[0], '');
   const signs = parts.length === 2 ? ['>=0'] : ['>0', '<0'];

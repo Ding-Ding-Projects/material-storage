@@ -1,6 +1,6 @@
 // Mathematics, statistics, logic, information and lookup functions.
 import { CellError, MAX_COLS, MAX_ROWS, Value, colName } from '../model';
-import { Area, Ctx, Matrix, Result, checkSize, compare, criterion, fail, matrix, scalar, toBool, toNumber, toText, wildcard } from './values';
+import { Area, Ctx, Matrix, Result, checkSize, compare, criterion, fail, matrix, matcher, scalar, textCost, toBool, toNumber, toText, Spend } from './values';
 import { parse } from './parse';
 import { quoteSheet } from './tokens';
 
@@ -116,13 +116,30 @@ define('TRUNC', 1, 2, (a, x) => roundAt(num(a[0], x), opt(a[1], x, 0), Math.floo
 define('ROUND', 2, 2, (a, x) => roundAt(num(a[0], x), num(a[1], x), Math.round));
 define('ROUNDUP', 2, 2, (a, x) => roundAt(num(a[0], x), num(a[1], x), Math.ceil));
 define('ROUNDDOWN', 2, 2, (a, x) => roundAt(num(a[0], x), num(a[1], x), Math.floor));
-const multiple = (names: string, how: (v: number) => number, significance: number | undefined) =>
-  define(names, 1, 3, (a, x) => {
-    const n = num(a[0], x), s = Math.abs(opt(a[1], x, significance ?? 1));
-    return s ? how(Number((n / s).toPrecision(15))) * s : 0;
+// CEILING and FLOOR as Excel has them: the significance keeps its sign, and the two signs decide
+// which way a negative number goes.
+const legacy = (name: string, how: (v: number) => number, byNought: 'nought' | 'error') =>
+  define(name, 1, 2, (a, x) => {
+    const n = num(a[0], x), s = opt(a[1], x, n < 0 ? -1 : 1);
+    if (!n) return 0;
+    if (!s) return byNought === 'nought' ? 0 : fail('#DIV/0!');
+    return n > 0 && s < 0 ? fail('#NUM!') : how(Number((n / s).toPrecision(15))) * s;
   });
-multiple('CEILING CEILING.MATH CEILING.PRECISE ISO.CEILING', Math.ceil, 1);
-multiple('FLOOR FLOOR.MATH FLOOR.PRECISE', Math.floor, 1);
+legacy('CEILING', Math.ceil, 'nought');
+legacy('FLOOR', Math.floor, 'error');
+// The newer ones ignore the sign of the significance. CEILING.MATH and FLOOR.MATH have a third
+// argument that turns a negative number the other way.
+const multiple = (names: string, how: (v: number) => number, other: ((v: number) => number) | null) =>
+  define(names, 1, other ? 3 : 2, (a, x) => {
+    const n = num(a[0], x), s = Math.abs(opt(a[1], x, 1));
+    if (!s) return 0;
+    const turned = other && n < 0 && opt(a[2], x, 0) !== 0;
+    return (turned ? other : how)(Number((n / s).toPrecision(15))) * s;
+  });
+multiple('CEILING.MATH', Math.ceil, Math.floor);
+multiple('FLOOR.MATH', Math.floor, Math.ceil);
+multiple('CEILING.PRECISE ISO.CEILING', Math.ceil, null);
+multiple('FLOOR.PRECISE', Math.floor, null);
 define('MROUND', 2, 2, (a, x) => { const n = num(a[0], x), s = num(a[1], x); return !s ? 0 : n * s < 0 ? fail('#NUM!') : Math.round(Number((n / s).toPrecision(15))) * s; });
 define('FACT', 1, 1, (a, x) => factorial(int(a[0], x)));
 define('COMBIN', 2, 2, (a, x) => { const n = int(a[0], x), k = int(a[1], x); if (k < 0 || n < k || n > 1e6) return fail('#NUM!'); let r = 1; for (let i = 1; i <= Math.min(k, n - k); i++) r = finite((r * (n - i + 1)) / i); return Math.round(r); });
@@ -156,9 +173,9 @@ define('SMALL', 2, 2, (a, x) => { const s = sorted(numbers([a[0]], x)), k = Math
 const ranked = (names: string, average: boolean) =>
   define(names, 2, 3, (a, x) => {
     const n = num(a[0], x), l = numbers([a[1]], x), up = opt(a[2], x, 0) !== 0;
-    const same = l.filter((v) => v === n).length;
+    const same = l.filter((v) => compare(v, n) === 0).length;
     if (!same) return fail('#N/A');
-    const first = l.filter((v) => (up ? v < n : v > n)).length + 1;
+    const first = l.filter((v) => (up ? compare(v, n) < 0 : compare(v, n) > 0)).length + 1;
     return average ? first + (same - 1) / 2 : first;
   });
 ranked('RANK RANK.EQ', false);
@@ -200,7 +217,7 @@ function select(pairs: Arg[], take: Area, x: Ctx): Value[] {
   let h = 0, w = 0;
   for (let i = 0; i < pairs.length; i += 2) {
     const g = area(pairs[i]);
-    const ok = criterion(val(pairs[i + 1], x));
+    const ok = criterion(val(pairs[i + 1], x), x.spend);
     const m = x.read(g);
     h = Math.max(h, m.length);
     w = Math.max(w, m[0]?.length ?? 0);
@@ -214,7 +231,7 @@ function select(pairs: Arg[], take: Area, x: Ctx): Value[] {
 }
 const onlyNumbers = (l: Value[]) => l.filter((v): v is number => { if (v instanceof CellError) throw v; return typeof v === 'number'; });
 define('COUNTIF', 2, 2, (a, x) => {
-  const g = area(a[0]), ok = criterion(val(a[1], x));
+  const g = area(a[0]), ok = criterion(val(a[1], x), x.spend);
   let n = 0, seen = 0;
   for (const row of x.read(g)) for (const v of row) { seen++; if (ok(v)) n++; }
   // Cells past the end of the sheet's content are empty, and an empty-cell test counts them.
@@ -287,10 +304,11 @@ define('TYPE', 1, 1, (a, x) => {
 
 // Lookups.
 /** The place of `want` in a list. 0: exact, with wildcards. 1: last not above. -1: last not below. */
-function position(want: Value, list: Value[], kind: number, fromEnd = false): number {
-  const n = list.length;
+function position(want: Value, list: Value[], kind: number, spend: Spend, fromEnd = false): number {
+  const n = list.length, long = textCost(want);
   if (kind === 0) {
-    const match = typeof want === 'string' && /[*?~]/.test(want) ? (v: Value) => typeof v === 'string' && wildcard(want, v) : (v: Value) => v !== null && !(v instanceof CellError) && typeof v === typeof want && compare(v, want) === 0;
+    const wild = typeof want === 'string' && /[*?~]/.test(want) ? matcher(want, spend) : null;
+    const match = wild ? (v: Value) => typeof v === 'string' && wild(v) : (v: Value) => { if (long) spend(long); return v !== null && !(v instanceof CellError) && typeof v === typeof want && compare(v, want) === 0; };
     for (let i = 0; i < n; i++) { const at = fromEnd ? n - 1 - i : i; if (match(list[at])) return at; }
     return -1;
   }
@@ -301,17 +319,20 @@ function position(want: Value, list: Value[], kind: number, fromEnd = false): nu
     while (mid > lo && (list[mid] === null || list[mid] instanceof CellError)) mid--;
     const v = list[mid];
     if (v === null || v instanceof CellError) { lo = ((lo + hi) >> 1) + 1; continue; }
+    if (long) spend(long);
     const d = compare(v, want) * kind;
     if (d <= 0) { found = mid; lo = ((lo + hi) >> 1) + 1; } else hi = mid - 1;
   }
   return found;
 }
 /** The closest value that is not past `want` on one side, in a list in any order. */
-function nearest(want: Value, list: Value[], side: number): number {
+function nearest(want: Value, list: Value[], side: number, spend: Spend): number {
   let best = -1;
+  const long = textCost(want);
   for (let i = 0; i < list.length; i++) {
     const v = list[i];
     if (v === null || v instanceof CellError || typeof v !== typeof want) continue;
+    if (long) spend(long);
     const d = compare(v, want);
     if (d === 0) return i;
     if (Math.sign(d) === side && (best < 0 || compare(v, list[best] as Value) * side < 0)) best = i;
@@ -326,7 +347,7 @@ const table = (names: string, down: boolean) =>
     const sorted = !a[3] || (!a[3].empty && toBool(val(a[3], x)));
     const keys = down ? m.map((r) => r[0]) : (m[0] ?? []);
     if (k < 0) return fail();
-    const at = position(want, keys, sorted ? 1 : 0);
+    const at = position(want, keys, sorted ? 1 : 0, x.spend);
     if (at < 0) return fail('#N/A');
     const out = down ? m[at][k] : m[k]?.[at];
     return out === undefined ? fail('#REF!') : out;
@@ -337,28 +358,28 @@ table('HLOOKUP', false);
 define('LOOKUP', 2, 3, (a, x) => {
   const m = matrix(a[1](), x);
   const wide = (m[0]?.length ?? 0) > m.length;
-  const at = position(val(a[0], x), wide ? m[0] : m.map((r) => r[0]), 1);
+  const at = position(val(a[0], x), wide ? m[0] : m.map((r) => r[0]), 1, x.spend);
   if (at < 0) return fail('#N/A');
   if (a[2]) return line(matrix(a[2](), x))[at] ?? null;
   return (wide ? m[m.length - 1][at] : m[at][m[at].length - 1]) ?? null;
 });
 define('MATCH', 2, 3, (a, x) => {
   const kind = Math.sign(opt(a[2], x, 1));
-  const at = position(val(a[0], x), line(matrix(a[1](), x)), kind);
+  const at = position(val(a[0], x), line(matrix(a[1](), x)), kind, x.spend);
   return at < 0 ? fail('#N/A') : at + 1;
 });
-function xfind(want: Value, list: Value[], mode: number, search: number) {
-  let at = position(mode === 2 ? want : typeof want === 'string' ? want.replace(/[*?~]/g, '~$&') : want, list, 0, search < 0);
-  if (at < 0 && (mode === 1 || mode === -1)) at = nearest(want, list, mode);
+function xfind(want: Value, list: Value[], mode: number, search: number, spend: Spend) {
+  let at = position(mode === 2 ? want : typeof want === 'string' ? want.replace(/[*?~]/g, '~$&') : want, list, 0, spend, search < 0);
+  if (at < 0 && (mode === 1 || mode === -1)) at = nearest(want, list, mode, spend);
   return at;
 }
 define('XMATCH', 2, 4, (a, x) => {
-  const at = xfind(val(a[0], x), line(matrix(a[1](), x)), opt(a[2], x, 0), opt(a[3], x, 1));
+  const at = xfind(val(a[0], x), line(matrix(a[1](), x)), opt(a[2], x, 0), opt(a[3], x, 1), x.spend);
   return at < 0 ? fail('#N/A') : at + 1;
 });
 define('XLOOKUP', 3, 6, (a, x) => {
   const keys = matrix(a[1](), x), list = line(keys);
-  const at = xfind(val(a[0], x), list, opt(a[4], x, 0), opt(a[5], x, 1));
+  const at = xfind(val(a[0], x), list, opt(a[4], x, 0), opt(a[5], x, 1), x.spend);
   if (at < 0) return a[3] && !a[3].empty ? a[3]() : fail('#N/A');
   const r = a[2]();
   const across = keys.length === 1 && list.length > 1;

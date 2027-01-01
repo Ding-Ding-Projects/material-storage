@@ -4,7 +4,7 @@
 import { tp } from '../../i18n';
 import { Editor } from './commands';
 import { CellError, MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, colName, extent, keyOf, normal, refName } from './model';
-import { formatValue } from './format';
+import { formatValue, fromSerial, isDateFormat, parseDate } from './format';
 
 export interface GridOptions {
   onChange?: (workbook: Workbook) => void;
@@ -241,8 +241,14 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     if (!cell) return '';
     if (cell.f !== undefined) return `=${cell.f}`;
     const fmt = wb.styles[cell.s]?.numFmt ?? 'General';
-    if (typeof cell.v === 'string') return /^['=]/.test(cell.v) || (fmt !== '@' && /^\s*(true|false|[-\d.,%]+|\d{4}-\d\d?-\d\d?.*)\s*$/i.test(cell.v)) ? `'${cell.v}` : cell.v;
-    if (typeof cell.v === 'number' && fmt !== 'General' && /[yd]|h/i.test(fmt)) return formatValue(cell.v, cell.v % 1 ? 'yyyy-mm-dd h:mm:ss' : 'yyyy-mm-dd', wb.date1904).text;
+    if (typeof cell.v === 'string') return /^['=]/.test(cell.v) || (fmt !== '@' && /^\s*(true|false|[-\d.,%]+|\d{4}-\d\d?-\d\d?.*|\d\d?:\d\d(:\d\d(\.\d+)?)?)\s*$/i.test(cell.v)) ? `'${cell.v}` : cell.v;
+    if (typeof cell.v === 'number' && isDateFormat(fmt)) {
+      // A value under one day is a time of day. Anything typing could not read back stays a number.
+      const p = fromSerial(cell.v, wb.date1904);
+      if (p && cell.v < 1) return formatValue(cell.v, 'hh:mm:ss', wb.date1904).text;
+      const text = p && formatValue(cell.v, cell.v % 1 ? 'yyyy-mm-dd h:mm:ss' : 'yyyy-mm-dd', wb.date1904).text;
+      if (text && parseDate(text, wb.date1904)) return text;
+    }
     return formatValue(cell.v, 'General', wb.date1904).text;
   };
 

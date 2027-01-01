@@ -47,7 +47,13 @@ export function fromOdf(text: string): string | null {
       out += c === ';' ? ',' : c === '|' && braces > 0 ? ';' : c;
     }
   }
-  return out.replace(/\b(?:COM\.MICROSOFT\.|ORG\.OPENOFFICE\.)/g, '');
+  // Only function names lose their prefix, not text that happens to hold one. OpenDocument's own
+  // CEILING and FLOOR round a negative number as the .MATH ones do, not as Excel's plain ones.
+  return tokenize(out).map((t) => {
+    if (t.t !== 'func') return t.s;
+    const name = t.s.replace(/^(?:COM\.MICROSOFT\.|ORG\.OPENOFFICE\.)/i, '');
+    return name === t.s && /^(CEILING|FLOOR)$/i.test(name) ? `${name}.MATH` : name;
+  }).join('');
 }
 
 const point = (p: Ref['a']) => (p.c === undefined ? '' : (p.absC ? '$' : '') + colName(p.c)) + (p.r === undefined ? '' : (p.absR ? '$' : '') + (p.r + 1));
@@ -64,7 +70,7 @@ export function toOdf(formula: string): string {
     if (t.s === '}') braces--;
     if (t.t === 'op' && t.s === ',') return ';';
     if (t.t === 'op' && t.s === ';' && braces > 0) return '|';
-    if (t.t === 'func' && NEWER.has(t.s.toUpperCase())) return `COM.MICROSOFT.${t.s}`;
+    if (t.t === 'func' && (NEWER.has(t.s.toUpperCase()) || /^(CEILING|FLOOR)$/i.test(t.s))) return `COM.MICROSOFT.${t.s}`;
     return t.s;
   }).join('');
   return `of:=${body}`;

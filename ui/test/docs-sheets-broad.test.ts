@@ -213,9 +213,11 @@ function xlsxFile() {
   const t = (ref: string, text: string, s = '') => `<c r="${ref}"${s} t="inlineStr"><is><t>${text}</t></is></c>`;
   const v = (ref: string, value: number | string, s = '') => `<c r="${ref}"${s}><v>${value}</v></c>`;
   const rich = '<c r="C1" t="inlineStr"><is><r><rPr><b/></rPr><t>ri</t></r><r><t>ch</t></r><rPh sb="0" eb="1"><t>x</t></rPh></is></c>';
+  // Column names that look like cells, which no edit may move.
+  const tabled = '<c r="J2"><f>SUM(Sales[Q1])+Sales[[#Totals],[FY24]]</f><v>1</v></c>';
   const data = [
     `<row r="1" ht="24" customHeight="1">${t('A1', 'Title', ' s="1"')}<c r="B1" t="s"><v>0</v></c>${rich}${t('D1', 'noted')}</row>`,
-    `<row r="2">${v('A2', 5, ' s="2"')}${v('B2', 12)}${v('C2', 0.5, ' s="4"')}${v('D2', -7, ' s="2"')}</row>`,
+    `<row r="2">${v('A2', 5, ' s="2"')}${v('B2', 12)}${v('C2', 0.5, ' s="4"')}${v('D2', -7, ' s="2"')}${tabled}</row>`,
     `<row r="3">${v('A3', 46054, ' s="3"')}<c r="B3" t="b"><v>1</v></c><c r="C3" t="e"><v>#N/A</v></c><c r="D3"><f>B2*2</f><v>24</v></c><c r="E3"><f t="array" ref="E3">B2+1</f><v>13</v></c></row>`,
     `<row r="4">${v('A4', 150, ' s="2"')}</row>`,
     `<row r="5">${t('A5', 'merged')}</row>`,
@@ -255,7 +257,7 @@ function xlsxFile() {
   };
   return {
     bytes: zip(files),
-    kept: [...styleBits.slice(1, 4), styleBits[5], '<cellStyle name="Fancy" xfId="1"/>', ...fixed, book[0], book[1], book[2], '<definedName name="Local" localSheetId="', '" hidden="1">', rich.slice(rich.indexOf('<is>')), 'codeName="One"', 'zoomScale="80"', 'outlineLevel="1"', '<protection locked="0"/>', 'textRotation="45"',
+    kept: [...styleBits.slice(1, 4), styleBits[5], '<cellStyle name="Fancy" xfId="1"/>', ...fixed, book[0], book[1], book[2], '<definedName name="Local" localSheetId="', '" hidden="1">', rich.slice(rich.indexOf('<is>')), 'codeName="One"', 'zoomScale="80"', 'outlineLevel="1"', '<protection locked="0"/>', 'textRotation="45"', '<f>SUM(Sales[Q1])+Sales[[#Totals],[FY24]]</f>',
       '<dataValidation type="whole"', '<cfRule type="cellIs"', '<hyperlink ', '<author>Nobody</author>', '<v:shape id="s1">', '<rPr><i/></rPr>', 'state="hidden"'],
     addressed: [...ranged, '<mergeCell ref="A5:C5"/>'].filter((x) => !x.startsWith('<mergeCells')),
   };

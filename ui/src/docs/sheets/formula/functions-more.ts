@@ -2,7 +2,7 @@
 import { CellError, LIMITS, Value } from '../model';
 import { formatValue, fromSerial, toSerial } from '../format';
 import { Arg, define, each, finite, int, num, numbers, opt, str, val } from './functions';
-import { Ctx, fail, matrix, readNumber, toBool, toNumber, toText, wildcard } from './values';
+import { Ctx, fail, matrix, readNumber, matcher, toBool, toNumber, toText } from './values';
 
 const long = (s: string) => (s.length > LIMITS.text ? fail() : s);
 
@@ -55,7 +55,8 @@ define('SEARCH', 2, 3, (a, x) => {
   if (!/[*?~]/.test(pattern)) { const at = text.toLowerCase().indexOf(pattern.toLowerCase(), from - 1); return at < 0 ? fail() : at + 1; }
   if (text.length > 2000 || pattern.length > 100) return fail();
   x.spend(text.length * text.length);
-  for (let i = from - 1; i < text.length; i++) if (wildcard(`${pattern}*`, text.slice(i))) return i + 1;
+  const found = matcher(`${pattern}*`, x.spend);
+  for (let i = from - 1; i < text.length; i++) if (found(text.slice(i))) return i + 1;
   return fail();
 });
 define('CHAR UNICHAR', 1, 1, (a, x) => { const n = int(a[0], x); return n >= 1 && n <= 0x10ffff ? String.fromCodePoint(n) : fail(); });

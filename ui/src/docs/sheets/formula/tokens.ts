@@ -11,7 +11,7 @@ export type Token =
 // A sheet name before a cell: 'quoted'!, or a run of name characters, with an optional second name.
 const NAME_RUN = /[\p{L}\p{N}_.\[\]]*/uy;
 const NAME_END = /(?::[\p{L}\p{N}_.]+)?!/uy;
-const BODY = /(?:\$?[A-Za-z]{1,3}\$?\d{1,7}(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![\p{L}\p{N}_.(!\[])/uy;
+const BODY = /(?:\$?[A-Za-z]{1,3}\$?\d{1,7}(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![\p{L}\p{N}_.(!\[\\?])/uy;
 const RULES: [Exclude<Token['t'], 'ref'>, RegExp][] = [
   ['ws', /\s+/y],
   ['str', /"(?:[^"]|"")*"/y],
@@ -28,6 +28,18 @@ function point(text: string): Point | null {
   if (m[2]) { p.c = colIndex(m[2]); p.absC = !!m[1]; if (p.c >= MAX_COLS) return null; }
   if (m[4]) { p.r = Number(m[4]) - 1; p.absR = !!(m[2] ? m[3] : m[1] || m[3]); if (p.r < 0 || p.r >= MAX_ROWS) return null; }
   return p;
+}
+
+/** Just past the "]" that closes the "[" at `from`; an apostrophe takes the next mark as it is. */
+function bracketEnd(text: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (c === "'") i++;
+    else if (c === '[') depth++;
+    else if (c === ']' && !--depth) return i + 1;
+  }
+  return text.length;
 }
 
 export function tokenize(formula: string): Token[] {
@@ -75,6 +87,13 @@ export function tokenize(formula: string): Token[] {
       }
       // A sheet name in front of something that is not a cell, such as a deleted reference.
       if (sheet) { out.push({ t: 'other', s: sheet }); at += sheet.length; continue; }
+      // The brackets of a table reference hold column names, which may look like cells ("Q1").
+      if (ch === '[') {
+        const s = formula.slice(at, bracketEnd(formula, at));
+        out.push({ t: 'other', s });
+        at += s.length;
+        continue;
+      }
     }
     for (const [t, re] of RULES) {
       const s = match(re, at);

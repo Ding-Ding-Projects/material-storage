@@ -2,7 +2,7 @@
 // row, cell, column, group and header that was not edited keeps its own XML, repeats included.
 import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Line as SheetLine, Range, Sheet, SheetError, Value, Workbook, colOf, keyOf, rowOf, sameValue, styleUnder } from '../model';
 import { XNode, Splice, append, attrs, escapeXml, kid, kids, parseXml, retag, splice } from '../xml';
-import { formatValue, fromSerial, isDateFormat } from '../format';
+import { formatValue, fromSerial, isDateFormat, isPercentFormat } from '../format';
 import { quoteSheet, renameRefs } from '../formula/tokens';
 import { styleXml } from './ods-style';
 import { Entries, part, utf8, writePackage } from './package';
@@ -35,7 +35,7 @@ function valueAttrs(cell: Cell, fmt: string, date1904: boolean): Record<string, 
     if (p && v >= 1) return { 'office:value-type': 'date', 'office:date-value': `${p.y}-${two(p.m)}-${two(p.d)}${v % 1 ? `T${two(p.h)}:${two(p.min)}:${two(p.s)}` : ''}` };
     if (p) return { 'office:value-type': 'time', 'office:time-value': `PT${two(p.h)}H${two(p.min)}M${two(p.s)}S` };
   }
-  return { 'office:value-type': fmt.includes('%') ? 'percentage' : 'float', 'office:value': String(v) };
+  return { 'office:value-type': isPercentFormat(fmt) ? 'percentage' : 'float', 'office:value': String(v) };
 }
 
 const shown = (cell: Cell, fmt: string, date1904: boolean) => (cell.v === null ? '' : textXml(typeof cell.v === 'string' ? cell.v : formatValue(cell.v, fmt, date1904).text));
