@@ -145,6 +145,20 @@
 /* The name gives way before the header breaks, and no button is left alone on a row of its own. */
 .dx:not(.phone) .dx-head { flex-wrap: nowrap; }
 .dx:not(.phone) .dx-head > * { flex-shrink: 0; } .dx:not(.phone) .dx-head > .dx-name { flex-shrink: 1; }
+/* In a narrow panel the name has the first row with the buttons, and what is said about saving has the next one with the
+   tasks. All of it can be read, and nothing lies over anything else. */
+@container (max-width: 880px) {
+  .dx:not(.phone) .dx-head { flex-wrap: wrap; gap: 0 4px; }
+  .dx:not(.phone) .dx-head::after { content: ''; order: 1; flex: 0 0 100%; }
+  .dx:not(.phone) .dx-name { display: contents; }
+  :root .dx:not(.phone) .dx-name h1 { flex: 1 1 40px; min-width: 0; max-width: none; }
+  .dx:not(.phone) .dx-gap { display: none; }
+  .dx:not(.phone) .dx-foot .dx-gap { display: block; }
+  .dx:not(.phone) .dx-under { order: 2; flex: 1 1 0; padding-inline-start: 12px; }
+  .dx:not(.phone) .dx-head .dx-tasks { order: 3; margin: 0; }
+  .dx:not(.phone) .dx-folder { flex: 0 1 auto; }
+  .dx:not(.phone) .dx-save { flex: 1 1 0; min-width: 0; line-height: 1.25; }
+}
 /* A window of middling width or height keeps its height for the page: the tasks start the tool row, and a
    note that is no warning is one line. */
 .dx-tool .dx-tasks { flex: none; margin: 0; border-radius: 16px; }

@@ -58,6 +58,22 @@ const drafts = async () => call<any[]>('draft.list');
 const draftText = async () => Promise.all((await drafts()).map(async (d) => textOf((await call<any>('draft.open', { key: d.key })).bytes)));
 const versions = async (id: string) => (await call<any>('item', { id })).versions;
 
+describe('a second window that was open already', () => {
+  it('opens what the first one has saved, and a save there stays in the same file', async () => {
+    const id = await newFile(), shared = nodePlatform({ dir, secret, name: 'Test' });
+    const turns = { ...shared, parts: async (v: string) => Object.assign(await shared.parts(v), { alone: (f: () => unknown) => f() }) };
+    const second = await createStorage(turns, { cost: { ops: 2, mem: 64 << 20 }, emit: () => {} });
+    await vi.waitFor(async () => expect((await second.call('everything')).items).toHaveLength(1));
+    const one = await session(id); type(one, 'from the first window'); expect(await one.save()).toBe(true);
+    useDoor({ ...door, call: async (op: string, o?: any) => { try { return { value: await second.call(op, o) }; } catch (e) { return { failed: { message: (e as Error).message } }; } } });
+    const two = await session(id);
+    expect(page(two).textContent).toContain('from the first window');
+    type(two, ', and more'); expect(await two.save()).toBe(true);
+    expect([two.id, two.bothKept, await inFile(id)]).toEqual([id, undefined, 'from the first window, and more']);
+    await second.close();
+  });
+});
+
 describe('saving', () => {
   it('makes a new version, keeps the one before, and drops the safe copy only then', async () => {
     const id = await newFile(), s = await session(id);

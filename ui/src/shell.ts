@@ -1,4 +1,5 @@
 // The app frame: title bar, navigation rail or bottom bar, tabs, content and keyboard shortcuts.
+import { keepsFocus } from './focus-owner';
 import { extensionsView } from './views/extensions';
 import { toolsView } from './views/tools';
 import { TOOLS } from './views/tools/registry';
@@ -292,12 +293,12 @@ export function startShell(el: HTMLElement): void {
     // Nothing to say while the page with the unsent text is still on screen in another panel.
     const onScreen = [...root.querySelectorAll<HTMLElement>('.dock-page')].some((p) => p.dataset.route === left);
     if (left !== current.raw && !onScreen && drafts.has(`${left}::`)) toast(t('draft.kept'));
-    // Someone who pressed in a panel beside is there already: the keyboard and the page stay where they pressed.
-    if (beside?.isConnected && beside === frontPage() && beside.contains(document.activeElement)) return;
+    // Who has the keyboard now is one rule, in focus-owner.ts.
+    const keeps = keepsFocus(beside === frontPage() ? beside : undefined);
+    if (keeps === 'place') return;
     // Going back puts the page where it was left, with the keyboard on the row that was opened.
     const opened = way === 'back' ? [...(frontPage()?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])].find((a) => a.getAttribute('href') === from) : undefined;
-    // Somebody who typed in the search field at the top goes on typing there. Taking the cursor away would also close the keyboard of a phone.
-    if (!(current.name === 'search' && document.activeElement?.id === 'find')) (opened ?? document.getElementById('content'))?.focus({ preventScroll: true });
+    if (!keeps) (opened ?? document.getElementById('content'))?.focus({ preventScroll: true });
     if (way === 'back') frontPage()?.scrollTo?.(0, scrollFor(location.hash));
     else scrollTop();
   }

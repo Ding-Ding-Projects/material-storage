@@ -77,7 +77,8 @@ export class Session {
     try {
       // Before there is anything to keep, as a page that is going away cannot wait for it.
       if (!readOnly) { await claim(this.key); if (this.stopped) { letGo(this.key); return; } }
-      const item = await call<Full | null>('item', { id: this.id });
+      // As it is now: another window may have saved it a moment ago.
+      const item = await call<Full | null>('item', { id: this.id, fresh: true });
       const drafts = readOnly ? [] : (await waiting()).filter((d) => d.id === this.id).sort((a, b) => b.at - a.at);
       if ((!item || item.trash) && !drafts.length) throw new Error(item ? tp('This file is in the bin.', '呢個檔案喺垃圾桶。') : tp('This file is not there any more.', '呢個檔案唔喺度嘞。'));
       this.name = item?.name ?? drafts[0].name; this.parent = item?.parent ?? drafts[0].parent ?? 'root'; this.base = item?.version ?? '';

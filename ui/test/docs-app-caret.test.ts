@@ -252,6 +252,25 @@ describe('the style sheets', () => {
   it('make the room asked for above the page as a part of it, whatever the padding of the window is', () => {
     expect(source('styles/docs.css')).toMatch(/\.dx-scroll::before \{[^}]*display: block;[^}]*height: var\(--dx-room, 0px\)/);
   });
+  it('keep the header at one height, whatever it says about saving', () => {
+    // The room is that of the longest words, on the same spot as the words themselves.
+    expect(source('styles/docs-both.css')).toMatch(/\.dx-says > span, \.dx-says::after \{ grid-area: 1 \/ 1; \} \.dx-says::after \{ content: attr\(data-room\); visibility: hidden; \}/);
+    const t = doc('title'), v = new View({ phase: 'ready', name: 'n.docx', parent: 'root', edits: 0, doc: t.d, sheet: t.sheet, readOnly: false } as unknown as Session); document.body.append(v.el); v.draw();
+    const says = v.el.querySelector('.dx-says')!, room = says.getAttribute('data-room')!;
+    expect(says.children).toHaveLength(1);
+    const s = v.session as any, said = new Set<string>();
+    for (const o of [{}, { edits: 9 }, { edits: 9, kept: 9 }, { edits: 9, saving: true }, { edits: 9, saveError: 'x' }] as Record<string, unknown>[]) { Object.assign(s, { edits: 0, saved: 0, kept: 0, saving: false, saveError: '', exposed: o.kept === undefined, dirty: !!o.edits }, o); v.draw(); said.add(says.textContent!); expect(says.getAttribute('data-room')).toBe(room); expect(room.length).toBeGreaterThanOrEqual(says.textContent!.length); }
+    expect(said.size).toBe(5);
+  });
+  it('keep the head, the tools and Find where they are in the plain look too, and move only the page', () => {
+    const css = readFileSync(join(__dirname, '../public/plain.css'), 'utf8'), rule = (of: string) => css.split('\n').flatMap((l) => l.split('}')).filter((r) => r.split('{')[0].split(',').some((x) => x.trim() === of)).join(' ');
+    expect(rule('.dx')).toMatch(/flex-direction: column; height: 100%; min-height: 0/);
+    expect(rule('.dx > *')).toMatch(/flex: none/);
+    expect(rule('.dx > .dx-main')).toMatch(/flex: 1; min-height: 0/);
+    expect(rule('.dx-desk')).toMatch(/min-height: 0; display: flex; flex-direction: column/);
+    expect(rule('.dx-scroll')).toMatch(/flex: 1; min-height: 0; overflow: auto/);
+    expect(css).toMatch(/\.dock-page > div:has\(> \.dx-host\) \{[^}]*height: 100%/);
+  });
   it('keep every tool in sight in a window of middling width', () => {
     const rule = /@media \(max-width: 1100px\) \{ \.dx-tool \{([^\n]*)/.exec(source('styles/docs.css'))![1];
     expect(rule).not.toMatch(/nowrap|overflow/);

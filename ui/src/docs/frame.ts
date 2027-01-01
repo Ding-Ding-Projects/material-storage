@@ -294,6 +294,12 @@ export class View {
     if (s.saveError && s.dirty) return s.saveError;
     return !s.dirty && sync?.state === 'trouble' && (me().places?.length ?? 0) ? sync.errors[0]?.message ?? tp('A storage place could not be reached.', '有個儲存地方連唔到。') : '';
   }
+  /** The longest of the words below. The header keeps room for it, so the page under it never moves when they change. */
+  private roomy(): string {
+    const wide = (s: string) => [...s].reduce((n, c) => n + (c > '\u2e80' ? 2 : 1), 0);
+    return [tp('Saving', '儲存緊'), tp('Not saved', '未儲存到'), tp('Not saved yet', '未儲存'), tp('Not saved yet, safe copy kept', '未儲存，已留安全副本'), tp('Saved here, not in the storage yet', '儲存喺呢部機，未送到儲存地方'), tp('Saved and locked', '儲存好，上咗鎖')]
+      .reduce((a, b) => (wide(b) > wide(a) ? b : a));
+  }
   private state(): [string, string, string] {
     const s = this.session;
     if (s.readOnly) return ['visibility', 'off', tp('Reading only', '淨係睇')];
@@ -313,7 +319,7 @@ export class View {
       <a class="dx-i" href=${s.parent === 'root' ? '#/files' : `#/files/${s.parent}`} aria-label=${tp('Back to the files', '返去啲檔案')} title=${tp('Back to the files', '返去啲檔案')}>${plain() ? tp('Back', '返去') : icon('arrow_back')}</a>
       ${plain() || small ? nothing : html`<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span>`}
       <div class="dx-name"><h1 data-user-text title=${s.name}>${s.name.replace(/\.[^.]+$/, '')}</h1>
-        <div class="dx-under">${small || s.phase !== 'ready' ? nothing : html`<span class="dx-folder" data-user-text>${this.folderName()}</span>`}<button type="button" class="dx-save ${kind}" aria-live="polite" @click=${() => s.phase === 'ready' && this.open('saved')}>${plain() ? nothing : icon(i)}<span>${says}</span></button></div></div>
+        <div class="dx-under">${small || s.phase !== 'ready' ? nothing : html`<span class="dx-folder" data-user-text>${this.folderName()}</span>`}<button type="button" class="dx-save ${kind}" aria-live="polite" @click=${() => s.phase === 'ready' && this.open('saved')}>${plain() ? nothing : icon(i)}<span class="dx-says" data-room=${this.roomy()}><span>${says}</span></span></button></div></div>
       ${small || !tasks.length || below(1100) ? nothing : this.taskBar(tasks)}
       <span class="dx-gap"></span>
       ${pick('edit', 'undo', ...(small ? [] : ['redo', 'save'])).map((a) => this.button(a))}

@@ -3,6 +3,9 @@
 ::highlight(dx-find) { background-color: rgba(255, 196, 0, .4); }
 ::highlight(dx-find-now) { background-color: #ffb000; color: #1a1b21; }
 .dx-page .doc-text [data-found] { box-shadow: -6px 0 0 -3px var(--md-sys-color-primary, var(--blue)); }
+/* What is said about saving stands on the room of the longest thing it can say, so the header keeps one height. */
+.dx-says { display: grid; align-items: center; }
+.dx-says > span, .dx-says::after { grid-area: 1 / 1; } .dx-says::after { content: attr(data-room); visibility: hidden; }
 /* On paper there is only the document: the app, its tools and the marks of kept parts stay off. */
 .dx-print { display: none; }
 @media print {

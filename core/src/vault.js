@@ -43,17 +43,23 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   /** Numbers that were skipped: a place may be holding something back. */
   const holes = () => Object.entries(lastOf).flatMap(([d, n]) => { const out = []; for (let i = (snap[d] ?? 0) + 1; i <= n; i++) if (!got[d]?.has(i)) out.push(`${d} ${i}`); return out; });
 
-  async function store(name, bytes) { await local.put(name, bytes); sizes.set(name, bytes.length); here.add(name); }
+  let wrote = []; // what the other windows of this app have not been told of
+  async function store(name, bytes) { await local.put(name, bytes); sizes.set(name, bytes.length); here.add(name); if (local.tell) wrote.push([name, bytes.length]); }
+  function tell() { if (wrote.length) local.tell?.(wrote); wrote = []; }
   /** Reads the lists another window of this app wrote into the same store since this one last looked. */
-  async function catchUp() {
-    const have = await local.list();
+  const catchUp = async () => take(await local.list({ known: here }));
+  /** Takes in names and sizes that are in the store by another hand. Only the lists among them have to be read. */
+  async function take(have) {
+    let more = false;
     // The contents it wrote count too, or what its lists name could not be read here.
     for (const [n, s] of have) if (n[0] !== 'l') { here.add(n); sizes.set(n, s); }
     for (const [n, s] of have) {
       if (n[0] !== 'l' || seen.has(n)) continue;
       // One that was tidied away or cannot be read is no reason to refuse a save.
-      try { await learn(n, await local.get(n)); here.add(n); sizes.set(n, s); } catch { /* left for the next look */ }
+      try { await learn(n, await local.get(n)); here.add(n); sizes.set(n, s); more = true; } catch { /* left for the next look */ }
     }
+    // That window sends it to the places itself.
+    if (more) emit({ type: 'changed', heard: true });
   }
   /** Where several windows share one store, they take turns. */
   const alone = (work) => (local.alone ? local.alone(work) : work());
@@ -67,6 +73,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     try { await store(name, seal(keys.obj, name, await deflate(utf8(JSON.stringify({ v: 1, dev, seq: seq + 1, ops: mine }))))); }
     catch (e) { ops = [...mine, ...ops]; throw e; }
     seq++; seen.add(name); madeBy.set(name, [dev, seq]); lists++; lastOf[dev] = seq; (got[dev] ??= new Set()).add(seq);
+    tell();
     emit({ type: 'changed' });
     return name;
   }
@@ -236,6 +243,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     },
     /** Where the parts of a file are: { place id: how many of its packs }, and how many there are. */
     whereIs(id) { const ps = new Set((tree.version(id)?.c ?? []).map((c) => tree.where(c)[0]?.[0]).filter(Boolean)), out = {}; for (const p of places) out[p.id] = [...ps].filter((x) => at.get(p.id).has(x)).length; return { packs: ps.size, places: out, here: [...ps].filter((x) => here.has(x)).length }; },
+    /** Learns what another window wrote, before something is opened. Nothing to do where no other window shares the store. */
+    fresh: async () => { if (local.alone) await inLine(() => alone(catchUp)); },
     /** Fetches what others changed and sends what is only here. One place that fails does not stop the rest. */
     sync: ({ signal, onPart = () => {} } = {}) => talking(async () => {
       await inLine(commit); await inLine(() => alone(catchUp));
@@ -244,7 +253,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       const news = new Map(); for (const p of up) for (const n of at.get(p.id).keys()) if (n[0] === 'l' && !seen.has(n)) news.set(n, [...(news.get(n) ?? []), p]);
       let changed = false;
       for (const [n, from] of news) { signal?.throwIfAborted(); let ok = false; for (const p of from) try { const b = await p.get(n, 0, sizes.get(n)); await inLine(async () => { await learn(n, b); await store(n, b); }); ok = changed = true; missing.delete(n); break; } catch (e) { errors.push({ place: p.id, error: e }); } if (!ok) missing.add(n); }
-      if (changed) emit({ type: 'changed' });
+      if (changed) { tell(); emit({ type: 'changed' }); }
       await inLine(heal);
       // Contents first, then the lists that name them, so no other device ever sees a file without its parts.
       const packs = tree.packs(), known = [...seen], firm = up.filter((p) => !p.extra), have = (n) => firm.filter((p) => at.get(p.id).has(n)).length, jobs = [];
@@ -290,5 +299,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     usage() { const out = {}; for (const p of places) { let b = 0, n = 0; for (const s of at.get(p.id).values()) { b += s; n++; } out[p.id] = { bytes: b, parts: n }; } let b = 0; for (const n of here) b += sizes.get(n) ?? 0; return { places: out, here: { bytes: b, parts: here.size } }; },
   };
   const errorsIn = () => missing.size > 0;
-  return vault.load();
+  // What another window writes is taken in as it happens, after what is here already.
+  local.hear?.((names) => void inLine(() => take(names)).catch(() => {}));
+  return inLine(() => vault.load());
 }
