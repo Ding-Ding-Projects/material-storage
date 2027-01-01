@@ -36,7 +36,9 @@ const DOC_MOST = 60 << 20, DOC_UNPACKED = 150 << 20, FONT_MOST = 30 << 20, MAIL_
 const firstPart = (most: number, size: number) => tp(`This file is ${bytes(size)}. Only its first ${bytes(most)} is shown.`, `呢個檔有 ${bytes(size)}，淨係顯示開頭 ${bytes(most)}。`);
 
 async function text(s: Src, orCard: boolean): Promise<Preview> {
-  const cut = s.size > TEXT_WHOLE, b = await s.read(0, cut ? TEXT_PART : s.size), t = textOf(b, cut);
+  const cut = s.size > TEXT_WHOLE, want = cut ? TEXT_PART : s.size, b = await s.read(0, want), t = textOf(b, cut);
+  // Less than the storage told is a text cut off: it must never reach the box it could be saved from.
+  if (b.length !== want) throw damaged();
   if (!t) return card(s, orCard ? b : undefined);
   const ext = extOf(s.name), lines = t.text.length < HIGHLIGHT_LIMIT && languageFor(s.name) && !['md', 'markdown'].includes(ext) ? await slow({ name: 'highlight', args: [textLines(t.text).join('\n'), s.name] }, COLOUR_TIME).then(colouredLines).catch(() => undefined) : undefined;
   // Saving writes what is in the box, so only a file read whole and kept in the same letters may be changed.

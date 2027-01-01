@@ -17,7 +17,7 @@ import { safeHtml } from './preview/doc';
 import { draw as drawPreview, Drawing, frame, sheets } from './preview/draw';
 import type { Preview } from './preview/load';
 import { slow } from './preview/slow';
-import { source, tooLarge } from './preview/source';
+import { source, told, tooLarge } from './preview/source';
 import { boxed, keepEndings } from './preview/eol';
 import css from '../styles/preview.css?inline';
 
@@ -25,53 +25,84 @@ const BLOB_MOST = 900 << 20, SVG_MOST = 8 << 20, MARKDOWN_MOST = 1 << 20, MARKDO
 type Shown = { url?: string; text?: string; preview?: Preview; how?: Shows; borrowed?: boolean; wrong?: string };
 const BORROW: Record<string, 'heic' | 'tiff' | 'mkv'> = { heic: 'heic', heif: 'heic', tif: 'tiff', tiff: 'tiff', mkv: 'mkv' };
 let host: HTMLElement | null = null;
+// Saves still on their way, by file. A file is not read, and not saved again, until the one before has landed.
+const saving = new Map<string, Promise<void>>();
 // A drawing could hold a script, so its address is not served; as the source of a picture it stays harmless.
 const direct = (x: Item, version?: string): string | undefined => (/svg/.test(mimeOf(x.name)) ? undefined : (globalThis as any).materialStorage?.storage?.url?.(x.id, version, mimeOf(x.name)));
 
 export function view(first: Item, others?: Item[], writing = false, version?: string): void {
   if (host) return;
   if (!document.getElementById('preview-css')) document.head.append(Object.assign(document.createElement('style'), { id: 'preview-css', textContent: css }));
-  const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, zoom = 1, turned = 0, playing = false, timer: ReturnType<typeof setInterval> | undefined;
+  const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, zoom = 1, turned = 0, playing = false, timer: ReturnType<typeof setInterval> | undefined, turn = 0;
   const box = (host = document.createElement('div')); box.className = 'f-viewer'; document.body.append(box); const app = document.getElementById('app'), before = document.activeElement as HTMLElement | null; app?.setAttribute('inert', '');
   const dirty = () => draft !== null && draft !== boxed(shown?.text ?? '');
   // A dialog opened from here: it lies above and has the keys.
   const covered = () => document.querySelector('.f-viewer ~ div > .scrim, .f-viewer ~ div > md-dialog[open], .f-viewer ~ div > .plain-dialog');
   const free = () => { if (shown?.url?.startsWith('blob:')) URL.revokeObjectURL(shown.url); };
-  const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; clearInterval(timer); free(); down(); box.remove(); host = null; if (!covered()) app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
+  const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; clearInterval(timer); turn++; free(); down(); box.remove(); host = null; if (!covered()) app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
   const down = onTop(box, () => void close());
   const say = (e: unknown) => zh((e as Error).message) ?? String((e as Error).message ?? e);
   async function open(how: Shows): Promise<Shown> {
     if (how === 'picture' || how === 'video' || how === 'audio' || how === 'pdf') {
       if (!x.size) return { preview: { as: 'empty' } };
       // A drawing is given as data: it can then never run as a page of this app.
-      if (extOf(x.name) === 'svg') { if (x.size > SVG_MOST) throw tooLarge(SVG_MOST); return { url: `data:image/svg+xml;base64,${encodeBase64(await call<Uint8Array>('read', { id: x.id, version }))}` }; }
+      if (extOf(x.name) === 'svg') { if (x.size > SVG_MOST) throw tooLarge(SVG_MOST); return { url: `data:image/svg+xml;base64,${encodeBase64(await call<Uint8Array>('read', { id: x.id, version: x.version }))}` }; }
       const u = direct(x, version); if (u) return { url: u };
       if (x.size > BLOB_MOST) throw tooLarge(BLOB_MOST);
-      return { url: URL.createObjectURL(await blobOf(x, version)) };
+      return { url: URL.createObjectURL(await blobOf(x, x.version)) };
     }
-    const { load: read } = await import('./preview/load'), p = await read(source(x, version), how);
-    if (p.as === 'again') { if (x.size > BLOB_MOST) throw tooLarge(BLOB_MOST); return { how: p.how, url: URL.createObjectURL(new Blob([(await call<Uint8Array>('read', { id: x.id, version })) as BlobPart], { type: mimeOf(p.name) })) }; }
+    const { load: read } = await import('./preview/load'), p = await read(source(x, x.version), how);
+    if (p.as === 'again') { if (x.size > BLOB_MOST) throw tooLarge(BLOB_MOST); return { how: p.how, url: URL.createObjectURL(new Blob([(await call<Uint8Array>('read', { id: x.id, version: x.version })) as BlobPart], { type: mimeOf(p.name) })) }; }
     if (p.as === 'image') return { how: 'picture', url: p.url, preview: p };
     return { preview: p, text: p.as === 'text' ? p.text : undefined };
   }
+  /** What is now known of a file takes the place of what the list said. */
+  function know(now: Item): void {
+    const i = list.findIndex((y) => y.id === now.id); if (i < 0) return;
+    const next = { ...list[i], name: now.name, size: now.size, mtime: now.mtime, version: now.version };
+    list[i] = next; if (x.id === now.id) x = next;
+  }
   async function load(): Promise<void> {
-    const mine = x; free(); shown = null; draft = null; zoom = 1; turned = 0; draw();
+    const mine = ++turn, gone = () => mine !== turn || !box.isConnected;
+    free(); shown = null; draft = null; zoom = 1; turned = 0; draw();
     let s: Shown;
-    try { s = await open(shows(x.name)); } catch (e) { s = { wrong: say(e) }; }
-    if (mine !== x || !host) { if (s.url?.startsWith('blob:')) URL.revokeObjectURL(s.url); return; } shown = s; draw();
+    try {
+      await saving.get(x.id); if (gone()) return;
+      const now = await told(x.id, version); if (gone()) return;
+      know(now); s = await open(shows(x.name));
+    } catch (e) { s = { wrong: say(e) }; }
+    if (gone()) { if (s.url?.startsWith('blob:')) URL.revokeObjectURL(s.url); return; } shown = s; draw();
   }
   /** The browser could not show it: a program on the computer may be able to turn it into something it can. */
   async function failed(why: string): Promise<void> {
-    const from = BORROW[extOf(x.name)], mine = x;
+    const from = BORROW[extOf(x.name)], mine = turn;
     if (!from || !shown || shown.borrowed) { shown = { wrong: why }; draw(); return; }
     free(); shown = null; draw();
     let s: Shown;
-    try { const { borrow } = await import('./preview/borrow'); s = { url: await borrow(source(x, version), from), borrowed: true }; } catch (e) { s = { wrong: say(e) }; }
-    if (mine !== x || !host) { if (s.url?.startsWith('blob:')) URL.revokeObjectURL(s.url); return; } shown = s; draw();
+    try { const { borrow } = await import('./preview/borrow'); s = { url: await borrow(source(x, x.version), from), borrowed: true }; } catch (e) { s = { wrong: say(e) }; }
+    if (mine !== turn || !box.isConnected) { if (s.url?.startsWith('blob:')) URL.revokeObjectURL(s.url); return; } shown = s; draw();
   }
-  const step = async (by: number) => { const i = list.findIndex((y) => y.id === x.id), n = list[(i + by + list.length) % list.length]; if (!n || n.id === x.id) return; if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; edit = false; x = n; void load(); };
-  const save = async () => { if (draft === null || shown?.preview?.as !== 'text') return; const bom = !!shown.preview.bom, text = keepEndings(shown.text!, draft); try { await call('write', { id: x.id, text: bom ? `\ufeff${text}` : text }); shown = { text, preview: { as: 'text', text, editable: true, bom } }; draft = null; toast(tp('Saved as a new version', '儲存做新版本')); draw(); } catch (e) { toast(zh((e as Error).message) ?? '', { tone: 'error' }); } };
-  const writable = () => shown?.text !== undefined && shown.preview?.as === 'text' && shown.preview.editable;
+  const step = async (by: number) => { const i = list.findIndex((y) => y.id === x.id), n = list[(i + by + list.length) % list.length]; if (!n || n.id === x.id) return; if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; edit = false; x = list.find((y) => y.id === n.id) ?? n; void load(); };
+  // The text and the file are taken when Save is pressed. A save that ends after the person went elsewhere
+  // touches neither what is on screen nor what is typed there.
+  const save = () => {
+    if (draft === null || !writable() || shown?.preview?.as !== 'text' || (!dirty() && !saving.has(x.id))) return;
+    const id = x.id, name = x.name, at = turn, sent = draft, bom = !!shown.preview.bom, text = keepEndings(shown.text!, sent), seen = x;
+    const job = (saving.get(id) ?? Promise.resolve()).then(async () => {
+      try {
+        // The version this was typed over: the one read, or the one the save before this made.
+        const base = (list.find((y) => y.id === id) ?? seen).version;
+        if ((await told(id)).version !== base && !(await confirm(tp('Changed somewhere else', '喺第二度改過'), tp(`“${name}” was changed after it was opened here. Save your text as the newest version? The other one is kept.`, `“${name}” 喺呢度打開之後俾人改過。將你嘅文字儲存做最新版本？另一個照留。`), tp('Save', '儲存')))) return;
+        await call('write', { id, text: bom ? `\ufeff${text}` : text });
+        const now = await told(id).catch(() => null); if (now) know(now);
+        toast(tp('Saved as a new version', '儲存做新版本'));
+        if (at !== turn || !box.isConnected) return;
+        shown = { text, preview: { as: 'text', text, editable: true, bom } }; if (draft === sent) draft = null; draw();
+      } catch (e) { toast(`${name}: ${say(e)}`, { tone: 'error' }); }
+    }).finally(() => { if (saving.get(id) === job) saving.delete(id); });
+    saving.set(id, job);
+  };
+  const writable = () => !version && shown?.text !== undefined && shown.preview?.as === 'text' && shown.preview.editable;
   const drawing = (): Drawing => ({ name: x.name, redraw: () => draw(), onKey: (e) => { if (e.key === 'Escape' || e.ctrlKey || e.metaKey) key(e); } });
   function body(): TemplateResult {
     if (!shown) return html`<div class="f-wait" role="status">${progress()}<p>${tp('Opening the lock', '開緊鎖')}</p></div>`;
@@ -119,7 +150,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     return a.menuFor([mine], 'list').filter((i) => i.icon !== 'open_in_full').map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true); }) }));
   }
   function draw(): void {
-    const how = shown?.how ?? shows(x.name), i = list.findIndex((y) => y.id === x.id), text = writable() && !version;
+    const how = shown?.how ?? shows(x.name), i = list.findIndex((y) => y.id === x.id), text = writable();
     render(html`<div class="f-view" role="dialog" aria-modal="true" aria-label=${x.name} tabindex="-1">
       <header>${iconBtn('arrow_back', tp('Close', '閂'), () => void close())}<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong class="f-name" data-user-text>${x.name}</strong><small>${bytes(x.size)}${list.length > 1 ? `, ${i + 1} / ${list.length}` : ''}</small><span class="f-gap"></span>
         ${how === 'picture' ? html`${iconBtn('zoom_out', tp('Smaller', '縮細'), () => { zoom = Math.max(0.2, zoom / 1.4); draw(); })}${iconBtn('zoom_in', tp('Larger', '放大'), () => { zoom = Math.min(12, zoom * 1.4); draw(); })}${iconBtn('rotate_right', tp('Turn', '轉'), () => { turned += 90; draw(); })}` : nothing}

@@ -2,7 +2,7 @@
 // read whole just to be looked at. Everything read here is hostile, so every reader states its limits.
 import { tp } from '../../i18n';
 import { bytes } from '../../kit/format';
-import { call } from '../client';
+import { call, Full, Item } from '../client';
 
 export interface Src { name: string; size: number; read(from: number, length: number): Promise<Uint8Array> }
 
@@ -10,6 +10,17 @@ export const source = (x: { id: string; name: string; size: number }, version?: 
   name: x.name, size: x.size,
   read: async (from, length) => (length > 0 && from < x.size ? call<Uint8Array>('read', { id: x.id, from, length, version }) : new Uint8Array(0)),
 });
+
+/** What the storage says now about a file, or about one older version of it. The size a list gave may be old,
+ *  and a text read by an old size would be cut off. */
+export async function told(id: string, version?: string): Promise<Item> {
+  const it = await call<Full | null>('item', { id });
+  if (!it) throw new Error(tp('That is not there any more.', '嗰樣嘢已經唔喺度。'));
+  if (!version) return it;
+  const v = it.history?.find((h) => h.id === version);
+  if (!v) throw new Error(tp('That version is not there.', '冇嗰個版本。'));
+  return { ...it, size: v.size, mtime: v.mtime, version };
+}
 
 export const damaged = (): Error => new Error(tp('This file is damaged, or it is not what its name says.', '呢個檔壞咗，或者同個名講嘅唔同。'));
 export const tooLarge = (most: number): Error => new Error(tp(`This file is too large to show here. The limit is ${bytes(most)}.`, `呢個檔太大，呢度顯示唔到。上限係 ${bytes(most)}。`));

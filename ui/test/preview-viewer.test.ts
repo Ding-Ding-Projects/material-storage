@@ -10,6 +10,7 @@ blobAddresses();
 
 const files = new Map<string, Uint8Array>(), asked: { id: string; from?: number; length?: number }[] = [];
 useDoor({ on: () => () => {}, call: async (op, o: any) => {
+  if (op === 'item') { const d = files.get(o.id)!; return { value: { id: o.id, name: o.id, size: d.length, mtime: 0 } }; }
   if (op !== 'read') return { value: undefined };
   asked.push(o); const d = files.get(o.id)!, from = o.from ?? 0;
   return { value: d.slice(from, o.length === undefined ? d.length : from + o.length) };
