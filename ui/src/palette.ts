@@ -77,7 +77,7 @@ export function openPalette(): void {
       <ul role="listbox" aria-label=${t('palette.placeholder')}>${list.map((x, n) => { const { command: c, recent } = x; return html`<li role="option" id="cmd-${n}" tabindex="-1" aria-selected=${String(n === sel)} class=${n === sel ? 'sel' : ''} @click=${() => run(c)}>
         <span class="mark-of ${c.group}" aria-hidden="true">${icon(iconOf(c))}</span><span class="what">${valueControl(c, redraw) ?? html`<span class="label">${c.label}</span>`}<span class="detail">${recent ? t('command.recent') : t(`command.group.${c.group}`)}${c.detail ? `, ${c.detail}` : ''}</span></span></li>`; })}</ul>
       <p class="muted palette-foot" role="status"><span>${found.pending ? t('regex.running') : list.length ? tp(`${every.length} found`, `搵到 ${every.length} 個`) : t('command.none')}</span><span class="palette-keys"><kbd>↑</kbd><kbd>↓</kbd> ${tp('move', '郁')} <kbd>Enter</kbd> ${tp('open', '開')} <kbd>Esc</kbd> ${tp('close', '閂')}</span></p></div>`;
-  }, { label: t('palette.placeholder'), className: 'palette', onClose: () => { modal = null; unsubscribe(); } });
+  }, { label: t('palette.placeholder'), className: 'palette', stays: false, onClose: () => { modal = null; unsubscribe(); } });
   unsubscribe = settings.subscribe(redraw);
   focusInput();
 }

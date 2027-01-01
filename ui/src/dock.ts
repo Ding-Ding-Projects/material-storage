@@ -263,7 +263,7 @@ export function openTabSearch(): void {
       ${searchBox({ label: t('dock.findSearch'), state: search, onChange: () => modal.redraw(), id: 'tab-search' })}
       <ul class="catalog-list">${found.items.map((x) => html`<li><a href=${tabHref(x.key)} @click=${() => { ensureTab(x.key); modal.close(); }}><span>${tabTitle(x.key)}<small>${x.open ? t('dock.open') : t('dock.closed')}</small></span></a></li>`)}</ul>
       <p class="muted" role="status">${found.pending ? t('regex.running') : found.items.length ? '' : t('command.none')}</p>`;
-  }, { label: t('dock.find'), className: 'sheet catalog' });
+  }, { label: t('dock.find'), className: 'sheet catalog', stays: false });
 }
 
 function onKey(e: KeyboardEvent): void {

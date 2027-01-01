@@ -51,6 +51,7 @@ const SAID: Record<string, () => string> = {
   no: () => tp('That did not work. Try again, or type your password.', '唔得。再試過，或者打密碼。'),
   many: () => tp('Too many tries. Lock this device and open it once, or type your password.', '試得太多次。鎖一次呢部機再開返，或者打密碼。'),
   gone: () => named('This device no longer has the key for {name}. Type your password once, then it works again.', '呢部機冇咗 {name} 用嘅鎖匙。打一次密碼，之後又用得返。'),
+  unkept: () => named('This device could not keep the key for {name}. Type your password.', '呢部機留唔住 {name} 用嘅鎖匙。請打密碼。'),
   none: () => tp('This device has no code any more, so only your password opens the files.', '呢部機冇咗開機密碼，所以淨係用你嘅密碼先開到。'),
 };
 export function phoneLock(): TemplateResult {

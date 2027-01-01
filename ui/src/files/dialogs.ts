@@ -27,7 +27,7 @@ export function askName(title: string, first = '', isFile = false): Promise<stri
 }
 
 /** Every folder, as a tree that can be searched. `not`: folders that cannot go into themselves. */
-export function askFolder(title: string, not: string[], stays = false): Promise<string | null> {
+export function askFolder(title: string, not: string[]): Promise<string | null> {
   return new Promise((ok) => {
     let at = 'root', out: string | null = null; const search = newSearch(), openOnes = new Set<string>(['root']);
     openModal((m) => {
@@ -38,18 +38,18 @@ export function askFolder(title: string, not: string[], stays = false): Promise<
       return html`${head(m, title)}${searchBox({ label: tp('Search folders', '搵資料夾'), state: search, onChange: () => m.redraw(), id: 'folder-search' })}
         <ul class="f-tree" role="tree">${found ? found.slice(0, 200).map((f) => row(f.id, f.name, 0, f.color)) : row('root', tp('My files', '我的檔案'), 0)}</ul>${found && !found.length ? html`<p class="muted">${tp('No folder matches that.', '冇資料夾啱呢個字。')}</p>` : nothing}
         <div class="actions row">${btn(tp('New folder here', '喺度開個新資料夾'), async () => { const n = await askName(tp('New folder', '新資料夾')); if (!n) return; const r = await act('folder', { parent: at, name: n }); if (r) { openOnes.add(at); at = r.id; m.redraw(); } }, { kind: 'text', icon: 'create_new_folder' })}<span class="f-gap"></span>${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(tp('Choose', '揀呢個'), () => { out = at; m.close(); })}</div>`;
-    }, { label: title, className: 'sheet f-mid', stays, onClose: () => ok(out) });
+    }, { label: title, className: 'sheet f-mid', onClose: () => ok(out) });
   });
 }
 export function askClash(names: string[]): Promise<'version' | 'both' | 'skip' | null> {
   return new Promise((ok) => { let out: 'version' | 'both' | 'skip' | null = null; const title = names.length === 1 ? tp(`${names[0]} is here already`, `${names[0]} 已經喺度`) : tp(`${names.length} names are here already`, `有 ${names.length} 個名已經喺度`), ways: ['version' | 'both' | 'skip', string, string, string][] = [['version', 'history', tp('Make a new version', '做新版本'), tp('The old one stays under Versions.', '舊嗰個留喺「版本」入面。')], ['both', 'file_copy', tp('Keep both', '兩個都留'), tp('The new one gets a number behind its name.', '新嗰個個名後面會加個數字。')], ['skip', 'block', tp('Leave those out', '跳過佢哋'), tp('Only what is not here yet goes in.', '淨係放未有嘅嘢入去。')]];
-    openModal((m) => html`${head(m, title)}<div class="f-ways">${ways.map(([id, i, a, b]) => html`<button @click=${() => { out = id; m.close(); }}>${icon(i)}<span><strong>${a}</strong><small>${b}</small></span></button>`)}</div>`, { label: title, className: 'sheet f-small', stays: true, onClose: () => ok(out) }); });
+    openModal((m) => html`${head(m, title)}<div class="f-ways">${ways.map(([id, i, a, b]) => html`<button @click=${() => { out = id; m.close(); }}>${icon(i)}<span><strong>${a}</strong><small>${b}</small></span></button>`)}</div>`, { label: title, className: 'sheet f-small', onClose: () => ok(out) }); });
 }
 export function askColor(l: Item[]): void { openModal((m) => html`${head(m, tp('Folder colour', '資料夾顏色'))}<div class="f-colors">${FOLDER_COLORS.map(([id, en, yue]) => html`<button aria-pressed=${String(l.every((x) => x.color === id))} @click=${() => { void act('mark', { ids: l.map((x) => x.id), field: 'color', value: id }); m.close(); }}><span class="f-ic" data-tone=${id || 'folder'}>${icon('folder')}</span>${tp(en, yue)}</button>`)}</div>`, { label: tp('Folder colour', '資料夾顏色'), className: 'sheet f-small' }); }
 export function askNote(x: Item): void {
   let note = x.note, tags = x.tags.join(', ');
   openModal((m) => html`${head(m, x.name)}<div class="f-form">${textField(tp('Tags', '標籤'), tags, (v) => { tags = v; }, { supporting: tp('Words with a comma between them. Search finds them.', '用逗號分開，搵嘢都搵到。') })}${textField(tp('Note', '備註'), note, (v) => { note = v; }, { multiline: true, rows: 4 })}
-    <div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(tp('Save', '儲存'), async () => { const l = [...new Set(tags.split(/[,，]/).map((s) => s.trim()).filter(Boolean))].slice(0, 30); await act('mark', { ids: [x.id], field: 'tags', value: l }); await act('mark', { ids: [x.id], field: 'note', value: note.slice(0, 4000) }); m.close(); })}</div></div>`, { label: tp('Tags and note', '標籤同備註'), className: 'sheet f-small' });
+    <div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(tp('Save', '儲存'), async () => { const l = [...new Set(tags.split(/[,，]/).map((s) => s.trim()).filter(Boolean))].slice(0, 30); if (await act('mark', { ids: [x.id], field: 'tags', value: l }) && await act('mark', { ids: [x.id], field: 'note', value: note.slice(0, 4000) })) m.close(); })}</div></div>`, { label: tp('Tags and note', '標籤同備註'), className: 'sheet f-small' });
 }
 
 // ---- Export ----

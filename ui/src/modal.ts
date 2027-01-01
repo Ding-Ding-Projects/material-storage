@@ -3,7 +3,7 @@
 import { Aside, onTop } from './layers';
 import { growFrom, opener, shrinkTo } from './motion/grow';
 import { moving } from './motion/list';
-import { render, TemplateResult } from 'lit';
+import { nothing, render, TemplateResult } from 'lit';
 import { html } from './words';
 
 export interface Modal { redraw(): void; close(): void }
@@ -14,8 +14,10 @@ const shown = new Set<Modal>();
 /** Draws every open dialog again, for something that has just been loaded. */
 export const redrawModals = (): void => { for (const m of [...shown]) m.redraw(); };
 
-/** `stays`: when the files lock it is put aside and comes back with them, for a step that goes on somewhere else. */
-export function openModal(view: (m: Modal) => TemplateResult, o: { label: string; className?: string; alert?: boolean; onClose?: () => void; leave?: () => Promise<boolean>; stays?: boolean }): Modal {
+/** When the files lock, a dialog is put aside and comes back with them as it was left, because somebody may have typed in it.
+ *  `stays: false` closes it instead: a search that starts anew, a question that has to be asked again, or something the lock screen needs too.
+ *  `forget` empties what may not wait behind the lock, such as the password of the account. */
+export function openModal(view: (m: Modal) => TemplateResult, o: { label: string; className?: string; alert?: boolean; onClose?: () => void; leave?: () => Promise<boolean>; stays?: boolean | (() => boolean); forget?: () => void }): Modal {
   const before = document.activeElement as HTMLElement | null;
   const from = opener();
   const host = document.createElement('div');
@@ -54,11 +56,15 @@ export function openModal(view: (m: Modal) => TemplateResult, o: { label: string
     if (e.shiftKey && i <= 0) { e.preventDefault(); list[list.length - 1].focus(); }
     else if (!e.shiftKey && i === list.length - 1) { e.preventDefault(); list[0].focus(); }
   };
-  const aside: Aside | undefined = o.stays ? {
-    away() { away = true; takeOut(); },
+  const aside: Aside = {
+    away() {
+      if (!(typeof o.stays === 'function' ? o.stays() : o.stays ?? true)) return false;
+      // Drawn from nothing afterwards, so that no field still holds what was forgotten.
+      away = true; takeOut(); if (o.forget) { o.forget(); render(nothing, host); } return true;
+    },
     back() { if (!open) return; away = false; document.body.append(host); openCount++; behind?.setAttribute('inert', ''); layer(); modal.redraw(); putIn(); },
     end() { modal.close(); },
-  } : undefined;
+  };
   let down = () => {}; const layer = () => { down = onTop(host, () => void leave(), () => modal.close(), aside); }; layer();
   shown.add(modal);
   modal.redraw();

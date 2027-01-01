@@ -2,8 +2,8 @@
 // focus is inside it. When the focus is anywhere else, such as on the button that was pressed with the mouse,
 // Escape still goes to the one on top.
 interface Layer { el: HTMLElement; escape: () => void; drop?: () => unknown; aside?: Aside }
-/** For a layer that may not be lost: out of the page while the files are locked, and back or ended afterwards. */
-export interface Aside { away(): void; back(): void; end(): void }
+/** For a layer that may not be lost: out of the page while the files are locked, and back or ended afterwards. `away` answers false when there is nothing to keep, and then the layer is closed. */
+export interface Aside { away(): boolean; back(): void; end(): void }
 const layers: Layer[] = [];
 const onKey = (e: KeyboardEvent) => {
   if (e.key !== 'Escape' || e.isComposing) return;
@@ -27,6 +27,6 @@ export function layersEnd(): void { for (const a of waiting.splice(0)) a.end(); 
 /** Closes every one of them, or puts it aside, the top one first: none may stay above the lock screen. It waits for what they still save. */
 export async function closeLayers(): Promise<void> {
   const saving: unknown[] = [];
-  for (const l of [...layers].reverse()) try { if (l.aside) { l.aside.away(); waiting.push(l.aside); } else saving.push((l.drop ?? l.escape)()); } catch { /* the next one still closes */ }
+  for (const l of [...layers].reverse()) try { if (l.aside?.away()) waiting.push(l.aside); else saving.push((l.drop ?? l.escape)()); } catch { /* the next one still closes */ }
   await Promise.allSettled(saving);
 }

@@ -12,7 +12,7 @@ import { veil } from './veil';
 export type Way = 'face-id' | 'touch-id' | 'finger' | 'face' | 'both' | 'code';
 /** `ready`: somebody can be asked at all. `denied`: Face ID is there, and this app may not use it. `shots`: covering the list of open apps also stops pictures of the screen. */
 export interface Phone { way: Way; ready: boolean; denied: boolean; pad: boolean; apple: boolean; shots: boolean }
-type Why = '' | 'no' | 'cancel' | 'many' | 'gone' | 'none';
+type Why = '' | 'no' | 'cancel' | 'many' | 'gone' | 'unkept' | 'none';
 
 const cap = (): any => (globalThis as any).Capacitor;
 export const isPhone = (): boolean => !!cap()?.isNativePlatform?.();
@@ -68,7 +68,7 @@ const rest = (): void => { busy = false; quiet = Date.now() + 1000; setTimeout((
 const wait = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
 
 /** Can the phone be asked here? Not without a code, and not for a key that it no longer has. */
-export const canAsk = (): boolean => isPhone() && !!phone?.ready && why !== 'gone' && why !== 'none';
+export const canAsk = (): boolean => isPhone() && !!phone?.ready && why !== 'gone' && why !== 'unkept' && why !== 'none';
 export async function openWithFace(): Promise<void> {
   if (busy) return; busy = asked = true; why = ''; redraw(); await locking;
   const r: { yes: boolean; why?: Why } = await call('face.open', { why: reason() }).catch(() => ({ yes: false }));
@@ -103,7 +103,7 @@ export function offering(): boolean {
 // ---- Locking, and covering while work still runs ----
 /** Locking would stop this. With the cover on it goes on behind it, and the lock follows. */
 export const working = (): boolean => jobsNow().some((w) => !w.ended) || (faceOn() && me().sync?.state === 'working' && !!me().sync!.total);
-/** Nothing that shows a file stays above the lock screen. What was being written is saved first. */
+/** Nothing that shows a file stays above the lock screen. What was being written in a file is saved first, and a dialog waits until the files are open again. */
 export function shut(): void {
   if (locking) return; if (faceOn()) { veil.on = true; document.querySelectorAll('.toast-host > *').forEach((e) => e.remove()); }
   lock(() => (working() && veil.on ? undefined : call('lock'))); redraw();
@@ -126,7 +126,7 @@ export function left(): void { gone = Date.now(); }
 /** Hidden while the phone asks or has just asked: that may be its own window, and only coming back can tell. */
 export function leftAsking(): void { hid = true; }
 export function returned(): void { if (hid && !gone && !asking()) gone = quiet; hid = false; }
-export function back(): void { const long = gone && Date.now() - gone > 10_000; gone = 0; byHand = false; if (long) { asked = false; if (why !== 'gone') why = ''; } void look(); redraw(); }
+export function back(): void { const long = gone && Date.now() - gone > 10_000; gone = 0; byHand = false; if (long) { asked = false; if (why !== 'gone' && why !== 'unkept') why = ''; } void look(); redraw(); }
 /** The phone holds its own cover over the app until the lock screen stands. */
 export const uncovered = (): void => { if (isPhone()) setTimeout(() => void native('uncovered').catch(() => {}), 60); };
 

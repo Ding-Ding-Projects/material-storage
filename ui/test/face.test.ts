@@ -12,7 +12,7 @@ const settle = (ms = 30) => new Promise((r) => { setTimeout(r, ms); });
 let hidden = false, off: (() => void)[] = [];
 Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
 type Yes = { yes: boolean; why?: string; bound?: boolean };
-interface Set { platform?: string; about?: any; state?: any; says?: Yes; work?: any[] }
+interface Set { computer?: boolean; platform?: string; about?: any; state?: any; says?: Yes; work?: any[] }
 
 /** The app on a phone, with everything of it fresh, as after a start. */
 async function phone(o: Set = {}) {
@@ -23,7 +23,9 @@ async function phone(o: Set = {}) {
   const tell = (name: string, v: any) => { for (const f of p.ears.get(name) ?? []) f(v); };
   p.tell = (x: any) => { p.state = { ...p.state, ...x }; tell('state', p.state); }; p.jobs = (l: any[]) => { p.work = l; tell('work', l); };
   (globalThis as any).Capacitor = { isNativePlatform: () => true, getPlatform: () => o.platform ?? 'ios', nativePromise: async (_: string, what: string, x: any) => { p.native.push([what, x]); return what === 'about' ? p.about : {}; } };
+  if (o.computer) delete (globalThis as any).Capacitor;
   const answers: Record<string, (x: any) => any> = {
+    formats: () => [{ id: 'zip', ext: 'zip', name: 'Zip' }], item: () => ({ inside: { size: 1, files: 1 } }),
     state: () => p.state, work: () => p.work, clashes: () => p.same ?? [],
     'face.on': async () => { await p.slow; if (p.says.yes) setTimeout(() => p.tell({ face: p.says.bound === false ? 'screen' : 'bound' }), 5); return p.says; },
     'face.off': () => { p.tell({ face: undefined }); return {}; },
@@ -32,7 +34,7 @@ async function phone(o: Set = {}) {
     unlock: (x) => { if (x.password !== 'right') throw { message: 'That is not the password.', code: 'wrong' }; setTimeout(() => p.tell({ locked: false }), 5); return {}; },
     lock: () => { setTimeout(() => p.tell({ locked: true }), 5); return {}; },
   };
-  const client = await import('../src/files/client'); client.useDoor({ call: async (op, x) => { p.asked.push([op, x]); try { return { value: await (answers[op]?.(x) ?? {}) }; } catch (e) { return { failed: e }; } }, on: (n, f) => { p.ears.set(n, [...(p.ears.get(n) ?? []), f]); return () => {}; } });
+  const client = await import('../src/files/client'); client.useDoor({ call: async (op, x) => { p.asked.push([op, x]); try { if (p.fail === op) throw { message: 'Sign in first.', code: 'signed-out' }; return { value: await (answers[op]?.(x) ?? {}) }; } catch (e) { return { failed: e }; } }, on: (n, f) => { p.ears.set(n, [...(p.ears.get(n) ?? []), f]); return () => {}; } });
   const [{ settings }, load, state, face, idle, auth, veil] = await Promise.all([import('../src/settings'), import('../src/load'), import('../src/files/state'), import('../src/files/face'), import('../src/files/idle'), import('../src/files/auth'), import('../src/files/veil')]);
   settings.set({ look: 'modern', language: 'en', onboarded: true } as any);
   const el = document.getElementById('app')!, draw = () => render((auth.cover() ?? '') as any, el); load.setRerender(draw);
@@ -112,7 +114,7 @@ describe('the lock screen', () => {
     const p = await phone({ state: { locked: true } }); await settle(60); expect(p.count('face.open')).toBe(0); expect(p.text()).toContain('Open with Face ID'); await p.press('Open with Face ID'); expect(p.count('face.open')).toBe(1);
   });
   it('says why, and keeps the password', async () => {
-    for (const [why, words, button] of [['many', 'Too many tries.', true], ['gone', 'This device no longer has the key for Face ID.', false], ['none', 'This device has no code any more', false]] as [string, string, boolean][]) {
+    for (const [why, words, button] of [['many', 'Too many tries.', true], ['gone', 'This device no longer has the key for Face ID.', false], ['unkept', 'This device could not keep the key for Face ID. Type your password.', false], ['none', 'This device has no code any more', false]] as [string, string, boolean][]) {
       const p = await phone({ ...LOCKED, says: { yes: false, why } }); expect(p.text()).toContain(words); expect(p.text().includes('Open with Face ID')).toBe(button); p.type('wrong'); await p.press('Open'.padEnd(4)); p.type('right');
       p.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(60); expect(p.asked.filter(([x]: [string]) => x === 'unlock').at(-1)).toEqual(['unlock', { password: 'right' }]); expect(p.text()).toBe('');
     }
@@ -188,6 +190,55 @@ describe('what goes on while the app is away', () => {
   });
   it('locks when it was left right after the face opened it and the phone stopped its clock', async () => {
     localStorage.setItem(IDLE, '-1'); const p = await phone(LOCKED); await settle(80); expect(p.text()).toBe(''); p.says = NO; await p.leave(3_600_000); expect(p.count('lock')).toBe(1); expect(p.text()).toContain('Locked');
+  });
+});
+
+describe('what was typed in a dialog', () => {
+  const box = () => document.querySelector<HTMLElement>('[role=dialog], [role=alertdialog], md-dialog, dialog[open]'), fields = () => [...box()!.querySelectorAll<HTMLInputElement>('md-outlined-text-field, input, textarea')];
+  const write = (i: number, v: string) => { const f = fields()[i]; f.value = v; f.dispatchEvent(new Event('input', { bubbles: true })); }, last = async () => { [...box()!.querySelectorAll<HTMLElement>('.actions > *')].at(-1)!.click(); await settle(60); };
+  const ON = { state: { face: 'bound' } }, ITEM: any = { id: 'i1', kind: 'file', name: 'a.txt', size: 1, note: '', tags: [], path: [] };
+  /** Away long enough to lock. Afterwards the face opens the files. */
+  const round = async (p: any) => { await p.leave(11_000); await settle(200); expect(p.count('lock')).toBeGreaterThan(0); expect(p.state.locked).toBe(false); };
+  beforeEach(() => { localStorage.setItem(IDLE, '-1'); });
+
+  it('a long note is still there after the face opened the files, and can be saved', async () => {
+    const p = await phone({ ...ON, says: { yes: false, why: 'cancel' } }), { askNote } = await import('../src/files/dialogs'); askNote(ITEM); write(0, 'boat'); write(1, 'a long note I was typing');
+    await p.leave(11_000); await settle(1100); expect(p.state.locked).toBe(true); expect(box()).toBeNull(); expect(document.body.textContent).not.toContain('a.txt'); p.says = { yes: true }; await p.press('Open with Face ID'); await settle(200);
+    expect(document.querySelectorAll('[role=dialog]')).toHaveLength(1); expect(fields().map((f) => f.value)).toEqual(['boat', 'a long note I was typing']); expect(box()!.contains(document.activeElement)).toBe(true); await last();
+    expect(p.asked.filter(([x]: [string]) => x === 'mark').map(([, x]: any) => x.value)).toEqual([['boat'], 'a long note I was typing']); expect(box()).toBeNull();
+  });
+  it('on a computer and in the browser too, where only "Lock by itself" locks', async () => {
+    localStorage.setItem(IDLE, '1'); const p = await phone({ computer: true }); const { askNote } = await import('../src/files/dialogs'); askNote(ITEM); write(1, 'a long note I was typing');
+    p.idle.look(Date.now() + 61_000); await settle(150); expect(p.count('lock')).toBe(1); expect(box()).toBeNull(); p.tell({ locked: false }); await settle(150); expect(fields()[1].value).toBe('a long note I was typing');
+  });
+  it('a name, an export, a link and the address of a host come back as well', async () => {
+    const p = await phone(ON), { askName, askExport } = await import('../src/files/dialogs'), { askLink } = await import('../src/files/link'), { connect } = await import('../src/files/places-page');
+    const name = askName('Rename', 'a.txt', true); write(0, 'plans.txt'); await round(p); expect(fields()[0].value).toBe('plans.txt'); await last(); expect(await name).toBe('plans.txt');
+    askExport([ITEM]); await settle(); write(0, 'for Sam'); await round(p); expect(fields()[0].value).toBe('for Sam'); box()!.querySelector<HTMLElement>('.sheet-close')!.click();
+    askLink(); write(0, 'https://example.com/#key'); await round(p); expect(fields()[0].value).toBe('https://example.com/#key'); box()!.querySelector<HTMLElement>('.sheet-close')!.click();
+    connect('host'); write(0, 'https://storage.example.com'); await round(p); expect(fields()[0].value).toBe('https://storage.example.com');
+  });
+  it('a question for a piece of text keeps it in both looks, and ends after signing out', async () => {
+    for (const look of ['modern', 'plain']) {
+      const p = await phone(ON), { promptText } = await import('../src/ui'); p.settings.set({ look } as any); const said = promptText('What changed?', 'old'); write(0, 'new words'); await round(p); expect(fields()).toHaveLength(1); expect(fields()[0].value).toBe('new words');
+      if (look === 'plain') { await last(); expect(await said).toBe('new words'); continue; }
+      const m = box() as any; m.returnValue = 'ok'; m.dispatchEvent(new Event('closed')); expect(await said).toBe('new words'); expect(box()).toBeNull();
+      const other = promptText('What changed?'); write(0, 'x'); await settle(1100); p.says = { yes: false, why: 'cancel' }; await p.leave(11_000); p.tell({ signedIn: false, locked: false }); await settle(); expect(await other).toBeNull(); expect(box()).toBeNull();
+    }
+  });
+  it('the password of the account does not wait behind the lock, the rest of its form does', async () => {
+    const p = await phone(ON), { moveHouse } = await import('../src/files/auth'); moveHouse(); await settle(); const at = (id: string) => fields().find((f) => f.id === id)!, put = (id: string, v: string) => write(fields().indexOf(at(id)), v);
+    put('mv-base', 'https://storage.example.com'); put('mv-pw', 'three small boats'); await round(p); expect(at('mv-base').value).toBe('https://storage.example.com'); expect(at('mv-pw').value).toBe('');
+    await last(); expect(p.asked.find(([x]: [string]) => x === 'rehost')![1].password).toBe('');
+  });
+  it('a search and a question without typing do not come back', async () => {
+    const p = await phone(ON), { superConfirm, confirm } = await import('../src/ui'), { openPalette } = await import('../src/palette'); const sure = superConfirm('a.txt', '', 'Delete'); await round(p); expect(await sure).toBe(false); expect(box()).toBeNull();
+    const yes = confirm('Remove it?', 'For good.'); await round(p); expect(await yes).toBe(false); expect(box()).toBeNull(); openPalette(); expect(box()).toBeTruthy(); await round(p); expect(box()).toBeNull(); openPalette(); expect(box()).toBeTruthy(); box()!.querySelector<HTMLElement>('.sheet-close')!.click();
+    // The lock screen has a button for this one, so it must be free to open there.
+    const { openAccess } = await import('../src/a11y'); openAccess(); await settle(1100); p.says = { yes: false, why: 'cancel' }; await p.leave(11_000); expect(box()).toBeNull(); openAccess(); expect(box()).toBeTruthy();
+  });
+  it('a note that could not be saved stays in its dialog', async () => {
+    const p = await phone(ON), { askNote } = await import('../src/files/dialogs'); p.fail = 'mark'; askNote(ITEM); write(1, 'a long note'); await last(); expect(fields()[1].value).toBe('a long note'); p.fail = ''; await last(); expect(box()).toBeNull();
   });
 });
 

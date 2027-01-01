@@ -59,6 +59,23 @@ test('a keychain that refuses everything still leaves the password', async () =>
   assert.deepEqual(await b.call('face.open'), { yes: false, why: 'gone' }); assert.deepEqual(p.asked, []); await b.call('unlock', { password: PW }); assert.equal(await reads(b), 'mine'); await b.close();
 });
 
+test('a device that refuses to keep a key later guards the screen from then on, and no longer promises more', async () => {
+  const p = phone(), s = await made(p); await s.call('face.on'); await s.close(); p.able = false; p.key = 99; // as in a copy with another signature
+  const b = await app(p, s.dir); assert.deepEqual(await b.call('face.open'), { yes: false, why: 'gone' }); await b.call('unlock', { password: PW });
+  assert.equal((await state(b)).face, 'screen'); const k = await kept(b); assert.equal(k.face, 'screen'); assert.equal(k.guard, undefined); assert.ok(k.inside.vk);
+  for (let i = 0; i < 3; i++) { await b.call('lock'); p.asked.length = 0; assert.deepEqual(await b.call('face.open'), { yes: true }); assert.deepEqual(p.asked, ['ask']); } assert.equal(await reads(b), 'mine'); await b.close();
+  const c = await app(p, s.dir); assert.deepEqual([(await state(c)).locked, (await state(c)).face], [true, 'screen']); assert.deepEqual(await c.call('face.open'), { yes: true }); await c.close();
+});
+
+test('a key store that keeps nothing at all never says that the password mends it', async () => {
+  const p = phone(), s = await made(p); await s.call('face.on'); await s.close(); p.able = false; p.key = 99;
+  const no = () => Promise.reject(new Error('The keychain did not open (-34018).')), broken = { secret: { put: no, get: no } }, b = await app(p, s.dir, broken); assert.equal((await b.call('face.open')).why, 'gone'); await b.call('unlock', { password: PW });
+  for (let i = 0; i < 2; i++) { await b.call('lock'); assert.deepEqual(await b.call('face.open'), { yes: false, why: 'unkept' }); await b.call('unlock', { password: PW }); } assert.equal(await reads(b), 'mine'); await b.close();
+  const c = await app(p, s.dir, broken); p.asked.length = 0; assert.deepEqual(await c.call('face.open'), { yes: false, why: 'unkept' }); assert.deepEqual(p.asked, []); await c.close();
+  // It keeps things again: the password puts everything right.
+  const d = await app(p, s.dir); await d.call('unlock', { password: PW }); await d.call('lock'); assert.deepEqual(await d.call('face.open'), { yes: true }); await d.close();
+});
+
 test('a device that cannot tie a key to its owner only guards the screen, and says so', async () => {
   const p = phone({ able: false }), s = await made(p); assert.deepEqual(await s.call('face.on'), { yes: true, bound: false }); assert.equal((await state(s)).face, 'screen'); await s.close();
   const b = await app(p, s.dir); assert.deepEqual([(await state(b)).locked, (await state(b)).face], [true, 'screen']); p.says = { yes: false, why: 'cancel' }; assert.deepEqual(await b.call('face.open'), { yes: false, why: 'cancel' });

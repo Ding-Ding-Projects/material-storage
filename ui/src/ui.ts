@@ -1,5 +1,5 @@
 // Shared feedback: snackbars, dialogs, sounds, narration, clipboard and context menus.
-import { onTop } from './layers';
+import { Aside, onTop } from './layers';
 import { zh } from './cantonese';
 import { growFrom, opener, shrinkTo } from './motion/grow';
 import { timing } from './motion/play';
@@ -38,9 +38,10 @@ export function toast(message: string, o: { action?: string; onAction?: () => vo
 
 const EMOJI: Record<string, string> = { confirm: '🤔', danger: '⚠️', info: '💡', success: '🎉', error: '🙈', help: '🧭' };
 
-export function dialog(title: string, body: TemplateResult | string, actions: { label: string; value: string; primary?: boolean }[], kind: keyof typeof EMOJI = 'info'): Promise<string> {
+/** A body that is drawn anew holds something typed, so the lock only puts the dialog aside. Any other question is answered with no. */
+export function dialog(title: string, body: TemplateResult | string | (() => TemplateResult), actions: { label: string; value: string; primary?: boolean }[], kind: keyof typeof EMOJI = 'info'): Promise<string> {
   title = zh(title);
-  body = zh(body);
+  const typed = typeof body === 'function', inside = typeof body === 'function' ? body : ((b) => () => b)(zh(body));
   actions = actions.map((a) => ({ ...a, label: zh(a.label) }));
   return new Promise((resolve) => {
     const from = opener();
@@ -48,21 +49,31 @@ export function dialog(title: string, body: TemplateResult | string, actions: { 
     document.body.append(host);
     const emoji = settings.effective().dialogEmoji && !settings.effective().schoolMode ? html`<span class="dialog-emoji" aria-hidden="true">${EMOJI[kind]}</span>` : nothing;
     // It is the top layer: Escape is its own, not that of what lies under it.
-    const down = onTop(host, () => close('cancel'));
-    const close = (v: string) => { down(); resolve(v); if (plain()) shrinkTo(host.querySelector('dialog'), 'dialogs', from); host.remove(); };
-    if (plain()) {
-      render(html`<dialog open class="plain-dialog" @cancel=${() => close('cancel')}><h2>${emoji}${title}</h2><div>${body}</div><div class="actions">${actions.map((a) => html`<button class="plain-btn" @click=${() => close(a.value)}>${a.label}</button>`)}</div></dialog>`, host);
-      (host.querySelector('dialog') as HTMLDialogElement)?.focus();
-      return;
-    }
-    render(html`<md-dialog open @closed=${(e: Event) => close((e.target as any).returnValue || 'cancel')}>
-      <div slot="headline">${emoji}${title}</div>
-      <form slot="content" id="dlg-form" method="dialog">${body}</form>
-      <div slot="actions">${actions.map((a) => a.primary
-        ? html`<md-filled-button class=${kind === 'info' ? 'shine' : ''} form="dlg-form" value=${a.value}>${a.label}</md-filled-button>`
-        : html`<md-text-button form="dlg-form" value=${a.value}>${a.label}</md-text-button>`)}</div>
-    </md-dialog>`, host);
-    growDialog(host.querySelector('md-dialog'), from);
+    let down = () => {}, answered = false;
+    const aside: Aside = {
+      away() { if (!typed) return false; down(); render(nothing, host); host.remove(); return true; },
+      // A press just before the lock may still have answered it meanwhile.
+      back() { if (answered) return; document.body.append(host); show(); },
+      end() { resolve('cancel'); },
+    };
+    const close = (v: string) => { answered = true; down(); resolve(v); if (plain()) shrinkTo(host.querySelector('dialog'), 'dialogs', from); host.remove(); };
+    const show = () => {
+      down = onTop(host, () => close('cancel'), undefined, aside);
+      if (plain()) {
+        render(html`<dialog open class="plain-dialog" @cancel=${() => close('cancel')}><h2>${emoji}${title}</h2><div>${inside()}</div><div class="actions">${actions.map((a) => html`<button class="plain-btn" @click=${() => close(a.value)}>${a.label}</button>`)}</div></dialog>`, host);
+        (host.querySelector('dialog') as HTMLDialogElement)?.focus();
+        return;
+      }
+      render(html`<md-dialog open @closed=${(e: Event) => close((e.target as any).returnValue || 'cancel')}>
+        <div slot="headline">${emoji}${title}</div>
+        <form slot="content" id="dlg-form" method="dialog">${inside()}</form>
+        <div slot="actions">${actions.map((a) => a.primary
+          ? html`<md-filled-button class=${kind === 'info' ? 'shine' : ''} form="dlg-form" value=${a.value}>${a.label}</md-filled-button>`
+          : html`<md-text-button form="dlg-form" value=${a.value}>${a.label}</md-text-button>`)}</div>
+      </md-dialog>`, host);
+      growDialog(host.querySelector('md-dialog'), from);
+    };
+    show();
   });
 }
 
@@ -91,7 +102,7 @@ export async function confirm(title: string, body: string, yes = t('action.conti
 /** Asks for a piece of text in a dialog; resolves to the text, or null if the person cancels. */
 export async function promptText(title: string, initial = ''): Promise<string | null> {
   let value = initial;
-  const body = html`<label class="plain-field prompt-field"><span>${title}</span><textarea rows="6" .value=${initial} @input=${(e: Event) => { value = (e.target as HTMLTextAreaElement).value; }}></textarea></label>`;
+  const body = () => html`<label class="plain-field prompt-field"><span>${title}</span><textarea rows="6" .value=${value} @input=${(e: Event) => { value = (e.target as HTMLTextAreaElement).value; }}></textarea></label>`;
   return (await dialog(title, body, [{ label: t('action.cancel'), value: 'cancel' }, { label: t('action.save'), value: 'ok', primary: true }], 'info')) === 'ok' ? value.trim() : null;
 }
 
@@ -123,7 +134,7 @@ export function superConfirm(what: string, name: string, action: string): Promis
             @keydown=${(e: KeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) arm(e); }}
             @keyup=${release}>${tf('confirm.hold', { action: action.toLowerCase() })}</button>
           <span class="why" role="status">${ready() ? t('confirm.now') : t('confirm.why')}</span>
-        </div>`, { label: title, className: 'super-confirm', alert: true, onClose: () => { clearTimeout(timer); if (result) breakWhenGone(row); resolve(result); } });
+        </div>`, { label: title, className: 'super-confirm', alert: true, stays: false, onClose: () => { clearTimeout(timer); if (result) breakWhenGone(row); resolve(result); } });
   });
 }
 /** Drawn here, so it is there without the icon font too. */

@@ -61,7 +61,7 @@ async function take(): Promise<void> {
   try {
     while (!ready() || cover()) await new Promise((r) => setTimeout(r, 500));
     const { files } = (await ask('shared')) as { files: { id: string; name: string; type?: string; path: string; size: number }[] }; if (!files.length) return;
-    const to = await askFolder(files.length === 1 ? tp(`Keep ${files[0].name} in`, `將 ${files[0].name} 擺去`) : tp(`Keep ${files.length} files in`, `將 ${files.length} 個檔案擺去`), [], true);
+    const to = await askFolder(files.length === 1 ? tp(`Keep ${files[0].name} in`, `將 ${files[0].name} 擺去`) : tp(`Keep ${files.length} files in`, `將 ${files.length} 個檔案擺去`), []);
     if (to) await bringFiles(to, await Promise.all(files.map(async (f) => new File([await bytesOf(f.path, f.size)], f.name, { type: f.type ?? typeOf(f.name) }))));
     // The worker reads the files while it locks them, so their copies go at the next start of the app.
     if (!to) for (const f of files) void ask('drop', { id: f.id }).catch(() => {});
