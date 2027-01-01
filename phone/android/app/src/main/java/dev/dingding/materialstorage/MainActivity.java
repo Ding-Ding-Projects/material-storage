@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WorkPlugin.class);
         registerPlugin(ProxmoxPlugin.class);
         registerPlugin(VaultPlugin.class);
+        registerPlugin(WorkPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // The list of open apps shows a blank card instead of the files.

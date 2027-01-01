@@ -55,14 +55,14 @@ async function clashFor(parent: string, list: string[], sizes?: (number | undefi
 export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length) return; const top = topNames(files), size = new Map(files.map((f) => [(f as any).webkitRelativePath || f.name, f.size])), clash = await clashFor(parent, top, top.map((n) => size.get(n))); if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; } const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; if (files.length > 1) toast(tp(`Adding ${files.length} files.`, `加緊 ${files.length} 個檔案。`)); const r = await act<{ work?: string }>('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); if (r && !r.work) toast(tp('There was nothing in it to add.', '入面冇嘢可以加。')); }
 async function fromPhone(parent: string, what: 'files' | 'folder' | 'photo'): Promise<void> {
   try {
-    const { pickHere } = await import('./phone'), l = await pickHere(what); if (!l) return bringFiles(parent, await askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : { many: true, folder: what === 'folder' })); if (!l.length) return;
+    const { pickHere } = await import('./phone'), l = await nook.outside(() => pickHere(what)); if (!l) return bringFiles(parent, await nook.outside(() => askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : { many: true, folder: what === 'folder' }))); if (!l.length) return;
     // Photos of two cameras can have one name, so those are kept apart. A file is asked about, as everywhere.
     const top = [...new Map(l.map((p) => [p.path[0] ?? p.name, p.path.length ? undefined : p.size])).entries()], files = l.some((p) => p.size !== undefined), clash = files ? await clashFor(parent, top.map(([n]) => n), top.map(([, s]) => s)) : 'apart'; if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; }
     toast(l.length === 1 ? tp(`Adding ${l[0].name}.`, `加緊 ${l[0].name}。`) : tp(`Adding ${l.length} files.`, `加緊 ${l.length} 個檔案。`)); await act('bring', { parent, clash, from: { picked: l } });
   } catch (e) { toast(zh((e as Error).message) || tp('The picker did not open.', '打唔開揀檔案嘅畫面。'), { tone: 'error' }); }
 }
 export function choose(parent: string, what: 'files' | 'folder' | 'photo'): void {
-  if ((globalThis as any).Capacitor?.getPlatform?.() === 'ios') { void nook.outside(() => fromPhone(parent, what)); return; }
+  if ((globalThis as any).Capacitor?.getPlatform?.() === 'ios') { void fromPhone(parent, what); return; }
   void nook.outside(() => askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : { many: true, folder: what === 'folder' })).then((l) => { if (l.length) return bringFiles(parent, l); return undefined; });
 }
 /** Something dropped on the page: files and whole folders. */

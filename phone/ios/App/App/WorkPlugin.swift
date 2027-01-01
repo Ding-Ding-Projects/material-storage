@@ -124,6 +124,7 @@ public final class StorageWork: NSObject {
     private var task: Any?
     private var asked: String?
     private var refused = false // the person stopped it in the system's own view
+    private var missing = false // this device does not offer it at all
     #endif
 
     private var running: Bool {
@@ -136,7 +137,7 @@ public final class StorageWork: NSObject {
 
     private func ask() {
         #if compiler(>=6.2)
-        guard #available(iOS 26.0, *), task == nil, asked == nil, !refused, let p = progress, let app = Bundle.main.bundleIdentifier else { return }
+        guard #available(iOS 26.0, *), task == nil, asked == nil, !refused, !missing, let p = progress, let app = Bundle.main.bundleIdentifier else { return }
         let id = "\(app).work.\(UUID().uuidString)"
         asked = id
         BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { [weak self] t in
@@ -158,7 +159,7 @@ public final class StorageWork: NSObject {
         }
         let r = BGContinuedProcessingTaskRequest(identifier: id, title: p.title, subtitle: p.line)
         r.strategy = .queue
-        do { try BGTaskScheduler.shared.submit(r) } catch { asked = nil; NSLog("StorageWork: no longer time here: %@", "\(error)") }
+        do { try BGTaskScheduler.shared.submit(r) } catch { asked = nil; missing = (error as NSError).code == BGTaskScheduler.Error.Code.unavailable.rawValue; NSLog("StorageWork: no longer time here: %@", "\(error)") }
         #endif
     }
 
