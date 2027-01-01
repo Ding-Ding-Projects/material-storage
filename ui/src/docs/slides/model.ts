@@ -123,25 +123,133 @@ export const plainText = (paras: Para[] | undefined): string => (paras ?? []).ma
 export interface Unit<T> { ch: string; from: T }
 export interface ParaUnits<P, T> { para: P; units: Unit<T>[] }
 
-/** For each new character, the old one it is, or -1 for one that was typed. */
-function align(old: string[], next: string[]): number[] {
-  let head = 0;
-  while (head < old.length && head < next.length && old[head] === next[head]) head++;
-  let tail = 0;
-  while (tail < old.length - head && tail < next.length - head && old[old.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
-  const out = next.map((_, i) => (i < head ? i : i >= next.length - tail ? old.length - (next.length - i) : -1));
-  const n = old.length - head - tail, m = next.length - head - tail;
-  // The longest run of characters kept in order, unless the change is too large to be worth it.
-  if (!n || !m || n * m > 4_000_000) return out;
-  const w = m + 1;
-  const kept = new Uint32Array((n + 1) * w);
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) kept[i * w + j] = old[head + i] === next[head + j] ? kept[(i + 1) * w + j + 1] + 1 : Math.max(kept[(i + 1) * w + j], kept[i * w + j + 1]);
-  for (let i = 0, j = 0; i < n && j < m;) {
-    if (old[head + i] === next[head + j]) out[head + j++] = head + i++;
-    else if (kept[(i + 1) * w + j] >= kept[i * w + j + 1]) i++;
-    else j++;
+/** The longest work worth doing to find what two texts, or two lists of lines, have in common. */
+const MOST = 4_000_000;
+
+/**
+ * Keep characters of old[a0, a1) for next[b0, b1): as many as can be kept in order, and of those the
+ * choice with the fewest changed places, which begin and end where lines do when they can.
+ */
+function diff(old: string[], next: string[], a0: number, a1: number, b0: number, b1: number, out: number[]): void {
+  if ((a1 - a0) * (b1 - b0) > MOST) {
+    // Too much to weigh as a whole: what is the same at both ends stays, and the middle if it is small now.
+    while (a0 < a1 && b0 < b1 && old[a0] === next[b0]) out[b0++] = a0++;
+    while (a0 < a1 && b0 < b1 && old[a1 - 1] === next[b1 - 1]) out[--b1] = --a1;
+  }
+  const n = a1 - a0, m = b1 - b0;
+  if (n <= 0 || m <= 0 || n * m > MOST) return;
+  const starts = (s: string[], i: number) => i === 0 || s[i - 1] === '\n';
+  const ends = (s: string[], i: number) => i === s.length || s[i] === '\n';
+  /** What it costs for a change to begin or end between these two places. */
+  const cut = (i: number, j: number) => (starts(old, a0 + i) && starts(next, b0 + j) || ends(old, a0 + i) && ends(next, b0 + j) ? 0 : 1);
+  // One kept character outweighs every place a change could cost: at most 2,000 characters can be kept.
+  const KEPT = 16_384, NONE = -0x40000000, w = m + 1;
+  // The best that the rest can score, after a kept character and inside a change.
+  const kept = new Int32Array((n + 1) * w), changing = new Int32Array((n + 1) * w);
+  for (let i = n; i >= 0; i--) for (let j = m; j >= 0; j--) {
+    const at = i * w + j;
+    if (i === n && j === m) { changing[at] = -cut(i, j); continue; }
+    const skip = Math.max(i < n ? changing[at + w] : NONE, j < m ? changing[at + 1] : NONE);
+    const take = i < n && j < m && old[a0 + i] === next[b0 + j] ? KEPT + kept[at + w + 1] : NONE;
+    kept[at] = Math.max(take, skip - 2 - cut(i, j));
+    changing[at] = Math.max(take === NONE ? NONE : take - cut(i, j), skip);
+  }
+  for (let i = 0, j = 0, inside = false; i < n && j < m;) {
+    const at = i * w + j;
+    if (old[a0 + i] === next[b0 + j] && (inside ? changing[at] === KEPT + kept[at + w + 1] - cut(i, j) : kept[at] === KEPT + kept[at + w + 1])) {
+      out[b0 + j++] = a0 + i++;
+      inside = false;
+    } else {
+      inside = true;
+      if (changing[at + w] >= changing[at + 1]) i++;
+      else j++;
+    }
+  }
+}
+
+interface Row { from: number; to: number; text: string }
+const rows = (chars: string[]): Row[] => {
+  const out: Row[] = [];
+  for (let i = 0, from = 0; i <= chars.length; i++) {
+    if (i < chars.length && chars[i] !== '\n') continue;
+    out.push({ from, to: i, text: chars.slice(from, i).join('') });
+    from = i + 1;
   }
   return out;
+};
+
+/** The lines that stayed as they were, each new one with the old one it is, longer lines first. */
+function sameRows(a: Row[], z: Row[]): [number, number][] {
+  let head = 0;
+  while (head < a.length && head < z.length && a[head].text === z[head].text) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < z.length - head && a[a.length - 1 - tail].text === z[z.length - 1 - tail].text) tail++;
+  const out: [number, number][] = [];
+  for (let i = 0; i < head; i++) out.push([i, i]);
+  const n = a.length - head - tail, m = z.length - head - tail, w = m + 1;
+  if (n && m && n * m <= MOST) {
+    const best = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+      const rest = Math.max(best[(i + 1) * w + j], best[i * w + j + 1]);
+      const x = a[head + i].text;
+      best[i * w + j] = x === z[head + j].text ? Math.max(rest, best[(i + 1) * w + j + 1] + x.length + 1) : rest;
+    }
+    for (let i = 0, j = 0; i < n && j < m;) {
+      const x = a[head + i].text;
+      if (x === z[head + j].text && best[i * w + j] === best[(i + 1) * w + j + 1] + x.length + 1) out.push([head + i++, head + j++]);
+      else if (best[(i + 1) * w + j] >= best[i * w + j + 1]) i++;
+      else j++;
+    }
+  }
+  for (let i = tail; i > 0; i--) out.push([a.length - i, z.length - i]);
+  return out;
+}
+
+/**
+ * For each new character, the old one it is, or -1 for one that was typed. Whole lines that stayed
+ * are found first, so that a line taken out never lends its first letters to the one after it; the
+ * characters are compared only between them. `lines` gives the old line of each line that stayed.
+ */
+function align(old: string[], next: string[]): { same: number[]; lines: Map<number, number> } {
+  const first = compare(old, next);
+  const gone = takenOut(old, next, first.same);
+  if (!gone.length) return first;
+  // Compare again without the lines that were taken out, so none of their letters is kept.
+  const left = [...old];
+  for (const row of gone) left.fill('', row.from, row.to);
+  return compare(left, next, rows(old));
+}
+
+/** Old lines of which only a scattering was kept, less than half, and no new line mostly came from. */
+function takenOut(old: string[], next: string[], same: number[]): Row[] {
+  const a = rows(old), z = rows(next);
+  const line = new Int32Array(old.length), kept = new Int32Array(a.length);
+  a.forEach((row, i) => line.fill(i, row.from, row.to));
+  const sources = new Set<number>();
+  for (const row of z) {
+    const from = new Map<number, number>();
+    for (let k = row.from; k < row.to; k++) if (same[k] >= 0) { const i = line[same[k]]; from.set(i, (from.get(i) ?? 0) + 1); kept[i]++; }
+    let best = -1, most = 0;
+    for (const [i, n] of from) if (n >= most) { best = i; most = n; }
+    sources.add(best);
+  }
+  return a.filter((row, i) => kept[i] > 0 && !sources.has(i) && kept[i] * 2 < row.to - row.from);
+}
+
+function compare(old: string[], next: string[], a = rows(old)): { same: number[]; lines: Map<number, number> } {
+  const same: number[] = Array<number>(next.length).fill(-1);
+  const lines = new Map<number, number>();
+  const z = rows(next);
+  let at = 0, to = 0;
+  for (const [i, j] of sameRows(a, z)) {
+    diff(old, next, at, a[i].from, to, z[j].from, same);
+    for (let k = a[i].from, n = z[j].from; k < a[i].to; k++, n++) same[n] = k;
+    lines.set(j, i);
+    at = a[i].to;
+    to = z[j].to;
+  }
+  diff(old, next, at, old.length, to, next.length, same);
+  return { same, lines };
 }
 
 /**
@@ -152,7 +260,7 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): Pa
   type U = { ch: string; from: T; para: number; was?: Unit<T> };
   const flat: U[] = old.flatMap((p, i) => [...(i ? [{ ch: '\n', from: empty, para: i - 1 }] : []), ...p.units.filter((u) => u.ch).map((u) => ({ ch: u.ch, from: u.from, para: i, was: u }))]);
   const chars = [...next.replace(/\r\n?/g, '\n')];
-  const same = align(flat.map((u) => u.ch), chars);
+  const { same, lines } = align(flat.map((u) => u.ch), chars);
   const made: U[] = [];
   let used = 0, para = 0, look: T | undefined;
   chars.forEach((ch, i) => {
@@ -166,12 +274,15 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): Pa
     }
     if (look === undefined) {
       // Old characters between the last kept one and the next were replaced by what is typed here.
-      let j = i;
-      while (j < chars.length && same[j] < 0) j++;
+      let j = i, ownLine = true;
+      for (; j < chars.length && same[j] < 0; j++) if (chars[j] === '\n') ownLine = false;
       const until = j < chars.length ? same[j] : flat.length;
-      const replaced = flat.slice(used, until).find((u) => u.ch !== '\n');
       const before = made[made.length - 1], after = flat[used];
-      look = replaced?.from ?? (before && before.ch !== '\n' ? before.from : after && after.ch !== '\n' ? after.from : before && flat[used - 2]?.from) ?? empty;
+      const left = before && before.ch !== '\n' ? before : undefined;
+      const right = ownLine && j < chars.length && chars[j] !== '\n' ? flat[until] : undefined;
+      // Typed into a line that stayed, only what that line lost was replaced, not a line taken out beside it.
+      const replaced = flat.slice(used, until).find((u) => u.ch !== '\n' && (!left && !right || u.para === left?.para || u.para === right?.para));
+      look = replaced?.from ?? left?.from ?? right?.from ?? (after && after.ch !== '\n' ? after.from : before && flat[used - 2]?.from) ?? empty;
     }
     made.push({ ch, from: look, para });
   });
@@ -180,21 +291,31 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T): Pa
   /** Where each old character went. */
   const kept = new Map<Unit<T>, Unit<T>>();
   let line: Unit<T>[] = [];
-  // A paragraph takes its own look from the old one its first character was in.
-  let own = old.length ? Math.min(made[0]?.para ?? 0, old.length - 1) : 0;
-  const push = () => { owners.push(own); out.push({ para: old[own]?.para as P, units: line }); };
+  // A paragraph takes its own look from the old one it stayed as, else from the one most of its kept
+  // characters came from (the one its end came from when they are even), else from where it was typed.
+  const from = new Map<number, number>();
+  let place = old.length ? made[0]?.para ?? 0 : 0;
+  const push = () => {
+    let own = lines.get(out.length), most = 0;
+    if (own === undefined) for (const [para, n] of from) if (n >= most) { own = para; most = n; }
+    // Never before the paragraph above it, so lines keep their order.
+    own = Math.max(owners[owners.length - 1] ?? 0, Math.min(own ?? place, Math.max(0, old.length - 1)));
+    owners.push(own);
+    out.push({ para: old[own]?.para as P, units: line });
+  };
   for (let i = 0; i < made.length; i++) {
     if (made[i].ch !== '\n') {
-      const { ch, from, was } = made[i];
-      const unit = { ch, from };
+      const { ch, from: look, para: source, was } = made[i];
+      const unit = { ch, from: look };
       line.push(unit);
-      if (was) kept.set(was, unit);
+      if (was) { kept.set(was, unit); from.set(source, (from.get(source) ?? 0) + 1); }
       continue;
     }
     push();
     line = [];
+    from.clear();
     const after = made[i + 1];
-    own = Math.min(after && after.ch !== '\n' ? after.para : made[i].para + 1, Math.max(0, old.length - 1));
+    place = after && after.ch !== '\n' ? after.para : made[i].para + 1;
   }
   push();
   putBack(old, out, owners, kept);
