@@ -16,10 +16,14 @@ export const me = (): State => now;
 export const ready = (): boolean => known;
 export const open = (): boolean => known && now.signedIn && !now.locked && !now.opening;
 export const jobsNow = (): Job[] => work;
-export const places = (): Place[] => now.places ?? [];
+// Keep the native kind for reconnects. Shared views use Telegram's existing name and icon.
+export type DisplayPlace = Place & { storedKind?: 'telegramBot' };
+export const botReady = (): boolean => !!now.ready.telegram && 'telegramBot' in now.ready && now.ready.telegramBot === true;
+export const places = (): DisplayPlace[] => (now.places ?? []).map((p): DisplayPlace =>
+  (p.kind as string) === 'telegramBot' ? { ...p, kind: 'telegram', storedKind: 'telegramBot' } : p);
 /** The places that hold a copy of every file and that this device reaches are the others. */
 /** Places that only ever take an extra copy. None of them counts as one of the copies. Radicle only takes starred files. */
-export const EXTRA = ['radicle', 'huggingface', 'telegram'];
+export const EXTRA = ['radicle', 'huggingface', 'telegram', 'telegramBot'];
 export const copyPlaces = (): Place[] => places().filter((p) => !p.off && !p.away && !EXTRA.includes(p.kind));
 /** How the copies stand, said the same everywhere. Nothing counts as copied before a place has said that it is there. */
 export function copyState(): 'none' | 'busy' | 'trouble' | 'check' | 'open' | 'done' {
