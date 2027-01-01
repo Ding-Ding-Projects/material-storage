@@ -30,7 +30,7 @@ jobs:
       - name: Fetch what the examples need
         timeout-minutes: 4
         run: |
-          npm ci --prefix ../../.. -w core --no-audit --no-fund
+          (cd ../../.. && npm ci -w core --no-audit --no-fund)
           swift --version; sw_vers; df -h /
       - name: The core still makes the same examples
         timeout-minutes: 2
