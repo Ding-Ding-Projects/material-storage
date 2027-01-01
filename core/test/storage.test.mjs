@@ -141,7 +141,9 @@ test('a device without a key store asks for the password after a restart, and no
 test('a file that is only at a storage place opens right after a start, before anything was brought up to date', async () => {
   const { createHost } = await import('../../host/src/server.js'), h = own(await createHost({ dir: tmp('host') })), { port } = await h.listen(0, '127.0.0.1'), host = { kind: 'own', base: `http://127.0.0.1:${port}` };
   const a = await app(); await a.call('create', local({ host })); const b = await app(); await b.call('signIn', local({ host }));
-  await a.call('write', { name: 'far.txt', text: 'not on this device' }); await a.call('sync'); await b.call('sync'); await b.close();
+  await a.call('write', { name: 'far.txt', text: 'not on this device' }); await a.call('sync');
+  // A round that was already under way may have looked before the file was there.
+  for (let i = 0; i < 100 && !b.vault.find('far.txt'); i++) await b.call('sync'); await b.close();
   const c = await app(b.dir), id = c.vault.find('far.txt'); assert.equal((await c.call('item', { id })).here, false);
   const [x, y] = await Promise.all([c.call('read', { id }), c.call('read', { id })]); for (const r of [x, y]) assert.equal(Buffer.from(r).toString(), 'not on this device'); await c.close();
   await h.close(); const d = await app(b.dir); await assert.rejects(d.call('read', { id }), (e) => !/No storage place/.test(e.message) && /does not answer/.test(e.message));

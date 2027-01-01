@@ -3,6 +3,7 @@
 import { call, Item } from './client';
 import { hand, put } from './phone';
 import { cover } from './auth';
+import { open } from './state';
 import { busyNow, lockNow, look, openWithFace, phoneNow, turnOn } from './face';
 
 // The pretend iPhones of GitHub are many times slower than a real one.
@@ -43,7 +44,7 @@ async function third(): Promise<void> {
   await until('The files', async () => { const x = await call('state'); return x.signedIn && !x.opening; }); 
   // A picture of the files with the line that says where they are. It comes first, because some phones show nothing in a picture once the lock is on.
   [...document.querySelectorAll<HTMLElement>('.ob-go > *')].find((x) => /Skip setup/.test(x.textContent ?? ''))?.click(); await wait(1000); location.hash = '#/files';
-  await until('The line above the files', () => document.querySelector('.f-page .up')); await wait(1500); say('FILES SHOWN'); await wait(8000);
+  await until('The line above the files', () => document.querySelector('.f-page .f-path') && document.querySelector('.f-page .up') && !document.querySelector('.scrim')); await wait(5000); say('FILES SHOWN'); await wait(8000);
   await look(); if (!phoneNow()?.ready) { say('FACE NOT HERE'); return; }
   say(`FACE ASKS 1 ${phoneNow()!.way}`); if (!(await turnOn())) throw new Error('This phone did not say yes.'); localStorage.setItem('try', '3'); await wait(1500); say(`FACE ON ${(await call('state')).face}`);
 }
@@ -51,9 +52,11 @@ async function third(): Promise<void> {
 async function fourth(): Promise<void> {
   if (!(await until('The state', async () => { const x = await call('state'); return x.signedIn && x; })).locked) throw new Error('The app began with open files.');
   await until('The lock screen', () => document.querySelector('.f-phone .f-main')); say('FACE ASKS 2'); await until('The files', async () => !(await call('state')).locked); say('the phone opened the files');
-  await call('lock'); await call('unlock', { password: 'a throwaway pass 5' }); await until('The files', async () => !(await call('state')).locked); say('the password opened them too');
-  // Locked by hand it waits for the person. Only then is the phone asked once more, as the button does.
-  await lockNow(); await wait(2000); if (busyNow() || !(await call('state')).locked) throw new Error('It asked by itself after a lock by hand.'); say('locked by hand it does not ask by itself');
+  // By hand, so that the phone does not ask by itself while the password is used.
+  const shown = () => until('The open files', () => open() && !busyNow());
+  await shown(); await lockNow(); await call('unlock', { password: 'a throwaway pass 5' }); await shown(); say('the password opened them too');
+  // Only the person asks the phone once more, as the button does.
+  await lockNow(); await wait(2000); if (!(await call('state')).locked) throw new Error('The lock by hand did not hold.'); if (busyNow()) throw new Error('It asked by itself after a lock by hand.'); say('locked by hand it does not ask by itself');
   say('FACE ASKS 3'); await openWithFace(); if ((await call('state')).locked) throw new Error('It did not open a second time.'); say('FACE DONE');
 }
 export function start(): void { const at = localStorage.getItem('try'); if (at === '2' || at === '3') { void (at === '2' ? third() : fourth()).catch((e) => say(`FACE FAILED ${(e as Error).message}`)); return; } void (at ? second() : first()).catch((e) => say(`FAILED ${(e as Error).message}`)); }
