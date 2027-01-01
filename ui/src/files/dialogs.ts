@@ -9,7 +9,8 @@ import { copy, sound, toast } from '../ui';
 import { filterBy, newSearch, searchBox } from '../regex/search-box';
 import { bytes } from '../kit/format';
 import { call, inApp, Item } from './client';
-import { act, everything, folders, me, places } from './state';
+import { act, everything, folders, keep, me, places } from './state';
+import { isOpen, NOOK } from './nook';
 import { FOLDER_COLORS, toneFor } from './kinds';
 import { OWN } from './tone';
 import { openPicker } from '../personal/picker';
@@ -39,17 +40,21 @@ export function askName(title: string, first = '', isFile = false): Promise<stri
   });
 }
 
+const vaultFolders = () => keep('nook folders', async () => (await call<{ items: Item[] }>('nook.everything')).items.filter((x) => x.kind === 'folder').map((x) => ({ id: x.id, name: x.name, parent: x.parent ?? NOOK, color: x.color })));
 /** Every folder, as a tree that can be searched. `not`: folders that cannot go into themselves. */
-export function askFolder(title: string, not: string[]): Promise<string | null> {
+export function askFolder(title: string, not: string[], inVault = false): Promise<string | null> {
   return new Promise((ok) => {
-    let at = 'root', out: string | null = null; const search = newSearch(), openOnes = new Set<string>(['root']);
+    // In the private vault its own folders are shown, and nothing else.
+    const top = inVault ? NOOK : 'root', topName = inVault ? tp('Private vault', '私人夾萬') : tp('My files', '我的檔案');
+    let at = top, out: string | null = null; const search = newSearch(), openOnes = new Set<string>([top]);
     openModal((m) => {
-      const all = folders().value ?? [], banned = new Set(not); let more = true; while (more) { more = false; for (const f of all) if (banned.has(f.parent) && !banned.has(f.id)) { banned.add(f.id); more = true; } }
+      if (inVault && !isOpen()) { queueMicrotask(() => m.close()); return html``; }
+      const all = (inVault ? vaultFolders().value : folders().value) ?? [], banned = new Set(not); let more = true; while (more) { more = false; for (const f of all) if (banned.has(f.parent) && !banned.has(f.id)) { banned.add(f.id); more = true; } }
       const list = all.filter((f) => !banned.has(f.id)), byParent = new Map<string, typeof list>(); for (const f of list) byParent.set(f.parent, [...(byParent.get(f.parent) ?? []), f]);
-      const row = (id: string, name: string, deep: number, color = ''): TemplateResult => { const kids = byParent.get(id) ?? [], isOpen = openOnes.has(id); return html`<li><div class="f-branch ${at === id ? 'on' : ''}" style="--deep:${deep}">${kids.length ? html`<button class="f-twist" aria-label=${isOpen ? tp(`Fold ${name}`, `摺埋 ${name}`) : tp(`Unfold ${name}`, `打開 ${name}`)} aria-expanded=${String(isOpen)} @click=${() => { if (isOpen) openOnes.delete(id); else openOnes.add(id); m.redraw(); }}>${plain() ? (isOpen ? '-' : '+') : icon(isOpen ? 'expand_more' : 'chevron_right')}</button>` : html`<span class="f-twist"></span>`}<button class="f-pick" aria-pressed=${String(at === id)} @click=${() => { at = id; m.redraw(); }} @dblclick=${() => { out = id; m.close(); }}><span class="f-ic" data-tone=${color || 'folder'}>${icon(id === 'root' ? 'home_storage' : 'folder')}</span><span data-user-text>${name}</span></button></div>${isOpen && kids.length ? html`<ul>${[...kids].sort((a, b) => a.name.localeCompare(b.name)).map((k) => row(k.id, k.name, deep + 1, k.color))}</ul>` : nothing}</li>`; };
+      const row = (id: string, name: string, deep: number, color = ''): TemplateResult => { const kids = byParent.get(id) ?? [], isOpen = openOnes.has(id); return html`<li><div class="f-branch ${at === id ? 'on' : ''}" style="--deep:${deep}">${kids.length ? html`<button class="f-twist" aria-label=${isOpen ? tp(`Fold ${name}`, `摺埋 ${name}`) : tp(`Unfold ${name}`, `打開 ${name}`)} aria-expanded=${String(isOpen)} @click=${() => { if (isOpen) openOnes.delete(id); else openOnes.add(id); m.redraw(); }}>${plain() ? (isOpen ? '-' : '+') : icon(isOpen ? 'expand_more' : 'chevron_right')}</button>` : html`<span class="f-twist"></span>`}<button class="f-pick" aria-pressed=${String(at === id)} @click=${() => { at = id; m.redraw(); }} @dblclick=${() => { out = id; m.close(); }}><span class="f-ic" data-tone=${color || 'folder'}>${icon(id === 'root' ? 'home_storage' : id === NOOK ? 'encrypted' : 'folder')}</span><span data-user-text>${name}</span></button></div>${isOpen && kids.length ? html`<ul>${[...kids].sort((a, b) => a.name.localeCompare(b.name)).map((k) => row(k.id, k.name, deep + 1, k.color))}</ul>` : nothing}</li>`; };
       const found = search.text ? filterBy(search, list, (f) => f.name, () => m.redraw()).items : null;
       return html`${head(m, title)}${searchBox({ label: tp('Search folders', '搵資料夾'), state: search, onChange: () => m.redraw(), id: 'folder-search' })}
-        <ul class="f-tree" role="tree">${found ? found.slice(0, 200).map((f) => row(f.id, f.name, 0, f.color)) : row('root', tp('My files', '我的檔案'), 0)}</ul>${found && !found.length ? html`<p class="muted">${tp('No folder matches that.', '冇資料夾啱呢個字。')}</p>` : nothing}
+        <ul class="f-tree" role="tree">${found ? found.slice(0, 200).map((f) => row(f.id, f.name, 0, f.color)) : row(top, topName, 0)}</ul>${found && !found.length ? html`<p class="muted">${tp('No folder matches that.', '冇資料夾啱呢個字。')}</p>` : nothing}
         <div class="actions row">${btn(tp('New folder here', '喺度開個新資料夾'), async () => { const n = await askName(tp('New folder', '新資料夾')); if (!n) return; const r = await act('folder', { parent: at, name: n }); if (r) { openOnes.add(at); at = r.id; m.redraw(); } }, { kind: 'text', icon: 'create_new_folder' })}<span class="f-gap"></span>${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(tp('Choose', '揀呢個'), () => { out = at; m.close(); })}</div>`;
     }, { label: title, className: 'sheet f-mid', onClose: () => ok(out) });
   });

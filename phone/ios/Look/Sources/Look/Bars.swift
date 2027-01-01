@@ -5,6 +5,8 @@ import SwiftUI
     @Published var folded: CGFloat = 0
     @Published var title = ""; @Published var up: String?; @Published var tools: [Item] = []; @Published var picking: Picking?
     var press: (String) -> Void = { _ in }; var back: () -> Void = {}
+    /// The title was held for three seconds, as on the other apps.
+    var held: () -> Void = {}
     static let height: CGFloat = 56
 }
 
@@ -25,9 +27,9 @@ struct TopBar: View {
                     ZStack(alignment: .leading) {
                         Text(verbatim: up).font(tones.font(16, 540)).foregroundStyle(tones["on2"]).opacity(Double(1 - top.folded * 2)).accessibilityHidden(true)
                         Text(verbatim: top.title).font(tones.font(18, 610, wide: true)).opacity(Double(top.folded * 2 - 1)).accessibilityHidden(top.folded < 0.5)
-                    }.lineLimit(1).padding(.leading, 8).frame(maxWidth: .infinity, alignment: .leading)
+                    }.lineLimit(1).padding(.leading, 8).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onLongPressGesture(minimumDuration: 3) { top.held() }
                 } else {
-                    Text(verbatim: top.title).font(tones.font(34 - 12 * top.folded, 640, wide: true)).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: top.title).font(tones.font(34 - 12 * top.folded, 640, wide: true)).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader).contentShape(Rectangle()).onLongPressGesture(minimumDuration: 3) { top.held() }
                 }
                 ForEach(top.tools, id: \.id) { tool($0) }
             }

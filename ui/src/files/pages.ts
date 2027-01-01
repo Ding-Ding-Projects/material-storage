@@ -14,6 +14,7 @@ import { act, copyPlaces, copyState, everything, keep, list, me, places, shares,
 import { groupOf } from './kinds';
 import { arrange, beside, files, bars, sieve, viewSwitch, selectButton, placeIcon, placeName } from './view';
 import { detailsPanel } from './details';
+import { knock } from './nook';
 import * as pick from './pick';
 import * as a from './actions';
 
@@ -41,7 +42,7 @@ export function withPaths(): Item[] | undefined {
 }
 export function searchPage(): TemplateResult {
   const l = withPaths(), f = l && find.text ? filterBy(find, l, (x) => `${x.name} ${x.tags.join(' ')} ${x.note} ${x.path!.map((c) => c.name).join('/')}`, redraw) : undefined, items = f?.items.slice(0, 3000) ?? []; if (!find.text) pick.show([], 'search');
-  return page(tp('Search', '搵嘢'), tools(), html`${searchBox({ label: tp('Names, tags, notes and folders', '檔名、標籤、備註同資料夾'), state: find, onChange: redraw, id: 'files-search' })}${f?.error ? nothing : !find.text ? html`<div class="f-none">${none('search', tp('What are you looking for?', '搵緊乜？'), tp('Searching happens on this device. Turn on Regex to search with a pattern.', '喺呢部機度搵。開「正規表示式」就可以用樣式搵。'))}</div>` : files(sieve(items), { where: 'list', key: 'search', empty: f?.pending ? html`<p>${tp('Looking', '搵緊')}</p>` : none('search_off', tp('Nothing found', '搵唔到'), tp('Try fewer letters.', '試下打少啲字。')) })}`, items);
+  return page(tp('Search', '搵嘢'), tools(), html`<div @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && find.text.trim().length > 3) void knock({ word: find.text }).then((yes) => { if (yes) { find.text = ''; redraw(); } }); }}>${searchBox({ label: tp('Names, tags, notes and folders', '檔名、標籤、備註同資料夾'), state: find, onChange: redraw, id: 'files-search' })}</div>${f?.error ? nothing : !find.text ? html`<div class="f-none">${none('search', tp('What are you looking for?', '搵緊乜？'), tp('Searching happens on this device. Turn on Regex to search with a pattern.', '喺呢部機度搵。開「正規表示式」就可以用樣式搵。'))}</div>` : files(sieve(items), { where: 'list', key: 'search', empty: f?.pending ? html`<p>${tp('Looking', '搵緊')}</p>` : none('search_off', tp('Nothing found', '搵唔到'), tp('Try fewer letters.', '試下打少啲字。')) })}`, items);
 }
 
 // ---- Photos ----

@@ -122,6 +122,8 @@ import WebKit
         case "full": viewer?.take(o["id"] as? String ?? "", (o["path"] as? String).flatMap { URL(string: $0) })
         case "shutViewer": viewer?.leave()
         case "knock": Tones.shared.knock(o["how"] as? String == "medium" ? .medium : .light)
+        // The private vault has closed: no picture of it stays behind a page or in a viewer.
+        case "wipe": viewer?.leave(); Pictures.shared.clear(); for n in ways.values { for v in n.viewControllers { (v as? WebScreen)?.forget() } }
         case "cheer": Tones.shared.cheer(o["good"] as? Bool ?? true)
         default: NSLog("LOOK does not know %@", what)
         }
@@ -144,12 +146,12 @@ import WebKit
     }
     private func made(_ route: String, native: Bool, title: String, up: String?, focus: Bool) -> UIViewController {
         if native {
-            let v = ListScreen(route: route); v.tell = { [weak self] w, o in self?.tell(w, o) }; v.top.up = up; v.top.title = title; v.focusSearch = focus; v.top.back = { [weak self] in self?.back() }
+            let v = ListScreen(route: route); v.tell = { [weak self] w, o in self?.tell(w, o) }; v.top.up = up; v.top.title = title; v.focusSearch = focus; v.top.back = { [weak self] in self?.back() }; v.top.held = { [weak self] in self?.tell("heldTitle", [:]) }
             v.hold = { [weak self] i, from, _ in self?.held(i, from) }; v.letGo = { [weak self] in self?.menu.close() }
             if let s = screens[route] { v.show(s, moving: false) }
             return v
         }
-        let v = WebScreen(route: route, title: title, up: up); v.back = { [weak self] in self?.back() }; return v
+        let v = WebScreen(route: route, title: title, up: up); v.back = { [weak self] in self?.back() }; v.held = { [weak self] in self?.tell("heldTitle", [:]) }; return v
     }
     private func held(_ i: Item, _ from: CGRect) { menuHost?.view.isHidden = false; lift(); withAnimation(Move.lively) { menu.held = i; menu.shown = true } }
 
@@ -242,6 +244,7 @@ extension ListScreen: Routed { var name: String { screen?.title ?? top.title } }
     private let top = Top()
     var name: String { top.title }
     var back: () -> Void = {} { didSet { top.back = back } }
+    var held: () -> Void = {} { didSet { top.held = held } }
     private var still: UIView?
     init(route: String, title: String, up: String?) { self.route = route; super.init(nibName: nil, bundle: nil); top.title = title; top.up = up; top.folded = up == nil ? 0 : 1 }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -256,6 +259,7 @@ extension ListScreen: Routed { var name: String { screen?.title ?? top.title } }
         s.frame = w.frame; view.insertSubview(s, aboveSubview: w); still = s
     }
     func ready() {}
+    func forget() { guard still != nil else { return }; still?.removeFromSuperview(); let v = UIView(frame: view.bounds); v.backgroundColor = Tones.shared.ui("bg"); v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; if let w = view.subviews.first { view.insertSubview(v, aboveSubview: w) } else { view.addSubview(v) }; still = v }
     func thaw() { guard let s = still else { return }; still = nil; UIView.animate(withDuration: 0.12) { s.alpha = 0 } completion: { _ in s.removeFromSuperview() } }
     override var preferredStatusBarStyle: UIStatusBarStyle { Tones.shared.dark ? .lightContent : .darkContent }
 }

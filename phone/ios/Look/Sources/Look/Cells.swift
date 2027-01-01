@@ -177,7 +177,7 @@ struct FolderTile: View {
         let on = item.picked == true
         HStack(spacing: 12) {
             if picking { Mark(on: on) }
-            Symbol(item.icon ?? "folder", 30, fill: true).foregroundStyle(item.tone == "folder" ? tones["p"] : tones.kind(item.tone).on)
+            Toned(tone: item.tone) { on, _ in Symbol(item.icon ?? "folder", 30, fill: true).foregroundStyle(item.tone == "folder" ? tones["p"] : on) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: item.title).font(tones.font(15, 550)).lineLimit(1)
                 HStack(spacing: 5) {

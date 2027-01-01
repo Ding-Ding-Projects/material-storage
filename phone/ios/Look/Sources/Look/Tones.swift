@@ -35,6 +35,7 @@ public final class Tones: ObservableObject {
         still = o["still"] as? Bool ?? still
         solid = o["solid"] as? Bool ?? solid
         vibrates = o["vibrates"] as? Bool ?? vibrates
+        around = max(3, o["around"] as? Double ?? around)
         scale = CGFloat(min(1.6, max(0.8, o["scale"] as? Double ?? 1)))
         stamp += 1
     }
@@ -69,6 +70,8 @@ public final class Tones: ObservableObject {
     ]
     public func kind(_ tone: String?) -> (on: Color, under: Color) {
         guard let tone else { return (self["onsc"], self["sc"]) }
+        // A folder can have any colour. Its own two are made from that one, light enough or dark enough to be read.
+        if tone.hasPrefix("#") || tone == "rainbow" { return own(UIColor(hex: tone == "rainbow" ? "#e5484d" : tone)) }
         if let k = Self.kinds[tone] { return dark ? (Color(uiColor: UIColor(hex: k.0)), Color(uiColor: UIColor(hex: k.1))) : (Color(uiColor: UIColor(hex: k.2)), Color(uiColor: UIColor(hex: k.3))) }
         switch tone {
         case "p": return (self["onp"], self["p"])
@@ -79,6 +82,19 @@ public final class Tones: ObservableObject {
         default: return (self["onsc"], self["sc"])
         }
     }
+
+    private func own(_ c: UIColor) -> (on: Color, under: Color) {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0; c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        func made(_ s: CGFloat, _ b: CGFloat) -> Color { Color(hue: h, saturation: min(1, s), brightness: b) }
+        return dark ? (made(s * 0.55, 1), made(s * 0.75, 0.36)) : (made(s * 1.05, 0.55), made(s * 0.24, 1))
+    }
+    /// Where the moving rainbow of a folder is now. `seconds` is how long once around takes.
+    public private(set) var around: Double = 12
+    func rainbow(_ at: Date) -> (on: Color, under: Color) {
+        own(UIColor(hue: CGFloat(at.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: around) / around), saturation: 0.8, brightness: 0.9, alpha: 1))
+    }
+    /// It stands still when things should not move, and when the iPhone saves its battery.
+    var rests: Bool { still || plain || UIAccessibility.isReduceMotionEnabled || ProcessInfo.processInfo.isLowPowerModeEnabled }
 
     // MARK: Type
 
@@ -135,6 +151,17 @@ struct Symbol: View {
     init(_ name: String, _ size: CGFloat = 24, fill: Bool = false) { self.name = name; self.size = size; self.fill = fill }
     var body: some View {
         Text(verbatim: tones.glyph(name)).font(Font(tones.symbolFont(size, fill: fill))).frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+/// Draws with a tone. The moving rainbow changes four times in a second and only where it can be seen, which costs next to
+/// nothing; a row that is scrolled away or an app that is left has no clock at all.
+struct Toned<V: View>: View {
+    @ObservedObject private var tones = Tones.shared
+    let tone: String?; @ViewBuilder let draw: (_ on: Color, _ under: Color) -> V
+    var body: some View {
+        if tone == "rainbow", !tones.rests { TimelineView(.periodic(from: .now, by: 0.25)) { at in let k = tones.rainbow(at.date); draw(k.on, k.under) } }
+        else { let k = tones.kind(tone); draw(k.on, k.under) }
     }
 }
 

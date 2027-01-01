@@ -44,13 +44,12 @@ struct Thumb: View {
     @ObservedObject private var tones = Tones.shared
     @State private var image: UIImage?
     var body: some View {
-        let k = tones.kind(tone), folder = tone == "folder"
+        let folder = icon == "folder"
         ZStack {
             if let image {
                 Color.clear.overlay(Image(uiImage: image).resizable().scaledToFill()).clipped().transition(.opacity)
             } else {
-                k.under
-                Symbol(icon, fills ? 34 : size * 0.52, fill: true).foregroundStyle(k.on)
+                Toned(tone: tone) { on, under in ZStack { under; Symbol(icon, fills ? 34 : size * 0.52, fill: true).foregroundStyle(on) } }
             }
         }
         .frame(width: fills ? nil : size, height: fills ? nil : size)

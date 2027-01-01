@@ -15,6 +15,7 @@ export const PAGES: Page[] = [
   { id: 'recent', key: 'nav.recent', icon: 'schedule', group: 'files' },
   { id: 'starred', key: 'nav.starred', icon: 'star', group: 'files' },
   { id: 'bin', key: 'nav.bin', icon: 'delete', group: 'files' },
+  { id: 'vault', key: 'nav.vault', icon: 'encrypted', group: 'files' },
   { id: 'search', key: 'nav.search', icon: 'search', group: 'files' },
   { id: 'places', key: 'nav.places', icon: 'cloud', group: 'files' },
   { id: 'downloads', key: 'nav.downloads', icon: 'download', group: 'files' },
@@ -42,7 +43,16 @@ export const PAGES: Page[] = [
   { id: 'settings', key: 'nav.settings', icon: 'settings', group: 'app' },
 ];
 
+const VAULT = PAGES.find((p) => p.id === 'vault')!;
+
 /** The side: the pages about files, then More. Every other page is in More, in Search and in the tabs. */
-export const RAIL = ['home', 'files', 'drives', 'photos', 'shared', 'recent', 'starred', 'bin'];
+export const RAIL = ['home', 'files', 'drives', 'photos', 'shared', 'recent', 'starred', 'bin', 'vault'];
+/** Takes the private vault out of every list of pages, or puts it back. A hidden one is named nowhere. True when that changed. */
+export function nameVault(on: boolean): boolean {
+  const at = PAGES.indexOf(VAULT); if (on === at >= 0) return false;
+  if (on) PAGES.splice(PAGES.findIndex((p) => p.id === 'bin') + 1, 0, VAULT); else PAGES.splice(at, 1);
+  return true;
+}
 /** The destinations kept in the bottom bar on a narrow window; the rest are behind More. */
 export const BOTTOM_BAR = ['home', 'files', 'photos', 'shared'];
+nameVault(false);

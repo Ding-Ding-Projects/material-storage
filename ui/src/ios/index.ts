@@ -23,6 +23,8 @@ import { blobOf, thumbOf } from '../files/thumb';
 import { base64, put } from '../files/phone';
 import { view } from '../files/viewer';
 import { me } from '../files/state';
+import { inside, knock, whenClosed } from '../files/nook';
+import { RAINBOW_SECONDS, rainbowStore } from '../personal/picker';
 import * as pick from '../files/pick';
 import * as a from '../files/actions';
 import { hear, here, inOwnWords, say } from './native';
@@ -49,7 +51,7 @@ function colours(): void {
   const s = settings.effective(), dark = prefersDark(s), plain = s.look === 'plain', glass = glassFor(s);
   // As the page wears them now, so a moving rainbow and a schedule are in them too.
   const style = document.documentElement.style, worn = Object.fromEntries(ROLES.map((r) => [r, style.getPropertyValue(`--${r}`)]).filter(([, v]) => v));
-  const o = { colours: worn, dark, plain, still: reducedMotion(s), solid: glass === 'solid', vibrates: !s.adhd.lowStimulation, scale: s.fontScale }, now = JSON.stringify(o);
+  const o = { colours: worn, dark, plain, still: reducedMotion(s), solid: glass === 'solid', vibrates: !s.adhd.lowStimulation, scale: s.fontScale, around: RAINBOW_SECONDS[rainbowStore.get().level - 1] }, now = JSON.stringify(o);
   if (now !== tones) { tones = now; say('tones', o); }
 }
 function foot(): void {
@@ -138,6 +140,7 @@ function did(what: string, o: any): void {
     case 'sheetShut': sheetShut(o.id); break;
     case 'viewer': viewerDid(o.id, o.act); break;
     case 'full': void full(o.id); break;
+    case 'heldTitle': void knock({ held: true }); break;
     case 'colours': void import('./settings').then((m) => m.colours()); break;
     case 'again all': tones = bar = told = ''; forget(); redraw(); break;
   }
@@ -157,6 +160,8 @@ export function start(): void {
     look,
   });
   watchModals();
+  // Nothing of the private vault stays in what the phone keeps: a picture of its page, one that was looked at, or its words.
+  whenClosed(() => { for (const [k, x] of things) if (inside(x)) things.delete(k); say('wipe'); say('word', {}); });
   new MutationObserver(colours).observe(r, { attributes: true, attributeFilter: ['style', 'data-dark', 'data-look', 'data-glass'] });
   // In a list a file can be swiped, so that is how it begins on a phone.
   if (!localStorage.getItem('material-storage.look.v1')) lookOf.mode = 'list';

@@ -129,6 +129,12 @@ export function closeTab(key: string): void {
   toast(drafts.has(key) ? t('draft.kept') : tf('tabs.closed', { name: tabTitle(key) }), { action: t('tabs.reopen'), onAction: reopenTab });
 }
 
+/** Takes tabs out of every list, also the one of closed tabs, without a word. */
+export function dropTabs(which: (key: string) => boolean): void {
+  const s = state(), w = settings.get().workspace, left = (l: string[]) => l.filter((k) => !which(k)); if (![...s.openTabs, ...s.closedTabs].some(which)) return;
+  settings.set({ ...normalise({ openTabs: left(s.openTabs), pinnedTabs: left(s.pinnedTabs), closedTabs: left(s.closedTabs) }), workspace: { ...w, locked: left(w.locked) } });
+}
+
 export function closeOtherTabs(key: string): void {
   const before = state().openTabs;
   const lockedTabs = settings.get().workspace.locked;
