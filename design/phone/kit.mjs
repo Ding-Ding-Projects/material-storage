@@ -32,8 +32,10 @@ export const pick = (n, at = 0) => reg({ k: 'seg', d: at, n });
 /** A sheet. One is open at a time. */
 export const pop = (open = false) => reg({ k: 'pop', open });
 export const typed = (v = '') => reg({ k: 'tx', d: v });
-/** Says what happened, sets controls, closes the sheet. With `undo` everything goes back. */
-export const does = (en, { set = [], undo = true, open = null } = {}) => `${reg({ k: 'does', t: en ? key(en) : '', undo, open: open && open.slice(2), set: set.map(([k, v]) => [k.slice(2), v]) })}.tap`;
+/** Says what happened, sets controls, closes the sheet. No Undo unless the app can keep that word: see `undoes`. `go` is a board where the result lies. */
+export const does = (en, { set = [], undo = false, open = null, go = '' } = {}) => `${reg({ k: 'does', t: en ? key(en) : '', undo, go, open: open && open.slice(2), set: set.map(([k, v]) => [k.slice(2), v]) })}.tap`;
+/** The same for what can really be taken back. The message then offers Undo. */
+export const undoes = (en, o = {}) => does(en, { ...o, undo: true });
 /** What a search goes through: of(words, html, group) puts a thing behind it. */
 export const finder = ({ q = '', rx = false, group } = {}) => {
   const c = { k: 'find', d: q, rx, of: [], g: [], by: group ? group.slice(2) : '' }, k = reg(c);
@@ -70,8 +72,8 @@ still() { return this.props.motion === false || (typeof matchMedia === 'function
 put(id, val) { this.setState((s) => ({ v: { ...s.v, [id]: val } })); }
 putx(p) { this.setState((s) => ({ x: { ...s.x, ...p } })); }
 words() { const y = this.props.cantonese === true, w = {}; for (const k in this.W) w[k] = this.W[k][y ? 1 : 0]; return w; }
-/** Says what happened. Undo puts back everything as it stood. */
-does(text, p = {}, undo = true) { const was = { v: this.state.v, x: this.state.x }; clearTimeout(this.tt); this.setState((s) => ({ open: null, ...p, v: { ...s.v, ...(p.v || {}) }, x: { ...s.x, ...(p.x || {}) }, toast: text ? { t: text, undo, was } : null })); if (text) this.tt = setTimeout(() => this.setState({ toast: null }), 10000); }
+/** Says what happened. Undo is offered only when asked for, and puts back everything as it stood. */
+does(text, p = {}, undo = false, go = '') { const was = { v: this.state.v, x: this.state.x }; clearTimeout(this.tt); this.setState((s) => ({ open: null, ...p, v: { ...s.v, ...(p.v || {}) }, x: { ...s.x, ...(p.x || {}) }, toast: text ? { t: text, undo, go, was } : null })); if (text) this.tt = setTimeout(() => this.setState({ toast: null }), 10000); }
 test(q, rx) { if (!q) return () => true; if (rx) { try { const R = new RegExp(q, 'i'); return (s) => R.test(s); } catch (e) { return null; } } return (s) => s.toLowerCase().includes(q.toLowerCase()); }
 renderVals() {
 const S = this.state, c = {}, p = this.props, w = this.words(), P = ${JSON.stringify(PIECES.map(([, x]) => x))};
@@ -80,14 +82,14 @@ if (k.k === 'sw') m = { on, off: !on, sw: 'sw' + (on ? ' on' : ''), chp: 'chp' +
 if (k.k === 'tx') m = { val: v, has: !!v, set: (e) => this.put(k.id, e.target.value), clr: () => this.put(k.id, '') };
 if (k.k === 'seg') { m.at = v; for (let i = 0; i < k.n; i++) m['i' + i] = { on: v === i, off: v !== i, chp: 'chp' + (v === i ? ' on' : ''), sgb: 'sgb' + (v === i ? ' on' : ''), rad: 'rad' + (v === i ? ' on' : ''), tap: () => this.put(k.id, i) }; }
 if (k.k === 'pop') { const o = S.open === k.id; m = { open: o, tap: () => this.setState({ open: o ? null : k.id }), no: () => this.setState({ open: null }) }; }
-if (k.k === 'does') m = { tap: () => { const x = { open: k.open || null, v: Object.fromEntries(k.set) }; this.does(k.t ? w[k.t] : '', x, k.undo); } };
+if (k.k === 'does') m = { tap: () => { const x = { open: k.open || null, v: Object.fromEntries(k.set) }; this.does(k.t ? w[k.t] : '', x, k.undo, k.go); } };
 if (k.k === 'find') { const rx = !!S.r[k.id], f = this.test(v, rx), by = k.by ? S.v[k.by] : 0; let n = 0, all = 0; const hit = k.of.map((l, i) => { const h = !!f && l.some((s) => (s.w ? this.W[s.w].some(f) : f(s))); if (h) all++; return h; });
 m = { q: v, has: !!v, empty: !v, rx, rxc: 'rxb' + (rx ? ' on' : ''), sw: 'sw' + (rx ? ' on' : ''), set: (e) => this.put(k.id, e.target.value), clr: () => this.put(k.id, ''), rt: () => this.setState({ r: { ...S.r, [k.id]: !rx } }), building: S.open === k.id + 'b', build: () => this.setState({ open: k.id + 'b', r: { ...S.r, [k.id]: true } }), built: () => this.setState({ open: null }), counts: {} };
 hit.forEach((h, i) => { const g = k.g[i], s = h && (!by || by === g); m['m' + i] = s; if (h) m.counts['g' + g] = (m.counts['g' + g] || 0) + 1; if (s) { n++; m['g' + g] = true; } }); P.forEach((x, i) => { m['p' + i] = () => this.setState((s) => ({ v: { ...s.v, [k.id]: i === 0 ? x + s.v[k.id] : s.v[k.id] + x }, r: { ...s.r, [k.id]: true } })); });
 k.g.forEach((g) => { m.counts['g' + g] = m.counts['g' + g] || 0; m['g' + g] = !!m['g' + g]; }); m.n = n; m.all = all; m.none = !n; m.said = f ? w.found.replace('{n}', n) : w.bad; }
 c[k.id] = m; });
 const hex = String(p.accent || '#2d6cff').toLowerCase(), known = { '#2d6cff': 'daylight', '#e9ac00': 'marigold', '#00b692': 'jade', '#f38061': 'coral', '#4ca7f0': 'sky' }[hex], ts = S.toast;
-return { c, w, seed: hex, esc: this.esc, root: 'app ' + (known || 'daylight own') + ((p.dark ?? DARK) ? '' : ' light') + (p.motion === false ? ' still' : '') + CLS, lang: p.cantonese === true ? 'zh-HK' : 'en', toast: { on: !!ts, t: ts ? ts.t : '', undo: !!ts && ts.undo, back: () => { clearTimeout(this.tt); this.setState({ v: ts.was.v, x: ts.was.x, toast: null }); }, no: () => this.setState({ toast: null }) }, s: this.more(S, c, w) };
+return { c, w, seed: hex, esc: this.esc, root: 'app ' + (known || 'daylight own') + ((p.dark ?? DARK) ? '' : ' light') + (p.motion === false ? ' still' : '') + CLS, lang: p.cantonese === true ? 'zh-HK' : 'en', toast: { on: !!ts, t: ts ? ts.t : '', undo: !!ts && ts.undo, go: !!ts && !!ts.go, to: ts && ts.go ? ts.go + '.dc.html' : '', back: () => { clearTimeout(this.tt); this.setState({ v: ts.was.v, x: ts.was.x, toast: null }); }, no: () => this.setState({ toast: null }) }, s: this.more(S, c, w) };
 }`;
 
 /** body() answers with the page, or { html, first, code, more } when the board has code of its own. */
@@ -95,7 +97,7 @@ export function board({ title, w, h, body, cls = '', dark = false, cantonese = f
   ctl = []; ids = 0; used = new Map(); const found = key('{n} found'), bad = key('This pattern is not complete yet');
   const made = body(), html = made.html ?? made;
   const status = `<div class="stat0" aria-hidden="true"><b>14:20</b><span><svg width="18" height="18" viewBox="0 0 24 24" class="si keep"><path d="M2.500 9.500a14 14 0 0 1 19 0M5.800 13.200a9 9 0 0 1 12.400 0M9 16.700a4.500 4.500 0 0 1 6 0M12 20h.01"></path></svg><i class="bat"><i></i></i></span></div>`, line = '<div class="hln" aria-hidden="true"></div>';
-  const toast = when('toast.on', `<div class="tst" role="status"><span class="f1">{{toast.t}}</span>${when('toast.undo', `<button class="tsb"${on('toast.back')}>${t('Undo')}</button>`)}${ib(t('Close'), 'close', 'toast.no', { size: 20 })}</div>`);
+  const toast = when('toast.on', `<div class="tst" role="status"><span class="f1">{{toast.t}}</span>${when('toast.undo', `<button class="tsb"${on('toast.back')}>${t('Undo')}</button>`)}${when('toast.go', `<a class="tsb row" href="{{toast.to}}">${t('Open')}</a>`)}${ib(t('Close'), 'close', 'toast.no', { size: 20 })}</div>`);
   const props = { accent: { editor: 'color', default: '#2d6cff', options: ['#2d6cff', '#e9ac00', '#00b692', '#f38061'], section: 'Look' }, motion: { editor: 'boolean', default: true, section: 'Look' }, dark: { editor: 'boolean', default: dark, section: 'Look' }, cantonese: { editor: 'boolean', default: cantonese, section: 'Look' }, $preview: { width: w, height: h } };
   const own = [made.first && `first() { return ${made.first}; }`, made.code, made.more && `more(S, c, w) { ${made.more} }`].filter(Boolean).join('\n');
   const page = `<div class="{{root}}" lang="{{lang}}" style="--seed: {{seed}}; width: ${w}px; height: ${h}px" onKeyDown="{{esc}}">${frame ? status : ''}${html}${toast}${frame ? line : ''}</div>`;

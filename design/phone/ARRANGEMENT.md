@@ -48,7 +48,7 @@ Where everything in the app stands on a phone, and why. The boards of this folde
 - The only test today is `max-width: 700px` (`shell.ts:76`). The iPhone app allows landscape (`Info.plist:68-70`), so a phone turned sideways, about 844 px wide, gets the desktop arrangement.
 - New rule: width up to 700 px, or height up to 500 px with a coarse pointer.
 - Turned sideways, the five buttons stand as a column on the left. The page keeps the full height.
-- Tablet and desktop keep everything as it is today.
+- Desktop keeps everything as it is today. A tablet keeps its list at the side, with Add on top of it. Its head has back, the path behind the name of the folder and the dots of the folder, and it gains the line and the one bar for picks.
 
 ## 3. Where status lives
 
@@ -57,7 +57,7 @@ One thing in one place, so the same work is never told twice.
 | What | Where | When |
 |---|---|---|
 | Are my files safe | **The safety line**, under the search field on Home, My files, folders, Photos, Shared, Recent, Starred, Search and Storage places | Always |
-| Other work: export, save to the phone, convert, downloads | **Work strip**, 48 px above the bottom bar: "3 running, 40%" | Only while it runs |
+| Other work: export, save to the phone, convert, downloads | **Work strip**, 48 px above the bottom bar: "3 other jobs are running", without a share, so that one figure on the page answers whether the files are finished | Only while it runs |
 | Work that ended or failed | Bell, and More, Right now | Stays until cleared |
 
 **The line has two heights.**
@@ -106,7 +106,7 @@ The greeting shrinks to one line. The card for copies is replaced by the line, w
 - The folder's own actions are the dots in the head, with Paste, Export this folder and More info.
 
 ### Photos
-- Three across, month heads that stick, and a month strip at the right edge to jump.
+- Three across, month heads that stick, and a calendar button in the tool row to jump to a month. Nothing lies over the pictures.
 - Search field, Filter and Select as in My files. Each month head has a tick while picking.
 - No limit of 1500. If one is needed, the page says so and offers more. Filters must work here and in the Bin, or not be shown. Today they change nothing.
 
@@ -212,7 +212,7 @@ One screen, also in Settings, Data and at the foot of Uploads. The answer is **Y
 ### While picking
 - Drag over: keep the finger down after a long press and move. Near the edge the list scrolls. In picking mode, a drag on the column of ticks does the same. A plain drag elsewhere still scrolls.
 - Head: cross, "12 picked, 48 MB", **All**.
-- Chips below, wrapping: **By kind, By date, By place, Not safe yet, Switch over, None**. By date: today, this week, a month, older than a date.
+- One button, **Pick by**, stands where Select stood, so the list does not move down. Its sheet has chips for kind, date and state, **Pick the others instead** and **Pick none**. By date: today, this week, a month, older than a date.
 - Group heads have a tick, as in Photos by month.
 - Search, sort and filters stay usable. What was picked stays picked, and the head says "12 picked, 3 not shown". Pressing it lists all picked with a cross on each. Today filters vanish and hidden picks are dropped.
 - Picks end with the cross, Back, or leaving the page. "Your last picks: bring them back" stands for 10 s. **New**
@@ -222,7 +222,7 @@ It takes the place of the bottom bar, 72 px, icons with words:
 
 | Files | Photos | Bin | Shared | Other lists |
 |---|---|---|---|---|
-| Share, Save, Move, Bin, More | Share, Save, Move, Bin, More | Put back, Delete forever, More | Copy links, Stop, More | The two main actions, More |
+| Share, Save, Move, Bin, More | Share, Save, Move, Bin, More | Put back, Delete forever | Copy links, Stop | The two main actions, More |
 
 **More for picked files**: More info, Star or unstar, Tags, Rename, Keep or let go, Folder colour, Copy to, Copy, Cut, Send to another app, Download as, Export, Send first. The same groups as the menu of one file, with search.
 
@@ -230,7 +230,7 @@ One bar serves files and every other list. The wrapping row of 4 to 7 text butto
 
 ## 8. Bulk actions and how each is undone
 
-Undo is a message above the bar for 10 s. The last ten actions also keep an Undo in Right now until the app closes. **New**
+Undo is a message above the bar for 10 s, and only where the app can keep that word. Saved to the phone, handed to another app, packed, exported, a link copied, a request sent: the message says so and offers nothing. Where a file was made it offers to open it. The last ten actions also keep an Undo in Right now until the app closes. **New**
 
 | Action | New here? | The way back |
 |---|---|---|
@@ -248,7 +248,9 @@ Undo is a message above the bar for 10 s. The last ten actions also keep an Undo
 | Delete forever, Empty the bin | no | None. Two keys and a held button, as now |
 | Bin: pick older than 30 days | **new** | Only picks |
 | Links: stop many, stop all | **new** for links at a place | None. A question first, naming how many. A new link can be made |
-| Links: copy many, more time | **new** | Nothing to undo for copying. Time can be set again |
+| Links: copy many | **new** | Nothing to undo |
+| Requests: run many | **new** | None. With anything but GET among them a question comes first and lists those requests |
+| Devices: lock many | **new**, engine | None. They lock when they are online next |
 | Places: rest or use many | **new** | Undo. It says "for all your devices" |
 | Places: remove many | **not offered** | One at a time, because each decides where copies are |
 | Uploads: try again, pause, send first | partly new, engine | The opposite button |
@@ -292,7 +294,7 @@ The field is always there, also with two rows, so its place is learned. All have
 | Recent, Starred | the same | the same |
 | Bin | name, old folder | kind, date, when it was binned (**Engine** if that is not kept) |
 | Photos | name, folder, tag, month in words | picture or video, year, place, safe |
-| Shared | file name, place | at a place or from a computer, ends soon |
+| Shared | file name, place | at a place or from a computer |
 | Uploads | file name, place | needs you, not sent, sending, waiting, finished |
 | Storage places | name, kind | needs you, resting |
 | Twins | name, folder | size, kind |
@@ -372,7 +374,7 @@ Short forms: **H** Home, **F** My files, **A** Add, **P** Photos, **M** More, **
 | files-tile | The row or tile, with its state in words | 0 |
 | select-start | Tool row, Select; long press; dots, Select | 1 |
 | select-all | Sel head, All | 1 |
-| select-none | Sel head, cross; chip None | 1 |
+| select-none | Sel head, cross; Pick by, Pick none | 1 |
 | select-bar | In place of the bottom bar | 0 |
 | select-bar-bin | The same, on Bin | 0 |
 | item-open | Tap; head of the menu | 1 |
@@ -412,8 +414,8 @@ Short forms: **H** Home, **F** My files, **A** Add, **P** Photos, **M** More, **
 | recent | F, Recent tile; H, All recent files | 2 |
 | starred | F, Starred | 2 |
 | bin | F, Bin | 2 |
-| bin-restore | Dots, Put back; bar | 2 |
-| bin-forget | Dots, Delete forever; bar | 2 |
+| bin-restore | Dots of a file in the bin, Put back; bar | 2 |
+| bin-forget | Dots of a file in the bin, Delete forever; bar | 2 |
 | bin-empty | F, Bin, Empty; H, Tidy up | 1 to 3 |
 | search-page | Field on H | 1 |
 | photos | P | 1 |
@@ -431,11 +433,11 @@ Short forms: **H** Home, **F** My files, **A** Add, **P** Photos, **M** More, **
 | viewer-other | Viewer | 1 |
 | viewer-take | Viewer head: Share, dots | 2 |
 | share-sheet | Dots, Share | 2 |
-| share-live | In the share sheet: one line, and "Share from my computer" | 2 |
+| share-live | Share, "Straight to a computer". A page of its own: which computer, how long, packed before or later, the terms of Cloudflare. **New** on a phone | 3 |
 | share-link-card | After a link is made; Shared, link | 3 |
 | shared-page | F, Shared; M, Shared | 2 |
 | shared-link | Shared, the link's dots. Stop asks first | 3 |
-| shared-live | Shared, the link opens as a page with all its actions | 3 |
+| shared-live | Shared, the link opens as a page: time left, more time, orders, requests for time, keep packed, who is held back, stop, take off the list. **New** on a phone | 3 |
 | shared-open | Shared, Open a link; A; sign-in form | 2 |
 | places | Uploads sheet, Storage places; M, Storage places | 2 |
 | places-send | Uploads sheet; Storage places, Send now | 3 |
@@ -616,20 +618,20 @@ All 390 by 844, English with Cantonese as the existing boards do it, with workin
 3. Home, a place needs you, and "Some things moved"
 4. My files, top level
 5. In a folder: filters in use, sort sheet
-6. Picking by long press and drag, with chips
+6. Picking by long press and drag, with Pick by
 7. More for 12 picked
 8. Menu of a file
-9. More info: safe, and not safe yet
+9. More info: safe, not safe yet, and a folder
 10. Uploads, with search and chips
-11. Can I delete the app: Yes, Not yet (codes), Cannot tell
+11. Can I delete the app: Yes, Not yet (files on their way), Not yet (codes), Cannot tell
 12. Add
 13. Photos, and picking a month
 14. Search: empty, all, files with filters
 15. More
 16. Open pages
-17. Shared, with the question before stopping
+17. Shared, with the question before stopping, sharing straight from a computer, and the page of such a link
 18. Storage places
-19. Bin
+19. Bin, and the menu of a file in it
 20. Viewer: picture, text with search
 21. Move to, with Paste strip
 22. Tags and rename for many, with preview

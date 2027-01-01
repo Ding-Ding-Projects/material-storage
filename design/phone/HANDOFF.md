@@ -6,14 +6,14 @@ It is written by `node design/phone/build.mjs`. Change `handoff.mjs` or `words.m
 
 ## The canvas
 
-`project/` is the folder to publish: 55 boards on 9 pages and `canvas.json`. Each board has the Tweaks accent, motion, dark and cantonese, and a note beside it. All files and people are made up.
+`project/` is the folder to publish: 60 boards on 9 pages and `canvas.json`. Each board has the Tweaks accent, motion, dark and cantonese, and a note beside it. All files and people are made up.
 
 - **First screen and getting around**: Home, all safe; Home, sending; Home, a place needs you; More; More, what needs a computer; Open pages; Right now
-- **Files and picking many**: My files; In a folder, with filters; The filter sheet; Picking many; More for what is picked; Photos; Photos, a month picked; Move to, and Paste; Rename or tag many; Find twins; Bin; The phone turned sideways; On a tablet
-- **One file: open, menu, More info**: The menu of a file; The menu of a folder; More info, safe; More info, not safe yet; More info for many; A picture open; A text with search
+- **Files and picking many**: My files; In a folder, with filters; The filter sheet; Picking many; More for what is picked; Photos; Photos, a month picked; Move to, and Paste; Rename or tag many; Find twins; Bin; Bin, the menu of a file; The phone turned sideways; On a tablet
+- **One file: open, menu, More info**: The menu of a file; The menu of a folder; More info, safe; More info, not safe yet; More info, a folder; More info for many; A picture open; A text with search
 - **Search**: Search, before typing; Search, everything; Search, files with filters
-- **Adding, and how far it is**: Add; Just added; Uploads; Uploads, waiting only; Can I delete the app? Yes; Can I delete the app? Not yet; Can I delete the app? Cannot tell; Storage places
-- **Sharing**: Share a file; Shared; Stop sharing, the question
+- **Adding, and how far it is**: Add; Just added; Uploads; Uploads, waiting only; Can I delete the app? Yes; Can I delete the app? Not yet, files are on their way; Can I delete the app? Not yet, codes are only here; Can I delete the app? Cannot tell; Storage places
+- **Sharing**: Share a file; Share straight from a computer; Shared; A link from a computer, its page; Stop sharing, the question
 - **Settings, Face ID and account**: Settings; Opening and locking; The lock screen; Account
 - **Tools**: Tools; A tool with many parts; Authenticator
 - **Trouble, empty, and other looks**: The first day; Without a connection; A file was not sent; Notifications; Large text, 360 wide; The plain look, 360 wide; In Cantonese
@@ -24,11 +24,11 @@ It is written by `node design/phone/build.mjs`. Change `handoff.mjs` or `words.m
 - 47 px at the top belong to the clock and 34 px at the foot to the home line. Use `env(safe-area-inset-*)`, not these numbers.
 - Head 56, search 48, line 48 when all is well and 72 otherwise, row 64, bar 64 above the home line, bar for picks 72. The arrangement says 40 for the quiet line. It is 48 here because it is a button.
 - Everything that can be pressed is at least 48 by 48. A chip looks 36 high and takes presses on 48.
-- Only what floats is glass: the bar, sheets, the strip, the month strip. Pages are solid.
+- Only what floats is glass: the bar, sheets, the strip. Pages are solid.
 - Colours come from the tokens of `design/material.css`. Waiting keeps one colour with every accent, so it never looks like "not sent". A state is never told by colour alone: it has an icon and a word.
 - Motion: a sheet rises in 420 ms, a fold turns its arrow, the bar of the line glints while something is sent. All of it stops with the motion setting and with reduced motion.
 - A sheet closes with its cross, with a press beside it, with Escape and with a pull down. The pull is not drawn.
-- A message stands above the bar for 10 seconds, with Undo where there is one. Where there is none, a question comes first.
+- A message stands above the bar for 10 seconds. It has Undo only where the app can keep that word. In `kit.mjs` a message has none unless it is written with `undoes`, or with `gone:` and `keep:` in a list. What cannot be undone and does harm asks first. What made a file offers to open it.
 - Focus goes into a sheet when it opens and back to where it came from. The boards do not do this.
 
 ## In which order
@@ -45,12 +45,12 @@ It is written by `node design/phone/build.mjs`. Change `handoff.mjs` or `words.m
 | Board | Features, by their id in the arrangement | To build | From below the pages |
 | --- | --- | --- | --- |
 | Home, all safe (`Main`) | home-lately, home-twins, home-add, nav-bottom-bar, nav-title-find, safe-line | The head, the line, Lately with picking, Shared now, Tidy up. Take away the tab row, the greeting card, the card for copies and the Photos card. | The time of the last check at each place, as `safety.ts` has it |
-| Home, sending (`HomeSending`) | safe-line, work-bar | The ring on Home, which has words for a screen reader. The strip, which leaves room below the last row. | Share and time left from the sender. Other work counted apart from sending |
+| Home, sending (`HomeSending`) | safe-line, work-bar | The ring on Home, which has words for a screen reader. The strip for other work has no figure, so one share on the page answers whether the files are finished. The list ends above it. | Share and time left from the sender. Other work counted apart from sending |
 | Home, a place needs you (`HomeNeeds`) | safe-line, place-menu | The red mark on Home on every page. The card stands once after the update and is kept in Help. | Nothing |
 | More (`More`) | nav-more, catalog, nav-page-menu, shell-context-menu | A page at its own address. Groups remember whether they are open. The search knows old names and both languages. | Nothing |
 | More, what needs a computer (`MoreComputer`) | page-drives, page-host, page-data, tool-machines-* | The sentence that says why. Send the link to my computer on each of these pages. | Nothing |
-| Open pages (`OpenPages`) | nav-tabs, nav-tab-menu, tabs-* | The stored tabs as a list. Pin, close, order, lock, groups, layouts. | Nothing |
-| Right now (`RightNow`) | activity, work-bar | Search, chips, picking. The last ten actions with Undo until the app closes. | Undo for the actions of part 8 of the arrangement |
+| Open pages (`OpenPages`) | nav-tabs, nav-tab-menu, tabs-* | The stored tabs as a list. Pin, close, order, lock, groups and layouts from the dots of a page, and the same for many. | Nothing |
+| Right now (`RightNow`) | activity, work-bar | Search, chips, picking. Stop asks first. The last ten actions with Undo until the app closes, but only those that can be undone. | Undo for the actions of part 8 of the arrangement |
 
 ### Files and picking many
 
@@ -59,25 +59,27 @@ It is written by `node design/phone/build.mjs`. Change `handoff.mjs` or `words.m
 | My files (`Files`) | files-*, recent, starred, bin | Tiles, tool row, rows of 64 with the state in words. | Nothing |
 | In a folder, with filters (`Folder`) | files-folder, files-path, files-filters, files-header-more | Filters as chips, the path sheet, the menu of the folder. | Filter by place and by safe or not |
 | The filter sheet (`FolderFilter`) | files-filters, files-sort | One sheet for filters, one for sorting, the same for list and tiles. The button counts. | The same as above |
-| Picking many (`Picking`) | select-* | Long press of 450 ms with pointer events, drag over rows, scroll near the edge, drag on the ticks. When the head grows, the page scrolls by the same amount so that the row under the finger stays. Picks outlive search and filters. | Nothing |
+| Picking many (`Picking`) | select-* | Long press of 450 ms with pointer events, drag over rows, scroll near the edge, drag on the ticks. When the head grows, the page scrolls by the same amount so that the row under the finger stays. Picks outlive search and filters. One button, Pick by, opens kind, date, state and the others instead, so the list starts where it stood before. Save, hand over, pack and copy a link have no Undo. | Nothing |
 | More for what is picked (`PickingMore`) | select-bar, item-* | The groups of the menu of one file, for many. | Send first, keep and let go. Tags by group, because `mark` sets one value for all |
-| Photos (`Photos`) | photos, photos-menu | Months that stick, the strip, state on a photo, no end at 1500. | Nothing |
+| Photos (`Photos`) | photos, photos-menu | Months that stick, the calendar button for the jump, state on a photo, no end at 1500. | Nothing |
 | Photos, a month picked (`PhotosPick`) | photos, select-* | A tick for each month. | Nothing |
 | Move to, and Paste (`MoveTo`) | sheet-folder, item-move, item-copy-to, item-paste | Search and the folders used last. The strip with Paste here follows from folder to folder. | Nothing |
 | Rename or tag many (`TagsMany`) | item-rename, item-tags | A preview before anything changes, and what is left out and why. | Undo with the old name and the old tags of each file |
-| Find twins (`Twins`) | home-twins | Pick by rule, search. | Nothing |
+| Find twins (`Twins`) | home-twins | Pick by rule, search. The sentence about room and the warning when every copy is picked stay from today. | Nothing |
 | Bin (`Bin`) | bin, bin-restore, bin-forget, bin-empty | Put back and Delete forever in the bar. The two keys and the held button of today stay and come after the question. | The day an item was binned, if it is not kept yet |
+| Bin, the menu of a file (`BinMenu`) | bin-restore, bin-forget | A file in the bin never gets the menu of other files. | Nothing |
 | The phone turned sideways (`Sideways`) | nav-bottom-bar | The phone arrangement also for a height up to 500 px with a coarse pointer. Safe areas left and right. | Nothing |
-| On a tablet (`FilesTablet`) | shell-side-list | The wide arrangement stays. It gains the line, chips and the one bar for picks. | Nothing |
+| On a tablet (`FilesTablet`) | shell-side-list | The list at the side stays, with Add on top. Back, the path and the dots of the folder stand in the head. It gains the line and the one bar for picks. | Nothing |
 
 ### One file: open, menu, More info
 
 | Board | Features, by their id in the arrangement | To build | From below the pages |
 | --- | --- | --- | --- |
 | The menu of a file (`FileMenu`) | menu-shell, item-* | A sheet from the foot. Opening it does not pick the file. No focus in the search by itself. | Keep on this phone must be remembered, and Make room must respect it |
-| The menu of a folder (`FolderMenu`) | item-colour, item-new-tab | The same menu. Folder colour stands only in the menu of a folder in the app, the board shows it for both. | Nothing |
+| The menu of a folder (`FolderMenu`) | item-colour, item-new-tab | The same menu. Folder colour and Keep in Open pages stand only here, Download as another kind only for files. The search of the menu still finds them and says for what they are. | Nothing |
 | More info, safe (`InfoSafe`) | details-*, item-details, delete-safe | The word Details becomes More info everywhere. It opens over an open file. | Places that hold all parts of this file and its entry |
 | More info, not safe yet (`InfoNot`) | details-copies, delete-safe | The same sheet with the share that was sent. | The same as above |
+| More info, a folder (`InfoFolder`) | details-*, delete-safe | A folder speaks for the files inside it, with their number and how many are safe. | The count of files and of unsafe files below a folder. The line branch has it as `stand.files` and `stand.open` |
 | More info for many (`InfoMany`) | details-panel | One sheet for a folder and for many picked. | The sum and the files that are not safe |
 | A picture open (`ViewPicture`) | viewer-picture, viewer-take | Swipe, two fingers, pull down. The arrows stay. | Nothing |
 | A text with search (`ViewText`) | viewer-text | Count, next, previous. | Nothing |
@@ -99,7 +101,8 @@ It is written by `node design/phone/build.mjs`. Change `handoff.mjs` or `words.m
 | Uploads (`Uploads`) | safe-sheet | The sheet of the other branch gets this name, a search, chips and picking. On a phone it may be a page or a tall sheet. | A list that can be searched and read in pages. Pause on this device only, never `place.off`. Send first |
 | Uploads, waiting only (`UploadsPause`) | safe-sheet | One chip at a time. | The same as above |
 | Can I delete the app? Yes (`DeleteYes`) | delete-safe | The page never has a button that says delete. | One answer from all checks, with the age of the account record at each place |
-| Can I delete the app? Not yet (`DeleteNotYet`) | delete-safe, page-authenticator | What lives only on this phone: codes, written pages, drawings, API collections, tickets, history, locks, kept colours. | A local check of the recovery key. Saving codes and pages as a locked file |
+| Can I delete the app? Not yet, files are on their way (`DeleteSending`) | delete-safe, safe-sheet | Opened from Uploads and from More info while something is not sent. The number that would be lost, the share, the time left. It changes by itself when the last file is there. | The same numbers as the line |
+| Can I delete the app? Not yet, codes are only here (`DeleteNotYet`) | delete-safe, page-authenticator | What lives only on this phone: codes, written pages, drawings, API collections, tickets, history, locks, kept colours. | A local check of the recovery key. Saving codes and pages as a locked file |
 | Can I delete the app? Cannot tell (`DeleteCannot`) | delete-safe | What was known last, and when. | The time of the last answer |
 | Storage places (`Places`) | places, place-menu, places-copies | Resting says that it is for all devices. Taking places away is not offered for many. | Nothing |
 
@@ -107,8 +110,10 @@ It is written by `node design/phone/build.mjs`. Change `handoff.mjs` or `words.m
 
 | Board | Features, by their id in the arrangement | To build | From below the pages |
 | --- | --- | --- | --- |
-| Share a file (`Share`) | share-sheet, share-link-card, share-live | How long, password, once, then one button. | Open only once, if the place can do it. If not, leave the switch out |
-| Shared (`Shared`) | shared-page, shared-link, shared-live, shared-open | Search, chips, picking. | More time for a link that exists. Without it, offer a new link |
+| Share a file (`Share`) | share-sheet, share-link-card | Two ways with what each means, then one button. The size limit of the connected place instead of 60 MB, which is the one of GitHub. Without a place the first way offers to connect one. | Nothing |
+| Share straight from a computer (`ShareLive`) | share-live | Which computer, how long, packed before or later, the terms. Hours from 1 to 168 as today. | **New.** A phone cannot open a live link today (`ways.live` is empty there). Either the phone asks an app that is open on a computer, or it signs in to a server by itself. Until then this way says: open the app on a computer |
+| Shared (`Shared`) | shared-page, shared-link, shared-open | Search, chips for the two kinds, picking. Only what is known is shown: size, when it was made, where it lies, and the time left of a live link. | Nothing |
+| A link from a computer, its page (`SharedLive`) | shared-live | One page instead of a tall row: time left, more time, orders, requests for time, keep packed, held back, stop, take off the list. | **New on a phone.** Reading and steering a live link that runs on another computer. Today `shareMore` is refused when the link runs on another device |
 | Stop sharing, the question (`SharedStop`) | shared-link | The question names how many. No Undo. | Nothing |
 
 ### Settings, Face ID and account
@@ -118,15 +123,15 @@ It is written by `node design/phone/build.mjs`. Change `handoff.mjs` or `words.m
 | Settings (`Settings`) | page-settings, settings-* | A list first. Connection becomes two sections. Old addresses lead to the new ones. | Nothing |
 | Opening and locking (`SettingsLock`) | face-id, account-password | Takes the switch from the Face ID branch. | The check of the recovery key |
 | The lock screen (`LockScreen`) | lock-screen, face-id | As the Face ID branch has it. | Nothing |
-| Account (`Account`) | account-* | Search and picking for devices. It asks before taking one off. | Taking off several devices in one go |
+| Account (`Account`) | account-* | Search and picking for devices. Rename this device stays at its own row. It asks before taking one off, and signing out asks in a sheet, as today. | **New.** Taking off and locking other devices. Today only a new password locks them out |
 
 ### Tools
 
 | Board | Features, by their id in the arrangement | To build | From below the pages |
 | --- | --- | --- | --- |
 | Tools (`Tools`) | page-tools | What works on a phone first. | Nothing |
-| A tool with many parts (`ToolApi`) | tool-api-* | The button with the name of the part. The same for game servers, models and the web builder. | Nothing |
-| Authenticator (`Codes`) | page-authenticator | Search, picking, export before removing. | Saving as a locked file |
+| A tool with many parts (`ToolApi`) | tool-api-* | The button with the name of the part. The same for game servers, models and the web builder. Sending anything but GET from a pick asks first, with the list of those requests. | Nothing |
+| Authenticator (`Codes`) | page-authenticator | Search, picking, export before removing. The message after saving says where the file is and opens it. | Saving as a locked file |
 
 ### Trouble, empty, and other looks
 
@@ -140,6 +145,10 @@ It is written by `node design/phone/build.mjs`. Change `handoff.mjs` or `words.m
 | The plain look, 360 wide (`Plain`) | shell-menu-bar | The same order without icons and glass. The dots are the word More. | Nothing |
 | In Cantonese (`Cantonese`) | all | Texts can be longer or shorter than in English. Nothing has a fixed width. | Nothing |
 
+## Left out on purpose
+
+An end, a password, opening only once and a count of openings for links at a storage place. The app cannot do them: such a link is open to everyone who has it until sharing is stopped. They would be new work in the engine and at the places. Sending only on Wi-Fi is not in the app either and is not drawn.
+
 ## Not drawn
 
 The sheet for a name that exists already, the sign-in pages, the offer of Face ID after signing in, the viewer for video, sound, PDF, archives and mail, downloads, VPN, drives, the host, history, updates, help, appearance, motion, the part editor, the lock wizard, the web builder, models and game servers. They keep what they hold today and take the frame of these boards: head, search, one column, sheets, the bar for picks. The editors have their own phone boards in `design/material-docs`.
@@ -150,29 +159,32 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 
 ## Texts
 
-741 texts. The Cantonese is to be checked by a Cantonese reader. `{n}` is a number.
+865 texts. The Cantonese is to be checked by a Cantonese reader. `{n}` is a number.
 
 | English | Cantonese |
 | --- | --- |
 | {n} are checked | 查緊 {n} 個 |
-| {n} are locked | 鎖咗 {n} 部 |
 | {n} are tried again | {n} 個再試緊 |
+| {n} at the top | {n} 個擺咗喺最上面 |
 | {n} closed | 關咗 {n} 個 |
+| {n} codes are locked in My files, as Sign-in codes | {n} 個碼鎖好，喺「我嘅檔案」，叫 Sign-in codes |
 | {n} copied | 複製咗 {n} 個 |
 | {n} deleted | 刪除咗 {n} 個 |
 | {n} deleted forever | 永久刪除咗 {n} 個 |
 | {n} dismissed | 收起咗 {n} 個 |
-| {n} end a week later | {n} 條遲一個禮拜先完 |
 | {n} exported | 匯出咗 {n} 個 |
+| {n} files | {n} 個檔案 |
 | {n} found | 搵到 {n} 個 |
 | {n} go on | {n} 件繼續 |
 | {n} handed to the other app | 交咗 {n} 個俾第二個程式 |
 | {n} in use, for all your devices | {n} 個用緊，所有機都係 |
 | {n} kept on this phone | {n} 個留喺呢部手機 |
 | {n} links copied | 複製咗 {n} 條連結 |
+| {n} lock when they are online next | {n} 部下次上網就會鎖 |
 | {n} locked | 鎖咗 {n} 個 |
 | {n} marked as read | {n} 個當睇咗 |
 | {n} moved | 搬咗 {n} 個 |
+| {n} moved down | {n} 個移咗落去 |
 | {n} moved to the bin | {n} 個掉咗入垃圾桶 |
 | {n} moved up | {n} 個移咗上去 |
 | {n} not shown | {n} 個而家睇唔到 |
@@ -181,39 +193,68 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | {n} paused | {n} 件暫停咗 |
 | {n} pinned | 釘住咗 {n} 個 |
 | {n} put back | 放返咗 {n} 個出嚟 |
+| {n} put in a group | {n} 個入咗組 |
 | {n} ready to paste | {n} 個等緊貼上 |
 | {n} requests answered | {n} 個請求有回覆 |
 | {n} rest, for all your devices | {n} 個休息，所有機都係 |
 | {n} saved to the phone | 存咗 {n} 個落手機 |
-| {n} saved, locked, in my files | {n} 個鎖好，存咗入我嘅檔案 |
 | {n} start again | {n} 件由頭做過 |
 | {n} stopped | 停咗 {n} 件 |
 | {n} will be sent first | {n} 個會先送 |
+| 1 at the door now | 而家 1 個喺門口 |
+| 1 Dec | 12 月 1 日 |
 | 1 file was not sent | 1 個檔案送唔到 |
+| 1 hour | 1 個鐘 |
 | 1 of them | 其中 1 個 |
+| 1 person is taking a file right now. | 而家有 1 個人攞緊檔案。 |
 | 1.8 GB made free | 騰咗 1.8 GB 出嚟 |
+| 114 files packed as a Zip | 114 個檔案包咗做 Zip |
+| 114 files, 1.6 GB. 111 are safe at GitHub, 3 are not yet. | 114 個檔案，1.6 GB。111 個喺 GitHub 穩陣，3 個仲未。 |
+| 114 kept on this phone | 114 個留喺呢部手機 |
+| 12 Dec | 12 月 12 日 |
 | 12 files are safe | 12 個檔案穩陣 |
+| 12 hours | 12 個鐘 |
 | 12 picked | 揀咗 12 個 |
 | 12 pictures are on the phone | 12 張相存咗落手機 |
-| 18 files packed as a Zip | 18 個檔案包咗做 Zip |
-| 18 files, 1.6 GB. 15 are safe at GitHub, 3 are not yet. | 18 個檔案，1.6 GB。15 個喺 GitHub 穩陣，3 個仲未。 |
-| 18 kept on this phone | 18 個留喺呢部手機 |
+| 17 Dec | 12 月 17 日 |
+| 18 Dec | 12 月 18 日 |
+| 2 Dec | 12 月 2 日 |
 | 2 earlier ones | 2 個舊版本 |
+| 2 Nov | 11 月 2 日 |
+| 20 Dec | 12 月 20 日 |
 | 200, 84 ms | 200，84 毫秒 |
+| 22 Nov | 11 月 22 日 |
+| 23 Dec | 12 月 23 日 |
+| 24 Dec | 12 月 24 日 |
+| 24 hours | 24 個鐘 |
+| 25 Dec | 12 月 25 日 |
+| 26 Dec | 12 月 26 日 |
+| 26 Nov | 11 月 26 日 |
+| 27 Dec | 12 月 27 日 |
+| 28 Dec | 12 月 28 日 |
+| 28 Nov | 11 月 28 日 |
+| 29 Dec | 12 月 29 日 |
+| 29 Nov | 11 月 29 日 |
 | 3 are not safe yet | 3 個仲未穩陣 |
+| 3 days | 3 日 |
 | 3 files added to Holidays | 加咗 3 個檔案入旅行 |
 | 3 files are in the bin | 3 個檔案入咗垃圾桶 |
-| 3 files wait. It goes on by itself. | 3 個檔案等緊。有返網會自己繼續。 |
-| 3 running | 3 件做緊 |
-| 3 times, last today 11:02 | 3 次，最後今日 11:02 |
+| 3 files wait. They go out when it is back and the app is open. | 3 個檔案等緊。有返網，又開住個程式，就會送出去。 |
+| 3 other jobs are running | 仲有 3 件其他嘢做緊 |
 | 3 will be sent first | 3 個會先送 |
-| 6 codes saved, locked, in my files | 6 個碼鎖好，存咗入我嘅檔案 |
+| 30 Dec | 12 月 30 日 |
+| 6 codes are locked in My files, as Sign-in codes | 6 個碼鎖好，喺「我嘅檔案」，叫 Sign-in codes |
+| 6 hours | 6 個鐘 |
 | 6 sign-in codes, 2 written pages, 1 drawing | 6 個登入碼、2 頁文字、1 幅畫 |
-| 8 pictures, 6 documents, 4 others | 8 張圖片、6 份文件、4 個其他 |
-| a day | 一日 |
+| 7 days | 7 日 |
+| 7 files are not at GitHub. They would be lost. | 7 個檔案未去到 GitHub，會冇咗。 |
+| 7 of 214 files are not at GitHub | 214 個檔案有 7 個未去到 GitHub |
+| 98 pictures, 12 documents, 4 others | 98 張圖片、12 份文件、4 個其他 |
+| A copy that someone already took stays with them. | 人哋已經攞咗嗰份，會留喺佢哋度。 |
 | A host is a computer of yours that stays on. More, Needs a computer shows how to get one. | 主機即係你一部長開嘅電腦。「更多」嘅「要用電腦」有教點整。 |
 | A host of your own | 自己嘅主機 |
-| a month | 一個月 |
+| A link at GitHub has no end, and nobody counts who opens it. A link from a computer ends by itself and shows who orders. | 喺 GitHub 嘅連結冇限期，亦冇人數住邊個開過。由電腦嘅連結會自己完，仲見到邊個攞緊。 |
+| A link from a computer ends in 30 min | 有條由電腦嘅連結仲有 30 分鐘就完 |
 | A new tag | 新標籤 |
 | A new version is there | 有新版本 |
 | a page of your own | 自己嘅網頁 |
@@ -221,7 +262,6 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | A server by SFTP | 用 SFTP 嘅伺服器 |
 | A short tour | 短短嘅導覽 |
 | A to Z | A 至 Z |
-| a week | 一個禮拜 |
 | About this page | 關於呢一頁 |
 | Accessibility | 無障礙 |
 | Account | 帳戶 |
@@ -253,7 +293,9 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | and quiet hours | 同安靜時段 |
 | And the list with their names. | 連埋寫住佢哋個名嘅清單。 |
 | another app, another kind, Zip | 第二個程式、第二種檔、Zip |
+| Another computer | 第二部電腦 |
 | Any letters | 任何字 |
+| Any size, and it ends by itself. That computer has to stay on. | 幾大都得，到時會自己完。嗰部電腦要一直開住。 |
 | Anything between | 中間乜都得 |
 | API tester | API 測試器 |
 | App name | 程式名 |
@@ -262,10 +304,12 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Archives | 壓縮檔 |
 | Are all files there? | 檔案齊唔齊？ |
 | Ask again | 再問 |
-| Ask for a password | 要打密碼 |
 | Asking | 問緊 |
+| asks first | 會先問 |
 | asks first where the copies should go | 會先問啲備份擺去邊 |
 | Asks when the app opens and when you come back. | 打開個程式同返嚟嗰陣會問。 |
+| At a place | 喺儲存地方 |
+| at GitHub | 喺 GitHub |
 | At GitHub | 喺 GitHub |
 | At GitHub, today 14:20 | 喺 GitHub，今日 14:20 |
 | at the shared host | 喺公用主機 |
@@ -278,9 +322,6 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Book shop | 書店 |
 | Bring back | 攞返 |
 | build and try .* | 砌同試 .* |
-| By date | 按日期 |
-| By kind | 按種類 |
-| By place | 按地方 |
 | can go, the copies stay | 可以清走，備份仲喺度 |
 | Can I delete the app? | 可唔可以刪除個程式？ |
 | Cancel | 取消 |
@@ -295,6 +336,7 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Check | 檢查 |
 | Check it | 驗下佢 |
 | Checked just now, 14:20 | 啱啱查過，14:20 |
+| Choose the computer | 揀電腦 |
 | Clear | 清走 |
 | Clear the search | 清走搜尋 |
 | clock, zone, reset meter | 鐘、時區、重設計時 |
@@ -305,6 +347,7 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Code copied | 複製咗個碼 |
 | codes | 個碼 |
 | Codes, written pages and drawings are in your files too. | 登入碼、文字同畫都喺你啲檔案入面。 |
+| colour of folders, on this phone | 資料夾顏色、留喺手機 |
 | colour, light or dark, the bar below | 顏色、光定暗、下面條列 |
 | Colours | 顏色 |
 | complete, today 14:20 | 齊晒，今日 14:20 |
@@ -316,6 +359,7 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Copy | 複製 |
 | Copy 4 files to Family | 複製 4 個檔案去 Family |
 | Copy here | 複製嚟呢度 |
+| Copy or cut | 複製或者剪下 |
 | Copy the code of | 複製個碼： |
 | Copy the link | 複製連結 |
 | Copy the link to this page | 複製呢頁嘅連結 |
@@ -330,8 +374,8 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Data folder | 資料位置 |
 | Date | 日期 |
 | Date in front | 前面加日期 |
-| Dec | 12 月 |
 | December | 12 月 |
+| December 2026 | 2026 年 12 月 |
 | Delete | 刪除 |
 | Delete forever | 永久刪除 |
 | Delete forever? | 永久刪除？ |
@@ -339,11 +383,15 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Direction | 次序 |
 | Dismiss | 收起 |
 | Do not pick | 唔揀 |
+| Do not send | 唔好送 |
 | Do you still have your recovery key? | 你仲有冇條救援匙？ |
+| Docker is ready there | 嗰度 Docker 準備好 |
+| Docker must run there. The app signs in with a key and never asks for a password. | 嗰度要行緊 Docker。個程式用鎖匙登入，唔會問你攞密碼。 |
 | Document | 文件 |
 | Documents | 文件 |
 | done | 搞掂 |
 | Done | 搞掂 |
+| Down | 下 |
 | Download as another kind | 下載做第二種檔 |
 | Downloads | 下載 |
 | Draw | 畫畫 |
@@ -352,14 +400,14 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | drives, a host, test machines | 磁碟、主機、測試機 |
 | Earlier version is back | 攞返咗舊版本 |
 | Empty the bin | 清空垃圾桶 |
-| ends in 2 days, opened 3 times | 仲有 2 日，開過 3 次 |
-| Ends soon | 就快完 |
-| ends today, not opened | 今日完，冇人開過 |
 | Ends with | 結尾係 |
 | English and Cantonese, own wording | 英文同廣東話、自己嘅字眼 |
+| Equal files are stored once, so twins take no extra room. This is only for tidying. | 一樣嘅檔案淨係儲存一次，孖仔唔會佔多位。呢度淨係俾你執靚啲。 |
 | Every page is open | 全部頁開晒 |
+| Everyone who has the whole link can open it, without signing in, until you stop sharing. | 有成條連結嘅人，唔使登入就開到，直到你唔再分享。 |
 | Everything is at GitHub, and you can get in again. | 所有嘢都喺 GitHub，你亦入得返嚟。 |
 | Everything is locked on this phone before it goes anywhere. | 所有嘢喺呢部手機鎖好先會出去。 |
+| Everything is sent now | 而家全部送晒 |
 | Export | 匯出 |
 | Export as Zip, 7z or Tar | 匯出做 Zip、7z 或者 Tar |
 | Export this folder | 匯出呢個資料夾 |
@@ -370,6 +418,8 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | files | 個檔案 |
 | Files | 檔案 |
 | files found | 個檔案搵到 |
+| files inside are not safe | 個檔案喺入面未穩陣 |
+| files inside, all safe | 個檔案喺入面，全部穩陣 |
 | Files stay only on this phone until you connect one. | 未接駁之前，檔案淨係喺呢部手機。 |
 | Filter | 篩選 |
 | Filter and pick these files | 篩選同揀呢啲檔案 |
@@ -378,24 +428,25 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Find a device | 搵部機 |
 | Find a file or a folder | 搵檔案或者資料夾 |
 | Find a folder | 搵資料夾 |
+| Find a layout | 搵版面 |
 | Find a page, setting or tool | 搵頁面、設定或者工具 |
 | Find a request | 搵請求 |
 | Find a setting | 搵設定 |
 | Find a storage place | 搵儲存地方 |
 | Find a tool | 搵工具 |
 | Find an open page | 搵開咗嘅頁 |
+| Find an order | 搵張單 |
 | find and mix | 搵同撈 |
 | Find and replace | 搵同換 |
 | Find in right now | 喺做緊嘅嘢入面搵 |
 | Find twins | 搵孖仔檔案 |
 | Fine | 知道喇 |
 | Finished | 搞掂咗 |
-| first see whether everything is safe | 先睇下係咪全部穩陣 |
+| First agree to the terms of Cloudflare. | 要先同意 Cloudflare 嘅條款。 |
 | First setup | 第一次設定 |
 | Folder | 資料夾 |
 | Folder colour | 資料夾顏色 |
 | Folder colour changed | 轉咗資料夾顏色 |
-| folder colour, on this phone | 資料夾顏色、留喺手機 |
 | Folders | 資料夾 |
 | for all your devices | 你所有機都係 |
 | For this file | 呢個檔案用 |
@@ -405,14 +456,18 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Forgotten | 唔記住喇 |
 | Fourth place in the bar | 下面第四個位 |
 | from 29 Nov to today | 由 11 月 29 日到今日 |
-| from my computer, open now | 由我部電腦，而家開住 |
+| From a computer | 由電腦 |
+| from Desk computer, 3 h 20 min more | 由 Desk computer，仲有 3 個鐘 20 分鐘 |
+| From Desk computer. It has to stay on. | 由 Desk computer。佢要一直開住。 |
 | Game servers | 遊戲伺服器 |
 | GitHub is connected again | GitHub 接駁返 |
 | GitHub needs you | GitHub 要你幫手 |
 | GitHub said no, twice | GitHub 拒絕咗兩次 |
 | GitHub said no, twice. It is still on this phone. | GitHub 拒絕咗兩次。檔案仲喺呢部手機。 |
+| Give it | 俾 |
 | Go on | 繼續 |
-| Group named | 改咗組名 |
+| Group | 組 |
+| Held back by Grandma | 俾婆婆擋住 |
 | Help | 幫手 |
 | Help and reminders | 幫手同提醒 |
 | here | 喺度 |
@@ -424,29 +479,35 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | How | 點樣 |
 | how much moves | 郁幾多 |
 | How strong is it? | 有幾穩陣？ |
+| I agree to them | 我同意 |
 | I have files on a computer | 我有檔案喺電腦 |
 | If the app is deleted now, this file would be lost. | 而家刪除個程式，呢個檔案就冇咗。 |
+| If the app is deleted now, those files would be lost. The others are at GitHub. | 而家刪除個程式，嗰啲檔案就冇咗。其他喺 GitHub。 |
+| If the app is deleted, every file in this folder stays. They are at GitHub. | 刪除咗個程式，呢個資料夾入面每個檔案仲喺度。佢哋喺 GitHub。 |
 | If the app is deleted, this file stays. It is at GitHub. | 刪除咗個程式，呢個檔案仲喺度。佢喺 GitHub。 |
 | in Holidays | 喺旅行入面 |
+| Inside | 入面 |
 | Installer builder | 安裝檔製作 |
 | Into | 放入 |
 | Is the list of the account there? | 帳戶清單喺唔喺嗰度？ |
 | It does not accept the sign-in any more. | 佢唔再收呢個登入。 |
-| It ends a week later | 遲一個禮拜先完 |
-| It ends after | 幾耐之後完 |
 | It goes on | 繼續緊 |
 | It goes on while this screen is open. | 呢個畫面開住就會繼續做。 |
+| It is asked whether Docker runs there | 問緊佢有冇行 Docker |
 | It is locked the next time it is online, and its files are removed from it. It can sign in again with the password. | 佢下次上網就會鎖住，入面嘅檔案會清走。用密碼可以再登入。 |
+| It is off the list | 喺清單攞走咗 |
 | It is tried again | 再試緊 |
 | It opens everything when the password is lost. Keep it on paper, not on this phone. | 唔記得密碼時，佢開到所有嘢。寫喺紙度，唔好擺喺呢部手機。 |
 | It rests, for all your devices | 佢休息緊，所有機都係 |
 | It saw me | 認到我 |
 | It sends now | 而家送緊 |
+| Its link is dead, and nothing of it is left there. | 條連結冇用喇，嗰度乜都冇留低。 |
 | Japan | 日本 |
 | JSON | JSON |
 | Jump to a month | 跳去一個月 |
 | Keep | 留低 |
 | Keep a locked copy, or they are gone with the app. | 存份鎖好嘅，如果唔係會同個程式一齊冇咗。 |
+| Keep everything packed | 全部包定喺度 |
 | Keep in Open pages | 留喺開咗嘅頁 |
 | Keep it | 留低 |
 | Keep on this phone | 留喺呢部手機 |
@@ -461,9 +522,12 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Last 7 days | 最近 7 日 |
 | Last seen yesterday 21:05. Since then 7 files were added. | 上次睇到係琴日 21:05。之後加咗 7 個檔案。 |
 | Lately | 最近 |
+| Layout deleted | 刪除咗版面 |
 | Leave them | 由得佢 |
 | Let go. The copy at GitHub stays. | 放手咗。GitHub 嗰份仲喺度。 |
+| Let in | 放行 |
 | Let it go from this phone | 唔使留喺呢部手機 |
+| Let it go on | 由佢繼續 |
 | Let it rest | 俾佢休息 |
 | Link copied | 複製咗連結 |
 | Link someone sent you | 人哋俾你嘅連結 |
@@ -481,7 +545,9 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Locking 3 files, 1 done | 鎖緊 3 個檔案，1 個搞掂 |
 | Locks | 鎖 |
 | Locks on single parts | 個別部分嘅鎖 |
+| Look again | 再睇 |
 | Look at them | 睇下佢哋 |
+| made | 整嗰日： |
 | Make | 整嘢 |
 | Make a new one | 整條新嘅 |
 | Make room on this phone | 喺呢部手機騰位 |
@@ -505,12 +571,13 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | My files | 我嘅檔案 |
 | Name | 名 |
 | Name a group | 幫一組改名 |
+| Name and address | 名同地址 |
 | Name changed | 改咗名 |
 | Name copied | 複製咗個名 |
+| Name of the group | 組名 |
 | Names | 名 |
 | Need your own host | 要自己嘅主機 |
 | Needs a computer | 要用電腦 |
-| Needs a computer that is on | 要有部開住嘅電腦 |
 | needs the sign-in again | 要再登入 |
 | Needs you | 要你幫手 |
 | never | 永遠唔會 |
@@ -528,14 +595,11 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Newest first | 新嘅行先 |
 | News about the app | 程式嘅新消息 |
 | no | 冇 |
-| no copy at a place, it must stay on | 唔會存去邊，部機要開住 |
-| no end, opened 12 times | 冇限期，開過 12 次 |
 | No file is in this state. | 冇檔案係呢個狀態。 |
 | No storage place yet | 仲未有儲存地方 |
 | Nobody can bring these back, not even you. The copies at GitHub go too. | 冇人可以攞返，你都唔得。GitHub 嗰份都會冇埋。 |
 | Nobody could be asked. | 問唔到。 |
 | none | 冇 |
-| None | 一個都唔要 |
 | not safe yet | 個仲未穩陣 |
 | Not safe yet | 仲未穩陣 |
 | Not sent | 送唔到 |
@@ -549,8 +613,8 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Nothing here | 呢度冇嘢 |
 | Nothing matches | 冇嘢啱 |
 | Notifications | 通知 |
-| Nov | 11 月 |
 | November | 11 月 |
+| November 2026 | 2026 年 11 月 |
 | now Open pages, in More | 而家叫「開咗嘅頁」，喺「更多」 |
 | Number them | 加編號 |
 | Numbers | 數字 |
@@ -559,10 +623,15 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Older | 更舊 |
 | Older than a month | 舊過一個月 |
 | Oldest first | 舊嘅行先 |
+| on a wide window | 喺闊嘅視窗 |
+| on its way | 攞緊 |
 | On this board every key fits. | 呢塊板上邊，打乜都當啱。 |
 | On this phone. Sending comes next. | 喺呢部手機。跟住就送出去。 |
 | One book | 一本書 |
+| Only a mixed-up mark is shown. Nobody keeps an address. | 淨係見到一個亂咗嘅記號。冇人留低地址。 |
 | only by hand | 淨係手動 |
+| only for files | 淨係檔案先有 |
+| only for folders | 淨係資料夾先有 |
 | Only need space? | 淨係想要位？ |
 | Only on this phone | 淨係喺呢部手機 |
 | Only on this phone, waiting | 淨係喺呢部手機，等緊 |
@@ -571,26 +640,46 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Open a tool | 開工具 |
 | Open again | 開返咗 |
 | Open every page | 開晒所有頁 |
-| Open for long | 仲有排 |
-| Open only once | 淨係開一次 |
+| Open for | 開幾耐 |
+| Open for 1 hour more | 開多 1 個鐘 |
+| Open for 24 hours more | 開多 24 個鐘 |
+| Open for 27 h 20 min more | 仲會開 27 個鐘 20 分鐘 |
+| open for 3 h 20 min more | 仲開 3 個鐘 20 分鐘 |
+| Open for 3 h 20 min more | 仲會開 3 個鐘 20 分鐘 |
+| Open for 4 h 20 min more | 仲會開 4 個鐘 20 分鐘 |
+| Open for 6 hours more | 開多 6 個鐘 |
+| Open for 9 h 20 min more | 仲會開 9 個鐘 20 分鐘 |
+| Open in the browser | 喺瀏覽器打開 |
+| Open it at the start | 一開就用佢 |
 | Open pages | 開咗嘅頁 |
 | Open the last closed page again | 再開啱啱關咗嗰頁 |
+| Open to everyone who has it, until you stop it. | 有條連結嘅人都開到，直到你停佢。 |
+| open until you stop it | 一直開住，直到你停佢 |
 | Open with Face ID | 用 Face ID 打開 |
-| opened 3 times, ends in 2 days | 開過 3 次，仲有 2 日 |
 | Opening and locking | 開鎖同上鎖 |
 | Opening hours | 開放時間 |
 | or | 或者 |
-| Order | 次序 |
+| Order 1 | 1 號單 |
+| Order 2 | 2 號單 |
+| Order 3 | 3 號單 |
+| Order 3 asks for 6 more hours | 3 號單想要多 6 個鐘 |
+| Order 4 | 4 號單 |
+| orders | 張單 |
 | Others closed | 其他關晒 |
+| Over | 完咗 |
+| over, its link is dead | 完咗，條連結冇用喇 |
+| Pack everything before the link opens | 全部包好晒先開條連結 |
 | Pack Family as Zip | 將 Family 包做 Zip |
 | Pack Music as Zip | 將 Music 包做 Zip |
+| Packed when somebody orders. The link opens at once. | 有人要先包。條連結即刻開。 |
 | Pages | 頁面 |
+| pages side by side | 頁並排 |
 | pages with pictures | 有圖嘅頁 |
+| Pages with the same name stand together. | 同一個名嘅頁會擺埋一齊。 |
 | Part | 部分 |
 | Parts of this page | 呢頁嘅部分 |
 | Password | 密碼 |
 | Password changed | 改咗密碼 |
-| Password for the link | 連結嘅密碼 |
 | Password now | 而家嘅密碼 |
 | Past answers | 以前嘅回覆 |
 | Paste here | 貼喺呢度 |
@@ -602,14 +691,15 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Paused | 暫停咗 |
 | Paused on this phone | 呢部手機暫停咗 |
 | People ask | 好多人問 |
+| People take it as a Zip, as a Windows disk, or file by file. | 人哋可以攞 Zip、Windows 磁碟，或者逐個檔案攞。 |
 | Phones and computers | 手機同電腦 |
 | Photos | 相片 |
 | Photos and files | 相片同檔案 |
 | Pick all of | 揀晒 |
 | Pick all the others | 揀晒其他 |
-| Pick by date | 按日期揀 |
-| Pick by kind | 按種類揀 |
-| Pick by place | 按地方揀 |
+| Pick by | 按…揀 |
+| Pick none | 一個都唔揀 |
+| Pick the others instead | 掉轉，揀其他嗰啲 |
 | Pick what is older than 30 days | 揀舊過 30 日嘅 |
 | picked | 個揀咗 |
 | Picture | 圖片 |
@@ -638,9 +728,13 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Read | 睇咗 |
 | read and check | 睇同檢查 |
 | Read everything back | 全部讀返嚟對一次 |
+| Read the terms | 睇條款 |
 | Reading back has begun | 開始讀返嚟 |
+| ready | 得喇 |
+| Ready at once for everyone. It starts a little later and takes this room there: | 個個一撳就有。會遲少少開，嗰度要用嘅位： |
 | Ready for your files | 等你擺檔案 |
 | ready, 22 MB | 得喇，22 MB |
+| ready, taken once | 得喇，攞過一次 |
 | Recent | 最近嘅 |
 | Recovery key | 救援匙 |
 | Remove | 移除 |
@@ -648,6 +742,7 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Removed | 移除咗 |
 | Rename | 改名 |
 | Rename them | 改名 |
+| Rename this device | 改呢部機個名 |
 | Replace with | 換做 |
 | Requests | 請求 |
 | Reset meter | 重設計時 |
@@ -668,6 +763,7 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Save them locked in my files | 鎖好，存入我嘅檔案 |
 | Save to phone | 存落手機 |
 | Saved layouts | 存低咗嘅版面 |
+| Say no | 唔得 |
 | Schedules | 時間表 |
 | School mode | 返學模式 |
 | Search | 搵 |
@@ -687,17 +783,18 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | See | 睇 |
 | See all links | 睇晒所有連結 |
 | See all uploads | 睇晒所有上載 |
+| See what would be lost | 睇下有咩會冇咗 |
 | Select | 揀多個 |
 | Select everything here | 揀晒呢度所有嘢 |
 | Send | 送出 |
 | send a request | 送個請求 |
 | Send first | 先送 |
 | Send now | 即刻送 |
-| Send only on Wi-Fi | 有 Wi-Fi 先送 |
-| Send or save another way | 用第二個方法送或者存 |
 | Send the file to another app | 將檔案送去第二個程式 |
 | Send these first | 先送呢啲 |
+| Send these too? | 呢啲都送？ |
 | Send to another app | 送去第二個程式 |
+| Send, convert or pack | 送出、轉檔或者打包 |
 | Sending | 送緊 |
 | Sending 12 files, 5 done | 送緊 12 個檔案，5 個搞掂 |
 | Sending files to your places stands in Uploads, not here. | 送檔案去你啲地方，喺「上載」度睇，唔喺呢度。 |
@@ -707,7 +804,6 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Settings | 設定 |
 | Share | 分享 |
 | Share and export | 分享同匯出 |
-| Share from my computer | 由我部電腦分享 |
 | Share this folder | 分享呢個資料夾 |
 | Shared | 分享咗 |
 | Shared is in My files. | 「分享咗」喺「我嘅檔案」入面。 |
@@ -720,16 +816,21 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Show as tiles | 用格仔睇 |
 | Show me | 帶我睇 |
 | Show the 3 that are not | 睇仲未穩陣嗰 3 個 |
+| Show the 7 | 睇嗰 7 個 |
 | Show the whole path | 睇晒成條路徑 |
 | Side by side works on a wider screen. | 並排要闊啲嘅螢幕先得。 |
 | Sign out | 登出 |
+| Sign out? | 登出？ |
 | sign-in codes | 登入碼 |
+| Signed out. The sign-in page is not drawn on a board. | 登出咗。登入頁仲未畫出嚟。 |
+| single files | 逐個檔案 |
 | Size | 大細 |
 | size, contrast, reading aloud | 大細、對比、讀出嚟 |
 | Slides | 輪流播 |
 | small treats | 小驚喜 |
 | Smaller | 細啲 |
 | Smallest first | 細嘅行先 |
+| solves a puzzle before each order | 每次都要先解個謎 |
 | Some things moved | 有啲嘢搬咗位 |
 | Sort | 排序 |
 | Sound | 聲音 |
@@ -737,48 +838,62 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Sounds | 音效 |
 | sounds, volume | 音效、音量 |
 | space, export, can I delete the app? | 空間、匯出、可唔可以刪除個程式？ |
+| stands behind the others | 排喺後面 |
 | Star | 加星 |
 | Star added | 加咗星 |
 | Star taken off | 除咗粒星 |
 | Starred | 有星嘅 |
 | start and look after them | 開同睇住佢哋 |
 | State | 狀態 |
+| Stay | 留低 |
 | Still no connection | 仲係冇網絡 |
 | Still working | 仲做緊嘢 |
 | Stop | 停 |
 | Stop picking | 唔揀喇 |
 | Stop sharing | 唔再分享 |
 | Stop sharing? | 唔再分享？ |
+| Stop this work? | 停咗佢？ |
 | Stopped. Nobody can open them any more. | 停咗。冇人再開到。 |
 | Storage places | 儲存地方 |
+| Straight from a computer | 直接由電腦 |
+| Straight to a computer | 直接去一部電腦 |
 | Support tickets | 求助單 |
 | Surprise | 驚喜 |
-| Switch over | 調轉揀 |
 | Tabs are in More, Open pages. | 分頁喺「更多」嘅「開咗嘅頁」。 |
 | Tags | 標籤 |
 | Tags and note | 標籤同備註 |
 | Tags in use | 用緊嘅標籤 |
 | Tags of 12 files set | 設定咗 12 個檔案嘅標籤 |
-| tags, colour, on this phone | 標籤、顏色、留喺手機 |
+| tags, colour, Open pages, on this phone | 標籤、顏色、開咗嘅頁、留喺手機 |
+| tags, note, on this phone | 標籤、備註、留喺手機 |
 | Take a book away | 拎走本書 |
 | Take a photo | 影相 |
 | Take all away | 全部拎走 |
 | Take away | 拎走 |
+| Take it off the list | 喺清單攞走 |
 | Take off | 移除 |
 | Take off? | 移除？ |
 | Take the filters away | 拎走篩選 |
 | Take the pin off | 唔釘喇 |
 | Take the star off | 除咗粒星 |
 | Take this place away | 拎走呢個地方 |
+| taken | 攞咗 |
 | Taken off | 移除咗 |
+| takes this room there until the link ends: | 條連結完之前，嗰度要用嘅位： |
 | talk to a model on your host | 同你主機上嘅模型傾偈 |
 | Test machines | 測試機 |
 | That did not work | 唔得 |
+| That would leave none of these. | 咁樣一個都唔剩。 |
 | The account is there too | 帳戶都喺嗰度 |
+| The address comes from the free tunnel of Cloudflare, and the terms of Cloudflare apply to it. | 個地址來自 Cloudflare 嘅免費通道，要跟 Cloudflare 嘅條款。 |
 | The app | 呢個程式 |
+| the app is open there | 嗰度開住個程式 |
+| The browser opens | 會打開瀏覽器 |
 | The code is shown | 顯示咗個碼 |
+| The copies are in the bin | 複製嗰啲入咗垃圾桶 |
 | The duck | 隻鴨 |
 | The ending stays as it is. | 副檔名唔變。 |
+| The files leave this phone and stay at GitHub. What was not sent yet is sent first. | 啲檔案會離開呢部手機，留喺 GitHub。未送嘅會先送出去。 |
 | The key fits | 條匙啱 |
 | The key is in the part after #. It is never sent to GitHub. | 條匙喺 # 後面。永遠唔會送去 GitHub。 |
 | The key to your files is kept in the safe part of this phone. It is handed out only after Face ID. | 開你啲檔案條匙擺喺呢部手機嘅保險部分。過咗 Face ID 先會交出嚟。 |
@@ -796,15 +911,20 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | The same order for the list and the tiles. | 清單同格仔用同一個次序。 |
 | The share sheet of the phone opens | 會打開手機嘅分享頁 |
 | the top folder | 最上面嗰層 |
+| then it cannot be closed by mistake | 咁就唔會撳錯關咗 |
 | then press the part | 之後撳嗰部分 |
 | There is no connection, so GitHub could not be asked. | 冇網絡，問唔到 GitHub。 |
 | These codes are only on this phone. | 呢啲碼淨係喺呢部手機。 |
 | They can go | 唔要都得 |
+| They change something at the other side. What was sent cannot be taken back. | 佢哋會改到對面啲嘢。送咗就攞唔返。 |
 | They stay until you empty the bin. | 你唔清空，佢哋就一直喺度。 |
+| They would be lost. | 會冇咗。 |
 | This is how it will look | 之後會係咁 |
 | This is not drawn on a board | 呢樣仲未畫出嚟 |
+| This link | 呢條連結 |
 | This month | 呢個月 |
 | This or that | 呢個或者嗰個 |
+| This page | 呢一頁 |
 | This pattern is not complete yet | 呢個格式仲未寫完 |
 | This phone | 呢部手機 |
 | this phone, now | 呢部手機，而家 |
@@ -815,12 +935,15 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Time | 時間 |
 | time zones, Japan is 14 hours ahead | 時區，日本快 14 個鐘 |
 | tips, tour | 貼士、導覽 |
-| to a folder, the file, its name | 去資料夾、成個檔、個名 |
+| to a folder, or to paste later | 去資料夾，或者之後貼上 |
 | To delete it, hold the picture of the app on your home screen. This page deletes nothing. | 要刪除佢，喺主畫面㩒住個程式圖示。呢頁唔會刪除任何嘢。 |
+| To GitHub | 去 GitHub |
+| To the top | 去最上面 |
 | today | 今日 |
 | Today | 今日 |
 | today 09:12 | 今日 09:12 |
 | Today and yesterday | 今日同琴日 |
+| too large for a link to GitHub | 太大，去 GitHub 嘅連結放唔落 |
 | Tools | 工具 |
 | Tour | 導覽 |
 | Try | 試下 |
@@ -836,10 +959,13 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Two copies at two places survive when one place closes. | 兩個地方各一份，一個執笠都唔怕。 |
 | Type the recovery key you kept. It is checked on this phone and sent nowhere. | 打你收埋嗰條救援匙。喺呢部手機度驗，唔會送去邊。 |
 | Undo | 還原 |
+| Up | 上 |
+| Up to 60 MB. It stays until you stop it, also while every computer is off. | 最多 60 MB。你唔停佢就一直喺度，全部電腦熄咗都得。 |
 | Updates | 更新 |
 | Uploads | 上載 |
 | Use | 用 |
 | Use as a pattern | 當格式用 |
+| Use it | 用佢 |
 | Use this folder | 用呢個資料夾 |
 | Used last | 最近用過 |
 | Used lately | 最近用過 |
@@ -855,26 +981,31 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | Waiting for the internet | 等緊網絡 |
 | Waiting its turn | 排緊隊 |
 | was | 原本係 |
+| Was in | 原本喺 |
 | was: details | 以前叫詳情 |
 | was: tabs | 以前叫分頁 |
 | Web builder | 網頁製作 |
 | what happens when | 幾時做乜 |
+| What is half done is thrown away. Your files stay as they are. | 做咗一半嘅會掉咗。你啲檔案唔會變。 |
 | What is new | 有咩新嘢 |
 | What is not safe yet | 有咩仲未穩陣 |
+| what is picked now is left, the rest is picked | 而家揀咗嘅唔要，未揀嘅就揀晒 |
 | what is this file | 呢個係咩檔案 |
 | What others see | 人哋睇到乜 |
 | What reaches me | 咩會通知我 |
 | what the app is called here | 喺呢度叫乜名 |
 | What to change | 改乜 |
 | What to do with this file | 呢個檔案可以點做 |
+| When a link from a computer ends soon | 由電腦嘅連結就快完嗰陣 |
 | When a place needs me | 有地方要我幫手 |
 | When everything is safe | 全部穩陣嗰陣 |
-| When someone opens a link | 有人開連結 |
 | Where are my tabs? | 我啲分頁去咗邊？ |
 | Where should it go? | 放去邊？ |
+| Where the link leads | 條連結去邊 |
 | Where you are | 你喺邊 |
-| Who has a link can open that file and nothing else. GitHub cannot read it. | 有連結嘅人開到嗰個檔案，其他乜都開唔到。GitHub 睇唔到內容。 |
-| Who opened it | 邊個開過 |
+| Which computer | 邊部電腦 |
+| who asks too often | 問得太密嘅人 |
+| Windows disk | Windows 磁碟 |
 | Without it and without a host nobody can open your files again. | 冇佢又冇主機，就冇人再開到你啲檔案。 |
 | Without them you may not get into those accounts again. Save them first if you are not sure. | 冇咗佢哋，你可能入唔返嗰啲帳戶。唔肯定就先存低。 |
 | Words inside files are not searched. | 唔會搵檔案入面嘅字。 |
@@ -889,9 +1020,11 @@ Long press and drag, the drag on the ticks, swipe between pictures, and the bar 
 | You can get in again | 你入得返嚟 |
 | You can type now | 可以打字喇 |
 | You do not have to delete the app for that. | 咁唔使刪除個程式。 |
+| You said no | 你話唔得 |
 | Your 6 sign-in codes are only on this phone. | 你 6 個登入碼淨係喺呢部手機。 |
-| Your link was opened | 有人開咗你條連結 |
 | Your other devices go on sending. | 你其他機會繼續送。 |
+| Your other devices show this name. | 你其他機會見到呢個名。 |
 | Your password stays the way in when Face ID fails or the phone is new. | Face ID 唔得或者換咗新機，仲可以用密碼入。 |
 | Your recovery key fits. | 你條救援匙啱。 |
 | Z to A | Z 至 A |
+| Zip | Zip |

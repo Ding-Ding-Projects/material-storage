@@ -228,9 +228,19 @@
       "is_interactive": true,
       "radius": 36
     },
-    "Sideways.dc.html": {
+    "BinMenu.dc.html": {
       "x": 1608,
       "y": 2892,
+      "w": 390,
+      "h": 844,
+      "title": "Bin, the menu of a file",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Sideways.dc.html": {
+      "x": 0,
+      "y": 3856,
       "w": 844,
       "h": 390,
       "title": "The phone turned sideways",
@@ -239,7 +249,7 @@
       "radius": 36
     },
     "FilesTablet.dc.html": {
-      "x": 0,
+      "x": 1258,
       "y": 3856,
       "w": 820,
       "h": 1180,
@@ -288,8 +298,18 @@
       "is_interactive": true,
       "radius": 36
     },
-    "InfoMany.dc.html": {
+    "InfoFolder.dc.html": {
       "x": 804,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "More info, a folder",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "InfoMany.dc.html": {
+      "x": 1608,
       "y": 964,
       "w": 390,
       "h": 844,
@@ -299,8 +319,8 @@
       "radius": 36
     },
     "ViewPicture.dc.html": {
-      "x": 1608,
-      "y": 964,
+      "x": 0,
+      "y": 1928,
       "w": 390,
       "h": 844,
       "title": "A picture open",
@@ -309,7 +329,7 @@
       "radius": 36
     },
     "ViewText.dc.html": {
-      "x": 0,
+      "x": 804,
       "y": 1928,
       "w": 390,
       "h": 844,
@@ -398,18 +418,28 @@
       "is_interactive": true,
       "radius": 36
     },
-    "DeleteNotYet.dc.html": {
+    "DeleteSending.dc.html": {
       "x": 1608,
       "y": 964,
       "w": 390,
       "h": 844,
-      "title": "Can I delete the app? Not yet",
+      "title": "Can I delete the app? Not yet, files are on their way",
+      "page": "adding",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "DeleteNotYet.dc.html": {
+      "x": 0,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "Can I delete the app? Not yet, codes are only here",
       "page": "adding",
       "is_interactive": true,
       "radius": 36
     },
     "DeleteCannot.dc.html": {
-      "x": 0,
+      "x": 804,
       "y": 1928,
       "w": 390,
       "h": 844,
@@ -419,7 +449,7 @@
       "radius": 36
     },
     "Places.dc.html": {
-      "x": 804,
+      "x": 1608,
       "y": 1928,
       "w": 390,
       "h": 844,
@@ -438,8 +468,18 @@
       "is_interactive": true,
       "radius": 36
     },
-    "Shared.dc.html": {
+    "ShareLive.dc.html": {
       "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Share straight from a computer",
+      "page": "sharing",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Shared.dc.html": {
+      "x": 1608,
       "y": 0,
       "w": 390,
       "h": 844,
@@ -448,9 +488,19 @@
       "is_interactive": true,
       "radius": 36
     },
+    "SharedLive.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "A link from a computer, its page",
+      "page": "sharing",
+      "is_interactive": true,
+      "radius": 36
+    },
     "SharedStop.dc.html": {
-      "x": 1608,
-      "y": 0,
+      "x": 804,
+      "y": 964,
       "w": 390,
       "h": 844,
       "title": "Stop sharing, the question",
@@ -618,12 +668,14 @@
     "TagsMany.dc.html",
     "Twins.dc.html",
     "Bin.dc.html",
+    "BinMenu.dc.html",
     "Sideways.dc.html",
     "FilesTablet.dc.html",
     "FileMenu.dc.html",
     "FolderMenu.dc.html",
     "InfoSafe.dc.html",
     "InfoNot.dc.html",
+    "InfoFolder.dc.html",
     "InfoMany.dc.html",
     "ViewPicture.dc.html",
     "ViewText.dc.html",
@@ -635,11 +687,14 @@
     "Uploads.dc.html",
     "UploadsPause.dc.html",
     "DeleteYes.dc.html",
+    "DeleteSending.dc.html",
     "DeleteNotYet.dc.html",
     "DeleteCannot.dc.html",
     "Places.dc.html",
     "Share.dc.html",
+    "ShareLive.dc.html",
     "Shared.dc.html",
+    "SharedLive.dc.html",
     "SharedStop.dc.html",
     "Settings.dc.html",
     "SettingsLock.dc.html",
@@ -678,7 +733,7 @@
       "x": 1218,
       "y": 0,
       "w": 300,
-      "text": "While files go out the line gets taller and shows a share of 100. The ring on Home shows the same from any page. Other work has its own strip above the bar.\n\nTry: press the line, press the strip.\n\nNot built: the strip in this form and the ring. The line is being built on another branch.",
+      "text": "The line answers whether the files are finished, and it is the only place with a figure. The ring on Home shows the same share from any page. Other work, such as packing a Zip, has a strip above the bar that only says that it runs.\n\nTry: press the line, press the strip.\n\nNot built: the strip in this form and the ring. The line is being built on another branch.",
       "fill": "blue",
       "size": "s",
       "page": "start"
@@ -714,7 +769,7 @@
       "x": 2022,
       "y": 964,
       "w": 300,
-      "text": "The tabs of the app, as a list instead of a row at the top. Pins, closing and the order stay.\n\nTry: search, close a page and undo it, Select and then Pin or Close, the dots at the top.\n\nNot built. The stored tabs do not change.",
+      "text": "The tabs of the app, as a list instead of a row at the top. Pins, locks, groups, the order and saved layouts stay.\n\nTry: search, close a page and undo it, the dots of a page, Select and then Group or Move, the dots at the top and Saved layouts.\n\nNot built. The stored tabs do not change.",
       "fill": "blue",
       "size": "s",
       "page": "start"
@@ -723,7 +778,7 @@
       "x": 414,
       "y": 1928,
       "w": 300,
-      "text": "All work except sending, with a search, chips for the state and picking many to pause, go on or stop.\n\nTry: the chips, pause a piece, Select.\n\nNot built: search, picking and Undo here.",
+      "text": "All work except sending, with a search, chips for the state and picking many to pause, go on or stop. Stop asks first, because half a Zip cannot be brought back.\n\nTry: the chips, pause a piece, Select and Stop.\n\nNot built: search, picking and Undo here.",
       "fill": "blue",
       "size": "s",
       "page": "start"
@@ -767,7 +822,7 @@
       "x": 414,
       "y": 964,
       "w": 300,
-      "text": "The bar below turns into what can be done with the picks. Search, sort and filters keep working and a pick that is out of view is still counted.\n\nTry: drag down the column of ticks, By kind, Switch over, Move, Bin and Undo, the title for all picks.\n\nNot built: drag, chips, and picks that outlive a search.",
+      "text": "The bar below turns into what can be done with the picks. Search, sort and filters keep working and a pick that is out of view is still counted.\n\nTry: drag down the column of ticks, Pick by, Move, Bin and Undo, the title for all picks. Save has no Undo, because a file that left the app cannot be taken back.\n\nNot built: drag, Pick by, and picks that outlive a search.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -785,7 +840,7 @@
       "x": 2022,
       "y": 964,
       "w": 300,
-      "text": "Three across, months that stick, a strip at the edge to jump. A photo that is not safe yet says so on itself.\n\nTry: Nov on the strip, a long press and drag, search for \"November\".\n\nNot built: search, strip, state on photos.",
+      "text": "Three across, months that stick, and the calendar button to jump to a month, so nothing covers a picture. A photo that is not safe yet says so on itself.\n\nTry: the calendar, a long press and drag, search for \"November\".\n\nNot built: search, the jump, state on photos.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -794,7 +849,7 @@
       "x": 414,
       "y": 1928,
       "w": 300,
-      "text": "The tick of a month takes the whole month.\n\nTry: both months, None, Save.\n\nNot built.",
+      "text": "The tick of a month takes the whole month.\n\nTry: both months, Pick by and Pick none, Save.\n\nNot built.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -821,7 +876,7 @@
       "x": 414,
       "y": 2892,
       "w": 300,
-      "text": "Choose what to keep and the rest is picked in one press. Nothing goes before you press Bin, and Undo brings it back.\n\nTry: the oldest, Pick all the others, Bin, Undo.\n\nNot built: picking by rule and the search.",
+      "text": "Choose what to keep and the rest is picked in one press. When every copy of a file is picked, a warning says so. Nothing goes before you press Bin, and Undo brings it back.\n\nTry: the oldest, Pick all the others, tick every copy, Bin, Undo.\n\nNot built: picking by rule and the search.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -830,14 +885,23 @@
       "x": 1218,
       "y": 2892,
       "w": 300,
-      "text": "Put back and Delete forever take the place of the bar. Delete forever asks, because nobody can undo it.\n\nTry: the cross, Pick what is older than 30 days, Put back, Delete forever.\n\nNot built: search and picking by age. The app asks for two keys before it deletes forever, which stays.",
+      "text": "Put back and Delete forever take the place of the bar. Delete forever asks, because nobody can undo it.\n\nTry: the cross, Pick what is older than 30 days, Put back, Delete forever, Empty the bin.\n\nNot built: search and picking by age. The app asks for two keys before it deletes forever, which stays.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-BinMenu": {
+      "x": 2022,
+      "y": 2892,
+      "w": 300,
+      "text": "A file in the bin has a menu of its own: Put back, More info, Select, and Delete forever alone at the end. Nothing else can be done with it before it is back.\n\nTry: Put back and Undo, Delete forever.\n\nNot built in this form. The app offers the same two actions today.",
       "fill": "blue",
       "size": "s",
       "page": "files"
     },
     "note-Sideways": {
-      "x": 2476,
-      "y": 2892,
+      "x": 868,
+      "y": 3856,
       "w": 300,
       "text": "Turned sideways the five buttons stand at the left and the page keeps its height. Today this width gets the arrangement of a computer.\n\nTry: scroll, Select, Add.\n\nNot built: the rule for a low window.",
       "fill": "blue",
@@ -845,10 +909,10 @@
       "page": "files"
     },
     "note-FilesTablet": {
-      "x": 844,
+      "x": 2102,
       "y": 3856,
       "w": 300,
-      "text": "A tablet keeps its list at the side and everything it has today. It gains the line, the search in the folder, the chips and the same bar for picks.\n\nTry: Select, the dots, list instead of tiles.\n\nNot built.",
+      "text": "A tablet keeps its list at the side, with Add on top of it. The head has back, the path behind the name and the dots of the folder. It gains the line, the search in the folder and the same bar for picks.\n\nTry: Add, the name of the folder, the dots at the top, Select, list instead of tiles.\n\nNot built.",
       "fill": "blue",
       "size": "s",
       "page": "files"
@@ -865,7 +929,7 @@
       "x": 414,
       "y": 0,
       "w": 300,
-      "text": "Name, size and state first. Four large buttons, three lines, three groups that say what is in them, and the bin alone at the end.\n\nTry: a group, the magnifier and then \"zip\", Star and Undo, More info, Move.\n\nNot built. The groups hold every line the menu has today.",
+      "text": "Name, size and state first. Four large buttons, three lines, three groups that say what is in them, and the bin alone at the end.\n\nTry: a group, the magnifier and then \"zip\", Star and Undo, More info, Move.\n\nNot built. The groups hold every line the menu has today. What works only for a folder stands only in the menu of a folder, and the search says so.",
       "fill": "blue",
       "size": "s",
       "page": "file"
@@ -874,7 +938,7 @@
       "x": 1218,
       "y": 0,
       "w": 300,
-      "text": "The same menu for a folder, so nothing has to be learned twice.\n\nTry: Marks and Folder colour, Copy and then Paste here.\n\nNot built.",
+      "text": "The same menu for a folder, so nothing has to be learned twice.\n\nTry: Marks with Folder colour and Keep in Open pages, Copy or cut and then Paste here.\n\nNot built.",
       "fill": "blue",
       "size": "s",
       "page": "file"
@@ -897,8 +961,17 @@
       "size": "s",
       "page": "file"
     },
-    "note-InfoMany": {
+    "note-InfoFolder": {
       "x": 1218,
+      "y": 964,
+      "w": 300,
+      "text": "A folder answers for the files inside it: how many there are, how many are safe, and what would be lost.\n\nTry: Can I delete the app?, then the dots of House papers and More info, where every file is safe.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-InfoMany": {
+      "x": 2022,
       "y": 964,
       "w": 300,
       "text": "The size of all and how many are safe. One press shows those that are not.\n\nTry: Show the 3 that are not, Send these first and Undo.\n\nNot built.",
@@ -907,8 +980,8 @@
       "page": "file"
     },
     "note-ViewPicture": {
-      "x": 2022,
-      "y": 964,
+      "x": 414,
+      "y": 1928,
       "w": 300,
       "text": "Share and the menu are at the top, what belongs to a picture is under the thumb. More info opens over it.\n\nTry: Larger, Turn, the arrows, the name.\n\nNot built: swipe for the next one, two fingers to enlarge, pull down to close, the bar below.",
       "fill": "blue",
@@ -916,7 +989,7 @@
       "page": "file"
     },
     "note-ViewText": {
-      "x": 414,
+      "x": 1218,
       "y": 1928,
       "w": 300,
       "text": "Search in the file, with a count and the next match.\n\nTry: type another word, press up and down.\n\nNot built: next and previous in this form.",
@@ -998,7 +1071,7 @@
       "x": 414,
       "y": 964,
       "w": 300,
-      "text": "The chip Waiting. The count says seven, two are shown, the rest come with one press.\n\nTry: All, Finished.\n\nNot built.",
+      "text": "The chip Waiting. The count says six, two are shown, the rest come with one press.\n\nTry: All, Finished.\n\nNot built.",
       "fill": "blue",
       "size": "s",
       "page": "adding"
@@ -1012,9 +1085,18 @@
       "size": "s",
       "page": "adding"
     },
-    "note-DeleteNotYet": {
+    "note-DeleteSending": {
       "x": 2022,
       "y": 964,
+      "w": 300,
+      "text": "The answer while something is still being sent, opened from Uploads and from More info of a file that is not safe. It says how many files would be lost, how far they are, and how long it takes.\n\nTry: Show the 7. Look again pretends that everything was sent: the files turn green, and the codes are the next reason.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "adding"
+    },
+    "note-DeleteNotYet": {
+      "x": 414,
+      "y": 1928,
       "w": 300,
       "text": "All files are safe, and still the answer is no: the sign-in codes live only on this phone.\n\nTry: Save them locked in my files, then Try my key. The answer turns to Yes.\n\nNot built: the check of the key and saving the codes as a file.",
       "fill": "blue",
@@ -1022,7 +1104,7 @@
       "page": "adding"
     },
     "note-DeleteCannot": {
-      "x": 414,
+      "x": 1218,
       "y": 1928,
       "w": 300,
       "text": "Without a connection the app does not guess. It says what it knew last and when.\n\nTry: Ask again.\n\nNot built.",
@@ -1031,7 +1113,7 @@
       "page": "adding"
     },
     "note-Places": {
-      "x": 1218,
+      "x": 2022,
       "y": 1928,
       "w": 300,
       "text": "One row for each place with its state in words. Connect again is a button in the line, everything else is behind the dots.\n\nTry: Connect again, the dots, Select and then Rest, Copies of every file.\n\nNot built: search and picking many. Taking places away stays one at a time.",
@@ -1051,23 +1133,41 @@
       "x": 414,
       "y": 0,
       "w": 300,
-      "text": "How long, with a password or not, then one button. The finished link stands on the same page.\n\nTry: Ask for a password, Make the link, Copy.\n\nNot built: this order. The app can already make such links.",
+      "text": "Two ways and what each means, in words: a link to GitHub has a limit of 60 MB and no end, a link straight to a computer ends by itself. Then one button. The finished link stands on the same page.\n\nTry: Make the link, Copy. Then the board again with Straight to a computer.\n\nNot built: this order. An end, a password or opening only once are not promised, because a link to a place cannot do them today.",
+      "fill": "blue",
+      "size": "s",
+      "page": "sharing"
+    },
+    "note-ShareLive": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "Which computer, for how long, packed before or when somebody orders, and the terms of Cloudflare.\n\nTry: Pack everything, Another computer, I agree to them, Make the link.\n\nNew work on a phone: today only the app for Windows or Linux can do this. The phone asks that computer to open the link.",
       "fill": "blue",
       "size": "s",
       "page": "sharing"
     },
     "note-Shared": {
-      "x": 1218,
+      "x": 2022,
       "y": 0,
       "w": 300,
-      "text": "All links with their end in words, a search, and picking many to copy, lengthen or stop.\n\nTry: Ends soon, the dots, Select, Open a link.\n\nNot built: search, More time and many at once.",
+      "text": "All links with what the app knows: the size, where it lies, and how long a link from a computer stays open. Nobody counts who opens a link to GitHub, so nothing is said about it.\n\nTry: From a computer, press Train window.mp4, the dots, Select, Open a link.\n\nNot built: search and many at once.",
+      "fill": "blue",
+      "size": "s",
+      "page": "sharing"
+    },
+    "note-SharedLive": {
+      "x": 414,
+      "y": 964,
+      "w": 300,
+      "text": "Everything that belongs to a running link: how long it is open, more time, who orders, who asks for more, what is kept packed, who is held back, and the end.\n\nTry: Give it, 6 hours, Held back by Grandma, Stop sharing and then Take it off the list.\n\nNot built on a phone. The app for Windows or Linux has all of it as one row.",
       "fill": "blue",
       "size": "s",
       "page": "sharing"
     },
     "note-SharedStop": {
-      "x": 2022,
-      "y": 0,
+      "x": 1218,
+      "y": 964,
       "w": 300,
       "text": "Stopping cannot be undone, so it asks first and says what happens.\n\nTry: both buttons.\n\nNot built for many links.",
       "fill": "blue",
@@ -1086,7 +1186,7 @@
       "x": 414,
       "y": 0,
       "w": 300,
-      "text": "A list of sections with one search on top that covers every setting. What was Connection is now two sections.\n\nTry: type \"face\", \"dark\" or \"wi-fi\" and turn the switch in the result.\n\nNot built: the list, switches in results, and the choice for the fourth place in the bar.",
+      "text": "A list of sections with one search on top that covers every setting. What was Connection is now two sections.\n\nTry: type \"face\", \"dark\" or \"sounds\" and turn the switch in the result.\n\nNot built: the list, switches in results, and the choice for the fourth place in the bar.",
       "fill": "blue",
       "size": "s",
       "page": "settings"
@@ -1113,7 +1213,7 @@
       "x": 414,
       "y": 964,
       "w": 300,
-      "text": "Who you are, Lock now, Face ID and every phone and computer with a search.\n\nTry: Select, pick two devices, Take off. It asks first.\n\nNot built: search and many at once.",
+      "text": "Who you are, Lock now, Face ID and every phone and computer with a search.\n\nTry: the pencil of this phone, Select, pick two devices, Take off. It asks first. The dots, Sign out.\n\nNot built: search, taking off and locking other devices, many at once.",
       "fill": "blue",
       "size": "s",
       "page": "settings"
@@ -1139,7 +1239,7 @@
       "x": 1218,
       "y": 0,
       "w": 300,
-      "text": "Seven tabs side by side do not fit. One button names the part and opens the list. The requests come first, each can be sent from the list.\n\nTry: Part, Send, Select and Run.\n\nNot built. The same button serves game servers, models and the web builder.",
+      "text": "Seven tabs side by side do not fit. One button names the part and opens the list. The requests come first, each can be sent from the list.\n\nTry: Part, Send, then Select, All and Run. Requests that change something ask first, and nothing that was sent offers Undo.\n\nNot built. The same button serves game servers, models and the web builder.",
       "fill": "blue",
       "size": "s",
       "page": "tools"
@@ -1148,7 +1248,7 @@
       "x": 2022,
       "y": 0,
       "w": 300,
-      "text": "Sign-in codes with a search, copying with one press, and picking many to save or remove.\n\nTry: Save all, Select and then Remove. It asks first.\n\nNot built: saving as a locked file and picking many.",
+      "text": "Sign-in codes with a search, copying with one press, and picking many to save or remove.\n\nTry: Save all, which says where the file is and opens it. Select and then Remove, which asks first.\n\nNot built: saving as a locked file and picking many.",
       "fill": "blue",
       "size": "s",
       "page": "tools"
@@ -1174,7 +1274,7 @@
       "x": 1218,
       "y": 0,
       "w": 300,
-      "text": "Nothing is lost and nothing has to be pressed. Everything that is kept on the phone still opens.\n\nTry: the line.\n\nThe line is being built on another branch.",
+      "text": "Nothing is lost and nothing has to be pressed. An iPhone sends only while the app is open, and the line says so. Everything that is kept on the phone still opens.\n\nTry: the line.\n\nThe line is being built on another branch.",
       "fill": "blue",
       "size": "s",
       "page": "trouble"

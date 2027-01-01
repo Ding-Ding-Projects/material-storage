@@ -9,7 +9,7 @@ for a while. Type is Google Sans Flex, icons are Material Symbols.
 
 - `material-docs/`: the editors for documents, sheets and slides, 25 boards on 7 pages. `node design/material-docs/build.mjs`
   writes them. They are not built in the app yet; `HANDOFF.md` there says what each screen needs.
-- `phone/`: the whole app arranged for a phone, 55 boards on 9 pages. `node design/phone/build.mjs`
+- `phone/`: the whole app arranged for a phone, 60 boards on 9 pages. `node design/phone/build.mjs`
   writes them. Not built in the app yet; ARRANGEMENT.md says where every feature goes, HANDOFF.md what
   each board needs.
 

@@ -34,6 +34,7 @@ if (missing.size) { console.log([...missing].join('\n')); throw new Error(`${mis
 const wrong = [];
 for (const [f, html] of Object.entries(files)) {
   for (const [, to] of html.matchAll(/href="([^"#]+\.dc\.html)"/g)) if (!files[to]) wrong.push(`${f} leads to ${to}, which is not there`);
+  for (const [, to] of html.matchAll(/"go":"(\w+)"/g)) if (!files[`${to}.dc.html`]) wrong.push(`${f} opens ${to}, which is not there`);
   for (const [, to] of html.matchAll(/'(\w+)' : f\.k/g)) if (!files[`${to}.dc.html`]) wrong.push(`${f} leads to ${to}`);
   if (/undefined|NaN|\[object/.test(html.replace(/=== undefined/g, ''))) wrong.push(`${f} holds a value that is missing`);
   if (/\u2014/.test(html)) wrong.push(`${f} holds a long dash`);
