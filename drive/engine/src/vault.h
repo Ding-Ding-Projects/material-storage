@@ -11,7 +11,7 @@ namespace ms {
 /// Something that can be read in pieces: a file on the disk, or bytes.
 struct Source { uint64_t size = 0; std::function<Bytes(uint64_t from, uint64_t to)> read; };
 Source bytesSource(Bytes b);
-struct SyncResult { std::vector<std::pair<std::string, std::string>> errors; size_t sent = 0; uint64_t fresh = 0; bool changed = false, safe = false; size_t holes = 0; std::string firstCode; std::map<std::string, std::string> codes;  /* by place */ int64_t until = 0; };  // fresh: bytes that were nowhere before
+struct SyncResult { std::vector<std::pair<std::string, std::string>> errors; size_t sent = 0; uint64_t fresh = 0; bool changed = false, safe = false; size_t holes = 0; std::string firstCode; std::map<std::string, std::string> codes;  /* by place */ std::map<std::string, std::pair<std::string, int>> repos;  /* what is missing there */ int64_t until = 0; };  // fresh: bytes that were nowhere before
 using Told = std::function<void(uint64_t done, uint64_t total)>;
 std::string nameTrouble(const std::string& name);
 

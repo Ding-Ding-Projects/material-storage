@@ -19,6 +19,16 @@ class Place {
   virtual json readRecord(const Stop*) { return nullptr; }
   virtual void writeRecord(const json&, const Stop*) {}
   virtual int64_t pausedUntil() const { return 0; }
+  /// A list of changes. A hidden one has the name of a part, so it has to be said.
+  virtual void putList(const std::string& name, const Bytes& b, const Stop* s) { put(name, b, s); }
+  /// The repositories that one place at a registry is made of, or null.
+  virtual json repos() const { return nullptr; }
+  virtual void look(const Stop*) {}          // whether anyone can read them
+  virtual void home(const Stop*) {}          // copies what an older app cannot see to where it looks
+  virtual void finish(const Stop*) {}        // after every part was taken away
+  virtual void without(int, const Stop*) {}  // the person says that one is gone for good
+  /// True while nothing may be given up, since an older app in the account does not see all that is there.
+  virtual bool keepAll() const { return false; }
   /// Keeps something shared and says where it is: { "where": …, "page": … }. null when it cannot.
   virtual json putShared(const std::string&, const Bytes&, const Stop*) { return nullptr; }
 };
@@ -37,7 +47,11 @@ struct GithubAt { std::string api = "https://api.github.com", uploads = "https:/
 PlacePtr githubPlace(Http& http, const std::string& owner, const std::string& repo, const std::string& token, const GithubAt& at = {});
 /// Finds or makes the repository. Gives what the account record keeps about it.
 json prepareGithub(Http& http, const std::string& token, bool make, const GithubAt& at = {}, const Stop* s = nullptr, const std::string& repo = "material-storage-files");
-struct DockerAt { std::string registry = "https://registry-1.docker.io", hub = "https://hub.docker.com"; int gap = 300; bool quay = false; };
+struct DockerAt { std::string registry = "https://registry-1.docker.io", hub = "https://hub.docker.com"; int gap = 300; bool quay = false;
+  size_t limit = 1000;          // tags that a repository gets at most
+  std::function<json()> older;  // the names of devices whose app knows only the first repository
+};
+DockerAt dockerAt(const json& config);
 json providerDetails(const std::string& kind, const json& input);
 DockerAt quayAt(const json& config);
 void checkQuay(Http& h, const json& p, const DockerAt& at);

@@ -28,6 +28,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Radicle, from the Linux app: starred files, between two real nodes on one computer; read by other devices over a stand-in for its web servers
 - [x] GitHub for real, from the storage engine: files sent, then opened on a second device with only GitHub and the recovery key. Requests went through the `gh` command to a private test repository, so signing in from the app and links anyone can open were not part of it
 - [x] A repository of one's own choice at GitHub and Docker Hub, made when it is missing. One with other work in it is left alone
+- [x] More than one repository at Docker Hub: before one has 1000 tags the next makes itself, and all stay one storage place. Tried with both engines on one stand-in for Docker Hub, and with the engine of release 0.1.153 beside it. Not with a real account
 - [x] Quay.io, an extra copy at Hugging Face, and a small restaurant in every image
 - [ ] An extra copy at Telegram: built, waits for the registration
 - [ ] Docker Hub with Docker's own sign-in page instead of a token

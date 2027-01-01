@@ -302,7 +302,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       // First a part is only marked. It goes after two weeks, so a device that was away can still say it needs it.
       const free = tree.packs().filter((p) => !tree.packChunks(p).some(([c]) => need.has(c) && !tree.where(c).some(([q]) => q !== p && tree.idle(q) === undefined)));
       for (const p of free) if (tree.idle(p) === undefined) op({ o: 'idle', p, t: tree.tick() });
-      const drop = free.filter((p) => now() - tree.idle(p) >= grace);
+      const drop = places.some((p) => p.keepAll?.()) ? [] : free.filter((p) => now() - tree.idle(p) >= grace);
       for (const p of drop) op({ o: 'drop', p, t: tree.tick() });
       await commit();
       if (force || lists > SNAP_AFTER) {
@@ -310,6 +310,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
         if (body.length <= MOST) { const b = seal(keys.obj, name, body); await store(name, b); seen.add(name); snap = { ...lastOf }; for (const p of places) if (!p.reads) { await p.put(name, b); at.get(p.id).set(name, b.length); } for (const n of old) { for (const p of places) if (at.get(p.id).has(n) && await p.remove(n)) at.get(p.id).delete(n); await local.remove(n); here.delete(n); seen.delete(n); } lists = 1; }
       }
       for (const n of drop) { for (const p of places) if (at.get(p.id).has(n) && await p.remove(n)) { at.get(p.id).delete(n); removed++; } await local.remove(n); here.delete(n); }
+      // A device that could not see a part at a place left it there when it gave it up.
+      for (const p of places) if (!p.reads && !p.keepAll?.()) for (const n of [...at.get(p.id).keys()]) if (tree.gone(n) && await p.remove(n)) { at.get(p.id).delete(n); removed++; }
       return { done: true, dropped: drop.length, removed };
     })),
     /** Keeps a part on this device, so it opens without a connection. */

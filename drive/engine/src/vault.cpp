@@ -146,7 +146,7 @@ void Vault::heal() {
 }
 SyncResult Vault::sync(const Told& told, const Stop* stop) {
   std::lock_guard one(talk_); { Lock l(m_); commit(); } SyncResult r; auto all = places(); std::vector<PlacePtr> up; std::mutex rm;
-  auto wrong = [&](const PlacePtr& p, const std::exception& e) { std::lock_guard l(rm); auto f = dynamic_cast<const Fault*>(&e); r.errors.emplace_back(p->id, e.what()); r.codes.emplace(p->id, f ? f->code : "refused"); if (r.firstCode.empty()) r.firstCode = f ? f->code : "refused"; if (f) r.until = std::max(r.until, f->until); };
+  auto wrong = [&](const PlacePtr& p, const std::exception& e) { std::lock_guard l(rm); auto f = dynamic_cast<const Fault*>(&e); r.errors.emplace_back(p->id, e.what()); r.codes.emplace(p->id, f ? f->code : "refused"); if (f && !f->repo.empty()) r.repos.emplace(p->id, std::pair{f->repo, f->n}); if (r.firstCode.empty()) r.firstCode = f ? f->code : "refused"; if (f) r.until = std::max(r.until, f->until); };
   { std::vector<std::thread> t; for (auto& p : all) t.emplace_back([&, p] { try { auto l = p->list(stop); Lock k(m_); for (auto& [n, z] : l) sizes_.emplace(n, z); at_[p->id] = std::move(l); asked_.insert(p->id); std::lock_guard g(rm); up.push_back(p); } catch (const std::exception& e) { wrong(p, e); } }); for (auto& x : t) x.join(); } if (stop) stop->check();
   std::sort(up.begin(), up.end(), [&](auto& a, auto& b) { return std::find(all.begin(), all.end(), a) < std::find(all.begin(), all.end(), b); });
   std::map<std::string, std::vector<PlacePtr>> news; { Lock l(m_); for (auto& p : up) for (auto& [n, s] : at_[p->id]) { sizes_.emplace(n, s); if (n[0] == 'l' && !seen_.count(n)) news[n].push_back(p); } }
@@ -184,14 +184,16 @@ SyncResult Vault::sync(const Told& told, const Stop* stop) {
   if (told) told(total, total); Lock l(m_); r.holes = holes(); return r;
 }
 bool Vault::tidy(int64_t grace, bool force) {
-  std::lock_guard one(talk_); std::vector<std::string> drop, old; std::vector<PlacePtr> all; std::string snap; Bytes box;
+  std::lock_guard one(talk_); std::vector<std::string> drop, old; std::vector<PlacePtr> all = places(); std::string snap; Bytes box; bool keep = std::any_of(all.begin(), all.end(), [](auto& p) { return p->keepAll(); });  // asks the account, so not under our own lock
   { Lock l(m_); commit(); if (holes() || !missing_.empty()) return false; for (auto& p : tree_.packs()) if (!places_.empty() && !anywhere(p)) return false; auto need = tree_.needed(); std::vector<std::string> free; all = places_;
     for (auto& p : tree_.packs()) { bool used = false; for (auto& [c, x] : tree_.inside(p)) if (need.count(c)) { bool other = false; for (auto& w : tree_.where(c)) other = other || (w.pack != p && !tree_.idle(w.pack)); used = used || !other; } if (!used) free.push_back(p); }
     // First a part is only marked. It goes after two weeks, so a device that was away can still say it needs it.
-    for (auto& p : free) if (!tree_.idle(p)) op({{"o", "idle"}, {"p", p}, {"t", tree_.tick().toJson()}}); for (auto& p : free) if (now_() - *tree_.idle(p) >= grace) drop.push_back(p); for (auto& p : drop) op({{"o", "drop"}, {"p", p}, {"t", tree_.tick().toJson()}}); commit();
+    for (auto& p : free) if (!tree_.idle(p)) op({{"o", "idle"}, {"p", p}, {"t", tree_.tick().toJson()}}); if (!keep) for (auto& p : free) if (now_() - *tree_.idle(p) >= grace) drop.push_back(p); for (auto& p : drop) op({{"o", "drop"}, {"p", p}, {"t", tree_.tick().toJson()}}); commit();
     if (force || lists_ > SNAP_AFTER) { json s = json::object(); for (auto& [d, n] : lastOf_) s[d] = n; auto t = json{{"v", 1}, {"snap", s}, {"ops", tree_.dump()}}.dump(-1, ' ', false, json::error_handler_t::replace); Bytes body = deflate(view(t)); if (body.size() <= MOST) { old.assign(seen_.begin(), seen_.end()); snap = make_('l'); box = seal(view(keys_.obj), snap, view(body)); store(snap, box); seen_.insert(snap); snap_ = lastOf_; } } }
   if (!snap.empty()) { for (auto& p : all) if (!p->reads) { p->put(snap, box, nullptr); Lock l(m_); at_[p->id][snap] = box.size(); } for (auto& n : old) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); seen_.erase(n); } Lock l(m_); lists_ = seen_.size(); }
-  for (auto& n : drop) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); } return true;
+  for (auto& n : drop) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); }
+  // A device that could not see a part at a place left it there when it gave it up.
+  for (auto& p : all) if (!p->reads && !p->keepAll()) { std::vector<std::string> left; { Lock l(m_); for (auto& [n, z] : at_[p->id]) if (tree_.dropped(n)) left.push_back(n); } for (auto& n : left) if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } return true;
 }
 std::vector<std::string> Vault::carryOn(const PlacePtr& from, const std::function<bool(const std::string&)>& kept, const Stop* stop) {
   std::lock_guard one(talk_); std::vector<std::string> theirs, stay; std::vector<PlacePtr> to; auto there = from->list(stop);
@@ -200,14 +202,14 @@ std::vector<std::string> Vault::carryOn(const PlacePtr& from, const std::functio
   if (theirs.empty()) return stay; std::map<std::string, std::map<std::string, uint64_t>> have; for (auto& p : to) try { have[p->id] = p->list(stop); } catch (const Stopped&) { throw; } catch (const std::exception&) {}
   for (auto& n : theirs) {
     int got = 0, want = std::max(1, std::min<int>(copies_, int(have.size()))); for (auto& [id, l] : have) got += l.count(n) > 0; Bytes b;
-    for (auto& p : to) { if (got >= want) break; auto h = have.find(p->id); if (h == have.end() || h->second.count(n)) continue; if (stop) stop->check(); try { if (b.empty()) b = from->get(n, 0, UINT64_MAX, stop); p->put(n, b, stop); { Lock l(m_); at_[p->id][n] = b.size(); } got++; } catch (const Stopped&) { throw; } catch (const std::exception&) {} }
+    for (auto& p : to) { if (got >= want) break; auto h = have.find(p->id); if (h == have.end() || h->second.count(n)) continue; if (stop) stop->check(); try { if (b.empty()) b = from->get(n, 0, UINT64_MAX, stop); p->putList(n, b, stop); { Lock l(m_); at_[p->id][n] = b.size(); } got++; } catch (const Stopped&) { throw; } catch (const std::exception&) {} }
     if (!got) stay.push_back(n);
   }
   return stay;
 }
 void Vault::clearPlace(const PlacePtr& from, const std::vector<std::string>& shared, const Stop* stop) {
   std::lock_guard one(talk_); std::vector<std::string> mine; auto there = from->list(stop); { Lock l(m_); for (auto& [n, z] : there) if (n[0] == 'l' || (n[0] == 'p' && tree_.knows(n))) mine.push_back(n); } mine.insert(mine.end(), shared.begin(), shared.end());
-  for (auto& n : mine) { if (stop) stop->check(); from->remove(n, stop); Lock l(m_); at_[from->id].erase(n); }
+  for (auto& n : mine) { if (stop) stop->check(); from->remove(n, stop); Lock l(m_); at_[from->id].erase(n); } from->finish(stop);
 }
 uint64_t Vault::makeRoom(uint64_t keep) { std::lock_guard one(talk_); Lock l(m_); uint64_t total = 0, freed = 0; std::vector<std::string> p; for (auto& n : here_) if (n[0] == 'p') { p.push_back(n); total += sizes_[n]; } int firm = 0; for (auto& x : places_) firm += !x->extra; for (auto& n : p) { if (total <= keep) break; int k = 0; for (auto& x : places_) k += !x->extra && has(x->id, n); if (k < std::max(1, std::min(copies_, firm))) continue; if (!local_->remove(n, nullptr)) continue; here_.erase(n); total -= sizes_[n]; freed += sizes_[n]; } return freed; }
 size_t Vault::waitingParts() const { Lock l(m_); size_t n = pack_ ? 1 : 0; for (auto& p : tree_.packs()) n += std::none_of(places_.begin(), places_.end(), [&](auto& x) { return has(x->id, p); }); return n; }

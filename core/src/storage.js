@@ -13,7 +13,7 @@ import { createWork, Stopped } from './work.js';
 import { safely } from './accounts/safely.js';
 import { AccountError, changePassword, createAccount, deviceHost, firebaseHost, googleOps, hostAddress, moveAccount, ownHost, recover, saveData, signIn } from './accounts/index.js';
 import { PlaceError } from './places/memory.js';
-import { dockerPlace, DOCKER_REPO, quayPlace } from './places/dockerhub.js';
+import { dockerPlace, DOCKER_REPO, isMore, quayPlace } from './places/dockerhub.js';
 import { HF_BUCKET, hfPlace } from './places/huggingface.js';
 import { telegramPlace } from './places/telegram.js';
 import { telegramOps } from './telegram-ops.js';
@@ -29,7 +29,7 @@ import { proxmoxOps } from './proxmox/ops.js';
 import { sshOps } from './ssh/ops.js';
 import { createVpn, near, newVpn, readVpnFile, vpnFacts } from './vpn.js';
 
-const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
+const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty, repo: e?.repo, n: e?.n });
 const FIRST = 2_500, REST = 60_000;
 
 export async function createStorage(platform, { emit = () => {}, now = Date.now, cost } = {}) {
@@ -88,12 +88,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- Places ----
   const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: me?.hostId && p.host === me.hostId ? me.session?.base ?? p.base : p.base, dir: p.dir, added: p.added, web: p.web });
   const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'quay' ? `quay ${p.user.split('+')[0]}/${p.repo}` : p.kind === 'huggingface' ? `huggingface ${p.user.toLowerCase()}/${p.repo}` : p.kind === 'telegram' ? `telegram ${p.group}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.rid}` : p.kind);
+  /** Devices whose app knows only the first repository of a place at Docker Hub. Each app that knows more says so in the account. */
+  const older = () => (me?.data.devices ?? []).filter((d) => !d.repos && d.id !== device.id).map((d) => String(d.name ?? ''));
   /** null for a place that only another device can reach. */
   const makePlace = (p) => { const x = rawPlace(p); return x && vpn.guard(x); };
   function rawPlace(p) {
     if (platform.makePlace) { const own = platform.makePlace(p, { fetch: carried, device }); if (own !== undefined) return own; }
     if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: carried, ...(config.github ?? {}) });
-    if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.docker ?? {}) });
+    if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, older, ...(config.docker ?? {}) });
     if (p.kind === 'quay') return quayPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.quay ?? {}) });
     if (p.kind === 'telegram') return telegramPlace({ group: p.group, name: p.name, door: () => telegram.door(p) });
     if (p.kind === 'huggingface') return hfPlace({ user: p.user, bucket: p.repo, keyId: p.key, secret: p.token, fetch: carried, ...(config.huggingface ?? {}) });
@@ -115,7 +117,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       const has = (me.data.places ?? []).find(same); if (!has || (me.hostId && !has.host)) await change((d) => ({ ...d, places: has ? d.places.map((p) => (p.id === has.id ? { ...p, host: me.hostId } : p)) : [...(d.places ?? []), { id: `host ${host.base}`, kind: 'host', base: host.base, host: me.hostId, added: now() }] })).catch(() => {});
     }
     await openIt(); await remember();
-    void change((d) => ({ ...d, devices: [...(d.devices ?? []).filter((x) => x.id !== device.id), { ...device, seen: now() }].slice(-40) })).catch(() => {});
+    void change((d) => ({ ...d, devices: [...(d.devices ?? []).filter((x) => x.id !== device.id), { ...device, seen: now(), repos: 1 }].slice(-40) })).catch(() => {});
     soon(200);
   }
   async function openIt() {
@@ -146,7 +148,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     return {
       signedIn: true, locked: false, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
       can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google, telegram: !!config.telegram },
-      places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
+      places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0, repos: p.repos?.() })),
       nook: door, here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5), told: vault.told(), open: vault.alone() }, ...(cut.length ? { cut } : {}), code: code && { code: code.code, page: code.page, minutes: code.minutes },
     };
   }
@@ -172,6 +174,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
         for (const p of vault.places) if (p.settle && !trouble.has(p.id)) try { await p.settle({ signal: stop.signal }); } catch (e) { stop.signal.throwIfAborted(); trouble.set(p.id, plainError(e)); sync.errors = [...sync.errors, { place: p.id, ...plainError(e) }]; sync.state = 'trouble'; }
         // Images from before the restaurant get it a few at a time. It is a nicety, so trouble with it is nobody's trouble.
         for (const p of vault.places) if (p.dress && !trouble.has(p.id) && !dressed.has(p.id)) try { if (await kv.get(`dressed ${p.id}`)) dressed.add(p.id); else if (await p.dress({ signal: stop.signal })) { await p.introduce?.({ signal: stop.signal }); dressed.add(p.id); await kv.set(`dressed ${p.id}`, 'yes'); } } catch { stop.signal.throwIfAborted(); dressed.add(p.id); }
+        for (const p of vault.places) if (p.look && !trouble.has(p.id)) await p.look({ signal: stop.signal }).then(() => p.home({ signal: stop.signal })).catch(() => {});
         return { sent: r.sent, errors: sync.errors };
       } catch (e) { if (stop.signal.aborted) { sync.state = 'idle'; return { stopped: true }; } sync.state = 'trouble'; sync.errors = [plainError(e)]; throw e; }
       finally { going = null; sync.total = 0; tellState(); const until = Math.max(0, ...vault?.places.map((p) => p.pausedUntil?.() ?? 0) ?? [0]); soon(again ? 50 : Math.max(REST, until - now())); again = false; }
@@ -281,7 +284,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
 
   function addPlace(p) { const x = { ...p, id: p.id ?? idOf(p), added: now() }; return change((d) => ({ ...d, places: [...(d.places ?? []).filter((y) => y.id !== x.id), x], off: (d.off ?? []).filter((y) => y !== x.id) })).then(() => { usePlaces(); tellState(); soon(100); return { id: x.id }; }); }
-  function dockerSignIn(user, token, repo) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: String(repo ?? '').trim().toLowerCase() || DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); if (p.repo.length > 200 || !/^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/.test(p.repo)) throw new PlaceError('That is not the name of a repository. Use letters, digits, dots and dashes.'); return p; }
+  function dockerSignIn(user, token, repo) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: String(repo ?? '').trim().toLowerCase() || DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); if (p.repo.length > 200 || !/^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/.test(p.repo)) throw new PlaceError('That is not the name of a repository. Use letters, digits, dots and dashes.'); if (isMore(p.repo)) throw new PlaceError('A name that ends like this is kept for a repository that follows another one. Choose another name.'); return p; }
   const repoName = (r, usual) => { const n = String(r ?? '').trim().toLowerCase() || usual; if (n.length > 200 || !/^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/.test(n)) throw new PlaceError('That is not the name of a repository. Use letters, digits, dots and dashes.'); return n; };
   /** A robot account of Quay.io, named user+robot, so the person's own password stays out of it. */
   function quaySignIn(user, token, repo) { const u = String(user ?? '').trim().toLowerCase(); if (!/^[a-z0-9_.-]{2,255}\+[a-z0-9_-]{2,255}$/.test(u)) throw new PlaceError('That is not the name of a robot account. It looks like name+robot.'); return { user: u, token: String(token ?? '').trim(), repo: repoName(repo, DOCKER_REPO) }; }
@@ -495,11 +498,13 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },
     'place.off': async ({ id, off }) => { need(); await change((d) => ({ ...d, off: off ? [...new Set([...(d.off ?? []), id])] : (d.off ?? []).filter((x) => x !== id) })); usePlaces(); tellState(); soon(100); return {}; },
     /** Lets go of a place. What it holds is first copied to the others, unless `now`. */
+    /** A repository of this place was taken away at Docker Hub and will not come back. What lay only there is lost, and the rest goes on. */
+    'place.without': async ({ id, n }) => { need(); const p = places.find((x) => x.id === id); if (!p?.without) throw new PlaceError('That is not there any more.'); await p.without(n); void syncNow(); return {}; },
     'place.remove': async ({ id, clear = false, now: atOnce = false }) => {
       need(); const p = places.find((x) => x.id === id); if (!p) return {};
       if (!atOnce) { await change((d) => ({ ...d, off: [...new Set([...(d.off ?? []), id])] })); usePlaces(); const r = await syncNow(); if (r.errors?.length) throw new PlaceError('The copies at the other places are not finished, so this one stays for now.'); if (!safeWithout()) throw new PlaceError('Some files are only there. Add another place first, or keep them on this device.', { only: true }); }
       if (!atOnce && !p.away) await carry(p);
-      if (clear && !p.away) for (const n of (await p.list()).keys()) await p.remove(n);
+      if (clear && !p.away) { let left = 0; for (const n of (await p.list()).keys()) if (!(await p.remove(n))) left++; if (!left) await p.finish?.(); }
       await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== id), off: (d.off ?? []).filter((x) => x !== id) })); trouble.delete(id); if (p.kind === 'telegram') await telegram.forget().catch(() => {}); usePlaces(); tellState(); return {};
     },
     check: ({ deep = true } = {}) => { need(); const w = work.start('check', 'Checking every part', async (h) => { let last = Promise.resolve(); const bad = await vault.verify({ deep, onPart: ({ done, total }) => { last = h.step({ done, total, unit: 'parts' }); return last; } }); await last; emit('checked', { bad: bad.length }); if (bad.length) soon(50); return { bad: bad.length }; }, { unit: 'parts' }); w.ended.catch(() => {}); return { work: w.id }; },
@@ -620,7 +625,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   /** Parts of the private vault at a place that is let go. They are copied as they are, which needs no key. */
   async function carry(p) {
     const others = vault.places.filter((x) => x.id !== p.id && !x.extra && !x.reads);
-    for (const n of await vault.strangers(p)) { if (vault.places.some((x) => x.id !== p.id && !x.extra && vault.holds(x.id, n))) continue; if (!others.length) { if (await nook.holdsHere(n)) continue; throw new PlaceError('Some files are only there. Add another place first, or keep them on this device.', { only: true }); } const b = await p.get(n); await others[0].put(n, b); vault.met(others[0].id, n, b.length); }
+    for (const n of await vault.strangers(p)) { if (vault.places.some((x) => x.id !== p.id && !x.extra && vault.holds(x.id, n))) continue; if (!others.length) { if (await nook.holdsHere(n)) continue; throw new PlaceError('Some files are only there. Add another place first, or keep them on this device.', { only: true }); } const b = await p.get(n); await others[0].put(n, b, { list: true }); vault.met(others[0].id, n, b.length); }
   }
   async function takeAway(ids, parent, links) {
     const inside = new Set(ids.flatMap((id) => [id, ...vault.tree.under(id)])), above = new Set(ids.flatMap((id) => { const l = []; for (let x = vault.tree.parentOf(id); x && x !== ROOT; x = vault.tree.parentOf(x)) l.push(x); return l; }));
