@@ -1,6 +1,7 @@
 // A phone stops a page soon after another app is opened or the screen is locked. So the phone is told how far the work is, and
 // asked to let it run on. What iOS and Android show outside of the app comes from the same numbers.
 import { tp } from '../i18n';
+import { applyVocabulary } from '../vocab';
 import { allWork } from '../workbar';
 import { onWork } from '../work-news';
 import { toast } from '../ui';
@@ -34,7 +35,7 @@ function tell(): void {
   clearTimeout(timer); timer = undefined; const s = standing();
   // A page that only looks at its files has nothing to say.
   if (!ran && !busy(s)) return; if (!ran && s.state === 'waiting') return; ran = busy(s);
-  const words = { ...s, paused: tp('Goes on when you open the app', '打開個 app 就會繼續'), done: tp('Everything is done', '全部搞掂'), stop: tp('Pause', '暫停') }, key = JSON.stringify(words);
+  const words = { ...s, paused: tp('Goes on when you open the app', '打開個 app 就會繼續'), done: tp('Everything is done', '全部搞掂'), stop: tp('Pause', '暫停') }; for (const k of ['title', 'line', 'paused', 'done', 'stop'] as const) words[k] = applyVocabulary(words[k]); const key = JSON.stringify(words);
   // The same numbers are said again now and then: work that says nothing for long looks stuck.
   if (key !== last || Date.now() - at > 15_000) { last = key; at = Date.now(); void native('tell', words).catch(() => {}); }
   if (ran) timer = setTimeout(tell, 2000); else { const l = over; over = []; for (const f of l) f(); }
