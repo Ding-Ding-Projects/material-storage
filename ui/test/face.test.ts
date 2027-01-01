@@ -64,7 +64,7 @@ describe('the offer', () => {
     await p.face.turnOff(); await settle(); expect(localStorage.getItem(IDLE)).toBe('15'); expect(p.text()).toBe('');
   });
   it('says what it does not do: it asks only after signing out, and an unlocked phone opens the app', async () => {
-    const t = (await phone()).text(); expect(t).toContain('It asks only after you sign out, never when the app starts or when you come back.'); expect(t).toContain('While you are signed in, anybody who can use this unlocked device can open the app.'); expect(t).toContain('choose one in Settings'); expect(t).not.toContain('10 seconds');
+    const t = (await phone()).text(); expect(t).toContain('It asks only after you sign out, never when the app starts or when you come back.'); expect(t).toContain('While you are signed in, anybody who can use this unlocked device can open the app.'); expect(t).toContain('Settings has one: Lock by itself.'); expect(t).not.toContain('10 seconds');
   });
   it('stays away after "Not now", also at the next start', async () => {
     const p = await phone(); await p.press('Not now'); expect(p.text()).toBe(''); expect(p.count('face.on')).toBe(0); expect((await phone()).text()).toBe('');

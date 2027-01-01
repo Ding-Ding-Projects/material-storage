@@ -34,7 +34,7 @@
 .f-sheet > * { flex-shrink: 0; }
 :root[data-style="google"] .dock-page:has(> div > .f-page) { background: none; } :root[data-style="google"] .dock-page > div:not(.c-page):has(> .f-page) { padding: 0; height: 100%; box-sizing: border-box; }
 /* As tall as the list on it. A page that shrinks lets go of the line, which then does not stay at the top. */
-.f-page { display: flex; align-items: stretch; gap: 12px; min-height: 100%; flex-shrink: 0; container-type: inline-size; }
+.f-page { flex: none; display: flex; align-items: stretch; gap: 12px; min-height: 100%; container-type: inline-size; }
 .f-sheet { flex: 1; min-width: 0; position: relative; background: var(--o0, var(--md-sys-color-surface)); border-radius: 24px 24px 0 0; padding: 18px 22px 96px; display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
 .f-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; min-height: 44px; } .f-head p { margin: 4px 0 0; max-width: 70ch; } :root .f-head h1, :root[data-style="google"] .f-head h1 { font-size: 1.4rem; font-weight: 480; margin: 0; overflow-wrap: anywhere; }
 .f-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
