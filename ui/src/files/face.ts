@@ -5,8 +5,8 @@ import { closeLayers, layersBack, layersEnd } from '../layers';
 import { tp } from '../i18n';
 import { toast } from '../ui';
 import { call, on } from './client';
-import { act, jobsNow, me, open } from './state';
-import { idleAfter, look as lookIdle, setIdle, touched } from './idle';
+import { act, jobsNow, me, open, sayKept } from './state';
+import { giveBack, lend, look as lookIdle, touched } from './idle';
 import { veil } from './veil';
 
 export type Way = 'face-id' | 'touch-id' | 'finger' | 'face' | 'both' | 'code';
@@ -47,12 +47,10 @@ export const openWith = (): string => named('Open with {name}', '用 {name} 打�
 const reason = () => tp('Open your files', '打開你啲檔案');
 
 // ---- What the person chose, on this device alone ----
-const KEY = 'material-storage.face.v1', BEFORE = 'material-storage.face.idle';
+const KEY = 'material-storage.face.v1';
 const read = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k: string, v: string | null): void => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* no storage */ } };
 export const faceOn = (): boolean => !!me().face;
-/** "Lock by itself" goes back to what it was before this was turned on. */
-function giveBack(): void { const was = read(BEFORE); if (was !== null) { setIdle(Number(was)); write(BEFORE, null); } }
 
 // ---- Asking ----
 let was = false, hid = false, busy = false, quiet = 0, why: Why = '', asked = false, byHand = false, locking: Promise<unknown> | undefined, refused = false, gone = 0;
@@ -85,7 +83,7 @@ export function lifted(): void { veil.on = false; asked = byHand = false; why = 
 export async function turnOn(): Promise<boolean> {
   if (busy) return false; busy = true; refused = false; redraw();
   const r: { yes: boolean } = await call('face.on', { why: reason() }).catch(() => ({ yes: false })); rest();
-  if (r.yes) { write(KEY, 'on'); if (read(BEFORE) === null) write(BEFORE, String(idleAfter())); setIdle(-1); toast(tp('Turned on', '開咗')); } else { refused = true; void look(); }
+  if (r.yes) { write(KEY, 'on'); lend(); toast(tp('Turned on', '開咗')); } else { refused = true; void look(); }
   redraw(); return r.yes;
 }
 export async function turnOff(): Promise<void> { refused = false; if (await act('face.off')) { write(KEY, 'off'); giveBack(); } redraw(); }
@@ -101,8 +99,8 @@ export function offering(): boolean {
 }
 
 // ---- Locking, and covering while work still runs ----
-/** Locking would stop this. With the cover on it goes on behind it, and the lock follows. */
-export const working = (): boolean => jobsNow().some((w) => !w.ended) || (faceOn() && me().sync?.state === 'working' && !!me().sync!.total);
+/** Locking would stop this. With the cover on it goes on behind it, and the lock follows. What is paused does not go on, so it never keeps the key here. */
+export const working = (): boolean => jobsNow().some((w) => !w.ended && w.state !== 'paused') || (faceOn() && me().sync?.state === 'working' && !!me().sync!.total);
 /** Nothing that shows a file stays above the lock screen. What was being written in a file is saved first, and a dialog waits until the files are open again. */
 export function shut(): void {
   if (locking) return; if (faceOn()) { veil.on = true; document.querySelectorAll('.toast-host > *').forEach((e) => e.remove()); }
@@ -111,11 +109,11 @@ export function shut(): void {
 /** While this runs nothing that was put aside comes back. It ends when this page has heard that the files are locked. A lock that failed leaves them open. */
 function lock(f: () => unknown): Promise<unknown> {
   const run = async () => { await closeLayers(); const r = await f(); for (let i = 0; r && open() && i < 40; i++) await wait(50); };
-  return (locking = run().catch(() => {}).finally(() => { locking = undefined; home(); redraw(); }));
+  veil.shutting = true; return (locking = run().catch(() => {}).finally(() => { locking = undefined; veil.shutting = false; home(); redraw(); }));
 }
 const free = (): boolean => open() && !veil.on && !locking;
-/** What was put aside for the lock screen comes back once the files are open, and is gone when nobody is signed in. */
-export function home(): void { if (free()) layersBack(); else if (!me().signedIn) layersEnd(); }
+/** What was put aside for the lock screen comes back once the files are open, with what ended meanwhile. It is gone when nobody is signed in. */
+export function home(): void { if (free()) { layersBack(); sayKept(); } else if (!me().signedIn) layersEnd(); }
 /** Waits for open files in front of a person who is here, for what was picked while the app was away. False when nobody is signed in any more. */
 export async function whenOpen(): Promise<boolean> { for (;;) { if (!me().signedIn) return false; if (free() && !gone && !hid) return true; await wait(100); } }
 /** By hand: the phone is not asked before the person has gone away and come back. */
@@ -126,7 +124,7 @@ export function left(): void { gone = Date.now(); }
 /** Hidden while the phone asks or has just asked: that may be its own window, and only coming back can tell. */
 export function leftAsking(): void { hid = true; }
 export function returned(): void { if (hid && !gone && !asking()) gone = quiet; hid = false; }
-export function back(): void { const long = gone && Date.now() - gone > 10_000; gone = 0; byHand = false; if (long) { asked = false; if (why !== 'gone' && why !== 'unkept') why = ''; } void look(); redraw(); }
+export function back(): void { const long = gone && Date.now() - gone > 10_000; gone = 0; byHand = false; if (long) { asked = false; if (why !== 'gone' && why !== 'unkept') why = ''; } void look(); home(); redraw(); }
 /** The phone holds its own cover over the app until the lock screen stands. */
 export const uncovered = (): void => { if (isPhone()) setTimeout(() => void native('uncovered').catch(() => {}), 60); };
 

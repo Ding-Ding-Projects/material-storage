@@ -135,3 +135,19 @@ test('a yes at GitHub that comes while the screen is locked waits for open files
     await s.call('place.code', {}); await s.call('lock'); waits.shift()(); await new Promise((ok) => setTimeout(ok, 100)); await s.call('signOut'); await s.call('create', { email: 'c@d.co', password: PW, host: { kind: 'device' } }); await new Promise((ok) => setTimeout(ok, 50)); assert.equal(told.length, 2); assert.deepEqual((await state(s)).places, []); await s.close();
   } finally { await g.close(); }
 });
+
+test('two savings at once make one key, and turning it off or signing out leaves none', async () => {
+  const slow = (p) => { const was = p.guard.seal; p.seals = 0; p.guard.seal = async (x) => { p.seals++; await new Promise((ok) => setTimeout(ok, 150)); return was({ ...x, fresh: true }); }; return p; }; // as a phone that finds no key yet in either of two threads
+  const p = slow(phone()), s = await made(p); const [r] = await Promise.all([s.call('face.on'), s.call('renameDevice', { name: 'Mine' })]); assert.deepEqual(r, { yes: true, bound: true }); assert.equal(p.seals, 1);
+  await s.call('lock'); assert.deepEqual(await s.call('face.open'), { yes: true }); assert.equal(await reads(s), 'mine'); await s.close();
+  // The same after the phone lost its key and a new one is made.
+  p.key = 99; p.seals = 0; const b = await app(p, s.dir); assert.equal((await b.call('face.open')).why, 'gone'); const opened = b.call('unlock', { password: PW }); while (!p.seals) await new Promise((ok) => setTimeout(ok, 5)); await Promise.all([opened, b.call('renameDevice', { name: 'Ours' })]); assert.equal(p.seals, 1);
+  await b.call('lock'); assert.deepEqual(await b.call('face.open'), { yes: true }); await b.close();
+  for (const end of ['face.off', 'signOut']) { const q = slow(phone()), c = await made(q), on = c.call('face.on').catch(() => {}); while (!q.seals) await new Promise((ok) => setTimeout(ok, 5)); await c.call(end); await on; await new Promise((ok) => setTimeout(ok, 200)); assert.equal(q.key, 0, end); assert.equal((await state(c)).face, undefined); assert.equal((await c.kv.get('me'))?.guard, undefined); if (end === 'signOut') assert.equal(await c.kv.get('me'), undefined); }
+});
+
+test('the lock stops paused work and tells the page so before the next opening', async () => {
+  const heard = [], p = phone(), s = await made(p, { emit: (n, v) => { if (n === 'work') heard.push(...v.map((w) => w.state)); if (n === 'state') heard.push(v.locked ? 'locked' : 'open'); } }); await s.call('face.on');
+  const job = s.work.start('out', 'n.txt', async (hand) => { for (;;) { await hand.step({ done: 1, total: 2 }); await new Promise((ok) => setTimeout(ok, 5)); } }); job.ended.catch(() => {}); await new Promise((ok) => setTimeout(ok, 30)); await s.call('work.pause', { id: job.id }); await new Promise((ok) => setTimeout(ok, 50)); assert.equal(s.work.busy(), false);
+  heard.length = 0; await s.call('lock'); assert.deepEqual(await s.call('face.open'), { yes: true }); await new Promise((ok) => setTimeout(ok, 60)); assert.ok(heard.includes('stopped')); assert.ok(heard.lastIndexOf('stopped') < heard.lastIndexOf('open')); await s.close();
+});

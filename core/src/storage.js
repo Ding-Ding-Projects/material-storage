@@ -85,10 +85,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const inVault = (vk, x) => { const nonce = random(24); return b64(concat(nonce, lock(driveKey(vk), nonce, DRIVE, utf8(JSON.stringify(x))))); };
   const ofVault = (vk, t) => { const b = unb64(t), v = unlock(driveKey(vk), b.subarray(0, 24), DRIVE, b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; };
   /** The vault key never changes, so it is put away once. After the device lost its key, a new one is made here, without a question.
-   *  A device that refuses to keep anything under it guards the screen only from then on, and the page says so. */
-  async function bind() {
-    if (me.guard && !me.stale) return;
-    me.guard = await Promise.resolve().then(() => platform.guard.seal({ text: b64(me.vk), fresh: !!me.stale })).catch(() => null); me.stale = false; if (!me.guard) me.face = 'screen';
+   *  A device that refuses to keep anything under it guards the screen only from then on, and the page says so.
+   *  Whoever comes while the key is being made waits for that same one: a second key would end the first. */
+  function bind() {
+    const who = me, text = b64(who.vk), fresh = !!who.stale; if (who.guard && !who.stale) return;
+    return (who.binding ??= (async () => {
+      const box = await Promise.resolve().then(() => platform.guard.seal({ text, fresh })).catch(() => null); who.binding = undefined;
+      if (who.face !== 'bound') return; who.guard = box; who.stale = false; if (!box) who.face = 'screen';
+    })());
   }
   const askOwner = (why) => platform.guard.ask({ why }), noGuard = { yes: false, why: 'none' };
   const faceOps = {
@@ -99,7 +103,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       tellState(); return { yes: true, bound: me.face === 'bound' };
     },
     /** Asks nothing, so nobody gets stuck. The vault key is back at its old place before the other key goes. */
-    'face.off': async () => { need(); me.face = me.guard = undefined; await remember(); await Promise.resolve(platform.guard?.drop()).catch(() => {}); tellState(); return {}; },
+    'face.off': async () => { need(); me.face = me.guard = undefined; await me.binding; await remember(); await Promise.resolve(platform.guard?.drop()).catch(() => {}); tellState(); return {}; },
     /** Opens a locked screen after the device saw its owner. While the files are open behind it, only the question is asked. */
     'face.open': async ({ why } = {}) => {
       if (!me) throw new AccountError('signed-out', 'Sign in first.'); if (!platform.guard) return noGuard;
@@ -353,9 +357,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     },
     async signOut({ wipe = true } = {}) {
       if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
-      const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
+      const { host, session, vault: v, binding } = me; await platform.drive?.unmount().catch(() => {});
       await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); code?.stop.abort(); code = null; me = null; wakeUp(); vault = null; places = []; live = false; trouble.clear(); copied.clear();
-      vpn.stop(); await forgetMe(); await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
+      vpn.stop(); await binding; await forgetMe(); await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
     async lock() { need(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); me.hold = true; vpn.stop(); await remember(); if (me.face === 'bound' && me.google) { me.drive = inVault(me.vk, me.google); me.google = undefined; } me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },

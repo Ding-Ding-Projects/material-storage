@@ -49,6 +49,30 @@ export async function act<T = any>(op: string, o?: unknown, done?: string): Prom
   catch (e) { toast(zh((e as Error).message) ?? String(e), { tone: 'error' }); return undefined; }
 }
 
+// ---- What ended ----
+// Behind the lock screen nothing says the name of a file, and a phone that was left shows a message to nobody. What
+// ended then is kept, and said once the files are open in front of a person again.
+interface News { /** What went wrong, by name. Nothing when all is well. */ bad?: string; say: () => void }
+let kept: News[] = [];
+const unseen = (): boolean => veil.on || veil.shutting || (now.signedIn && !!now.locked) || (!!now.face && document.hidden);
+function tell(n: News): void { if (unseen()) kept.push(n); else n.say(); }
+/** A phone has room for one message, so several become one of each kind, and what went wrong comes last and stays. */
+export function sayKept(): void {
+  if (!kept.length || unseen()) return; const l = kept, bad = l.filter((n) => n.bad), good = l.filter((n) => !n.bad); kept = [];
+  if (good.length === 1) good[0].say(); else if (good.length) toast(tp(`${good.length} things were finished meanwhile.`, `期間搞掂咗 ${good.length} 樣嘢。`), { timeout: 9000 });
+  if (bad.length === 1) bad[0].say(); else if (bad.length) {
+    const names = bad.slice(0, 3).map((n) => n.bad), more = bad.length - names.length; sound('error');
+    toast(tp(`${bad.length} things need a look: ${names.join(', ')}${more ? ` and ${more} more` : ''}.`, `有 ${bad.length} 樣嘢要你睇吓：${names.join('、')}${more ? `，仲有 ${more} 樣` : ''}。`), { tone: 'error', timeout: 12_000, action: tp('Show it', '睇下'), onAction: () => { location.hash = '#/activity'; } });
+  }
+}
+function ended(w: Job, old: Job | undefined): void {
+  const wrong = (text: () => string) => tell({ bad: w.title, say: () => { sound('error'); toast(text(), { tone: 'error', timeout: 9000 }); } });
+  if (w.state === 'failed' && old?.state !== 'failed') wrong(() => `${w.title}: ${zh(w.error) ?? ''}`);
+  // Only the lock stops it at such a moment. Whoever presses Stop knows it already.
+  if (w.state === 'stopped' && old?.state === 'paused' && unseen()) wrong(() => tp(`${w.title} was paused, and locking stopped it. Please start it again.`, `${w.title} 暫停咗，一鎖就停埋。請你再開始過。`));
+  if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') tell({ say: () => toast(w.items?.total === 1 ? tp(`${w.title} is in your storage.`, `${w.title} 放咗入去。`) : tp(`${w.items?.done ?? ''} files are in your storage.`, `${w.items?.done ?? ''} 個檔案放咗入去。`)) });
+}
+
 let synced = '';
 /** Settings travel with the account, so every device looks the same. What belongs to one device stays there. */
 const OWN = new Set(['openTabs', 'pinnedTabs', 'recentCommands', 'everOffered', 'closedTabs', 'onboarded', 'tourDone', 'lastCleanReminder', 'tidySince', 'tourStep', 'setupStep', 'workspace', 'locks', 'resets', 'fontScale', 'narrationVoiceEn', 'narrationVoiceYue']);
@@ -74,18 +98,17 @@ function takeSettings(s: any): void {
 }
 
 export function start(): void {
-  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) slots.clear(); workChanged(); both(); });
+  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } workChanged(); both(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);
   on('work', (l) => {
-    // Behind the lock screen nothing says the name of a file.
-    if (!veil.on) for (const w of l) { const old = work.find((x) => x.id === w.id); if (w.state === 'failed' && old?.state !== 'failed') { sound('error'); toast(`${w.title}: ${zh(w.error) ?? ''}`, { tone: 'error', timeout: 9000 }); } if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') toast(w.items?.total === 1 ? tp(`${w.title} is in your storage.`, `${w.title} 放咗入去。`) : tp(`${w.items?.done ?? ''} files are in your storage.`, `${w.items?.done ?? ''} 個檔案放咗入去。`)); }
+    for (const w of l) ended(w, work.find((x) => x.id === w.id));
     work = l; workChanged(); if (veil.on) redraw();
   });
-  on('place', (r) => { if (r.ok) { sound('tada'); toast(tp('Connected. Your files are on their way.', '接駁好，啲檔案送緊去。')); } else { sound('error'); toast(zh(r.error?.message) ?? '', { tone: 'error', timeout: 9000 }); } });
+  on('place', (r) => tell({ bad: r.ok ? undefined : tp('the new storage place', '新嘅儲存地方'), say: () => { if (r.ok) { sound('tada'); toast(tp('Connected. Your files are on their way.', '接駁好，啲檔案送緊去。')); } else { sound('error'); toast(zh(r.error?.message) ?? '', { tone: 'error', timeout: 9000 }); } } }));
   // What went out is not on this page, so it is said where it went.
-  on('sent', (r) => { const path = String(r?.path ?? ''); if (!path || veil.on) return; const name = path.split(/[\\/]/).pop()!, show = (globalThis as any).materialStorage?.storage?.show; toast(tp(`Saved: ${name}`, `存好：${name}`), { timeout: 9000, ...(show ? { action: tp('Show it', '睇下喺邊'), onAction: () => void show(path) } : {}) }); });
-  on('checked', (r) => toast(r.bad ? tp(r.bad === 1 ? 'One part did not open. It is being copied again.' : `${r.bad} parts did not open. They are being copied again.`, `有 ${r.bad} 份打唔開，而家重新抄緊。`) : tp('Every part is there and opens.', '每一份都喺度，亦都打得開。'), r.bad ? { tone: 'error' } : {}));
+  on('sent', (r) => { const path = String(r?.path ?? ''); if (!path) return; const name = path.split(/[\\/]/).pop()!, show = (globalThis as any).materialStorage?.storage?.show; tell({ say: () => toast(tp(`Saved: ${name}`, `存好：${name}`), { timeout: 9000, ...(show ? { action: tp('Show it', '睇下喺邊'), onAction: () => void show(path) } : {}) }) }); });
+  on('checked', (r) => tell({ bad: r.bad ? tp('the check of your files', '檢查檔案') : undefined, say: () => toast(r.bad ? tp(r.bad === 1 ? 'One part did not open. It is being copied again.' : `${r.bad} parts did not open. They are being copied again.`, `有 ${r.bad} 份打唔開，而家重新抄緊。`) : tp('Every part is there and opens.', '每一份都喺度，亦都打得開。'), r.bad ? { tone: 'error' } : {}) }));
   on('trouble', (e) => toast(zh(e.message) ?? e.message, { tone: 'error', timeout: 12_000 }));
   settings.subscribe(sendSettings);
   void call<State>('state').then((s) => { now = s; known = true; takeSettings(s.settings); return call<Job[]>('work'); }).then((l) => { work = l; workChanged(); both(); }).catch((e) => { known = true; toast(String(e.message), { tone: 'error' }); both(); });

@@ -151,6 +151,46 @@ describe('leaving the app', () => {
   it('without the switch, work still holds off the lock and nothing is covered', async () => { localStorage.setItem(IDLE, '-1'); localStorage.setItem(KEY, 'off'); const p = await phone({ work: [JOB] }); await p.leave(20_000); expect(p.count('lock')).toBe(0); expect(p.text()).toBe(''); });
 });
 
+describe('what ends behind the lock screen', () => {
+  const NO: Yes = { yes: false, why: 'cancel' }, job = (o: object = {}) => ({ id: 'w', kind: 'in', title: 'secret plans.pdf', state: 'running', done: 64, total: 100, unit: 'bytes', items: { done: 1, total: 1 }, ...o }), said = () => [...document.querySelectorAll('.toast span')].map((x) => x.textContent);
+  const lost = (o: object = {}) => job({ state: 'failed', error: 'The disk is full.', ended: 1, ...o }), well = (o: object = {}) => job({ state: 'done', ended: 1, ...o });
+  const password = async (p: any) => { p.draw(); p.type('right'); p.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(200); };
+  /** Covered while work runs, and then it ends this way and the files lock. */
+  const ending = async (work: any[], l: any[]) => { localStorage.setItem(IDLE, '-1'); const p = await phone({ state: { face: 'bound' }, work, says: NO }); await p.leave(20_000); expect(p.veil.on).toBe(true); await settle(1100); p.jobs(l); await settle(200); expect(p.state.locked).toBe(true); expect(said()).toEqual([]); expect(document.body.textContent).not.toContain('secret plans'); return p; };
+  it('a file that did not go in is named once the files are open, and once only', async () => {
+    const p = await ending([job()], [lost()]); p.jobs([lost()]); await password(p); expect(said()).toEqual(['secret plans.pdf: The disk is full.']);
+    document.querySelector('.toast')!.remove(); p.jobs([lost()]); p.tell({}); await settle(); expect(said()).toEqual([]);
+  });
+  it('a file that went in is told as well, and after the face too', async () => { const p = await ending([job()], [well()]); p.says = { yes: true }; await p.press('Open with Face ID'); await settle(150); expect(said()).toEqual(['secret plans.pdf is in your storage.']); });
+  it('when the cover is lifted before the last work is done', async () => {
+    localStorage.setItem(IDLE, '-1'); const a = job(), b = job({ id: 'x', title: 'b.pdf' }), p = await phone({ state: { face: 'bound' }, work: [a, b], says: NO }); await p.leave(20_000); await settle(1100); p.jobs([lost(), b]); expect(said()).toEqual([]); await password(p); expect(p.count('lock')).toBe(0); expect(said()).toEqual(['secret plans.pdf: The disk is full.']);
+  });
+  it('several make one message that names what went wrong, since a phone shows only the last', async () => {
+    const ids = ['a', 'b', 'c', 'd', 'e'], p = await ending(ids.map((id) => job({ id })), [...ids.slice(0, 4).map((id) => lost({ id, title: `${id}.pdf` })), well({ id: 'e' })]); await password(p); expect(said().at(-1)).toBe('4 things need a look: a.pdf, b.pdf, c.pdf and 1 more.');
+  });
+  it('what ends while the app is away is told on coming back, soon or late', async () => {
+    for (const ms of [3000, 20_000]) {
+      localStorage.setItem(IDLE, '-1'); const p = await phone({ state: { face: 'bound' }, work: [job()], says: NO }); hidden = true; document.dispatchEvent(new Event('visibilitychange')); p.jobs([lost()]); expect(said()).toEqual([]);
+      const now = Date.now(), t = vi.spyOn(Date, 'now').mockReturnValue(now + ms); hidden = false; document.dispatchEvent(new Event('visibilitychange')); t.mockRestore(); await settle(150); if (ms > 10_000) { expect(p.state.locked).toBe(true); expect(said()).toEqual([]); await password(p); } expect(said()).toEqual(['secret plans.pdf: The disk is full.']);
+    }
+  });
+  it('a download that was saved is told too, and nobody hears of it after signing out', async () => {
+    localStorage.setItem(IDLE, '-1'); let p = await phone({ state: { face: 'bound' }, work: [job()], says: NO }); const sent = () => { for (const f of p.ears.get('sent')) f({ path: '/x/secret plans.pdf' }); };
+    await p.leave(20_000); await settle(1100); sent(); expect(said()).toEqual([]); await password(p); expect(said()).toEqual(['Saved: secret plans.pdf']);
+    p = await phone({ state: { face: 'bound' }, work: [job()], says: NO }); await p.leave(20_000); sent(); p.tell({ signedIn: false, face: undefined }); await settle(); p.tell({ signedIn: true }); await settle(100); expect(said()).toEqual([]);
+  });
+  it('paused work keeps nothing open: it locks, never says that it works, and tells what the lock stopped', async () => {
+    const held = job({ state: 'paused' }), stopped = job({ state: 'stopped', ended: 1 });
+    for (const face of ['bound', undefined]) {
+      localStorage.setItem(IDLE, '-1'); localStorage.setItem(KEY, 'off'); const p = await phone({ state: { face }, work: [held], says: NO }); p.ears.get('state').unshift((s: any) => { if (s.locked) p.jobs([stopped]); });
+      await p.leave(20_000); expect(p.count('lock')).toBe(1); expect(p.state.locked).toBe(true); expect(p.text()).not.toContain('Still working'); expect(said()).toEqual([]); await password(p); expect(said()).toEqual(['secret plans.pdf was paused, and locking stopped it. Please start it again.']);
+    }
+    // The person who presses Stop needs no message. Next to running work it still waits behind the cover.
+    localStorage.setItem(IDLE, '-1'); const p = await phone({ state: { face: 'bound' }, work: [held], says: NO }); p.jobs([stopped]); expect(said()).toEqual([]);
+    p.jobs([held, job({ id: 'x' })]); await p.leave(20_000); expect(p.count('lock')).toBe(0); expect(p.text()).toContain('Still working'); p.jobs([held]); await settle(1200); p.idle.look(); await settle(60); expect(p.count('lock')).toBe(1);
+  });
+});
+
 describe('what goes on while the app is away', () => {
   const NO: Yes = { yes: false, why: 'cancel' }, CODE = { code: 'WDJB-MJHT', page: 'https://github.com/login/device', minutes: 15 }, dialog = () => document.querySelector('[role=dialog]')?.textContent ?? '', ops = (p: any) => p.asked.map(([x]: [string]) => x).filter((x: string) => ['clashes', 'bring', 'lock', 'face.open', 'unlock', 'place.stop'].includes(x));
   const password = async (p: any) => { p.draw(); p.type('right'); p.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(200); };
@@ -239,6 +279,16 @@ describe('what was typed in a dialog', () => {
   });
   it('a note that could not be saved stays in its dialog', async () => {
     const p = await phone(ON), { askNote } = await import('../src/files/dialogs'); p.fail = 'mark'; askNote(ITEM); write(1, 'a long note'); await last(); expect(fields()[1].value).toBe('a long note'); p.fail = ''; await last(); expect(box()).toBeNull();
+  });
+});
+
+describe('"Lock by itself"', () => {
+  it('keeps a time that was picked while the face was on, also after signing out', async () => {
+    for (const end of ['off', 'out']) {
+      localStorage.clear(); localStorage.setItem(IDLE, '15'); const p = await phone(); await p.face.turnOn(); await settle(); expect(p.idle.idleAfter()).toBe(-1); p.idle.setIdle(5);
+      if (end === 'off') await p.face.turnOff(); else p.tell({ signedIn: false, face: undefined }); await settle(); expect(p.idle.idleAfter(), end).toBe(5);
+      if (end === 'out') continue; await settle(1100); await p.face.turnOn(); await settle(); expect(p.idle.idleAfter()).toBe(-1); await p.face.turnOff(); await settle(); expect(p.idle.idleAfter()).toBe(5);
+    }
   });
 });
 
