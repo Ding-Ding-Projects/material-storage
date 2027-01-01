@@ -13,8 +13,9 @@ heard() { # what, seconds
 adb install -r "$apk"; adb logcat -c
 adb shell am start -W -n "$app/.MainActivity"; heard 'the sign-in screen' 120; adb exec-out screencap -p > "$out/1-start.png"
 heard 'FIRST DONE' 180; adb exec-out screencap -p > "$out/2-files.png"
-# The list of open apps, where nobody chose anything yet: the card of the app shows no files.
-adb shell input keyevent KEYCODE_APP_SWITCH; sleep 6; adb exec-out screencap -p > "$out/2-open-apps.png"; adb shell dumpsys activity activities > "$out/open-apps.txt"; adb shell dumpsys activity recents >> "$out/open-apps.txt"; adb shell input keyevent KEYCODE_HOME; sleep 2
+# The list of open apps, where nobody chose anything yet. Right from the app Android shows the app as it is; the picture that it
+# keeps is seen once another app was opened, and that one shows no files.
+adb shell am start -W -a android.settings.SETTINGS > /dev/null; sleep 4; adb shell input keyevent KEYCODE_APP_SWITCH; sleep 5; adb exec-out screencap -p > "$out/2-open-apps.png"; adb shell input swipe 250 1100 950 1100 400; sleep 3; adb exec-out screencap -p > "$out/2-open-apps-next.png"; adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell am force-stop "$app"; sleep 2; adb shell am start -W -n "$app/.MainActivity"; heard 'SECOND DONE' 120
 adb shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT hello -n "$app/.MainActivity"; sleep 4; adb exec-out screencap -p > "$out/3-shared.png"
 heard 'SHARED DONE' 150; sleep 3; adb exec-out screencap -p > "$out/4-sheet.png"
