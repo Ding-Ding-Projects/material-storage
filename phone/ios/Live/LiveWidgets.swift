@@ -2,13 +2,15 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-@main
-struct LiveBundle: WidgetBundle {
-    @WidgetBundleBuilder var body: some Widget {
-        if #available(iOS 17.0, *) { CodexWidget() } else { CodexWidgetBefore() }
-        if #available(iOS 16.2, *) { LiveCard() }
+/// Each iOS gets what it can draw. A bundle cannot choose between two widgets, so there is one bundle for each.
+@main enum LiveStart {
+    static func main() {
+        if #available(iOS 17.0, *) { Live17.main() } else if #available(iOS 16.2, *) { Live162.main() } else { Live16.main() }
     }
 }
+@available(iOS 17.0, *) struct Live17: WidgetBundle { var body: some Widget { CodexWidget(); LiveCard() } }
+@available(iOS 16.2, *) struct Live162: WidgetBundle { var body: some Widget { CodexWidgetBefore(); LiveCard() } }
+struct Live16: WidgetBundle { var body: some Widget { CodexWidgetBefore() } }
 
 // MARK: Codex resets
 

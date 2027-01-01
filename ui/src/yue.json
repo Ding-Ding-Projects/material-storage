@@ -2674,5 +2674,7 @@
   "This server does not show its list of commands.": "呢部伺服器唔畀人睇佢張指令清單。",
   "That is not a console.": "呢個唔係控制台。",
   "The list of commands of this server is cut short.": "呢部伺服器張指令清單唔齊。",
-  "The server did not open the screen.": "伺服器冇開到個畫面。"
+  "The server did not open the screen.": "伺服器冇開到個畫面。",
+  "The app on an iPhone": "iPhone 上面嘅程式",
+  "The lock screen of the iPhone": "iPhone 嘅鎖機畫面"
 }
