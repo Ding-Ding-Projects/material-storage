@@ -1,0 +1,1229 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2027-01-01T12:00:00.000Z"
+  },
+  "title": "Material Storage on a phone",
+  "launch": {
+    "view": "canvas",
+    "page": "start"
+  },
+  "pages": [
+    {
+      "id": "start",
+      "name": "First screen and getting around"
+    },
+    {
+      "id": "files",
+      "name": "Files and picking many"
+    },
+    {
+      "id": "file",
+      "name": "One file: open, menu, More info"
+    },
+    {
+      "id": "search",
+      "name": "Search"
+    },
+    {
+      "id": "adding",
+      "name": "Adding, and how far it is"
+    },
+    {
+      "id": "sharing",
+      "name": "Sharing"
+    },
+    {
+      "id": "settings",
+      "name": "Settings, Face ID and account"
+    },
+    {
+      "id": "tools",
+      "name": "Tools"
+    },
+    {
+      "id": "trouble",
+      "name": "Trouble, empty, and other looks"
+    }
+  ],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Home, all safe",
+      "page": "start",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "HomeSending.dc.html": {
+      "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Home, sending",
+      "page": "start",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "HomeNeeds.dc.html": {
+      "x": 1608,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Home, a place needs you",
+      "page": "start",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "More.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "More",
+      "page": "start",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "MoreComputer.dc.html": {
+      "x": 804,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "More, what needs a computer",
+      "page": "start",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "OpenPages.dc.html": {
+      "x": 1608,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Open pages",
+      "page": "start",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "RightNow.dc.html": {
+      "x": 0,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "Right now",
+      "page": "start",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Files.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "My files",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Folder.dc.html": {
+      "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "In a folder, with filters",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "FolderFilter.dc.html": {
+      "x": 1608,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "The filter sheet",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Picking.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Picking many",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "PickingMore.dc.html": {
+      "x": 804,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "More for what is picked",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Photos.dc.html": {
+      "x": 1608,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Photos",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "PhotosPick.dc.html": {
+      "x": 0,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "Photos, a month picked",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "MoveTo.dc.html": {
+      "x": 804,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "Move to, and Paste",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "TagsMany.dc.html": {
+      "x": 1608,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "Rename or tag many",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Twins.dc.html": {
+      "x": 0,
+      "y": 2892,
+      "w": 390,
+      "h": 844,
+      "title": "Find twins",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Bin.dc.html": {
+      "x": 804,
+      "y": 2892,
+      "w": 390,
+      "h": 844,
+      "title": "Bin",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Sideways.dc.html": {
+      "x": 1608,
+      "y": 2892,
+      "w": 844,
+      "h": 390,
+      "title": "The phone turned sideways",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "FilesTablet.dc.html": {
+      "x": 0,
+      "y": 3856,
+      "w": 820,
+      "h": 1180,
+      "title": "On a tablet",
+      "page": "files",
+      "is_interactive": true,
+      "radius": 24
+    },
+    "FileMenu.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "The menu of a file",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "FolderMenu.dc.html": {
+      "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "The menu of a folder",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "InfoSafe.dc.html": {
+      "x": 1608,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "More info, safe",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "InfoNot.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "More info, not safe yet",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "InfoMany.dc.html": {
+      "x": 804,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "More info for many",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "ViewPicture.dc.html": {
+      "x": 1608,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "A picture open",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "ViewText.dc.html": {
+      "x": 0,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "A text with search",
+      "page": "file",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Search.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Search, before typing",
+      "page": "search",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "SearchAll.dc.html": {
+      "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Search, everything",
+      "page": "search",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "SearchFiles.dc.html": {
+      "x": 1608,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Search, files with filters",
+      "page": "search",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Add.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Add",
+      "page": "adding",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Added.dc.html": {
+      "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Just added",
+      "page": "adding",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Uploads.dc.html": {
+      "x": 1608,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Uploads",
+      "page": "adding",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "UploadsPause.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Uploads, waiting only",
+      "page": "adding",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "DeleteYes.dc.html": {
+      "x": 804,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Can I delete the app? Yes",
+      "page": "adding",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "DeleteNotYet.dc.html": {
+      "x": 1608,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Can I delete the app? Not yet",
+      "page": "adding",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "DeleteCannot.dc.html": {
+      "x": 0,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "Can I delete the app? Cannot tell",
+      "page": "adding",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Places.dc.html": {
+      "x": 804,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "Storage places",
+      "page": "adding",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Share.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Share a file",
+      "page": "sharing",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Shared.dc.html": {
+      "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Shared",
+      "page": "sharing",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "SharedStop.dc.html": {
+      "x": 1608,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Stop sharing, the question",
+      "page": "sharing",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Settings.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Settings",
+      "page": "settings",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "SettingsLock.dc.html": {
+      "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Opening and locking",
+      "page": "settings",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "LockScreen.dc.html": {
+      "x": 1608,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "The lock screen",
+      "page": "settings",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Account.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Account",
+      "page": "settings",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Tools.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Tools",
+      "page": "tools",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "ToolApi.dc.html": {
+      "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A tool with many parts",
+      "page": "tools",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Codes.dc.html": {
+      "x": 1608,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Authenticator",
+      "page": "tools",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Empty.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "The first day",
+      "page": "trouble",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Offline.dc.html": {
+      "x": 804,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "Without a connection",
+      "page": "trouble",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "UploadFailed.dc.html": {
+      "x": 1608,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "A file was not sent",
+      "page": "trouble",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Notices.dc.html": {
+      "x": 0,
+      "y": 964,
+      "w": 390,
+      "h": 844,
+      "title": "Notifications",
+      "page": "trouble",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "LargeText.dc.html": {
+      "x": 804,
+      "y": 964,
+      "w": 360,
+      "h": 780,
+      "title": "Large text, 360 wide",
+      "page": "trouble",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Plain.dc.html": {
+      "x": 1578,
+      "y": 964,
+      "w": 360,
+      "h": 780,
+      "title": "The plain look, 360 wide",
+      "page": "trouble",
+      "is_interactive": true,
+      "radius": 36
+    },
+    "Cantonese.dc.html": {
+      "x": 0,
+      "y": 1928,
+      "w": 390,
+      "h": 844,
+      "title": "In Cantonese",
+      "page": "trouble",
+      "is_interactive": true,
+      "radius": 36
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "HomeSending.dc.html",
+    "HomeNeeds.dc.html",
+    "More.dc.html",
+    "MoreComputer.dc.html",
+    "OpenPages.dc.html",
+    "RightNow.dc.html",
+    "Files.dc.html",
+    "Folder.dc.html",
+    "FolderFilter.dc.html",
+    "Picking.dc.html",
+    "PickingMore.dc.html",
+    "Photos.dc.html",
+    "PhotosPick.dc.html",
+    "MoveTo.dc.html",
+    "TagsMany.dc.html",
+    "Twins.dc.html",
+    "Bin.dc.html",
+    "Sideways.dc.html",
+    "FilesTablet.dc.html",
+    "FileMenu.dc.html",
+    "FolderMenu.dc.html",
+    "InfoSafe.dc.html",
+    "InfoNot.dc.html",
+    "InfoMany.dc.html",
+    "ViewPicture.dc.html",
+    "ViewText.dc.html",
+    "Search.dc.html",
+    "SearchAll.dc.html",
+    "SearchFiles.dc.html",
+    "Add.dc.html",
+    "Added.dc.html",
+    "Uploads.dc.html",
+    "UploadsPause.dc.html",
+    "DeleteYes.dc.html",
+    "DeleteNotYet.dc.html",
+    "DeleteCannot.dc.html",
+    "Places.dc.html",
+    "Share.dc.html",
+    "Shared.dc.html",
+    "SharedStop.dc.html",
+    "Settings.dc.html",
+    "SettingsLock.dc.html",
+    "LockScreen.dc.html",
+    "Account.dc.html",
+    "Tools.dc.html",
+    "ToolApi.dc.html",
+    "Codes.dc.html",
+    "Empty.dc.html",
+    "Offline.dc.html",
+    "UploadFailed.dc.html",
+    "Notices.dc.html",
+    "LargeText.dc.html",
+    "Plain.dc.html",
+    "Cantonese.dc.html"
+  ],
+  "notes": {
+    "title-start": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "First screen and getting around",
+      "maxW": 1400,
+      "page": "start"
+    },
+    "note-Main": {
+      "x": 414,
+      "y": 0,
+      "w": 300,
+      "text": "The first screen. One line says that every file is safe, the last files stand right below, Add is under the thumb.\n\nTry: the dots of a file, Select, a long press on a row and drag, Add, the line, the search.\n\nNot built: everything here. The app still draws the tab row and the cards.",
+      "fill": "blue",
+      "size": "s",
+      "page": "start"
+    },
+    "note-HomeSending": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "While files go out the line gets taller and shows a share of 100. The ring on Home shows the same from any page. Other work has its own strip above the bar.\n\nTry: press the line, press the strip.\n\nNot built: the strip in this form and the ring. The line is being built on another branch.",
+      "fill": "blue",
+      "size": "s",
+      "page": "start"
+    },
+    "note-HomeNeeds": {
+      "x": 2022,
+      "y": 0,
+      "w": 300,
+      "text": "A place turned the sign-in down. The line says so, the button is in it, and Home wears a red mark on every page. Below it the card that stands once after the update.\n\nTry: Fine takes the card away, Connect again opens the places.\n\nNot built: the card and the mark.",
+      "fill": "blue",
+      "size": "s",
+      "page": "start"
+    },
+    "note-More": {
+      "x": 414,
+      "y": 964,
+      "w": 300,
+      "text": "A page with eight tiles and six groups that say what is in them. It replaces the sheet with 47 rows.\n\nTry: open a group, search for \"tabs\" or \"VPN\", press About this page.\n\nNot built. Pages without a board say so.",
+      "fill": "blue",
+      "size": "s",
+      "page": "start"
+    },
+    "note-MoreComputer": {
+      "x": 1218,
+      "y": 964,
+      "w": 300,
+      "text": "Nothing is removed. What a phone may not do by itself stands in one group with one sentence that says why.\n\nTry: scroll to the last group, close it, open another.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "start"
+    },
+    "note-OpenPages": {
+      "x": 2022,
+      "y": 964,
+      "w": 300,
+      "text": "The tabs of the app, as a list instead of a row at the top. Pins, closing and the order stay.\n\nTry: search, close a page and undo it, Select and then Pin or Close, the dots at the top.\n\nNot built. The stored tabs do not change.",
+      "fill": "blue",
+      "size": "s",
+      "page": "start"
+    },
+    "note-RightNow": {
+      "x": 414,
+      "y": 1928,
+      "w": 300,
+      "text": "All work except sending, with a search, chips for the state and picking many to pause, go on or stop.\n\nTry: the chips, pause a piece, Select.\n\nNot built: search, picking and Undo here.",
+      "fill": "blue",
+      "size": "s",
+      "page": "start"
+    },
+    "title-files": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Files and picking many",
+      "maxW": 1400,
+      "page": "files"
+    },
+    "note-Files": {
+      "x": 414,
+      "y": 0,
+      "w": 300,
+      "text": "The top level. Search, the line, four tiles for Recent, Starred, Shared and Bin, then folders and files as rows with their state in words.\n\nTry: Date, Filter, the tiles switch, Select, the dots, a long press.\n\nNot built: tiles, tool row and rows in this form.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-Folder": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "Filters in use stand below the tool row, each with a cross. The name in the head opens the path, the dots hold what belongs to the folder.\n\nTry: take a filter away, press Holidays, press the dots.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-FolderFilter": {
+      "x": 2022,
+      "y": 0,
+      "w": 300,
+      "text": "Kind, date, place, state and marks in one sheet. The button counts while you choose.\n\nTry: several chips, then Show. Sort works the same way from the list behind it.\n\nNot built: date, place and state as filters.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-Picking": {
+      "x": 414,
+      "y": 964,
+      "w": 300,
+      "text": "The bar below turns into what can be done with the picks. Search, sort and filters keep working and a pick that is out of view is still counted.\n\nTry: drag down the column of ticks, By kind, Switch over, Move, Bin and Undo, the title for all picks.\n\nNot built: drag, chips, and picks that outlive a search.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-PickingMore": {
+      "x": 1218,
+      "y": 964,
+      "w": 300,
+      "text": "Everything else for many files, in the same groups as the menu of one file, with a search behind the magnifier.\n\nTry: open a group, search for \"zip\", press Star and then Undo.\n\nNot built: tags, rename, keep and send first for many.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-Photos": {
+      "x": 2022,
+      "y": 964,
+      "w": 300,
+      "text": "Three across, months that stick, a strip at the edge to jump. A photo that is not safe yet says so on itself.\n\nTry: Nov on the strip, a long press and drag, search for \"November\".\n\nNot built: search, strip, state on photos.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-PhotosPick": {
+      "x": 414,
+      "y": 1928,
+      "w": 300,
+      "text": "The tick of a month takes the whole month.\n\nTry: both months, None, Save.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-MoveTo": {
+      "x": 1218,
+      "y": 1928,
+      "w": 300,
+      "text": "The folder sheet has a search and puts the folders used last first. A new folder can be made on the spot.\n\nTry: search, choose, Move here, Undo. Then More, Copy, Cut: a strip with Paste here stays above the bar.\n\nNot built: search, last used and the strip.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-TagsMany": {
+      "x": 2022,
+      "y": 1928,
+      "w": 300,
+      "text": "New names are shown before anything changes. Tags are added or taken away without touching the others.\n\nTry: Number them, type in the fields, switch to Tags.\n\nNot built: both for many files.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-Twins": {
+      "x": 414,
+      "y": 2892,
+      "w": 300,
+      "text": "Choose what to keep and the rest is picked in one press. Nothing goes before you press Bin, and Undo brings it back.\n\nTry: the oldest, Pick all the others, Bin, Undo.\n\nNot built: picking by rule and the search.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-Bin": {
+      "x": 1218,
+      "y": 2892,
+      "w": 300,
+      "text": "Put back and Delete forever take the place of the bar. Delete forever asks, because nobody can undo it.\n\nTry: the cross, Pick what is older than 30 days, Put back, Delete forever.\n\nNot built: search and picking by age. The app asks for two keys before it deletes forever, which stays.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-Sideways": {
+      "x": 2476,
+      "y": 2892,
+      "w": 300,
+      "text": "Turned sideways the five buttons stand at the left and the page keeps its height. Today this width gets the arrangement of a computer.\n\nTry: scroll, Select, Add.\n\nNot built: the rule for a low window.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "note-FilesTablet": {
+      "x": 844,
+      "y": 3856,
+      "w": 300,
+      "text": "A tablet keeps its list at the side and everything it has today. It gains the line, the search in the folder, the chips and the same bar for picks.\n\nTry: Select, the dots, list instead of tiles.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "files"
+    },
+    "title-file": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "One file: open, menu, More info",
+      "maxW": 1400,
+      "page": "file"
+    },
+    "note-FileMenu": {
+      "x": 414,
+      "y": 0,
+      "w": 300,
+      "text": "Name, size and state first. Four large buttons, three lines, three groups that say what is in them, and the bin alone at the end.\n\nTry: a group, the magnifier and then \"zip\", Star and Undo, More info, Move.\n\nNot built. The groups hold every line the menu has today.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-FolderMenu": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "The same menu for a folder, so nothing has to be learned twice.\n\nTry: Marks and Folder colour, Copy and then Paste here.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-InfoSafe": {
+      "x": 2022,
+      "y": 0,
+      "w": 300,
+      "text": "The first thing it says is whether the file is safe, the second what happens when the app is deleted. Size, kind and dates follow.\n\nTry: Versions, What others see, Can I delete the app?\n\nNot built: the sentence about deleting the app.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-InfoNot": {
+      "x": 414,
+      "y": 964,
+      "w": 300,
+      "text": "The same sheet while the file is on its way. It says plainly that the file would be lost if the app went now.\n\nTry: close it and open More info from the dots of another file.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-InfoMany": {
+      "x": 1218,
+      "y": 964,
+      "w": 300,
+      "text": "The size of all and how many are safe. One press shows those that are not.\n\nTry: Show the 3 that are not, Send these first and Undo.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-ViewPicture": {
+      "x": 2022,
+      "y": 964,
+      "w": 300,
+      "text": "Share and the menu are at the top, what belongs to a picture is under the thumb. More info opens over it.\n\nTry: Larger, Turn, the arrows, the name.\n\nNot built: swipe for the next one, two fingers to enlarge, pull down to close, the bar below.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "note-ViewText": {
+      "x": 414,
+      "y": 1928,
+      "w": 300,
+      "text": "Search in the file, with a count and the next match.\n\nTry: type another word, press up and down.\n\nNot built: next and previous in this form.",
+      "fill": "blue",
+      "size": "s",
+      "page": "file"
+    },
+    "title-search": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Search",
+      "maxW": 1400,
+      "page": "search"
+    },
+    "note-Search": {
+      "x": 414,
+      "y": 0,
+      "w": 300,
+      "text": "Opened from the field on Home. Last searches, and questions people really ask.\n\nTry: press \"japan\", type \"tabs\" or \"details\", the .* button for the pattern builder.\n\nNot built: this page replaces the command palette and the old search page.",
+      "fill": "blue",
+      "size": "s",
+      "page": "search"
+    },
+    "note-SearchAll": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "Files, pages, settings, tools and actions in one list, with chips to look at one kind. A switch can be turned in the result.\n\nTry: the chips, then \"face\" for the Face ID switch, then \"tabs\".\n\nNot built: tags and notes in the search, switches in the results.",
+      "fill": "blue",
+      "size": "s",
+      "page": "search"
+    },
+    "note-SearchFiles": {
+      "x": 2022,
+      "y": 0,
+      "w": 300,
+      "text": "Only files, with every filter and with picking many. Here it shows what is not safe yet.\n\nTry: take the filter away, Select and All, Share.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "search"
+    },
+    "title-adding": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Adding, and how far it is",
+      "maxW": 1400,
+      "page": "adding"
+    },
+    "note-Add": {
+      "x": 414,
+      "y": 0,
+      "w": 300,
+      "text": "The first line says where the files go, and Change moves it. Two large buttons for what people do most.\n\nTry: Change, then a folder. Photos and files leads to the next board.\n\nNot built: the sheet. Today New adds to the top folder from some pages without saying so.",
+      "fill": "blue",
+      "size": "s",
+      "page": "adding"
+    },
+    "note-Added": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "The line tells the whole story: locking, sending, safe. New files are marked in the list and can be taken back in one press.\n\nTry: Undo, the line.\n\nNot built: Undo for adding needs the ids of what was added.",
+      "fill": "blue",
+      "size": "s",
+      "page": "adding"
+    },
+    "note-Uploads": {
+      "x": 2022,
+      "y": 0,
+      "w": 300,
+      "text": "Everything that is on its way, what waits and what is finished, as files and never as parts.\n\nTry: the chips, the search, Pause on this phone, Select.\n\nNot built: search, chips, pausing one phone, sending some first. They need work in the engine.",
+      "fill": "blue",
+      "size": "s",
+      "page": "adding"
+    },
+    "note-UploadsPause": {
+      "x": 414,
+      "y": 964,
+      "w": 300,
+      "text": "The chip Waiting. The count says seven, two are shown, the rest come with one press.\n\nTry: All, Finished.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "adding"
+    },
+    "note-DeleteYes": {
+      "x": 1218,
+      "y": 964,
+      "w": 300,
+      "text": "Yes needs every line: the files, the account, the key, and nothing that lives only on this phone.\n\nTry: Make room on this phone.\n\nNot built: one answer from all these checks.",
+      "fill": "blue",
+      "size": "s",
+      "page": "adding"
+    },
+    "note-DeleteNotYet": {
+      "x": 2022,
+      "y": 964,
+      "w": 300,
+      "text": "All files are safe, and still the answer is no: the sign-in codes live only on this phone.\n\nTry: Save them locked in my files, then Try my key. The answer turns to Yes.\n\nNot built: the check of the key and saving the codes as a file.",
+      "fill": "blue",
+      "size": "s",
+      "page": "adding"
+    },
+    "note-DeleteCannot": {
+      "x": 414,
+      "y": 1928,
+      "w": 300,
+      "text": "Without a connection the app does not guess. It says what it knew last and when.\n\nTry: Ask again.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "adding"
+    },
+    "note-Places": {
+      "x": 1218,
+      "y": 1928,
+      "w": 300,
+      "text": "One row for each place with its state in words. Connect again is a button in the line, everything else is behind the dots.\n\nTry: Connect again, the dots, Select and then Rest, Copies of every file.\n\nNot built: search and picking many. Taking places away stays one at a time.",
+      "fill": "blue",
+      "size": "s",
+      "page": "adding"
+    },
+    "title-sharing": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Sharing",
+      "maxW": 1400,
+      "page": "sharing"
+    },
+    "note-Share": {
+      "x": 414,
+      "y": 0,
+      "w": 300,
+      "text": "How long, with a password or not, then one button. The finished link stands on the same page.\n\nTry: Ask for a password, Make the link, Copy.\n\nNot built: this order. The app can already make such links.",
+      "fill": "blue",
+      "size": "s",
+      "page": "sharing"
+    },
+    "note-Shared": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "All links with their end in words, a search, and picking many to copy, lengthen or stop.\n\nTry: Ends soon, the dots, Select, Open a link.\n\nNot built: search, More time and many at once.",
+      "fill": "blue",
+      "size": "s",
+      "page": "sharing"
+    },
+    "note-SharedStop": {
+      "x": 2022,
+      "y": 0,
+      "w": 300,
+      "text": "Stopping cannot be undone, so it asks first and says what happens.\n\nTry: both buttons.\n\nNot built for many links.",
+      "fill": "blue",
+      "size": "s",
+      "page": "sharing"
+    },
+    "title-settings": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Settings, Face ID and account",
+      "maxW": 1400,
+      "page": "settings"
+    },
+    "note-Settings": {
+      "x": 414,
+      "y": 0,
+      "w": 300,
+      "text": "A list of sections with one search on top that covers every setting. What was Connection is now two sections.\n\nTry: type \"face\", \"dark\" or \"wi-fi\" and turn the switch in the result.\n\nNot built: the list, switches in results, and the choice for the fourth place in the bar.",
+      "fill": "blue",
+      "size": "s",
+      "page": "settings"
+    },
+    "note-SettingsLock": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "Face ID stands first. How strong it is, when the app locks by itself, the password and the recovery key follow.\n\nTry: How strong is it?, Recovery key, the times.\n\nFace ID is being built on another branch, the page around it is not.",
+      "fill": "blue",
+      "size": "s",
+      "page": "settings"
+    },
+    "note-LockScreen": {
+      "x": 2022,
+      "y": 0,
+      "w": 300,
+      "text": "Face ID asks by itself, the password stands below. Work that goes on shows a share and no file name.\n\nTry: Open with Face ID, then both answers.\n\nBeing built on the Face ID branch.",
+      "fill": "blue",
+      "size": "s",
+      "page": "settings"
+    },
+    "note-Account": {
+      "x": 414,
+      "y": 964,
+      "w": 300,
+      "text": "Who you are, Lock now, Face ID and every phone and computer with a search.\n\nTry: Select, pick two devices, Take off. It asks first.\n\nNot built: search and many at once.",
+      "fill": "blue",
+      "size": "s",
+      "page": "settings"
+    },
+    "title-tools": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Tools",
+      "maxW": 1400,
+      "page": "tools"
+    },
+    "note-Tools": {
+      "x": 414,
+      "y": 0,
+      "w": 300,
+      "text": "What works on a phone comes first, what needs a host stands below with one sentence.\n\nTry: search for \"json\" or \"sign-in\".\n\nNot built: this order. Tools without a board say so.",
+      "fill": "blue",
+      "size": "s",
+      "page": "tools"
+    },
+    "note-ToolApi": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "Seven tabs side by side do not fit. One button names the part and opens the list. The requests come first, each can be sent from the list.\n\nTry: Part, Send, Select and Run.\n\nNot built. The same button serves game servers, models and the web builder.",
+      "fill": "blue",
+      "size": "s",
+      "page": "tools"
+    },
+    "note-Codes": {
+      "x": 2022,
+      "y": 0,
+      "w": 300,
+      "text": "Sign-in codes with a search, copying with one press, and picking many to save or remove.\n\nTry: Save all, Select and then Remove. It asks first.\n\nNot built: saving as a locked file and picking many.",
+      "fill": "blue",
+      "size": "s",
+      "page": "tools"
+    },
+    "title-trouble": {
+      "kind": "title1",
+      "x": 0,
+      "y": -300,
+      "text": "Trouble, empty, and other looks",
+      "maxW": 1400,
+      "page": "trouble"
+    },
+    "note-Empty": {
+      "x": 414,
+      "y": 0,
+      "w": 300,
+      "text": "Nothing here yet. The line says honestly that files would live only on this phone, and two buttons do the first thing.\n\nTry: Photos and files, Connect.\n\nNot built in this form.",
+      "fill": "blue",
+      "size": "s",
+      "page": "trouble"
+    },
+    "note-Offline": {
+      "x": 1218,
+      "y": 0,
+      "w": 300,
+      "text": "Nothing is lost and nothing has to be pressed. Everything that is kept on the phone still opens.\n\nTry: the line.\n\nThe line is being built on another branch.",
+      "fill": "blue",
+      "size": "s",
+      "page": "trouble"
+    },
+    "note-UploadFailed": {
+      "x": 2022,
+      "y": 0,
+      "w": 300,
+      "text": "What failed comes first, with the reason in words and its own button. One press tries everything again.\n\nTry: Try again, Needs you, Select.\n\nNot built: the reason per file and many at once.",
+      "fill": "blue",
+      "size": "s",
+      "page": "trouble"
+    },
+    "note-Notices": {
+      "x": 414,
+      "y": 964,
+      "w": 300,
+      "text": "What reaches me stands at the top instead of at the end. Dismissing has an Undo.\n\nTry: What reaches me, Needs you, Select and Dismiss.\n\nNot built: picking many, Undo.",
+      "fill": "blue",
+      "size": "s",
+      "page": "trouble"
+    },
+    "note-LargeText": {
+      "x": 1188,
+      "y": 964,
+      "w": 300,
+      "text": "Text a third larger on a narrow phone. Rows grow, the tool row wraps, nothing scrolls sideways and nothing is cut off.\n\nTry: Filter, the dots, Select.\n\nNot built.",
+      "fill": "blue",
+      "size": "s",
+      "page": "trouble"
+    },
+    "note-Plain": {
+      "x": 1962,
+      "y": 964,
+      "w": 300,
+      "text": "The plain look keeps the same order and the same places, with words instead of icons and lines instead of glass.\n\nTry: Select, Add, the dots, which are called More here.\n\nNot built. Its menu bar becomes All commands in More.",
+      "fill": "blue",
+      "size": "s",
+      "page": "trouble"
+    },
+    "note-Cantonese": {
+      "x": 414,
+      "y": 1928,
+      "w": 300,
+      "text": "Every board can be read in Cantonese with the switch in Tweaks. This one starts that way, with the menu that has the most words.\n\nTry: the groups, the search, then close it.\n\nThe new words still need a Cantonese reader.",
+      "fill": "blue",
+      "size": "s",
+      "page": "trouble"
+    }
+  },
+  "designSystems": []
+}
