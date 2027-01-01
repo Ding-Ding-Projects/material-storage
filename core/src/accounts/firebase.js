@@ -39,7 +39,15 @@ export function firebaseHost({ apiKey, projectId, emulator, fetch = (...a) => gl
   return {
     kind: 'firebase', projectId,
     about: async () => ({ name: 'Material Storage', accounts: 'open' }),
-    async create({ email, proof, record }) { const s = session(await auth('signUp', { email, password: proof, returnSecureToken: true }), email); await save(s, record); return s; },
+    /** Two steps: the sign-in, then the record. When the second one never came, such as without internet, the email is taken by an account
+     *  with nothing in it. The same email and password finish that one. `begun` is an account that is there, for who has the same password. */
+    async create({ email, proof, record }) {
+      let s; try { s = session(await auth('signUp', { email, password: proof, returnSecureToken: true }), email); } catch (e) {
+        if (e.code !== 'taken') throw e; const mine = await this.signIn({ email, proof }).catch((x) => { throw x.code === 'wrong' ? e : x; }), there = await load(mine);
+        if (there) throw fault('taken', { begun: { session: mine, record: there } }); s = mine;
+      }
+      await save(s, record); return s;
+    },
     signIn: async ({ email, proof }) => session(await auth('signInWithPassword', { email, password: proof, returnSecureToken: true }), email),
     /** Google's own proof of who somebody is. With `s` it is joined to that account. */
     async google(token, s) { const o = await auth('signInWithIdp', { postBody: new URLSearchParams({ id_token: token, providerId: 'google.com' }).toString(), requestUri: 'http://localhost', returnSecureToken: true, ...(s ? { idToken: await fresh(s) } : {}) }); if (!o.idToken || o.needConfirmation) throw fault('taken'); return { session: session(o, s?.email), isNew: !!o.isNewUser }; },
