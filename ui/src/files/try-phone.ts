@@ -36,4 +36,19 @@ async function second(): Promise<void> {
   }
   await hand('Folder.zip', new Blob([BIG]), true).catch((e) => { throw e; }); say('SHARED DONE');
 }
-export function start(): void { void (localStorage.getItem('try') ? second() : first()).catch((e) => say(`FAILED ${(e as Error).message}`)); }
+const tell = (s: string): void => { say(s); void native('request', { url: 'http://127.0.0.1:8899/log?' + encodeURIComponent(s), method: 'GET', headers: {} }).catch(() => {}); };
+const what = (e: unknown): string => { const x = e as HTMLElement | null; return x?.tagName ? x.tagName.toLowerCase() + (x.id ? '#' + x.id : '') + '.' + String(x.getAttribute('class') ?? '').slice(0, 40) + ' ' + (x.getAttribute('aria-label') ?? '').slice(0, 30) : String(x); };
+async function touches(): Promise<void> {
+  for (const k of ['touchstart', 'pointerdown', 'pointercancel', 'touchcancel', 'click', 'focusin', 'focusout']) addEventListener(k, (e) => { const p = (e as TouchEvent).touches?.[0] ?? (e as PointerEvent); tell(k + ' at ' + Math.round(p.clientX ?? -1) + ',' + Math.round(p.clientY ?? -1) + ' on ' + what(e.target) + ' stopped ' + e.defaultPrevented + ' active ' + what(document.activeElement) + ' view ' + Math.round(visualViewport!.offsetTop) + '/' + Math.round(visualViewport!.height) + ' scroll ' + scrollY); }, { capture: true, passive: true });
+  addEventListener('hashchange', () => tell('page ' + location.hash));
+  await until('The sign-in screen', () => cover() && document.querySelector('.f-once') && document.body.innerText.length > 100);
+  await call('create', { email: 'check@example.org', password: 'a throwaway pass 5', host: { kind: 'device' } });
+  const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d')!; for (let i = 0; i < 12; i++) { g.fillStyle = 'hsl(' + i * 30 + ' 80% 50%)'; g.fillRect((i % 4) * 300, Math.floor(i / 4) * 300, 300, 300); }
+  const png = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'));
+  const b = await call('bring', { from: { files: [{ file: new File([png], 'squares.png'), path: 'squares.png' }, { file: new File([png], 'other.png'), path: 'other.png' }] } }); await done(b.work);
+  location.hash = '#/files'; await wait(3000);
+  setInterval(() => { const at = (q: string) => { const e = [...document.querySelectorAll<HTMLElement>(q)].find((x) => x.offsetWidth); if (!e) return ''; const r = e.getBoundingClientRect(), m = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return q + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(',') + ' hit ' + what(m) + ' | '; }; tell('WHERE ' + ['#find', '.bell', '.f-view > header', '.f-view > header > :first-child', '.f-canvas img'].map(at).join('') + ' inert ' + document.getElementById('app')?.hasAttribute('inert') + ' dialogs ' + document.querySelectorAll('[role=dialog],[role=alertdialog]').length + ' wide ' + document.documentElement.scrollWidth + '/' + innerWidth + 'x' + innerHeight + ' edge ' + getComputedStyle(document.documentElement).getPropertyValue('--edge-top')); }, 4000);
+  tell('READY');
+}
+export function start(): void { void touches().catch((e) => tell('FAILED ' + (e as Error).message)); }
+void first; void second;

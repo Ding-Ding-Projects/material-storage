@@ -1,0 +1,6 @@
+name: Probe
+options: { deploymentTarget: { iOS: "16.0" } }
+targets:
+  Probe: { type: application, platform: iOS, sources: [App], settings: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.probe, GENERATE_INFOPLIST_FILE: YES, INFOPLIST_KEY_UILaunchScreen_Generation: YES } }
+  ProbeUITests: { type: bundle.ui-testing, platform: iOS, sources: [UITests], dependencies: [{ target: Probe }], settings: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.probe.tests, GENERATE_INFOPLIST_FILE: YES } }
+schemes: { Probe: { build: { targets: { Probe: all, ProbeUITests: [test] } }, test: { targets: [ProbeUITests] } } }

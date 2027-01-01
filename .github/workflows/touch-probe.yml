@@ -1,0 +1,26 @@
+name: Touch probe
+on: { push: { branches: [work/touch-probe] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: |
+          npm ci --no-audit --no-fund; (cd phone && npm ci --no-audit --no-fund); node scripts/config.mjs
+          command -v xcodegen || brew install -q xcodegen
+          VITE_TRY=1 npm run build --workspace ui; (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" build
+      - run: |
+          mkdir -p /tmp/shots; node -e 'require("http").createServer((q,r)=>{console.log(new Date().toISOString().slice(11,23),decodeURIComponent(q.url.slice(5)));r.end("ok")}).listen(8899,"127.0.0.1")' > /tmp/shots/log.txt 2>&1 &
+          cd probe && xcodegen -q
+          id=$(xcrun simctl list devices available | sed -nE 's/^ *iPhone 17 Pro \(([0-9A-F-]{36})\).*/\1/p' | head -1)
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
+          xcrun simctl install "$id" "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)"
+          xcodebuild test -project Probe.xcodeproj -scheme Probe -destination "id=$id" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "PROBE|Test Case|error:|\*\* "; r=${PIPESTATUS[0]}; cut -c1-700 /tmp/shots/log.txt; exit $r
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: touches, path: /tmp/shots }
