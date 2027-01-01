@@ -35,6 +35,8 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     override public func load() {
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        try? FileManager.default.removeItem(at: wire)
+        try? FileManager.default.createDirectory(at: wire, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         clearHalves()
         NotificationCenter.default.addObserver(self, selector: #selector(opened(_:)), name: .capacitorOpenURL, object: nil)
         if let url = ApplicationDelegateProxy.shared.lastURL { take(url) }
@@ -47,6 +49,11 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
         guard let id, id.range(of: "^[A-Za-z0-9-]{8,60}$", options: .regularExpression) != nil else { throw Trouble("That is not a file of this app.") }
         return folder.appendingPathComponent(id)
     }
+
+    /// What goes over the network, and what comes from there. It was locked before it got here, and it has to be read while the
+    /// phone is locked as well. Files that are not locked never lie here.
+    private let wire = FileManager.default.temporaryDirectory.appendingPathComponent("wire", isDirectory: true)
+    private func wired(_ id: String?) throws -> URL { wire.appendingPathComponent(try file(id).lastPathComponent) }
 
     private func away(_ call: CAPPluginCall, _ work: @escaping () throws -> Void) {
         queue.async {
@@ -68,6 +75,14 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
 
     /// The key stays in the keychain of this device. It is never part of a backup.
     private func key() throws -> SymmetricKey {
+        if let held = guarding.sync(execute: { heldKey }) { return held }
+        let k = try keychain()
+        guarding.sync { heldKey = k }
+        return k
+    }
+    /// Held while the app runs, as the page holds the keys of the files. The keychain gives nothing out while the phone is locked.
+    private var heldKey: SymmetricKey?
+    private func keychain() throws -> SymmetricKey {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "material-storage", kSecAttrAccount as String: "box"]
         var found: AnyObject?
         let state = SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &found)
@@ -107,9 +122,9 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
 
     @objc func append(_ call: CAPPluginCall) {
         away(call) {
-            let to = try self.file(call.getString("id"))
+            let net = call.getBool("net") == true, to = try net ? self.wired(call.getString("id")) : self.file(call.getString("id"))
             guard let data = Data(base64Encoded: call.getString("data") ?? "") else { throw Trouble("The bytes did not arrive.") }
-            if !FileManager.default.fileExists(atPath: to.path) { try Data().write(to: to, options: .completeFileProtection) }
+            if !FileManager.default.fileExists(atPath: to.path) { try Data().write(to: to, options: net ? .completeFileProtectionUntilFirstUserAuthentication : .completeFileProtection) }
             let h = try FileHandle(forWritingTo: to)
             defer { try? h.close() }
             try h.seekToEnd()
@@ -121,6 +136,7 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     @objc func drop(_ call: CAPPluginCall) {
         away(call) {
             try? FileManager.default.removeItem(at: self.file(call.getString("id")))
+            try? FileManager.default.removeItem(at: self.wired(call.getString("id")))
             call.resolve()
         }
     }
@@ -245,12 +261,13 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
             for (name, value) in call.getObject("headers") ?? [:] { if let value = value as? String { r.setValue(value, forHTTPHeaderField: name) } }
             r.setValue("material-storage", forHTTPHeaderField: "User-Agent")
             let id = UUID().uuidString
-            let to = try self.file(id)
+            let to = try self.wired(id)
             let done: (URL?, URLResponse?, Error?) -> Void = { made, answer, error in
                 do {
                     if let error { throw error }
                     guard let made, let answer = answer as? HTTPURLResponse else { throw Trouble("No answer came.") }
                     try FileManager.default.moveItem(at: made, to: to)
+                    try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: to.path)
                     let size = try to.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     var headers: [String: String] = [:]
                     for (k, v) in answer.allHeaderFields { headers["\(k)".lowercased()] = "\(v)" }
@@ -258,10 +275,10 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
                 } catch { call.reject(error.localizedDescription) }
             }
             if let body = call.getString("body") {
-                let from = try self.file(body)
+                let from = try self.wired(body)
                 self.session.uploadTask(with: r, fromFile: from) { data, answer, error in
-                    let made = self.folder.appendingPathComponent(UUID().uuidString)
-                    do { if let data { try data.write(to: made, options: .completeFileProtection) } } catch { call.reject(error.localizedDescription); return }
+                    let made = self.wire.appendingPathComponent(UUID().uuidString)
+                    do { if let data { try data.write(to: made, options: .completeFileProtectionUntilFirstUserAuthentication) } } catch { call.reject(error.localizedDescription); return }
                     done(data == nil ? nil : made, answer, error)
                 }.resume()
             } else {

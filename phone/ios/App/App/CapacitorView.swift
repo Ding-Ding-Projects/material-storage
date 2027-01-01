@@ -10,6 +10,8 @@ class StorageViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(StoragePlugin())
+        bridge?.registerPluginInstance(PickPlugin())
+        bridge?.registerPluginInstance(WorkPlugin())
         if let ground {
             bridge?.registerPluginInstance(LookPlugin(ground))
             webView?.allowsLinkPreview = false

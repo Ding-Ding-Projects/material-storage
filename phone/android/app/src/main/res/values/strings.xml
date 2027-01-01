@@ -5,4 +5,5 @@
     <string name="package_name">dev.dingding.materialstorage</string>
     <string name="custom_url_scheme">dev.dingding.materialstorage</string>
     <string name="keep_here">Keep in Material Storage</string>
+    <string name="work_channel">Files going in and out</string>
 </resources>

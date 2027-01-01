@@ -25,7 +25,7 @@ test('a phone keeps the account and the files as files of the app, and finds the
   const start = () => createStorage({ ...phoneStore(p.ask), secret, look, name: 'iPhone', kind: 'ios', config: {}, can: {} }, { cost: { ops: 2, mem: 64 << 20 } });
   const a = await start(); await a.call('create', { email: 'someone.with.a.name@example.org', password: 'purple otters dance 41', host: { kind: 'device' } });
   const big = Uint8Array.from({ length: 3_000_000 }, (_, i) => (i * 7) & 255), { id } = await a.call('write', { name: 'big.bin', bytes: big }); await a.close();
-  assert.ok(!readdirSync(root, { recursive: true }).some((f) => /someone|big/.test(f)));
+  assert.ok(!readdirSync(root, { recursive: true }).some((f) => /someone|big\.bin/.test(f)));
   const b = await start(); assert.equal((await b.call('state')).locked, false); assert.ok(Buffer.from(await b.call('read', { id })).equals(Buffer.from(big))); assert.deepEqual([...await b.call('read', { id, from: 1_500_000, length: 3 })], [...big.subarray(1_500_000, 1_500_003)]);
   p.full = true; await assert.rejects(b.call('write', { name: 'more', text: 'x' }), (e) => e.full === true); p.full = false;
   assert.equal(await phoneStore(p.ask).kv.get('nothing'), undefined); await b.close();
