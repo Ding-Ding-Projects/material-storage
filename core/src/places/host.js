@@ -4,7 +4,7 @@ import { PlaceError } from './memory.js';
 
 export function hostPlace({ base, token, id = `host ${base}`, fetch = (...a) => globalThis.fetch(...a) }) {
   async function call(method, path, o = {}) {
-    let res; try { res = await fetch(`${base}/api/v1/${path}`, { method, ...o, headers: { authorization: `Bearer ${typeof token === 'function' ? token() : token}`, ...(o.headers ?? {}) } }); } catch (e) { if (o.signal?.aborted) throw e; throw new PlaceError('Your own host does not answer.', { again: true, cause: e }); }
+    let res; try { res = await fetch(`${base}/api/v1/${path}`, { method, ...o, headers: { authorization: `Bearer ${typeof token === 'function' ? token() : token}`, ...(o.headers ?? {}) } }); } catch (e) { if (o.signal?.aborted) throw e; if (e.code === 'open') throw new PlaceError(e.message, { code: 'open', cause: e }); throw new PlaceError('Your own host does not answer.', { again: true, cause: e }); }
     if (res.ok) return res;
     if (res.status === 404) throw new PlaceError('This part is not there.', { missing: true });
     if (res.status === 401) throw new PlaceError('Sign in at your own host again.', { signIn: true });

@@ -1,6 +1,6 @@
 # Features shared by all of our apps
 
-94 done, 9 partly, 0 missing, 4 not needed here, of 107. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
+95 done, 9 partly, 0 missing, 4 not needed here, of 108. Each one that is built names the place in the code that holds it in [features-proof.json](features-proof.json), and a test checks that. "Done" means it is in the app and its automatic tests pass. What was tried for real is in the [roadmap](../ROADMAP.md).
 
 | Feature | State | Note |
 | --- | --- | --- |
@@ -111,3 +111,4 @@
 | Questions people ask, in the app and on the site | Done | One file holds them for the app, the site and the README |
 | The next step can start while another one runs | Done | Files come in, go out and are copied in the background |
 | Codex reset meter with an estimate and updates in colour | Done | The numbers come from codex-reset.com and name it |
+| Material Docs: documents (docx, odt, rtf) | Done | Find and replace, count, print, versions and a phone layout; sheets and slides are not built yet |

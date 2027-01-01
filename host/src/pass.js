@@ -4,14 +4,14 @@
 import { Readable } from 'node:stream';
 import { No } from './accounts.js';
 
-const EXACT = new Set(['api.github.com', 'uploads.github.com', 'registry-1.docker.io', 'auth.docker.io', 'hub.docker.com']);
+const EXACT = new Set(['api.github.com', 'uploads.github.com', 'registry-1.docker.io', 'auth.docker.io', 'hub.docker.com', 'quay.io']), BUCKET = /^[\w-]+\.s3\.hf\.co$/;
 /** Where those two send a download on to. A pass is never sent along to these. */
-const STORES = /^([\w-]+\.githubusercontent\.com|production\.cloudflare\.docker\.com|[\w-]+\.cloudfront\.net|docker-images-prod\.[\w-]+\.r2\.cloudflarestorage\.com|[\w.-]+\.docker\.com)$/;
-const SENT = ['accept', 'content-type', 'range', 'authorization', 'x-github-api-version'], BACK = ['content-type', 'content-length', 'content-range', 'location', 'link', 'www-authenticate', 'docker-content-digest', 'docker-upload-uuid', 'retry-after', 'ratelimit-limit', 'ratelimit-remaining', 'x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-reset', 'x-ratelimit-resource', 'x-oauth-scopes'];
+const STORES = /^([\w-]+\.githubusercontent\.com|production\.cloudflare\.docker\.com|[\w-]+\.cloudfront\.net|docker-images-prod\.[\w-]+\.r2\.cloudflarestorage\.com|[\w.-]+\.docker\.com|[\w-]+\.quay\.io|[\w.-]+\.hf\.co|quayio-production-s3\.s3\.(?:[\w-]+\.)?amazonaws\.com)$/;
+const SENT = ['accept', 'content-type', 'range', 'authorization', 'x-github-api-version', 'x-amz-content-sha256', 'x-amz-date'], BACK = ['content-type', 'content-length', 'content-range', 'location', 'link', 'www-authenticate', 'docker-content-digest', 'docker-upload-uuid', 'retry-after', 'ratelimit-limit', 'ratelimit-remaining', 'x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-reset', 'x-ratelimit-resource', 'x-oauth-scopes'];
 
 export function allowed(address, { stores = false } = {}) {
   let u; try { u = new URL(address); } catch { return null; } if (u.protocol !== 'https:' || u.port || u.username || u.password) return null;
-  if (EXACT.has(u.hostname)) return u; if (u.hostname === 'github.com' && (/^\/login\/(device\/code|oauth\/access_token)$/.test(u.pathname) || /^\/[\w.-]+\/[\w.-]+\/releases\/download\//.test(u.pathname))) return u;
+  if (EXACT.has(u.hostname) || BUCKET.test(u.hostname) || (u.hostname === 'huggingface.co' && u.pathname.startsWith('/api/buckets/'))) return u; if (u.hostname === 'github.com' && (/^\/login\/(device\/code|oauth\/access_token)$/.test(u.pathname) || /^\/[\w.-]+\/[\w.-]+\/releases\/download\//.test(u.pathname))) return u;
   return stores && STORES.test(u.hostname) ? u : null;
 }
 export async function pass(req, res, to, { fetch = globalThis.fetch, most }) {

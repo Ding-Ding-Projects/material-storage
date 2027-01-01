@@ -261,12 +261,21 @@ public class StoragePlugin extends Plugin {
     }
 
     // ---- The network ----
+    /** Without https only the own network is asked, and a name counts when every address behind it is there. */
+    private static void ownNetwork(String host) throws java.io.IOException {
+        for (java.net.InetAddress a : java.net.InetAddress.getAllByName(host.replaceAll("^\\[|\\]$", ""))) {
+            byte[] b = a.getAddress();
+            if (!a.isLoopbackAddress() && !a.isLinkLocalAddress() && !(b.length == 4 && a.isSiteLocalAddress()) && !(b.length == 16 && (b[0] & 0xfe) == 0xfc)) throw new IllegalStateException("The address leads somewhere unsafe.");
+        }
+    }
+
     /** Sends a request, with its body from a file, and puts the answer into a file. */
     @PluginMethod
     public void request(PluginCall call) {
         away(call, () -> {
             URL url = new URL(call.getString("url", ""));
             if (!url.getProtocol().equals("https") && !url.getProtocol().equals("http")) throw new IllegalArgumentException("Unknown address.");
+            if (url.getProtocol().equals("http")) ownNetwork(url.getHost());
             JSObject headers = call.getObject("headers", new JSObject());
             String method = call.getString("method", "GET"), from = call.getString("body");
             File body = from == null ? null : file(from);

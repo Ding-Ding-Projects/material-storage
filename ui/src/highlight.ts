@@ -59,15 +59,18 @@ export function textLines(code: string): string[] {
 /** One safe HTML string per line. Unknown or very large files come back escaped and uncoloured. */
 export async function highlightLines(code: string, name: string): Promise<string[]> {
   const text = textLines(code).join('\n');
-  const lang = languageFor(name);
-  if (!lang || text.length > HIGHLIGHT_LIMIT) return escapeCode(text).split('\n');
-  try {
-    const [core, grammar] = await Promise.all([import('highlight.js/lib/core'), LOADERS[lang]()]);
-    const hljs = core.default;
-    if (!hljs.getLanguage(lang)) hljs.registerLanguage(lang, grammar.default);
-    const html = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
-    return splitLines(DOMPurify.sanitize(html, { ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'] }));
-  } catch {
-    return escapeCode(text).split('\n');
-  }
+  if (!languageFor(name) || text.length > HIGHLIGHT_LIMIT) return escapeCode(text).split('\n');
+  try { return colouredLines(await highlightHtml(text, name)); }
+  catch { return escapeCode(text).split('\n'); }
 }
+
+/** The coloured HTML, not yet cleaned. It can take very long for some texts, so a file that is only being
+ *  looked at has this run in a worker that can be ended. */
+export async function highlightHtml(text: string, name: string): Promise<string> {
+  const lang = languageFor(name)!;
+  const [core, grammar] = await Promise.all([import('highlight.js/lib/core'), LOADERS[lang]()]);
+  const hljs = core.default;
+  if (!hljs.getLanguage(lang)) hljs.registerLanguage(lang, grammar.default);
+  return hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+}
+export const colouredLines = (html: string): string[] => splitLines(DOMPurify.sanitize(html, { ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'] }));

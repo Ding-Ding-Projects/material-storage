@@ -3,6 +3,7 @@ import type { SettingItem } from '../views/settings-items';
 import { btn, select } from '../c';
 import { idleAfter, setIdle } from './idle';
 import { tp } from '../i18n';
+import { docOpen, outsideOpener, setDocOpen } from '../docs/opening';
 import { bytes } from '../kit/format';
 import { act, me, places } from './state';
 import { changePassword } from './auth';
@@ -16,5 +17,6 @@ export const FILE_ITEMS: SettingItem[] = [
   { id: 'files-vpn', section: 'connection', label: 'files.set.vpn', help: 'files.set.vpn.help', from: () => vpnWords().line, control: () => btn(tp('Open', '打開'), go('#/vpn'), { kind: 'tonal' }) },
   { id: 'files-password', section: 'connection', label: 'files.set.password', help: 'files.set.password.help', from: () => tp('Known only to you', '淨係你知'), control: () => btn(tp('Change', '改'), changePassword, { kind: 'text' }) },
   { id: 'files-idle', section: 'connection', label: 'files.set.idle', help: 'files.set.idle.help', from: () => tp('This device only', '淨係呢部機'), control: () => select(tp('Lock by itself', '自己鎖'), String(idleAfter()), [['0', tp('Never', '唔會')], ['-1', tp('When the app is left', '離開個程式就鎖')], ['1', tp('After 1 minute', '1 分鐘後')], ['5', tp('After 5 minutes', '5 分鐘後')], ['15', tp('After 15 minutes', '15 分鐘後')], ['60', tp('After 1 hour', '1 個鐘後')]], (v) => setIdle(Number(v))) },
+  { id: 'files-office', section: 'data', label: 'files.set.office', help: 'files.set.office.help', from: () => tp('This device only', '淨係呢部機'), control: (_, update) => select(tp('A double click on a document', '喺文件上面撳兩下'), docOpen(), [['here', tp('Opens it in Material Docs', '用 Material Docs 打開')], ...(outsideOpener() ? [['other', tp('Opens it in another program', '用第二個程式打開')] as [string, string]] : []), ['show', tp('Shows it, without editing', '淨係睇，唔改')]], (v) => { setDocOpen(v); update(); }) },
   { id: 'files-room', section: 'data', label: 'files.set.room', help: 'files.set.room.help', from: () => tp(`${bytes(me().here?.bytes ?? 0)} on this device`, `呢部機有 ${bytes(me().here?.bytes ?? 0)}`), control: () => btn(tp('Make room', '騰位'), () => void act('makeRoom', {}, tp('Done', '搞掂')), { kind: 'text' }) },
 ];

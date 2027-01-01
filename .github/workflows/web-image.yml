@@ -43,6 +43,7 @@ jobs:
         with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
       - name: Put it at ghcr.io, for PCs and small ARM computers
         if: inputs.push
+        timeout-minutes: 15
         run: |
           docker buildx build --push --platform linux/amd64,linux/arm64 -t "$IMAGE:$VERSION" --build-arg BUILD_COMMIT=${{ github.sha }} --build-arg BUILD_CHANGED="$(git log -1 --format=%cI)" --build-arg STORAGE_VERSION="$VERSION" .
       - name: Say whether anyone may fetch it

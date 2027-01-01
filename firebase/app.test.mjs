@@ -50,3 +50,17 @@ test('one account cannot open the files of another, even from the same storage p
   await b.call('place.github', { token: gh.token }).catch(() => {}); await b.call('sync').catch(() => {}); assert.ok(!b.vault.find('mine.txt')); assert.deepEqual((await b.call('list')).items, []);
   assert.equal(await text(a, 'mine.txt'), 'only for me'); await a.call('sync'); assert.equal(await text(a, 'mine.txt'), 'only for me');
 });
+
+test('a computer moves its own account here while a phone already has one with the same email', async () => {
+  const gh = await githubStandIn(); open.push(gh); const config = { github: { api: gh.base, uploads: gh.base, raw: `${gh.base}/raw`, gap: 0 } }, email = mail(), other = mail(), there = { kind: 'firebase' }, dir = tmp();
+  const pc = await app(dir, config); await pc.call('create', { email, password: PW, host: { kind: 'device' } }); await pc.call('write', { name: 'pc.txt', text: 'on the computer' });
+  const phone = await app(tmp(), config); await phone.call('create', { email, password: 'seven green boats 52', host: there }); await phone.call('write', { name: 'phone.txt', text: 'on the phone' });
+  // The email belongs to the phone's account: nothing moves and nothing is lost, on either side.
+  await assert.rejects(pc.call('rehost', { email, password: PW, host: there }), { code: 'taken' }); assert.equal((await pc.call('state')).host.kind, 'device'); assert.equal(await text(pc, 'pc.txt'), 'on the computer'); assert.equal(await text(phone, 'phone.txt'), 'on the phone');
+  // A slip in the password must not become the new password.
+  await assert.rejects(pc.call('rehost', { email: other, password: `${PW}x`, host: there }), { code: 'wrong' }); assert.equal((await pc.call('state')).host.kind, 'device');
+  // With another email it moves. Its files come to the phone once they are at a storage place.
+  const { sheet } = await pc.call('rehost', { email: other, password: PW, host: there }); assert.ok(sheet); assert.equal((await pc.call('state')).host.kind, 'firebase');
+  await phone.call('signOut'); await phone.call('signIn', { email: other, password: PW, host: there }); await phone.call('sync'); assert.ok(!phone.vault.find('pc.txt'), 'no storage place yet'); assert.ok(!phone.vault.find('phone.txt'), 'the two accounts stay apart');
+  await pc.call('place.github', { token: gh.token }); await pc.call('sync'); await pc.call('sync'); await phone.close(); const again = await app(tmp(), config); await again.call('signIn', { email: other, password: PW, host: there }); await again.call('sync'); assert.equal(await text(again, 'pc.txt'), 'on the computer');
+});

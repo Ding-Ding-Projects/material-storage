@@ -15,4 +15,4 @@ Add the connection file your VPN gives you, for example NordVPN's manual setup. 
 - Lines that would start a program are left out, and the window says which.
 - **IKEv2** cannot be used: it is a setting of the whole computer and not of one app.
 - It works on Windows and Linux. Phones cannot do it yet.
-- Some things do not go through it: signing in to your account, a host in your own network (only when its real address is a private one, such as 192.168.1.5), Radicle, updates of this app, and links shared straight from this computer.
+- Some things do not go through it: signing in to your account, a host in your own network (only when its real address is a private one, such as 192.168.1.5), Radicle, updates of this app, links shared straight from this computer, and what other programs fetch themselves, such as images that Docker downloads and models for Ollama. Your files at Docker Hub do go through it.

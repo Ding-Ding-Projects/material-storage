@@ -54,6 +54,15 @@ const unname = () => { for (const el of document.querySelectorAll<HTMLElement>('
 
 export const scrollFor = (hash: string): number => scrolls.get(hash) ?? 0;
 
+/** An address on the way here is now another one, for the same page. */
+export function renameScreen(from: string, to: string): void {
+  trail = trail.map((h) => (h === from ? to : h));
+  for (const [way, title] of [...opened]) {
+    const ends = way.split('>');
+    if (ends.includes(from)) { opened.delete(way); opened.set(ends.map((h) => (h === from ? to : h)).join('>'), title); }
+  }
+}
+
 export function changeScreen(from: string, to: string, s: Screen): void {
   const old = s.page(from);
   if (old) scrolls.set(from, old.scrollTop);

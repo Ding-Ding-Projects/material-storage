@@ -31,6 +31,9 @@ person passes through the memory of the host on its way.
 At home the app works over plain `http` too. The browser then cannot keep the sign-in, so it asks for the
 password after each reload.
 
-**Use https when others reach it over the internet.** Put it behind a program that adds https, such as
+**From outside your own network it needs https.** The apps send nothing to an `http` address there, because the
+sign-in could be read on the way. In your own network they take a private address such as
+`http://192.168.1.5:8787`, or a name such as `http://nas:8787` or `http://nas.local:8787`. Anyone in that
+network who listens could still read the sign-in to the host, so https is better there too. Put it behind a program that adds https, such as
 Caddy, and set `PROXIES=1`. Without https someone on the way could change the app that a browser loads.
 Files themselves are locked either way.
