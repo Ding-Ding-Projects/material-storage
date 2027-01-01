@@ -104,3 +104,54 @@ test('a private vault of the app: the drive shows nothing of it and never breaks
   const s2 = await createStorage(nodePlatform({ dir: join(dir, 'new'), secret, name: 'New', config: {} }), { cost }); t.after(() => s2.close()); await s2.call('signIn', { email, password, host: { kind: 'own', base } }); await s2.call('sync'); await s2.call('nook.recover', { sheet, code: '739105' }); await s2.call('sync'); await wait(async () => (await s2.call('list', { id: 'nook' })).items.length === 1);
   assert.equal(Buffer.from(await s2.call('read', { id: inside.id })).length, 19 * 9000);
 });
+
+import { registryStandIn } from '../../../core/test/registry-stand-in.mjs';
+import { bucketStandIn } from '../../../core/test/bucket-stand-in.mjs';
+import { quayPlace, wrap } from '../../../core/src/places/dockerhub.js';
+
+test('Quay uses the robot namespace, custom repository and compatible archive layers', async (t) => {
+  const user = 'sam+storage', token = 'example', repo = 'private-test-name';
+  const q = await registryStandIn({ user, token });
+  t.after(q.close);
+  const place = { kind: 'quay', base: q.base, user, token, repo };
+  const js = quayPlace({ registry: q.base, user, token, repo, gap: 0 });
+  const pair = await both(t, place, js);
+  await backAndForth(t, pair, 500000);
+  assert.ok(q.got.some(x => x.line.startsWith('POST /v2/sam/private-test-name/blobs/uploads/')));
+  const layers = q.got.filter(x => x.line.startsWith('PUT ') && x.body.subarray(0, 7).toString() === 'locked/');
+  assert.ok(layers.length > 0);
+  for (const { body: b } of layers) {
+    const n = b.subarray(7, b.indexOf(0)).toString(), size = parseInt(b.subarray(124, 135).toString(), 8);
+    assert.ok(b.equals(wrap(n, b.subarray(512, 512 + size))));
+  }
+  await assert.rejects(pair.e('place', { ...place, user: 'sam' }), /robot/);
+  await assert.rejects(pair.e('place', { ...place, repo: '../wrong' }), /name/);
+  await assert.rejects(pair.e('place', { ...place, token: 'wrong' }), /sign-in/);
+});
+
+test('Hugging Face checks privacy, signs requests and cannot replace the required copy', async (t) => {
+  const bucket = 'extra-files', h = await bucketStandIn({ bucket });
+  t.after(h.close);
+  const e = tool(t), dir = temp(t), vk = b64(newVaultKey());
+  const place = { kind: 'huggingface', base: h.base, user: 'Sam', repo: bucket, key: 'HFAKTEST', token: 'a secret' };
+  await e('open', { vk, dev: 'cpp', dir: join(dir, 'cpp') });
+  h.s.open = true;
+  await assert.rejects(e('place', place), /private/);
+  assert.equal(h.s.files.size, 0);
+  h.s.open = false;
+  await assert.rejects(e('place', { ...place, token: 'wrong' }), /sign-in/);
+  await e('place', { kind: 'folder', dir: join(dir, 'primary') });
+  assert.equal(await e('place', place), 'huggingface sam/extra-files');
+  const id = await e('add', { parent: ROOT, name: 'note', text: 'extra copy' });
+  assert.deepEqual((await e('sync')).errors, []);
+  h.s.page = 1;
+  assert.deepEqual((await e('sync')).errors, []);
+  assert.ok(h.s.got.some(x => x.line.includes('continuation-token=')));
+  await e('open', { vk, dev: 'second', dir: join(dir, 'second') });
+  await e('place', place);
+  const sync = await e('sync');
+  assert.deepEqual(sync.errors, []);
+  assert.equal(sync.safe, false);
+  assert.equal((await e('read', { id })).text, 'extra copy');
+  assert.equal(await e('makeRoom'), 0);
+});
