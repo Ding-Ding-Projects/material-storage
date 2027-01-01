@@ -1,15 +1,33 @@
 // The text document engine as the frame sees it: its page, its facts and its actions.
 import { tp } from '../i18n';
-import type { DocAction, Editing, Engine, Kept, Spot } from './engine';
-import { Block, DocModel, DocError, Paragraph, mount, open, paragraphsOf, plainText, save } from './text';
+import type { DocAction, Editing, Engine, Judged, Kept, Spot } from './engine';
+import { Block, DocModel, DocError, LIMITS, Paragraph, mount, open, paragraphsOf, plainText, safeLink, save } from './text';
 import { labels } from './text/mount';
 
+let segmenter: Intl.Segmenter | undefined;
 const words = (s: string): number => {
   if (!Intl.Segmenter) return s.split(/\s+/).filter(Boolean).length;
   let n = 0;
-  for (const x of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(s)) if (x.isWordLike) n++;
+  for (const x of (segmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' })).segment(s)) if (x.isWordLike) n++;
   return n;
 };
+/** A web or e-mail address as a person types it. */
+export function address(typed: string): Judged {
+  let v = typed.trim();
+  if (/^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(v)) v = `mailto:${v}`;
+  else if (/^[^\s/:@]+\.[^\s/:@]{2,}(:\d+)?([/?#]\S*)?$/.test(v)) v = `https://${v}`;
+  return safeLink(v) && !/^(https?:\/\/|mailto:|#)$/i.test(v) && v.length <= LIMITS.link ? { value: v } : { wrong: tp('Type a web address such as https://example.com, or an e-mail address.', '打個網址，例如 https://example.com，或者電郵地址。') };
+}
+/** Whether the document, as it now stands, could still be opened after a save. */
+function tooLarge(model: DocModel): string | undefined {
+  const large = tp('That would make the document too large to open again, so it was not put in.', '放咗落去份文件就大到打唔返開，所以冇放。');
+  try {
+    const bytes = save(model);
+    // Room is left for what is typed afterwards.
+    if (model.kind === 'rtf' && bytes.length > LIMITS.rtf - 500_000) return large;
+    open(bytes, model.name);
+  } catch (e) { return e instanceof DocError ? large : String((e as Error).message); }
+}
 const FONTS = ['Google Sans Flex', 'Noto Serif', 'Noto Sans HK', 'Google Sans Code', 'Arial', 'Times New Roman'];
 const SIZES = [9, 10, 11, 12, 14, 16, 18, 22, 28, 36, 48];
 const colours = (): [string, string][] => [['', tp('Automatic', '自動')], ['000000', tp('Black', '黑')], ['C1211F', tp('Red', '紅')], ['B25000', tp('Orange', '橙')], ['00682E', tp('Green', '綠')], ['2155CD', tp('Blue', '藍')], ['7B3FBF', tp('Purple', '紫')], ['5F6368', tp('Grey', '灰')]];
@@ -28,10 +46,12 @@ const coloured = (m: DocModel): boolean => [...paragraphsOf(m).values()].some((p
 export const textEngine: Engine = {
   open(bytes, name, host, o): Editing {
     const model = open(bytes, name);
-    const editor = mount(host, model, { readOnly: o.readOnly, onChange: () => o.onChange() });
+    const editor = mount(host, model, { readOnly: o.readOnly, onChange: () => o.onChange(), onLook: () => o.onLook?.(), check: tooLarge, say: (m) => o.ask.say(m) });
     const page = host.querySelector<HTMLElement>('.doc-text')!;
     page.setAttribute('aria-label', tp(`Text of ${name}`, `${name} 嘅內文`));
     if (!o.readOnly) { page.setAttribute('role', 'textbox'); page.setAttribute('aria-multiline', 'true'); }
+    // Words counted before, so that a key in a long document counts one paragraph and not all of them.
+    const counted = new Map<string, number>();
     const show = (id: number) => host.querySelector(`[data-id="${id}"]`)?.scrollIntoView?.({ block: 'center' });
     /** A command that cannot be done says why instead of failing in silence. */
     const safe = (f: () => void) => { try { f(); } catch (e) { o.ask.say(e instanceof DocError ? e.message : String((e as Error).message)); } };
@@ -42,22 +62,22 @@ export const textEngine: Engine = {
       const a = (id: string, task: string, group: string, icon: string, label: string, run: (v?: string) => void, more: Partial<DocAction> = {}): DocAction => ({ id, task, group, icon, label, run: (v) => safe(() => run(v)), ...more });
       const clip = (id: 'cut' | 'copy', icon: string, label: string, shortcut: string) => a(id, 'write', 'clip', icon, label, () => { if (!document.execCommand?.(id)) o.ask.say(tp(`Press ${shortcut} to do this here.`, `喺呢度請撳 ${shortcut}。`)); }, { shortcut });
       const list = para?.list;
-      // A look is given to words that are selected; with only a caret there is nothing to give it to.
+      // A look chosen with only a caret is given to what is typed next. Clearing and links need words.
       const pick = now?.selected ? {} : { off: tp('Select some words first.', '先揀啲字。') };
       const paste = !navigator.clipboard?.readText ? [] : [a('paste', 'write', 'clip', 'content_paste', tp('Paste', '貼上'), () => { void navigator.clipboard.readText().then((text) => safe(() => editor.words(text)), () => o.ask.say(tp('Press Ctrl+V to paste here.', '喺呢度請撳 Ctrl+V 貼上。'))); }, { shortcut: 'Ctrl+V' })];
       const out: DocAction[] = [
         ...paste, clip('cut', 'content_cut', tp('Cut', '剪下'), 'Ctrl+X'), clip('copy', 'content_copy', tp('Copy', '複製'), 'Ctrl+C'),
         a('style', 'write', 'style', 'format_paragraph', tp('Paragraph style', '段落樣式'), (v) => editor.paragraph({ heading: Number(v) }), { named: true, value: String(para?.heading ?? 0), choices: [['0', tp('Body text', '內文')], ['1', tp('Title', '大標題')], ['2', tp('Heading 1', '標題 1')], ['3', tp('Heading 2', '標題 2')], ['4', tp('Heading 3', '標題 3')]] }),
-        a('font', 'write', 'font', 'font_download', tp('Font', '字型'), (v) => editor.format({ font: v }), { ...pick, named: true, value: look.font ?? '', choices: [['', tp('The file’s font', '檔案嘅字型')], ...FONTS.map((f): [string, string] => [f, f])] }),
-        a('size', 'write', 'font', 'format_size', tp('Text size', '字體大細'), (v) => editor.format({ size: v ? Number(v) : undefined }), { ...pick, named: true, value: look.size ? String(look.size) : '', choices: [['', tp('Usual', '平時')], ...SIZES.map((s): [string, string] => [String(s), `${s} pt`])] }),
-        a('bold', 'write', 'look', 'format_bold', tp('Bold', '粗體'), () => editor.toggle('bold'), { ...pick, shortcut: 'Ctrl+B', on: !!look.bold }),
-        a('italic', 'write', 'look', 'format_italic', tp('Italic', '斜體'), () => editor.toggle('italic'), { ...pick, shortcut: 'Ctrl+I', on: !!look.italic }),
-        a('underline', 'write', 'look', 'format_underlined', tp('Underline', '底線'), () => editor.toggle('underline'), { ...pick, shortcut: 'Ctrl+U', on: !!look.underline }),
-        a('strike', 'write', 'look', 'strikethrough_s', tp('Strike through', '刪除線'), () => editor.toggle('strike'), { ...pick, on: !!look.strike }),
-        a('super', 'write', 'look', 'superscript', tp('Raised letters', '上標'), () => editor.toggle('superscript'), { ...pick, shortcut: 'Ctrl+.', on: look.script === 'super' }),
-        a('sub', 'write', 'look', 'subscript', tp('Lowered letters', '下標'), () => editor.toggle('subscript'), { ...pick, shortcut: 'Ctrl+,', on: look.script === 'sub' }),
-        a('colour', 'write', 'colour', 'format_color_text', tp('Text colour', '文字顏色'), (v) => editor.format({ color: v }), { ...pick, value: look.color ?? '', choices: colours() }),
-        a('marker', 'write', 'colour', 'format_ink_highlighter', tp('Marker', '螢光筆'), (v) => editor.format({ highlight: v }), { ...pick, value: look.highlight ?? '', choices: marks() }),
+        a('font', 'write', 'font', 'font_download', tp('Font', '字型'), (v) => editor.format({ font: v }), { named: true, value: look.font ?? '', choices: [['', tp('The file’s font', '檔案嘅字型')], ...FONTS.map((f): [string, string] => [f, f])] }),
+        a('size', 'write', 'font', 'format_size', tp('Text size', '字體大細'), (v) => editor.format({ size: v ? Number(v) : undefined }), { named: true, value: look.size ? String(look.size) : '', choices: [['', tp('Usual', '平時')], ...SIZES.map((s): [string, string] => [String(s), `${s} pt`])] }),
+        a('bold', 'write', 'look', 'format_bold', tp('Bold', '粗體'), () => editor.toggle('bold'), { shortcut: 'Ctrl+B', on: !!look.bold }),
+        a('italic', 'write', 'look', 'format_italic', tp('Italic', '斜體'), () => editor.toggle('italic'), { shortcut: 'Ctrl+I', on: !!look.italic }),
+        a('underline', 'write', 'look', 'format_underlined', tp('Underline', '底線'), () => editor.toggle('underline'), { shortcut: 'Ctrl+U', on: !!look.underline }),
+        a('strike', 'write', 'look', 'strikethrough_s', tp('Strike through', '刪除線'), () => editor.toggle('strike'), { on: !!look.strike }),
+        a('super', 'write', 'look', 'superscript', tp('Raised letters', '上標'), () => editor.toggle('superscript'), { shortcut: 'Ctrl+.', on: look.script === 'super' }),
+        a('sub', 'write', 'look', 'subscript', tp('Lowered letters', '下標'), () => editor.toggle('subscript'), { shortcut: 'Ctrl+,', on: look.script === 'sub' }),
+        a('colour', 'write', 'colour', 'format_color_text', tp('Text colour', '文字顏色'), (v) => editor.format({ color: v }), { value: look.color ?? '', choices: colours() }),
+        a('marker', 'write', 'colour', 'format_ink_highlighter', tp('Marker', '螢光筆'), (v) => editor.format({ highlight: v }), { value: look.highlight ?? '', choices: marks() }),
         a('clear', 'write', 'colour', 'format_clear', tp('Clear the look', '清除格式'), () => editor.format(NONE), pick),
         ...([['left', 'format_align_left', tp('Left', '靠左')], ['center', 'format_align_center', tp('Centre', '置中')], ['right', 'format_align_right', tp('Right', '靠右')], ['justify', 'format_align_justify', tp('Both sides', '兩邊對齊')]] as const).map(([v, icon, label]) => a(`align-${v}`, 'write', 'align', icon, label, () => editor.paragraph({ align: v }), { on: (para?.align || 'left') === v })),
         a('bullets', 'write', 'lists', 'format_list_bulleted', tp('Bullets', '項目符號'), () => editor.paragraph({ list: list?.kind === 'bullet' ? null : { kind: 'bullet', level: list?.level ?? 0 } }), { on: list?.kind === 'bullet' }),
@@ -66,9 +86,9 @@ export const textEngine: Engine = {
         ...(list ? [a('outdent', 'write', 'lists', 'format_indent_decrease', tp('Less indent', '減少縮排'), () => editor.paragraph({ list: { kind: list.kind, level: Math.max(0, list.level - 1) } })), a('indent', 'write', 'lists', 'format_indent_increase', tp('More indent', '增加縮排'), () => editor.paragraph({ list: { kind: list.kind, level: Math.min(8, list.level + 1) } }))] : []),
 
         a('table', 'insert', 'things', 'table', tp('Table', '表格'), (v) => { const [r, c] = v!.split('x').map(Number); editor.table(r, c); }, { named: true, choices: [['2x2', '2 × 2'], ['3x3', '3 × 3'], ['4x3', '4 × 3'], ['5x4', '5 × 4'], ['8x5', '8 × 5']] }),
-        a('picture', 'insert', 'things', 'image', tp('Picture', '圖片'), () => { void o.ask.picture().then((data) => { if (data) safe(() => editor.picture(data)); }); }, { named: true }),
-        a('link', 'insert', 'things', 'link', tp('Link', '連結'), () => { void o.ask.text(tp('Link address', '連結網址'), look.link ?? 'https://').then((href) => { if (href !== null) safe(() => editor.link(href)); }); }, { named: true, shortcut: 'Ctrl+K' }),
-        ...(look.link ? [a('unlink', 'insert', 'things', 'link_off', tp('Take the link off', '攞走連結'), () => editor.link(''), { named: true, ...pick })] : []),
+        a('picture', 'insert', 'things', 'image', tp('Picture', '圖片'), () => { const back = editor.hold(); void o.ask.picture().then((data) => { back(); if (data) safe(() => editor.picture(data)); }); }, { named: true }),
+        a('link', 'insert', 'things', 'link', tp('Link', '連結'), () => { const back = editor.hold(); void o.ask.text(tp('Link address', '連結網址'), look.link ?? 'https://', address).then((href) => { back(); if (href !== null) safe(() => editor.link(href)); }); }, { named: true, shortcut: 'Ctrl+K', ...(look.link ? {} : pick) }),
+        ...(look.link ? [a('unlink', 'insert', 'things', 'link_off', tp('Take the link off', '攞走連結'), () => editor.link(''), { named: true })] : []),
         a('break', 'insert', 'things', 'insert_page_break', tp('Page break', '分頁'), () => editor.pageBreak(), { named: true }),
 
         ...(now?.table ? [
@@ -109,7 +129,9 @@ export const textEngine: Engine = {
       redo: () => editor.redo(),
       history: () => editor.history(),
       facts: () => {
-        const n = [...paragraphsOf(model).values()].reduce((sum, p) => sum + words(plainText(p)), 0);
+        const all = [...paragraphsOf(model).values()];
+        if (counted.size > all.length * 2 + 200) counted.clear();
+        const n = all.reduce((sum, p) => { const text = plainText(p); let n = counted.get(text); if (n === undefined) counted.set(text, (n = words(text))); return sum + n; }, 0);
         return [tp(n === 1 ? '1 word' : `${n} words`, `${n} 個字詞`), { docx: 'Word', odt: 'OpenDocument', rtf: 'RTF' }[model.kind]];
       },
       outline: (): Spot[] => model.blocks.filter((b): b is Paragraph => b.type === 'paragraph' && !!b.heading && !!plainText(b).trim()).map((p) => ({ text: plainText(p), level: p.heading, show: () => show(p.id) })),

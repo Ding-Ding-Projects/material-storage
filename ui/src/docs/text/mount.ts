@@ -9,11 +9,23 @@ import { sniff } from './picture';
 import { DocError } from './limits';
 
 export type Toggle = 'bold' | 'italic' | 'underline' | 'strike' | 'superscript' | 'subscript';
-export interface Options { onChange?: (model: DocModel) => void; readOnly?: boolean }
+export interface Options {
+  onChange?: (model: DocModel) => void;
+  readOnly?: boolean;
+  /** A look was chosen for what is typed next: nothing changed yet, but the buttons should show it. */
+  onLook?: () => void;
+  /** Asked after a large thing was put in. A reason means it is taken out again and the reason is said. */
+  check?: (model: DocModel) => string | undefined;
+  say?: (message: string) => void;
+}
+/** Words put in at once that are long enough to be worth asking `check` about. */
+const LARGE = 500_000;
 type Props = Partial<Pick<Paragraph, 'heading' | 'list' | 'align' | 'pageBreakBefore'>>;
 /** What is said about the place of the caret, so a toolbar can show what is on. */
 export interface Current { selected: boolean; look: Look & { link?: string }; paragraph: Required<Pick<Props, 'heading' | 'align' | 'pageBreakBefore'>> & Pick<Props, 'list'>; table: boolean }
 export interface Editor {
+  /** Call the result to put the caret back where it is now, after another window had the focus. */
+  hold(): () => void;
   current(): Current | null;
   history(): { undo: boolean; redo: boolean };
   format(change: Look & { link?: string }): void;
@@ -248,6 +260,11 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     }
     return last && find(model, last.a.id) && find(model, last.b.id) ? last : null;
   }
+  /** Keeps where the caret is, for a window of its own that takes the focus. Calling the result puts it back. */
+  function hold(): () => void {
+    const s = selection(), was = s && { a: { ...s.a }, b: { ...s.b } };
+    return () => { if (was && find(model, was.a.id) && find(model, was.b.id)) place(was.a.id, was.a.offset, was.b); };
+  }
   const paragraphAt = (id: number) => find(model, id)!.block as Paragraph;
   const total = (p: Paragraph) => p.inlines.reduce((n, i) => n + length(i), 0);
 
@@ -294,15 +311,21 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   }
 
   /** Makes a change that can be undone. `work` gives the new place of the caret, or false when it did nothing. */
-  function run(work: () => Point | null | void | false) {
+  function run(work: () => Point | null | void | false, large = false) {
     if (!editable) return;
     const was = state();
     const caret = work();
     if (caret === false) return;
+    const wrong = large ? options.check?.(model) : undefined;
+    if (wrong) { model.blocks = was.blocks; typing = ''; draw(was.at?.a); options.say?.(wrong); return; }
     remember(was);
     draw(caret ?? was.at?.a);
     changed();
   }
+
+  /** A look chosen with only a caret, for the words typed at that place next. */
+  let next: { at: Point; look: Look } | null = null;
+  const waiting = (): Look | undefined => { const s = next && selection(); return next && s && collapsed() && s.a.id === next.at.id && s.a.offset === next.at.offset ? next.look : undefined; };
 
   /** Puts words in at a place, inside the piece of text there so that typing does not break a paragraph into crumbs. */
   function type(at: Point, line: string, like?: Text) {
@@ -401,18 +424,20 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       last = { a: s.a, b: { id, offset: total(paragraphAt(id)) } };
       getSelection()?.removeAllRanges();
     }
-    const like = plain ? undefined : first();
+    const like = plain ? undefined : first(), look = waiting(), large = text.length > LARGE;
+    next = null;
     const work = () => {
       let at = plain ? { ...s.a } : cutSelection()!;
       lines.forEach((line, n) => {
         if (n) at = { id: split(model, at.id, at.offset).id, offset: 0 };
         if (!line) return;
         type(at, line, like);
+        if (look) format(model, at.id, at.offset, at.offset + line.length, look);
         at = { id: at.id, offset: at.offset + line.length };
       });
       return at;
     };
-    if (!plain || lines.length > 1) return run(work);
+    if (!plain || lines.length > 1 || large) return run(work, large);
     // Plain typing: one step of undo for a burst of letters, and only its own paragraph drawn again.
     const burst = typing === `${s.a.id}` && Date.now() - typedAt < 1000;
     if (!burst) remember(state());
@@ -503,7 +528,12 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     if (!s) return;
     const toggles: Record<string, Toggle> = { formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strike', formatSuperscript: 'superscript', formatSubscript: 'subscript' };
     if (type.startsWith('format')) { if (toggles[type]) editor.toggle(toggles[type]); }
-    else if (type === 'insertParagraph') run(() => { const at = cutSelection()!; return { id: split(model, at.id, at.offset).id, offset: 0 }; });
+    else if (type === 'insertParagraph') {
+      const p = paragraphAt(s.a.id), look = waiting();
+      // Enter on an empty item leaves the list, one level at a time.
+      if (p.list && collapsed() && !total(p)) return editor.paragraph({ list: p.list.level ? { kind: p.list.kind, level: p.list.level - 1 } : null });
+      run(() => { const at = cutSelection()!, id = split(model, at.id, at.offset).id; if (look) next = { at: { id, offset: 0 }, look }; return { id, offset: 0 }; });
+    }
     else if (type === 'insertLineBreak') run(() => { const at = cutSelection()!; insert(model, at.id, at.offset, { type: 'break', page: false }); return { id: at.id, offset: at.offset + 1 }; });
     else if (type === 'insertText' || type === 'insertReplacementText') words(e.data ?? e.dataTransfer?.getData('text/plain') ?? '');
     else if (type.startsWith('delete')) {
@@ -535,6 +565,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     model.blocks = was.blocks;
     typing = '';
     draw();
+    next = null;
     const at = was.at;
     if (at && find(model, at.a.id) && find(model, at.b.id)) place(at.a.id, at.a.offset, at.b);
     changed();
@@ -585,7 +616,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   function replaceAll(edits: (Place & { text: string })[]) {
     if (!editable || !edits.length) return;
     unmark();
-    remember(state());
+    const was = state();
     const all = paragraphsOf(model);
     // From the end, so the places in front stay where they were.
     for (const edit of [...edits].sort((a, b) => (a.id === b.id ? b.from - a.from : 0))) {
@@ -602,6 +633,9 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
         offset += piece.length;
       }
     }
+    const wrong = edits.reduce((n, e) => n + e.text.length, 0) > LARGE ? options.check?.(model) : undefined;
+    if (wrong) { model.blocks = was.blocks; typing = ''; draw(was.at?.a); options.say?.(wrong); return; }
+    remember(was);
     getSelection()?.removeAllRanges();
     const first = { id: edits[0].id, offset: 0 };
     last = { a: first, b: first };
@@ -616,22 +650,33 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     // A selection shows its first letter, a caret the one before it.
     const t = (collapsed() ? undefined : letterAt(p, s.a.offset)) ?? letterAt(p, Math.max(0, s.a.offset - 1));
     const { type: _, text: __, keep: ___, ...look } = (t ?? {}) as Text;
-    return { selected: !collapsed(), look, paragraph: { heading: p.heading, align: p.align, pageBreakBefore: p.pageBreakBefore, list: p.list }, table: !!tableAt() };
+    return { selected: !collapsed(), look: { ...look, ...waiting() }, paragraph: { heading: p.heading, align: p.align, pageBreakBefore: p.pageBreakBefore, list: p.list }, table: !!tableAt() };
   }
 
   const editor: Editor = {
+    hold,
     current,
     history: () => ({ undo: past.length > 0, redo: future.length > 0 }),
-    format: (change) => run(() => {
-      // With only a caret there are no words to change, and the paragraph is not to be written again.
-      if (collapsed()) return false;
+    format: (change) => {
+      if (!collapsed()) return run(() => {
+        const s = selection();
+        const all = touched(), paras = paragraphsOf(model);
+        for (const t of all) format(model, paras.get(t.id)!, t.from, t.to, change);
+        return s && s.a;
+      });
+      // With only a caret there are no words to change yet: the look waits for them.
       const s = selection();
-      const all = touched(), paras = paragraphsOf(model);
-      for (const t of all) format(model, paras.get(t.id)!, t.from, t.to, change);
-      return s && s.a;
-    }),
+      if (!editable || !s || 'link' in change) return;
+      next = { at: { ...s.a }, look: { ...waiting(), ...change } };
+      options.onLook?.();
+    },
     toggle: (what) => {
       const script = what === 'superscript' ? 'super' : what === 'subscript' ? 'sub' : undefined;
+      if (collapsed()) {
+        const now = current()?.look;
+        if (now) editor.format(script ? { script: now.script === script ? 'none' : script } : { [what]: !now[what as 'bold'] });
+        return;
+      }
       const has = (i: Text) => (script ? i.script === script : !!i[what as 'bold']);
       const stretches = touched(), paras = paragraphsOf(model);
       const on = stretches.every((t) => {
@@ -649,7 +694,19 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     } return selection()?.a; }),
     link: (href) => {
       if (href && !safeLink(href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
-      editor.format({ link: href });
+      if (!collapsed()) return editor.format({ link: href });
+      // With the caret inside a link, the whole of that link is meant.
+      const s = selection();
+      if (!s) return;
+      const p = paragraphAt(s.a.id), ends: number[] = [0];
+      for (const i of p.inlines) ends.push(ends[ends.length - 1] + length(i));
+      let a = p.inlines.findIndex((_, n) => s.a.offset > ends[n] && s.a.offset <= ends[n + 1]);
+      const link = p.inlines[a]?.link;
+      if (!link) return;
+      let b = a;
+      while (p.inlines[a - 1]?.link === link) a--;
+      while (p.inlines[b + 1]?.link === link) b++;
+      run(() => { format(model, p.id, ends[a], ends[b + 1], { link: href }); return s.a; });
     },
     picture: (data, alt = '') => {
       const info = sniff(data);
@@ -659,7 +716,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
         const at = cutSelection();
         if (at) insert(model, at.id, at.offset, { type: 'image', data, mime: info.mime, width: Math.round(info.width * scale), height: Math.round(info.height * scale), alt });
         return at && { id: at.id, offset: at.offset + 1 };
-      });
+      }, true);
     },
     table: (rows, cols) => run(() => {
       const s = selection(), id = s?.a.id ?? model.blocks[model.blocks.length - 1]?.id ?? 0;
@@ -686,10 +743,52 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     destroy: () => { unmark(); document.removeEventListener('selectionchange', watch); page.remove(); past = future = []; },
   };
 
-  const watch = () => { selection(); };
+  const watch = () => { const s = selection(); if (next && s && (s.a.id !== next.at.id || s.a.offset !== next.at.offset || s.b.id !== next.at.id || s.b.offset !== next.at.offset)) next = null; };
+
+  /** Tab: the next cell of a table, a list item in or out, or a tab among the words. False leaves the key alone. */
+  function tab(back: boolean): boolean {
+    const s = selection();
+    if (!s) return false;
+    const hit = find(model, s.a.id)!, box = node(s.a.id), td = box?.closest('td');
+    if (hit.table && td) {
+      const table = td.closest('table')!, cells = Array.from(table.querySelectorAll('td')).filter((c) => c.closest('table') === table && !c.hidden && c.querySelector(PARA));
+      const to = cells[cells.indexOf(td) + (back ? -1 : 1)];
+      if (to) {
+        const last = Array.from(to.querySelectorAll<HTMLElement>(PARA)).pop()!, id = Number(last.dataset.id);
+        next = null;
+        place(id, total(paragraphAt(id)));
+        return true;
+      }
+      if (back) return false;
+      run(() => {
+        addRow(model, hit.table!, hit.row);
+        const first = hit.table!.rows[hit.row + 1]?.cells[0]?.blocks.find((b) => b.type === 'paragraph');
+        return first ? { id: first.id, offset: 0 } : s.a;
+      });
+      return true;
+    }
+    const p = hit.block as Paragraph;
+    if (p.list && collapsed() && !s.a.offset) {
+      if (back && !p.list.level) return false;
+      editor.paragraph({ list: { kind: p.list.kind, level: Math.max(0, Math.min(8, p.list.level + (back ? -1 : 1))) } });
+      return true;
+    }
+    if (back) return false;
+    run(() => { const at = cutSelection()!; insert(model, at.id, at.offset, { type: 'tab' }); return { id: at.id, offset: at.offset + 1 }; });
+    return true;
+  }
   if (editable) {
     document.addEventListener('selectionchange', watch);
     page.addEventListener('beforeinput', beforeinput as EventListener);
+    // Tab is used for the words, so Esc first lets the next Tab leave the page, for a keyboard alone.
+    let leaving = false;
+    page.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { leaving = true; return; }
+      if (e.key === 'Shift') return;
+      const left = leaving;
+      leaving = false;
+      if (e.key === 'Tab' && !left && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey && tab(e.shiftKey)) e.preventDefault();
+    });
     // The browser's own undo forgets what was drawn again, so the keys go to this editor's history.
     page.addEventListener('keydown', (e) => {
       const key = e.key.toLowerCase();
@@ -699,10 +798,11 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       if (key === '.' || key === ',') editor.toggle(key === '.' ? 'superscript' : 'subscript');
       else if (key === 'y' || e.shiftKey) editor.redo(); else editor.undo();
     });
-    let before: State | null = null, over: Text | undefined;
+    let before: State | null = null, over: Text | undefined, begun: { at: Point; look: Look } | null = null;
     page.addEventListener('compositionstart', () => {
       selection();
-      const was = state();
+      const was = state(), look = waiting();
+      begun = look ? { at: { ...selection()!.a }, look } : null;
       // Words over a selection: it is taken out first, so the input method starts in one paragraph.
       over = collapsed() ? undefined : first();
       if (!collapsed()) { draw(cutSelection()); }
@@ -724,8 +824,13 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       composing = false;
       if (before) remember(before);
       before = null;
-      if (taken(e.target, over)) changed(); else draw(last?.a);
+      if (taken(e.target, over)) {
+        const end = selection()?.a;
+        if (begun && end && end.id === begun.at.id && end.offset > begun.at.offset) { format(model, begun.at.id, begun.at.offset, end.offset, begun.look); draw(end); }
+        changed();
+      } else draw(last?.a);
       over = undefined;
+      begun = next = null;
     });
     // Anything the browser changed by itself after all is read back too.
     page.addEventListener('input', (e) => {

@@ -97,12 +97,12 @@ describe('the other tools', () => {
     expect(page.getAttribute('aria-label')).toBe('Text of n.docx');
   });
 
-  it('says why a look cannot be given with only a caret', () => {
+  it('says why a link or clearing cannot be used with only a caret', () => {
     const { d, page } = doc('caret');
     const span = page.querySelector('p span')!.firstChild!;
     getSelection()!.setBaseAndExtent(span, 1, span, 1);
-    expect(d.actions().find((a) => a.id === 'bold')!.off).toBe('Select some words first.');
+    expect([d.actions().find((a) => a.id === 'clear')!.off, d.actions().find((a) => a.id === 'bold')!.off]).toEqual(['Select some words first.', undefined]);
     getSelection()!.setBaseAndExtent(span, 0, span, 3);
-    expect(d.actions().find((a) => a.id === 'bold')!.off).toBeUndefined();
+    expect(d.actions().find((a) => a.id === 'clear')!.off).toBeUndefined();
   });
 });

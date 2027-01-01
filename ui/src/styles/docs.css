@@ -114,9 +114,11 @@
 .dx.phone .dx-find { position: static; width: auto; max-height: 60%; flex: none; margin: 0 8px 8px; animation: none; }
 .dx.phone .dx-rx { min-width: 44px; height: 40px; }
 .dx.phone .dx-in { min-width: 130px; padding-inline-start: 8px; gap: 4px; }
-.dx.phone .dx-save span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38vw; }
+/* Whether the words are safe is read in full: it wraps and is never cut. */
+.dx.phone .dx-save { line-height: 1.2; min-width: 0; }
 .dx.phone .dx-under { overflow: hidden; }
-.dx.phone .dx-ban:not(.warn):not(.bad) span { display: none; } .dx.phone .dx-ban > div:first-of-type { min-width: 0; }
+.dx.phone .dx-ban:not(.warn):not(.bad) span { display: none; } /* The words take the whole line beside the icon, so the buttons go under them and do not squeeze them. */
+.dx.phone .dx-ban > div:first-of-type { min-width: 0; flex-basis: calc(100% - 44px); }
 @media (max-width: 1100px) { .dx-tool { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: thin; } .dx-tool .dx-group { flex: none; flex-wrap: nowrap; } }
 ::highlight(dx-find) { background-color: rgba(255, 196, 0, .4); }
 ::highlight(dx-find-now) { background-color: #ffb000; color: #1a1b21; }

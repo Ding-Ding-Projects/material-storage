@@ -14,6 +14,17 @@ import { FOLDER_COLORS } from './kinds';
 
 const head = (m: Modal, title: string) => html`<div class="sheet-head"><h2 data-user-text>${title}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${() => m.close()}>×</button></div>`;
 
+/** One line of text, checked and tidied before it is taken. */
+export function askLine(title: string, first: string, good: (typed: string) => { value: string } | { wrong: string }): Promise<string | null> {
+  return new Promise((ok) => {
+    let v = first, out: string | null = null, wrong = '';
+    const take = (m: Modal) => { const r = good(v); if ('value' in r) { out = r.value; m.close(); } else { wrong = r.wrong; m.redraw(); } };
+    openModal((m) => html`${head(m, title)}<form class="f-form" @submit=${(e: Event) => { e.preventDefault(); take(m); }}>
+      <label class="plain-field"><span>${title}</span><input autofocus data-no-draft inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" .value=${v} @input=${(e: Event) => { v = (e.target as HTMLInputElement).value; }}></label>${wrong ? html`<p class="f-wrong" role="alert">${wrong}</p>` : nothing}
+      <div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(tp('OK', '好'), () => take(m))}</div></form>`, { label: title, className: 'sheet f-small', onClose: () => ok(out) });
+  });
+}
+
 /** A name. For a file only the part before the dot is marked, so the ending stays. */
 export function askName(title: string, first = '', isFile = false): Promise<string | null> {
   return new Promise((ok) => {

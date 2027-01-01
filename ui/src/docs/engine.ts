@@ -56,13 +56,15 @@ export interface Editing {
   coloured: boolean;
   destroy(): void;
 }
+/** What was typed in a small window, made into what is meant, or why it cannot be. */
+export type Judged = { value: string } | { wrong: string };
 export interface Asks {
-  text(title: string, first: string): Promise<string | null>;
+  text(title: string, first: string, good: (typed: string) => Judged): Promise<string | null>;
   picture(): Promise<Uint8Array | null>;
   say(message: string): void;
 }
 export interface Engine {
-  open(bytes: Uint8Array, name: string, host: HTMLElement, o: { readOnly: boolean; onChange: () => void; ask: Asks }): Editing;
+  open(bytes: Uint8Array, name: string, host: HTMLElement, o: { readOnly: boolean; onChange: () => void; onLook?: () => void; ask: Asks }): Editing;
 }
 
 const TEXT = ['docx', 'odt', 'rtf'];

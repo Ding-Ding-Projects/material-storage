@@ -112,7 +112,7 @@ export class Session {
 
   private mountOn(bytes: Uint8Array): void {
     const sheet = document.createElement('div'); sheet.className = 'dx-page';
-    const doc = this.engine!.open(bytes, this.name, sheet, { readOnly: this.readOnly, onChange: () => this.changed(), ask: this.hooks.ask });
+    const doc = this.engine!.open(bytes, this.name, sheet, { readOnly: this.readOnly, onChange: () => this.changed(), onLook: () => this.draw(), ask: this.hooks.ask });
     this.doc?.destroy(); this.doc = doc; this.sheet.replaceChildren(sheet);
   }
 

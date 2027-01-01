@@ -20,19 +20,17 @@ import { iconFor, shows, toneFor } from '../files/kinds';
 import { view as look } from '../files/viewer';
 import type { DocAction, Editing, Spot, Kept, Task } from './engine';
 import type { Session, Version } from './session';
+import { autosave, setAutosave } from './autosave';
 
 type Panel = '' | 'history' | 'saved' | 'kept' | 'outline';
-const AUTO = 'material-storage.docs.autosave.v1';
-export const autosave = (): boolean => { try { return localStorage.getItem(AUTO) !== 'off'; } catch { return true; } };
-const setAutosave = (on: boolean) => { try { localStorage.setItem(AUTO, on ? 'on' : 'off'); } catch { /* no storage */ } };
 const dark = (): boolean => { const c = document.documentElement.style.colorScheme; return c === 'dark' || (c !== 'light' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches); };
 const below = (px: number): boolean => typeof matchMedia === 'function' && matchMedia(`(max-width: ${px}px)`).matches;
 export const narrow = (): boolean => below(700);
 /** Keys that work on the page and have no button of their own. */
-const moreKeys = (): [string, string][] => [['Ctrl+Z', tp('Undo', '復原')], ['Ctrl+Y, Ctrl+Shift+Z', tp('Redo', '重做')], ['Ctrl+V', tp('Paste', '貼上')], ['Enter', tp('In Find: the next match', '喺搵字框：下一個')], ['Shift+Enter', tp('In Find: the match before', '喺搵字框：上一個')], ['Esc', tp('Close Find or the tool sheet', '閂搵字框或者工具版')], ['← →', tp('Move along the toolbar', '喺工具列左右移')]];
+const moreKeys = (): [string, string][] => [['Ctrl+Z', tp('Undo', '復原')], ['Ctrl+Y, Ctrl+Shift+Z', tp('Redo', '重做')], ['Ctrl+V', tp('Paste', '貼上')], ['Enter', tp('In Find: the next match', '喺搵字框：下一個')], ['Shift+Enter', tp('In Find: the match before', '喺搵字框：上一個')], ['Esc', tp('Close Find or the tool sheet', '閂搵字框或者工具版')], ['Tab, Shift+Tab', tp('Next cell of a table, list item in or out', '表格下一格，清單項目入或者出')], ['Esc, Tab', tp('Leave the words of the page', '離開版面嘅字')], ['← →', tp('Move along the toolbar', '喺工具列左右移')]];
 
 export class View {
-  el = document.createElement('div');
+  el: HTMLDivElement;
   task = 'write'; panel: Panel = ''; zoom = 100; outline = true; white: boolean | undefined;
   /** Only the page: the outline, the side panel and the foot are put away. */
   only = false;
@@ -46,7 +44,8 @@ export class View {
   private facts?: { at: number; facts: string[]; outline: Spot[]; kept: Kept[] };
   private frame = 0;
 
-  constructor(public session: Session) {
+  constructor(public session: Session, el = document.createElement('div')) {
+    this.el = el;
     this.el.className = 'dx-host';
     this.el.addEventListener('keydown', (e) => this.keys(e));
   }
@@ -63,7 +62,7 @@ export class View {
     else if (c && !e.altKey && !e.shiftKey && k === 'p' && s.phase === 'ready') { take(); this.print(); }
     else if (c && !e.altKey && k === '/' && s.phase === 'ready') { take(); void this.shortcuts(); }
     else if (c && !e.altKey && k === 's') { take(); void s.save(); }
-    else if (c && !e.altKey && k === 'k' && s.doc && !s.peek) { const link = s.doc.actions().find((a) => a.id === 'link'); if (link) { e.preventDefault(); e.stopPropagation(); link.run(); } }
+    else if (c && !e.altKey && k === 'k' && s.doc && !s.peek) { const link = s.doc.actions().find((a) => a.id === 'link'); if (link) { take(); this.act(link, e); } }
   }
 
   // ---- One list of actions: toolbar, menus, phone tiles and command search all read it ----

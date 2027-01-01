@@ -6,18 +6,19 @@ import { redraw } from '../load';
 import { confirm, toast } from '../ui';
 import { beforeLeaving, call, inApp } from '../files/client';
 import { act, me, open, stampNow, watch } from '../files/state';
-import { askName } from '../files/dialogs';
+import { askLine, askName } from '../files/dialogs';
 import { closeTab, guardTabs, nameDocuments, renameTab } from '../tabs';
 import type { Asks } from './engine';
-import { Draft, Session } from './session';
-import { autosave, View } from './frame';
+import type { Draft, Session } from './session';
+import type { View } from './frame';
+import { autosave } from './autosave';
 
 const views = new Map<string, View>();
 const mine = (v: View) => v.session.account === (me().email ?? '');
 const all = () => [...views.values()].filter(mine);
 
 const ask: Asks = {
-  text: (title, first) => askName(title, first),
+  text: askLine,
   picture: () => new Promise((ok) => {
     const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/png,image/jpeg,image/gif,image/bmp,image/webp';
     i.onchange = () => { const f = i.files?.[0]; void (f ? f.arrayBuffer().then((b) => new Uint8Array(b)) : Promise.resolve(null)).then(ok); };
@@ -32,7 +33,12 @@ function tellBoth(s: Session): void {
   if (b) toast(tp(`“${b.name}” was changed elsewhere. Your words are in “${s.name}”.`, `「${b.name}」喺第二度改過。你寫嘅嘢喺「${s.name}」。`), { timeout: 15_000, action: tp('Open', '打開'), onAction: () => { location.hash = `#/doc/${id}`; } });
 }
 
-function create(id: string): View {
+/** The editor is fetched when a document is first opened. Its page stands at once and is filled when it has come. */
+type Editor = [typeof import('./frame'), typeof import('./session')];
+let editor: Editor | undefined;
+const pages = new Map<string, HTMLDivElement>();
+
+function create(id: string, el: HTMLDivElement, [{ View }, { Session }]: Editor): View {
   let view: View;
   const account = me().email ?? '';
   const session: Session = new Session(id, account, {
@@ -41,13 +47,33 @@ function create(id: string): View {
     ask, autosave,
     open: (): boolean => open() && (me().email ?? '') === account,
   });
-  view = new View(session);
+  view = new View(session, el);
   view.gone = () => close(session.id);
   views.set(id, view);
   view.draw();
   // The tab takes the name of the file once it is known.
   void session.load().then(() => { view.draw(); redraw(); });
   return view;
+}
+
+function fetchEditor(id: string): HTMLDivElement {
+  const there = pages.get(id);
+  if (there) return there;
+  const el = document.createElement('div');
+  el.className = 'dx-host';
+  el.innerHTML = '<p class="dx-board" role="status"></p>';
+  el.firstElementChild!.textContent = tp('Opening', '開緊');
+  pages.set(id, el);
+  void Promise.all([import('./frame'), import('./session')]).then((got) => {
+    editor = got;
+    pages.delete(id);
+    // Left, locked or signed out while it was coming: the page is made when it is asked for again.
+    if (!open() || views.has(id)) return void redraw();
+    el.replaceChildren();
+    create(id, el, got);
+    redraw();
+  }, () => { pages.delete(id); el.firstElementChild!.textContent = tp('The editor could not be loaded. Check the connection and open the file again.', '編輯器載入唔到。睇下個網絡，再打開個檔案。'); });
+  return el;
 }
 
 function close(id: string): void {
@@ -63,7 +89,8 @@ export function docPage(id: string): TemplateResult {
   if (!id || !open()) return html``;
   let view = views.get(id);
   if (view && !mine(view)) { if (view.session.dirty) return html`<p class="dx-board">${tp('This document has unsaved changes from another account. Sign in there to keep them.', '呢份文件有另一個戶口未儲存嘅改動，登入返嗰個戶口先留得低。')}</p>`; view.dispose(); view.session.destroy(); views.delete(id); view = undefined; }
-  view ??= create(id);
+  if (!view && !editor) return html`${fetchEditor(id)}`;
+  view ??= create(id, document.createElement('div'), editor!);
   view.redraw();
   return html`${view.el}`;
 }
