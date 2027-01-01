@@ -9,12 +9,13 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 
 ## Accounts
 - [x] A host people run themselves: accounts, invitations, room for each person, locked files; tested over real connections on one computer
+- [ ] An app for Windows that sets up such a host by itself: on this computer, on one reached over SSH, or from a list of both. It checks Docker, asks for a port and where to keep things, starts it, waits until it answers, shows the address to open and a code for the camera of a phone, and later updates, backs up, moves and removes it. Also `host.bat` for the same from a command window
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [x] The whole app on that emulator: a new account, a second clean device with only the email and the password, the files back, and two accounts with the same password that cannot open each other's record or files (`firebase/app.test.mjs`)
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
 - [x] The sign-in forms of the released app at the real Firebase, on Windows and Linux: new account, restart, second clean device, wrong password, no connection, new password, signing out, and deleting it again (`scripts/firebase-forms.mjs`). The mail for a forgotten password needs a real mailbox and was not tried
 - [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md)). The engine is built and tried against stand-ins of Google, Drive and Firebase; its buttons, the names from Google and a real try are missing
-- [ ] Several accounts inside one sign-in, each with its own storage places, files, key and drive letter, so that none sees another's
+- [ ] Several accounts inside one sign-in ([the plan](docs/INNER-ACCOUNTS.md)), each with its own storage places, files, key and drive letter, so that none sees another's
 - [ ] "Delete my account" inside the app. The App Store asks for it
 - [ ] The iPhone app in the App Store: signing and sending from GitHub Actions, and Sign in with Apple beside Google, once there is an Apple Developer membership
 - [x] Recovery key, at both kinds of host
@@ -57,6 +58,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [ ] iPhone: a place of its own in the Files app ([the plan](docs/FILES-APP-PLAN.md)), in the version for the paid account. First looking, opening and downloading, then saving back, then an entry for each drive. The unsigned file for free accounts stays without it
 - [ ] iPhone and Android: offer Face ID or the fingerprint when an account is made, ask for it by itself only after signing out (never on coming back to the app), and give it a switch in Settings (the button on the lock screen exists)
 - [ ] Show at any time, and for each file, what is still being sent and what is safely at the storage places
+- [ ] On a phone: a tap on the search field opens the search, and a picture can be enlarged with two fingers, moved, and left again with the button at the top
 - [ ] More info in the first level of the menu of a file: its size and facts, where its copies are, and whether the app may be deleted from this phone without losing anything. Yes only when every file, the index and a copy of the account record are somewhere else, and the person can get in again (account on a host, or the recovery key kept)
 - [ ] A dot on every file and folder, in the same colours as its details: uploaded, not yet, in progress, or trouble. With a shape for each, so colour is never the only sign; the one in progress has a circle that fills in real time with what the place has really accepted; a folder shows the worst state inside it
 - [ ] The app on a phone, arranged for a thumb from the first screen on: every feature keeps a home, more places to search, and more things done to many files at once. Designed on a canvas first, then built
