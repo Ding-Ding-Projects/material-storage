@@ -2108,7 +2108,7 @@
   "That release is not published.": "嗰個版本未發佈。",
   "That release is not newer than this one.": "嗰個版本唔係新過而家呢個。",
   "The release has no {}.": "個版本入面冇 {}。",
-  "RELEASES names no full package.": "RELEASES 冇寫低完整套件。",
+  "RELEASES names no full package of this version.": "RELEASES 冇寫低呢個版本嘅完整套件。",
   "The download does not match the published SHA-256.": "下載返嚟嘅檔案同公佈嘅 SHA-256 唔夾。",
   "The download does not match RELEASES.": "下載返嚟嘅檔案同 RELEASES 唔夾。",
   "Only http and https addresses are read.": "淨係讀 http 同 https 網址。",
