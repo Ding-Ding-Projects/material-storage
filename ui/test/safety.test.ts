@@ -16,7 +16,7 @@ import { allWork, statusLine } from '../src/workbar';
 import * as pick from '../src/files/pick';
 import { settings } from '../src/settings';
 
-const NOW = new Date(2026, 5, 1, 14, 5).getTime(), MB = 1e6;
+const NOW = Date.UTC(2026, 5, 1, 18, 5), MB = 1e6;
 const G = { id: 'g', kind: 'github', owner: 'me', repo: 'r', away: false, off: false, bytes: 1, parts: 1 } as any, D = { id: 'd', kind: 'dockerhub', user: 'me', repo: 'r', away: false, off: false, bytes: 1, parts: 1 } as any, F = { id: 'f', kind: 'folder', dir: 'E:\\Box', away: false, off: false, bytes: 1, parts: 1 } as any, R = { ...G, id: 'r', kind: 'radicle' };
 const calm = { files: 128, waiting: 0, short: 0, failed: 0, fails: [], unknown: 0, spread: 0, open: 0, least: 2, checked: true, places: ['g', 'd'], everywhere: ['g', 'd'], used: ['g', 'd'], spreadAt: [], since: NOW, batch: null, finished: null, mark: 1 };
 const batch = { files: 12, done: 5, bytes: 310 * MB, total: 740 * MB, parts: 5, of: 12, last: NOW - 1000 };

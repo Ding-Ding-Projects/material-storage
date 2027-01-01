@@ -172,7 +172,8 @@ test('after a start nobody knows what a resting place holds, so it is only said 
 // ---- A second place that only takes a little at a time ----
 /** An app with two folders as places. `second(no)` lets the second one take one part in each round and then fail with `no()`. */
 async function twoPlaces(files = 6) {
-  const a = await begin(), one = tmp(), two = tmp(); await a.call('place.folder', { dir: one }); await a.call('place.folder', { dir: two }); const q = a.vault.places[1], put = q.put; let left = 0, no = null;
+  const a = await begin(), one = tmp(), two = tmp(); await a.call('place.folder', { dir: one }); await a.call('place.folder', { dir: two }); await a.call('sync'); // The rounds begin only once the app has looked at its new places by itself.
+  const q = a.vault.places[1], put = q.put; let left = 0, no = null;
   q.put = async (n, b, o) => { if (no && left-- <= 0) throw no(); return put(n, b, o); }; for (let i = 0; i < files; i++) await a.vault.add(ROOT, `${i}.bin`, src(random(3 * MB)));
   return Object.assign(a, { first: a.vault.places[0].id, second: q.id, round: async (error) => { no = error; left = 1; await a.call('sync'); await wait(80); return a.call('state'); } });
 }

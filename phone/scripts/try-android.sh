@@ -25,6 +25,7 @@ face() { # what to wait for
     adb logcat -d -s Capacitor/Console:* chromium:* AndroidRuntime:E > "$out/face.txt"
     if grep -q "TRY FACE FAILED\|TRY FACE NOT HERE\|FATAL EXCEPTION" "$out/face.txt"; then break; fi
     if grep -q "TRY $1" "$out/face.txt"; then grep -o "TRY .*" "$out/face.txt" | sort -u; return 0; fi
+    if [ ! -f "$out/5-line.png" ] && grep -q "TRY FILES SHOWN" "$out/face.txt"; then adb exec-out screencap -p > "$out/5-line.png"; fi
     n=$(grep -c "TRY FACE ASKS" "$out/face.txt" || true); if [ "$n" -gt "$asked" ]; then asked=$n; sleep 3; adb shell input text 1111; adb shell input keyevent 66; fi
     sleep 2; i=$((i + 2)); done
   grep "TRY\|FATAL" -A12 "$out/face.txt" | tail -40 || true; adb exec-out screencap -p > "$out/face-failed.png"; echo "::warning::The lock with the code was not proved on the pretend phone: $1."; return 1

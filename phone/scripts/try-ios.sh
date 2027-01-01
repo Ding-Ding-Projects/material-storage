@@ -51,6 +51,7 @@ face() { # what to wait for, log
   while [ "$i" -lt 300 ]; do
     if grep -qh "TRY FACE FAILED\|TRY FACE NOT HERE" "$out/$2" "$out/$2.err" 2> /dev/null; then break; fi
     if grep -qh "TRY $1" "$out/$2" "$out/$2.err" 2> /dev/null; then grep -ho "TRY .*" "$out/$2" "$out/$2.err" | sort -u; return 0; fi
+    if [ ! -f "$out/3-line.png" ] && grep -qh "TRY FILES SHOWN" "$out/$2" "$out/$2.err" 2> /dev/null; then look 3-line; fi
     n=$(cat "$out/$2" "$out/$2.err" 2> /dev/null | grep -c "TRY FACE ASKS" || true); if [ "$n" -gt "$asked" ]; then sleep 4; [ "$asked" = 0 ] && look "face-$2"; asked=$n; fi
     [ "$asked" -gt 0 ] && tell -p ${bio}_Sim.pearl.match
     sleep 2; i=$((i + 2)); done
