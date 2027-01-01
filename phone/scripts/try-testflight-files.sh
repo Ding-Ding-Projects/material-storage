@@ -20,10 +20,9 @@ n=0 bad=0
 try() { # what it must say, what is different
   local says=$1 what=$2; n=$((n + 1)); rm -rf "$w/Payload" "$w/App.ipa"; mkdir "$w/Payload"; cp -R "$from" "$w/Payload/App.app"
   app=$w/Payload/App.app part=$w/Payload/App.app/PlugIns/Files.appex app_rights=$ios/App/App.entitlements part_rights=$ios/Files/Files.entitlements
-  live=$app/PlugIns/Live.appex live_rights=$ios/Live/Live.entitlements
-  profile "$app" $id $group; profile "$part" $id.files group.another.one $group; profile "$live" $id.live $group
+  profile "$app" $id $group; profile "$part" $id.files group.another.one $group
   eval "$what"
-  [ ! -d "$part" ] || sign "$part" "$part_rights"; [ ! -d "$live" ] || sign "$live" "$live_rights"; sign "$app" "$app_rights"
+  [ ! -d "$part" ] || sign "$part" "$part_rights"; sign "$app" "$app_rights"
   (cd "$w" && zip -qry App.ipa Payload)
   if out=$(bash "$here/testflight-files.sh" check "$w/App.ipa" "$version" "$build" 2>&1); then ok=passed; else ok=stopped; fi
   # The words of an error are not shown as an error of this run.
@@ -43,8 +42,7 @@ try "missing in Apple's profile of the extension" 'profile "$part" $id.files $gr
 try 'The app has no profile' 'rm "$app/embedded.mobileprovision"'
 try 'The extension has no profile' 'rm "$part/embedded.mobileprovision"'
 try 'The extension is missing' 'rm -r "$app/PlugIns"'
-try 'The widget part is missing' 'rm -r "$live"'
-try 'missing in the signature of the widget part' 'live_rights=$(other "$live_rights")'
+try 'The part for the lock screen is missing' 'rm -r "$app/PlugIns/Live.appex"'
 try "The extension is not version $version ($build)" '$pb -c "Set :CFBundleVersion 1" "$part/Info.plist"'
 try 'The extension has another bundle ID' '$pb -c "Set :CFBundleIdentifier $id.other" "$part/Info.plist"'
 try 'The app is signed for development' 'cp "$app_rights" "$w/dev.entitlements"; $pb -c "Add :get-task-allow bool true" "$w/dev.entitlements"; app_rights=$w/dev.entitlements'

@@ -111,7 +111,7 @@ jobs:
             node -e 'const all=require("fs").readFileSync(process.argv[1],"utf8"),g="group.dev.dingding.materialstorage";console.log(`${all.split("\n").length} lines of notes, the group is in ${all.split("\n").filter((l)=>l.includes(g)).length} of them`);const t=all.split("Evaluating <IDEDistributionItemProvisionable").slice(1);for(const n of ["dev.dingding.materialstorage","dev.dingding.materialstorage.files"]){const b=t.find((x)=>x.includes(`identifier=\x27${n}\x27`));console.log(n+": "+(!b?"no rights are noted":b.slice(0,b.indexOf("identifier=\x27")).includes(g)?"asks for the group":"does not ask for the group"))}' "$RUNNER_TEMP/notes.txt"
           }
           echo 'As it is sent:'; wants "$RUNNER_TEMP/App.xcarchive"
-          cp -R "$RUNNER_TEMP/App.xcarchive" "$RUNNER_TEMP/plain.xcarchive"; app="$RUNNER_TEMP/plain.xcarchive/Products/Applications/App.app"; codesign --remove-signature "$app/PlugIns/Files.appex"; codesign --remove-signature "$app/PlugIns/Live.appex"; codesign --remove-signature "$app"
+          cp -R "$RUNNER_TEMP/App.xcarchive" "$RUNNER_TEMP/plain.xcarchive"; app="$RUNNER_TEMP/plain.xcarchive/Products/Applications/App.app"; codesign --remove-signature "$app/PlugIns/Files.appex"; codesign --remove-signature "$app"
           echo 'Without the signature for nobody:'; wants "$RUNNER_TEMP/plain.xcarchive"
 
   # The app for everybody and the one for TestFlight, which has the part for the Files app: both try themselves on a pretend iPhone.

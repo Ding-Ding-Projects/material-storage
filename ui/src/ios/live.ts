@@ -1,5 +1,5 @@
 // The lock screen and the Dynamic Island: files on their way, a link that is open, and the time until Codex resets. This says
-// in words and numbers how things stand; phone/ios/TestFlight/App/LivePlugin.swift shows it. Everyone who sees the iPhone can
+// in words and numbers how things stand; phone/ios/App/App/LivePlugin.swift shows it. Everyone who sees the iPhone can
 // read it, so no name of a file is in it until the person switches that on. Nothing counts as copied before a storage
 // place has said that it is there.
 import { tp } from '../i18n';
@@ -79,7 +79,7 @@ function facts(): Facts {
 }
 
 // ---- Telling the phone ----
-const sent = new Map<string, string>(), up = new Set<string>(); let since = 0, added = 0, busyBefore = false, system = false, shelf = '', files: (Card & { at: number }) | undefined, soon: ReturnType<typeof setTimeout> | undefined, spoke = 0;
+const sent = new Map<string, string>(), up = new Set<string>(); let since = 0, added = 0, busyBefore = false, system = false, shelf = '', soon: ReturnType<typeof setTimeout> | undefined, spoke = 0;
 /** The system shows its own progress for work it lets run on in the background. Then the app's card stays away, so that there are not two. */
 export const systemShows = (on: boolean): void => { system = on; void tell(); };
 async function put(id: string, route: string, c: Card, o: { stale?: number; weight?: number } = {}): Promise<void> {
@@ -95,7 +95,6 @@ export async function tell(leaving = false): Promise<void> {
   // Files: after a few seconds of work, or when the app is left while something goes on. A short one needs no card.
   if (going && !busyBefore) { since = Date.now(); added = 0; } busyBefore = going;
   for (const j of f.jobs) if (j.kind === 'in' && j.items) added = Math.max(added, j.items.total ?? 0);
-  if (card) files = { ...card, at: Date.now() }; else if (files && files.mood !== 'done' && open()) files = { ...endCard({ ...f, added }), at: Date.now() };
   if (!c.files || system) await end('files');
   else if (card && (up.has('files') || going && (leaving || Date.now() - since > 4_000))) await put('files', 'activity', card, { stale: 180, weight: 80 });
   else if (!card && up.has('files')) { const last = endCard({ ...f, added }); await end('files', last, last.mood === 'done' ? 900 : 3600); }
@@ -114,17 +113,12 @@ async function codex(on: boolean): Promise<void> {
   if (on && near) await put(near.id, 'resets', { title: near.name, sub: tp(`${said(near.o.at)}, as you typed it`, `${said(near.o.at)}，你自己寫嘅`), icon: 'timelapse', mood: 'guess', from: near.o.at - near.long, ends: near.o.at, note: fresh && tp('Chance of a reset for everyone, 24 hours', '24 個鐘內全部人重設嘅機會'), noteFigure: fresh && `${fresh.in24}%`, old: tp('Should be full again. Codex itself shows whether it is so', '應該又滿返。係咪真係咁，Codex 會顯示') }, { stale: (near.o.at - Date.now()) / 1000, weight: 30 });
   const guess = on && !near && prefs().read; if (guess !== up.has('estimate')) { const a = await ask('estimate', { on: guess }); if (guess && a.on) up.add('estimate'); else up.delete('estimate'); }
 }
-/** What the widgets know. They draw it while the app is closed. */
+/** The words for the estimate, for when the lock screen asks and no page is open. */
 async function shelve(): Promise<void> {
-  const p = prefs(), mine = (w: 'five' | 'week', name: string, long: number) => { const o = own(w); return o && !o.full ? { name, ends: o.at, long: long / 1000, said: tp(`${said(o.at)}, as you typed it`, `${said(o.at)}，你自己寫嘅`) } : undefined; };
-  const now = { read: p.read, own: [p.showFive && mine('five', tp('My 5-hour reset', '我嘅 5 個鐘重設'), FIVE), p.showWeek && mine('week', tp('My weekly reset', '我嘅每週重設'), WEEK)].filter(Boolean), files: choice().files && files ? { title: files.title, sub: files.sub, figure: files.figure, share: files.share, mood: files.mood, at: files.at } : undefined, words: words() };
-  const bare = JSON.stringify({ ...now, files: now.files && { ...now.files, at: 0, sub: '', share: 0, figure: now.files.figure && String(Math.floor((now.files.share ?? 0) * 10)) } }); if (bare === shelf) return;
-  const before = shelf ? JSON.parse(shelf) : {}, next = JSON.parse(bare); shelf = bare;
-  await ask('keep', { json: JSON.stringify({ ...inOwnWords(now), words: Object.fromEntries(Object.entries(now.words).map(([k, v]) => [k, applyVocabulary(v)])) }), kinds: [JSON.stringify(before.files) !== JSON.stringify(next.files) && 'FilesNow', JSON.stringify([before.own, before.read, before.words]) !== JSON.stringify([next.own, next.read, next.words]) && 'CodexResets'].filter(Boolean) });
+  const json = JSON.stringify({ read: prefs().read, words: Object.fromEntries(Object.entries(words()).map(([k, v]) => [k, applyVocabulary(v)])) }); if (json === shelf) return; shelf = json; await ask('keep', { json });
 }
 const words = (): Record<string, string> => ({
-  estimate: tp('A reset for everyone?', '全部人重設？'), chance: tp('Chance in 24 hours, read {t}', '24 個鐘內嘅機會，{t} 讀'), was: tp('Codex was reset', 'Codex 重設咗'), said: tp('Announced {t}, codex-reset.com', '{t} 公佈，codex-reset.com'), old: tp('Last known, read {t}', '最後知道，{t} 讀'), again: tp('Read again', '再讀過'), none: tp('No estimate right now', '而家冇估計'), last: tp('Last reset {t}', '上次重設：{t}'), codex: tp('Codex resets', 'Codex 重設'), files: tp('Files', '檔案'), open: tp('Open the app once to begin.', '打開一次程式就開始。'), full: tp('Should be full again', '應該又滿返'),
-  about: tp("When Codex limits reset: your own times and the community's estimate from codex-reset.com.", 'Codex 上限幾時重設：你自己嘅時間，同 codex-reset.com 社群嘅估計。'), aboutFiles: tp('How far your files are. Never their names.', '你啲檔案去到邊。唔會有檔名。'),
+  estimate: tp('A reset for everyone?', '全部人重設？'), chance: tp('Chance in 24 hours, read {t}', '24 個鐘內嘅機會，{t} 讀'), was: tp('Codex was reset', 'Codex 重設咗'), said: tp('Announced {t}, codex-reset.com', '{t} 公佈，codex-reset.com'), old: tp('Last known, read {t}', '最後知道，{t} 讀'), again: tp('Read again', '再讀過'), none: tp('No estimate right now', '而家冇估計'), last: tp('Last reset {t}', '上次重設：{t}'),
 });
 /** A button on the lock screen was pressed. */
 function pressed(id: string, press: string): void {
@@ -155,10 +149,10 @@ export async function choices(): Promise<void> {
   sheet('lock screen', (s) => {
     const now = choice(), one = (id: keyof Choice, title: string, sub: string, icon: string) => { const flip = () => { choose({ [id]: !choice()[id] }); drawSheets(); }; return { id, title, sub, icon, after: now[id] ? 'on' : 'off', run: flip, also: flip }; };
     return { id: 'lock screen', title: tp('On the lock screen', '喺鎖機畫面'), sub: tp('Only numbers, never what your files are called', '淨係數字，唔會有檔名'), ...sifted('lock screen', s, tp('Search here', '喺呢度搵'), [
-      can.can === false && { id: 'off', style: 'note', items: [{ id: 'off', title: can.why === 'old' ? tp('This needs iOS 16.2. The widgets work all the same.', '呢樣要 iOS 16.2。小工具照用得。') : tp('The iPhone does not allow it right now. Switch on Live Activities for Material Storage in the Settings of the iPhone.', '部 iPhone 而家唔俾。去 iPhone 嘅「設定」，開返 Material Storage 嘅「即時動態」。'), icon: 'info' }] },
+      can.can === false && { id: 'off', style: 'note', items: [{ id: 'off', title: can.why === 'old' ? tp('This needs iOS 16.2. The widget works all the same.', '呢樣要 iOS 16.2。小工具照用得。') : tp('The iPhone does not allow it right now. Switch on Live Activities for Material Storage in the Settings of the iPhone.', '部 iPhone 而家唔俾。去 iPhone 嘅「設定」，開返 Material Storage 嘅「即時動態」。'), icon: 'info' }] },
       { id: 'what', style: 'lines', items: [one('files', tp('Files going in and out', '檔案出出入入'), tp('Adding, copying and saving', '加入、抄寫同儲存'), 'swap_vert'), one('shares', tp('Links that are open', '開緊嘅連結'), tp('With the time they have left', '仲有幾耐先完'), 'link'), one('codex', tp('Codex reset, estimate', 'Codex 重設，估計'), tp('Your own time, or the estimate from codex-reset.com', '你自己寫嘅時間，或者 codex-reset.com 嘅估計'), 'timelapse')] },
       { id: 'names', style: 'lines', items: [one('names', tp('Show file names there', '喺度顯示檔名'), tp('Anyone who sees the iPhone could read them', '邊個見到部 iPhone 都睇到'), 'visibility')] },
-      { id: 'widgets', style: 'note', items: [{ id: 'widgets', title: tp('There are widgets too. Hold the Home Screen or the lock screen, add a widget, and choose Material Storage. A reset that is days away fits there best, because the system ends a live activity after eight hours.', '仲有小工具。撳住主畫面或者鎖機畫面，加小工具，揀 Material Storage。仲有幾日先到嘅重設放喺嗰度最啱，因為系統八個鐘之後就會收起即時動態。'), icon: 'widgets' }] },
+      { id: 'widgets', style: 'note', items: [{ id: 'widgets', title: tp('There is a widget too. Hold the Home Screen or the lock screen, add a widget, and choose Material Storage. A reset that is days away fits there best, because the system ends a live activity after eight hours.', '仲有個小工具。撳住主畫面或者鎖機畫面，加小工具，揀 Material Storage。仲有幾日先到嘅重設放喺嗰度最啱，因為系統八個鐘之後就會收起即時動態。'), icon: 'widgets' }] },
     ]) };
   });
 }

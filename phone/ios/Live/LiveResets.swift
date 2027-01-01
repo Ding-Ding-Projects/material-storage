@@ -4,7 +4,7 @@ import WidgetKit
 
 /// Reads codex-reset.com, an independent community tracker, as desktop/src/local/resets.mjs does on a computer: two public
 /// addresses, nothing about the person, and never more than once a minute. What comes back is checked field by field. The app
-/// and the widgets share one memory, so together they ask no more often than one of them would.
+/// and the widgets each keep their own, and a widget asks far less often.
 enum LiveResets {
     static let source = "https://codex-reset.com/"
     struct Chance: Codable { var in24: Int; var in48: Int; var made: Date; var sure: String }
@@ -37,10 +37,10 @@ enum LiveResets {
     private static let gate = Gate()
 
     static var book: Book {
-        guard let d = LiveShelf.store?.data(forKey: "resets"), let b = try? LiveShelf.decoder.decode(Book.self, from: d) else { return Book() }
+        guard let d = LiveShelf.store.data(forKey: "resets"), let b = try? LiveShelf.decoder.decode(Book.self, from: d) else { return Book() }
         return b
     }
-    private static func keep(_ b: Book) { if let d = try? LiveShelf.encoder.encode(b) { LiveShelf.store?.set(d, forKey: "resets") } }
+    private static func keep(_ b: Book) { if let d = try? LiveShelf.encoder.encode(b) { LiveShelf.store.set(d, forKey: "resets") } }
 
     /// What is known. Without `read` nothing is asked.
     static func now(read: Bool, again: Bool = false) async -> Book { read ? await gate.run(again) : book }
@@ -157,7 +157,7 @@ enum LiveResets {
     @available(iOS 16.2, *)
     static func show(_ b: Book) async {
         for a in Activity<LiveAttributes>.activities where a.attributes.id == "estimate" {
-            await a.update(.init(state: state(b, since: LiveShelf.store?.object(forKey: "estimate since") as? Date), staleDate: (b.readAt ?? Date()).addingTimeInterval(900)))
+            await a.update(.init(state: state(b, since: LiveShelf.store.object(forKey: "estimate since") as? Date), staleDate: (b.readAt ?? Date()).addingTimeInterval(900)))
         }
     }
 }

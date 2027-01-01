@@ -10,6 +10,8 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "LivePlugin"
     public let jsName = "Live"
     public let pluginMethods: [CAPPluginMethod] = ["can", "put", "end", "keep", "resets", "estimate"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
+    /// The part that draws it is inside this app.
+    static var there: Bool { Bundle.main.builtInPlugInsURL.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("Live.appex").path) } ?? false }
     private var hears: [NSObjectProtocol] = []
 
     override public func load() {
@@ -60,12 +62,10 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
             call.resolve()
         }
     }
-    /// What the widgets may know. It replaces what was there.
+    /// The words for the estimate, and whether the source may be read. It is needed when the lock screen asks and no page is open.
     @objc func keep(_ call: CAPPluginCall) {
-        guard let s = call.getString("json"), let d = s.data(using: .utf8), (try? LiveShelf.decoder.decode(LiveShelf.self, from: d)) != nil else { call.reject("The widgets could not read this."); return }
-        LiveShelf.store?.set(d, forKey: "live")
-        for k in call.getArray("kinds", String.self) ?? [] { WidgetCenter.shared.reloadTimelines(ofKind: k) }
-        call.resolve()
+        guard let s = call.getString("json"), let d = s.data(using: .utf8), (try? LiveShelf.decoder.decode(LiveShelf.self, from: d)) != nil else { call.reject("This could not be read."); return }
+        LiveShelf.store.set(d, forKey: "live"); call.resolve()
     }
     /// The meter's reading, as a computer gives it.
     @objc func resets(_ call: CAPPluginCall) {
@@ -80,7 +80,7 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
             if !on { for a in Activity<LiveAttributes>.activities where a.attributes.id == "estimate" { await a.end(nil, dismissalPolicy: .immediate) }; call.resolve(["on": false]); return }
             let b = LiveResets.book; if find("estimate") != nil { await LiveResets.show(b); call.resolve(["on": true]); return }
             guard ActivityAuthorizationInfo().areActivitiesEnabled, UIApplication.shared.applicationState != .background else { call.resolve(["on": false]); return }
-            LiveShelf.store?.set(Date(), forKey: "estimate since")
+            LiveShelf.store.set(Date(), forKey: "estimate since")
             let c = ActivityContent(state: LiveResets.state(b), staleDate: (b.readAt ?? Date()).addingTimeInterval(900), relevanceScore: 20)
             do { _ = try Activity.request(attributes: LiveAttributes(id: "estimate", route: "resets"), content: c, pushType: nil); call.resolve(["on": true]) } catch { call.resolve(["on": false, "why": error.localizedDescription]) }
         }
