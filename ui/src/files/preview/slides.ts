@@ -5,8 +5,9 @@ import { damaged, Src, tooLarge } from './source';
 import { all, Node, odfText, paragraphs, words, xml } from './xml';
 import { openZip, Zip } from './zip';
 
-export interface Slide { lines: string[]; pictures: string[] }
-export interface Deck { slides: Slide[]; total: number; undrawn: number }
+/** `unread` says it holds a chart, diagram or object whose words are not shown. */
+export interface Slide { lines: string[]; pictures: string[]; unread?: boolean }
+export interface Deck { slides: Slide[]; total: number; undrawn: number; /** Part of it is left out of the drawing. */ over?: boolean }
 const SLIDES = 100, PICTURES = 6, PICTURE = 8 << 20, ALL_PICTURES = 40 << 20, PART = 4 << 20, WORDS = 32 << 20, NAME = 1000;
 const KIND: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp', bmp: 'bmp' };
 
@@ -46,18 +47,33 @@ export async function pptx(s: Src): Promise<Deck> {
   const rels = async (part: string) => new Map(all(xml(part ? await read(`${part.slice(0, part.lastIndexOf('/') + 1)}_rels/${part.slice(part.lastIndexOf('/') + 1)}.rels`) : undefined), 'Relationship').map((r) => [r.at.Id, r.at.TargetMode === 'External' ? '' : beside(part, r.at.Target)]));
   const links = await rels('ppt/presentation.xml'), p = pictures(z), slides: Slide[] = [];
   const text = (n: Node): string => n.kids.map((k) => (k.tag === 'a:t' ? words(k) : k.tag === 'a:br' ? '\n' : text(k))).join('');
+  const said = (n: Node): string[] => all(n, 'a:p').map(text).filter((l) => l.trim());
+  /** The words of a diagram or a chart, which lie in parts of their own, or nothing when they cannot be read. */
+  const inside = async (name: string): Promise<string[] | undefined> => {
+    if (!z.has(name) || (z.entries.find((e) => e.name === name)?.size ?? 0) > PART) return undefined;
+    const doc = xml(await read(name));
+    // A chart names its series and its groups in a copy kept beside the numbers.
+    return [...said(doc), ...all(doc, 'c:strCache', 'c:strLit', 'c:multiLvlStrCache').flatMap((c) => all(c, 'c:v')).map(words).filter((l) => l.trim())];
+  };
   // Several slides may name one part: it is parsed once, and counted every time, as its words are shown again.
-  const done = new Map<string, { size: number; lines: string[]; pictures: string[] }>();
+  const done = new Map<string, { size: number; lines: string[]; pictures: string[]; unread: boolean }>();
   for (const id of ids.slice(0, SLIDES)) {
     const part = links.get(id.at['r:id']) ?? '';
     let was = done.get(part);
     if (was) { if ((spent += was.size) > WORDS) throw tooLarge(WORDS); }
     else {
-      const raw = await read(part), doc = xml(raw), before = spent, own = await rels(part);
-      was = { size: raw.length + spent - before, lines: all(doc, 'a:p').map(text).filter((l) => l.trim()), pictures: all(doc, 'a:blip').map((b) => own.get(b.at['r:embed']) ?? '') };
+      const before = spent, raw = await read(part), doc = xml(raw), own = await rels(part), lines = said(doc);
+      let unread = false;
+      for (const frame of all(doc, 'p:graphicFrame')) {
+        const named = [...all(frame, 'dgm:relIds').map((d) => d.at['r:dm']), ...all(frame, 'c:chart').map((c) => c.at['r:id'])];
+        // A table's words are in the slide itself.
+        if (!named.length) { if (!all(frame, 'a:tbl').length) unread = true; continue; }
+        for (const link of named) { const more = await inside(own.get(link) ?? ''); if (more) lines.push(...more); else unread = true; }
+      }
+      was = { size: spent - before, lines, pictures: all(doc, 'a:blip').map((b) => own.get(b.at['r:embed']) ?? ''), unread };
       done.set(part, was);
     }
-    const slide: Slide = { lines: was.lines, pictures: [] };
+    const slide: Slide = { lines: was.lines, pictures: [], unread: was.unread };
     for (const name of was.pictures) await p.add(slide, name);
     slides.push(slide);
   }
@@ -67,8 +83,17 @@ export async function pptx(s: Src): Promise<Deck> {
 export async function odp(s: Src): Promise<Deck> {
   const z = await openZip(s); if (!z.has('content.xml')) throw damaged();
   const pages = all(xml(await z.take('content.xml', 16 << 20)), 'draw:page'), p = pictures(z), slides: Slide[] = [];
+  const written = (n: Node) => paragraphs(n, true).map(odfText).filter((l) => l.trim());
+  let spent = 0;
   for (const page of pages.slice(0, SLIDES)) {
-    const slide: Slide = { lines: paragraphs(page, true).map(odfText).filter((l) => l.trim()), pictures: [] };
+    const slide: Slide = { lines: written(page), pictures: [] };
+    // A chart is a small document of its own inside the file.
+    for (const o of all(page, 'draw:object', 'draw:object-ole')) {
+      const name = `${(o.at['xlink:href'] ?? '').replace(/^\.\//, '')}/content.xml`;
+      if (o.tag === 'draw:object-ole' || !z.has(name) || (z.entries.find((e) => e.name === name)?.size ?? 0) > PART) { slide.unread = true; continue; }
+      const b = await z.take(name, PART); if ((spent += b.length) > WORDS) throw tooLarge(WORDS);
+      slide.lines.push(...written(xml(b)));
+    }
     for (const f of all(page, 'draw:frame')) { const i = all(f, 'draw:image')[0]; if (i) await p.add(slide, (i.at['xlink:href'] ?? '').replace(/^\.\//, '')); }
     slides.push(slide);
   }

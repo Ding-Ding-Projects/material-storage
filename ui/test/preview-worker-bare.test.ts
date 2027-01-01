@@ -9,7 +9,7 @@ describe('the worker’s jobs without a page', () => {
     expect(typeof document).toBe('undefined');
     const read = (data: Uint8Array) => async (from: number, length: number) => data.slice(from, from + length);
     const e = new TextEncoder(), ods = writeZip({ 'content.xml': e.encode('<a><table:table table:name="T"/></a>') }), odp = writeZip({ 'content.xml': e.encode('<a><draw:page/></a>') });
-    expect(await run({ name: 'sheets', args: ['ods', 'a.ods', ods.length] }, read(ods))).toEqual([{ name: 'T', rows: [], more: false }]);
+    expect(await run({ name: 'sheets', args: ['ods', 'a.ods', ods.length, 0, ''] }, read(ods))).toEqual([{ name: 'T', rows: [], more: false }]);
     expect((await run({ name: 'slides', args: ['odp', 'a.odp', odp.length] }, read(odp)) as any).total).toBe(1);
   });
 });

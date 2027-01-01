@@ -1,6 +1,7 @@
 // The work that runs where it can be ended. Nothing here touches the page.
 import { Marked } from 'marked';
 import { highlightHtml } from '../../highlight';
+import { bounded } from './limit';
 import type { Src, Why } from './source';
 
 export type Job =
@@ -8,20 +9,31 @@ export type Job =
   | { name: 'highlight'; args: [text: string, file: string] }
   | { name: 'office'; args: [kind: string, file: Uint8Array] }
   | { name: 'rtf'; args: [text: string] }
-  // These two ask for the parts of the file as they go.
-  | { name: 'sheets'; args: [kind: string, file: string, size: number] }
-  | { name: 'slides'; args: [kind: string, file: string, size: number] };
+  // These ask for the parts of the file as they go. Only the sheet numbered `on` is read; `counted` is
+  // how a cell of raw bytes is worded, with # for the number, as a worker has no language of its own.
+  | { name: 'sheets'; args: [kind: string, file: string, size: number, on: number, counted: string] }
+  | { name: 'slides'; args: [kind: string, file: string, size: number] }
+  | { name: 'list'; args: [file: string, size: number] }
+  | { name: 'mail'; args: [file: string, size: number] };
 export type Answer = { value?: any; error?: string; why?: Why; most?: number; read?: { id: number; from: number; length: number } };
 export type Part = { id: number; bytes: Uint8Array };
 
 const marked = new Marked({ gfm: true, breaks: false });
 
-export async function run(job: Job, read?: Src['read']): Promise<unknown> {
-  if (job.name === 'sheets' || job.name === 'slides') {
-    const [kind, name, size] = job.args, s: Src = { name, size, read: read! };
-    if (job.name === 'slides') { const m = await import('./slides'); return kind === 'odp' ? m.odp(s) : m.pptx(s); }
-    const m = await import('./tables'); return kind === 'ods' ? m.odsSheets(s) : m.xlsxSheets(s);
+/** The one way out: whatever was read is cut here to what the window can draw. */
+export const run = async (job: Job, read?: Src['read']): Promise<unknown> => bounded(job.name, await reading(job, read));
+
+async function reading(job: Job, read?: Src['read']): Promise<unknown> {
+  if (job.name === 'sheets') {
+    const [kind, name, size, on, counted] = job.args, s: Src = { name, size, read: read! }, m = await import('./tables');
+    return kind === 'parquet' ? m.parquetSheets(s, counted) : kind === 'ods' ? m.odsSheets(s, on) : m.xlsxSheets(s, on);
   }
+  if (job.name === 'slides') {
+    const [kind, name, size] = job.args, s: Src = { name, size, read: read! }, m = await import('./slides');
+    return kind === 'odp' ? m.odp(s) : m.pptx(s);
+  }
+  if (job.name === 'list') { const [name, size] = job.args; return (await import('./archive')).listArchive({ name, size, read: read! }); }
+  if (job.name === 'mail') { const [, size] = job.args; return (await import('./mail')).readMail(await read!(0, size)); }
   if (job.name === 'markdown') return marked.parse(job.args[0], { async: false }) as string;
   if (job.name === 'highlight') return highlightHtml(...job.args);
   const office = await import('../../tools/convert/office');

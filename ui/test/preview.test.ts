@@ -32,6 +32,8 @@ describe('sheets', () => {
     expect(p.sheets[0].rows[0]).toEqual(['name', '', '<img src=x onerror=alert(1)>']);
     expect(p.sheets[0].rows[1]).toEqual(['Chan', '2026-12-26', '']);
     expect(p.sheets[0].rows.length).toBe(200);
+    // A later sheet is read when its tab is opened.
+    await p.open!(1);
     expect(p.sheets[1].rows).toEqual([['7']]);
     expect(p.note).toContain('200');
   });

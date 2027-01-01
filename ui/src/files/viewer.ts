@@ -14,6 +14,7 @@ import { extOf, iconFor, mimeOf, shows, Shows, toneFor } from './kinds';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { encodeBase64 } from '../tools/bytes';
 import { safeHtml } from './preview/doc';
+import { leftOut, unwrapped } from './preview/limit';
 import { draw as drawPreview, Drawing, frame, sheets } from './preview/draw';
 import type { Preview } from './preview/load';
 import { slow } from './preview/slow';
@@ -114,7 +115,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     if (how === 'pdf' && shown.url) return html`<iframe title=${x.name} src=${shown.url}></iframe>`;
     if (shown.text !== undefined && shown.preview?.as === 'text') {
       const p = shown.preview, now = draft ?? shown.text, ext = extOf(x.name);
-      if (edit && writable()) return html`<textarea class="f-edit" spellcheck="true" aria-label=${x.name} .value=${now} @input=${(e: Event) => { const was = dirty(); draft = (e.target as HTMLTextAreaElement).value; if (was !== dirty()) draw(); }}></textarea>`;
+      if (edit && writable()) return html`<textarea class="f-edit" spellcheck="true" style=${unwrapped(shown.text) ? 'white-space:pre;overflow-wrap:normal' : nothing} aria-label=${x.name} .value=${now} @input=${(e: Event) => { const was = dirty(); draft = (e.target as HTMLTextAreaElement).value; if (was !== dirty()) draw(); }}></textarea>`;
       if (/^(md|markdown)$/.test(ext) && now.trim() && now.length <= MARKDOWN_MOST) return rich(now, p.note);
       if ((ext === 'csv' || ext === 'tsv') && now.trim()) { const t = table(now, ext === 'tsv' ? '\t' : ',', !!p.cut); if (t) return t; }
       return drawPreview(draft === null ? p : { ...p, text: draft, lines: undefined }, drawing());
@@ -122,25 +123,28 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     return shown.preview ? drawPreview(shown.preview, drawing()) : none(tp('This kind of file has no preview here.', '呢種檔案冇得預覽。'));
   }
   // Comma and tab separated text is drawn as a table; what cannot be read as one stays text.
-  let parsed: { text: string; view: Extract<Preview, { as: 'sheet' }> | null } | undefined, toTable: typeof import('./preview/load').textSheet | undefined;
+  let parsed: { text: string; sep: string; view: Extract<Preview, { as: 'sheet' }> | null } | undefined, toTable: typeof import('./preview/load').textSheet | undefined;
   function table(text: string, sep: string, partial: boolean): TemplateResult | null {
     if (!toTable) { void import('./preview/load').then((m) => { toTable = m.textSheet; if (host) draw(); }); return html`<div class="f-wait">${progress()}</div>`; }
-    if (parsed?.text !== text) {
-      try { const sheet = toTable(text, sep, partial); parsed = { text, view: { as: 'sheet', sheets: [sheet], on: 0, note: sheet.more ? tp('Only the first rows and columns are shown.', '淨係顯示開頭嘅行同欄。') : undefined } }; }
-      catch { parsed = { text, view: null }; }
+    if (parsed?.text !== text || parsed.sep !== sep) {
+      try {
+        const sheet = toTable(text, sep, partial), note = [sheet.more ? tp('Only the first rows and columns are shown.', '淨係顯示開頭嘅行同欄。') : '', sheet.over ? leftOut() : ''].filter(Boolean).join(' ');
+        parsed = { text, sep, view: { as: 'sheet', sheets: [sheet], on: 0, note: note || undefined } };
+      } catch { parsed = { text, sep, view: null }; }
     }
     return parsed.view && sheets(parsed.view, drawing());
   }
   // Markdown is set out in a worker: some texts would keep it busy for hours, and those stay as written.
-  let set: { md: string; html?: string; failed?: boolean } | undefined;
+  let set: { md: string; html?: string; over?: boolean; failed?: boolean } | undefined;
   function rich(md: string, note?: string): TemplateResult {
     if (set?.md !== md) {
       const mine: NonNullable<typeof set> = (set = { md });
-      void slow({ name: 'markdown', args: [md] }, MARKDOWN_TIME).then((h) => { mine.html = safeHtml(h); }, () => { mine.failed = true; }).then(() => { if (host && set === mine) draw(); });
+      void slow<{ html: string; over: boolean }>({ name: 'markdown', args: [md] }, MARKDOWN_TIME).then((page) => { mine.html = safeHtml(page.html); mine.over = page.over; }, () => { mine.failed = true; }).then(() => { if (host && set === mine) draw(); });
     }
-    if (set.failed) return html`<div class="pv pv-fill"><p class="pv-note" role="note">${tp('This text takes too long to set out, so it is shown as written.', '呢篇文字排版要太耐，照原樣顯示。')}</p><pre class="f-code" tabindex="0" data-user-text>${md}</pre></div>`;
+    if (set.failed) return drawPreview({ as: 'text', text: md, editable: false, note: tp('This text takes too long to set out, so it is shown as written.', '呢篇文字排版要太耐，照原樣顯示。') }, drawing());
     if (set.html === undefined) return html`<div class="f-wait">${progress()}</div>`;
-    return html`<div class="pv pv-fill">${note ? html`<p class="pv-note">${note}</p>` : nothing}${frame(x.name, set.html, drawing())}</div>`;
+    const said = [note, set.over ? leftOut() : ''].filter(Boolean).join(' ');
+    return html`<div class="pv pv-fill">${said ? html`<p class="pv-note">${said}</p>` : nothing}${frame(x.name, set.html, drawing())}</div>`;
   }
   const none = (why: string) => html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong data-user-text>${x.name}</strong><p>${why}</p>${btn(tp('Download', '下載'), async () => (await import('./actions')).download([x]), { icon: 'download' })}</div>`;
   const slides = () => { playing = !playing; clearInterval(timer); if (playing) timer = setInterval(() => void step(1), 5000); draw(); };

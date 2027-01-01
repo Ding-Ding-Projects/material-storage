@@ -2,20 +2,18 @@
 // at the end, a TAR from header to header, and a packed TAR by unpacking it as a stream up to a limit.
 import { Gunzip } from 'fflate';
 import { Decompress } from 'fzstd';
-import { tp } from '../../i18n';
-import { clip, damaged, join, locked, Src, tooLarge } from './source';
+import { clip, damaged, join, locked, packed, Src, tooLarge } from './source';
 import { unlzma } from './lzma';
 import { openZip } from './zip';
 
 export interface Entry { name: string; size: number; time: number; dir: boolean }
-export interface Listing { entries: Entry[]; total: number; bytes?: number; note?: string }
+export interface Listing { entries: Entry[]; total: number; bytes?: number; /** Only the start of the list was read. */ partial?: boolean; /** Part of it is left out of the drawing. */ over?: boolean }
 
 export const SHOWN = 1000;
 const COUNTED = 50_000, PACKED_MOST = 200 << 20, UNPACKED_MOST = 300 << 20, HEADER_MOST = 32 << 20, WINDOW_MOST = 128 << 20;
 // What a packed file may take in before anything at all comes out of it.
 const SILENT_MOST = 1 << 20;
 const DAMAGED = damaged;
-const partial = () => tp('The archive is very large, so only the start of its list is shown.', '個壓縮檔好大，清單淨係顯示開頭。');
 
 /** Reads TAR headers out of whatever pieces arrive, and says how much of a file's contents can be jumped over. */
 class Tar {
@@ -56,7 +54,7 @@ class Tar {
     if (this.total >= COUNTED) this.done = true;
     this.buf = this.buf.slice(at);
   }
-  result(cut: boolean): Listing { return { entries: this.entries, total: this.total, bytes: this.bytes, note: cut || this.total >= COUNTED || this.headers > COUNTED * 2 ? partial() : undefined }; }
+  result(cut: boolean): Listing { return { entries: this.entries, total: this.total, bytes: this.bytes, partial: cut || this.total >= COUNTED || this.headers > COUNTED * 2 }; }
 }
 
 export async function tarList(s: Src): Promise<Listing> {
@@ -111,12 +109,12 @@ export async function packedList(s: Src, kind: 'gzip' | 'zstd'): Promise<Listing
   // The last four bytes of a gzip file give the size of what is inside.
   let size = got;
   if (kind === 'gzip') { const t = await s.read(s.size - 4, 4); if (t.length === 4) size = (t[0] | (t[1] << 8) | (t[2] << 16) | (t[3] << 24)) >>> 0; }
-  return { entries: [{ name, size, time: 0, dir: false }], total: 1, bytes: size, note: kind === 'zstd' && (enough || at < s.size) ? partial() : undefined };
+  return { entries: [{ name, size, time: 0, dir: false }], total: 1, bytes: size, partial: kind === 'zstd' && (enough || at < s.size) };
 }
 
 export async function zipListing(s: Src): Promise<Listing> {
   const z = await openZip(s);
-  return { entries: z.entries.slice(0, SHOWN).map((e) => ({ ...e, name: clip(e.name) })), total: z.total, bytes: z.entries.reduce((n, e) => n + e.size, 0), note: z.total > z.entries.length ? partial() : undefined };
+  return { entries: z.entries.slice(0, SHOWN).map((e) => ({ ...e, name: clip(e.name) })), total: z.total, bytes: z.entries.reduce((n, e) => n + e.size, 0), partial: z.total > z.entries.length };
 }
 
 // ---- 7z ----
@@ -195,12 +193,12 @@ async function unpackHeader(s: Src, r: Bytes): Promise<Uint8Array> {
   const info = streams(r), f = info.folders[0];
   if (!f) throw DAMAGED();
   if (f.coders.some((c) => c.id === AES)) throw locked();
-  const size = f.sizes[f.out], packed = info.packs[0] ?? 0;
-  if (size > HEADER_MOST || packed > HEADER_MOST) throw tooLarge(HEADER_MOST);
-  const data = await s.read(32 + info.pos, packed), c = f.coders[0];
+  const size = f.sizes[f.out], length = info.packs[0] ?? 0;
+  if (size > HEADER_MOST || length > HEADER_MOST) throw tooLarge(HEADER_MOST);
+  const data = await s.read(32 + info.pos, length), c = f.coders[0];
   if (f.coders.length === 1 && c.id === '00') return data;
   if (f.coders.length === 1 && c.id === '030101') return unlzma(data, c.props, size);
-  throw new Error(tp('The list of this archive is packed in a way that cannot be read here.', '呢個壓縮檔嘅清單，呢度讀唔到。'));
+  throw packed();
 }
 
 export async function sevenList(s: Src): Promise<Listing> {

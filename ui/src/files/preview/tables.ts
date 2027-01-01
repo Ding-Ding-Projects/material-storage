@@ -6,13 +6,14 @@ import { snappyUncompress } from 'hyparquet/src/snappy.js';
 import { tp } from '../../i18n';
 import { unpack } from '../../kit/unpack';
 import { parseCsv } from '../../tools/convert/data';
+import { leftOut, sheetWithin } from './limit';
 import { damaged, Src, tooLarge } from './source';
 import { all, bare, Node, odfText, paragraphs, words, xml } from './xml';
 import { openZip, Zip } from './zip';
 
-export interface Sheet { name: string; rows: string[][]; more: boolean; /** On the last one shown: sheets after it are left out, as there are too many, or the file was only read in part. */ later?: 'many' | 'cut' }
+export interface Sheet { name: string; rows: string[][]; more: boolean; /** On the last one shown: sheets after it are left out, as there are too many, or the file was only read in part. */ later?: 'many' | 'cut'; /** Not read yet: a sheet is read when its tab is opened. */ unread?: boolean; /** Why it could not be read. */ wrong?: string; /** Part of it is left out of the drawing. */ over?: boolean; /** Some cells name a word past the part of the list that is read. */ unworded?: boolean }
 export const ROWS = 200, COLUMNS = 50, SHEETS = 20;
-const CELL = 500, PART = 8 << 20, SHEET_PART = 2 << 20;
+const CELL = 500, PART = 8 << 20, SHEET_PART = 2 << 20, SHARED = 32 << 20;
 const short = (s: string) => (s.length > CELL ? `${s.slice(0, CELL)}…` : s);
 
 /** The start of a large XML part, ending after its last whole element of that name. `close` is given the
@@ -35,15 +36,16 @@ function squared(rows: string[][]): string[][] {
 export function textSheet(text: string, sep: string, cut = false, name = ''): Sheet {
   let t = cut ? text.slice(0, text.lastIndexOf('\n') + 1) : text;
   let rows: string[][];
-  try { rows = parseCsv(t, sep); }
+  // One row more than is shown says whether there are more.
+  try { rows = parseCsv(t, sep, ROWS + 1); }
   catch {
     // Cut in the middle of a quoted cell: the last quote and what follows it are left out.
     if (!cut) throw damaged();
     t = t.slice(0, t.lastIndexOf('"'));
-    try { rows = parseCsv(t.slice(0, t.lastIndexOf('\n') + 1), sep); } catch { throw damaged(); }
+    try { rows = parseCsv(t.slice(0, t.lastIndexOf('\n') + 1), sep, ROWS + 1); } catch { throw damaged(); }
   }
   const more = cut || rows.length > ROWS || rows.some((r) => r.length > COLUMNS);
-  return { name, rows: squared(rows.slice(0, ROWS).map((r) => r.slice(0, COLUMNS).map(short))), more };
+  return sheetWithin({ name, rows: squared(rows.slice(0, ROWS).map((r) => r.slice(0, COLUMNS).map(short))), more });
 }
 
 const column = (ref: string) => [...(/^[A-Z]{1,3}/.exec(ref)?.[0] ?? '')].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
@@ -77,86 +79,128 @@ function formatted(code: string, from1904: boolean): ((v: number) => string) | u
   };
 }
 
-export async function xlsxSheets(s: Src): Promise<Sheet[]> {
+/** The text up to the end of the row after the last one shown, what follows, and the namespace prefix. */
+function firstRows(text: string, row: RegExp): { head: string; rest: string; prefix: string } {
+  let n = 0;
+  for (let m = row.exec(text); m; m = row.exec(text)) if (++n > ROWS) return { head: text.slice(0, row.lastIndex), rest: text.slice(row.lastIndex), prefix: m[1] ?? m[2] ?? '' };
+  return { head: text, rest: '', prefix: '' };
+}
+
+const written = (n: Node): string => n.kids.map((k) => (k.tag === 't' ? words(k) : k.tag === 'rPh' ? '' : written(k))).join('');
+
+/** The words of a workbook's list at the places asked for, parsing those alone. */
+function listedWords(text: string, asked: Set<number>): Map<number, string> {
+  const start = /<(?:[\w.-]+:)?si(?=[\s/>])/g, starts: number[] = [], parts: string[] = [], found: number[] = [];
+  let last = -1; for (const i of asked) if (i > last) last = i;
+  for (let m = start.exec(text); m && starts.length <= last + 1; m = start.exec(text)) starts.push(m.index);
+  for (const i of asked) {
+    if (!(i >= 0 && i < starts.length)) continue;
+    const one = text.slice(starts[i], starts[i + 1] ?? text.length), end = /<\/(?:[\w.-]+:)?si\s*>/.exec(one);
+    const entry = end ? one.slice(0, end.index + end[0].length) : /^<[^<>]*\/>/.exec(one)?.[0];
+    if (entry) { parts.push(entry); found.push(i); }
+  }
+  // The reading guide written over East Asian words (rPh) is not part of them.
+  const read = all(bare(xml(`<sst>${parts.join('')}</sst>`)), 'si');
+  return new Map(found.map((place, i) => [place, read[i] ? written(read[i]) : '']));
+}
+
+const unread = (name: string): Sheet => ({ name, rows: [], more: false, unread: true });
+
+/** The names of the sheets, and the rows of the one numbered `on`. */
+export async function xlsxSheets(s: Src, on = 0): Promise<Sheet[]> {
   // Some programs write every element with a namespace prefix, so names are compared without it.
   const z = await openZip(s), part = (b: Uint8Array | string) => bare(xml(b)), book = part(await z.take('xl/workbook.xml', PART));
-  const listed = all(book, 'sheets').flatMap((x) => all(x, 'sheet')); if (!listed.length) throw damaged();
+  const entries = all(book, 'sheets').flatMap((x) => all(x, 'sheet')); if (!entries.length) throw damaged();
+  const out = entries.slice(0, SHEETS).map((e) => unread(short(e.at.name ?? '')));
+  if (entries.length > SHEETS) out[out.length - 1].later = 'many';
+  const entry = entries[on]; if (!entry || !out[on]) throw damaged();
   const links = new Map(all(part(await z.take('xl/_rels/workbook.xml.rels', PART)), 'Relationship').map((r) => [r.at.Id, r.at.Target]));
-  const sst = await prefix(z, 'xl/sharedStrings.xml', PART, 'si', (p) => `</${p}sst>`);
-  // The reading guide written over East Asian words (rPh) is not part of them.
-  const written = (n: Node): string => n.kids.map((k) => (k.tag === 't' ? words(k) : k.tag === 'rPh' ? '' : written(k))).join('');
-  const shared = all(part(sst.text), 'si').map(written);
+  // The relationship prefix is usually r, but any name may be bound to it.
+  const id = Object.entries(entry.at).find(([k]) => k.endsWith(':id'))?.[1], target = links.get(id ?? '') ?? '';
+  const whole = await prefix(z, target.startsWith('/') ? target.slice(1) : `xl/${target}`, SHEET_PART, 'row', (p) => `</${p}sheetData></${p}worksheet>`);
+  // Parsing stops after the rows that are shown.
+  // Only up to the end of the sheet's own rows: what follows may hold other elements named row.
+  const after = whole.text.search(/<\/(?:[\w.-]+:)?sheetData\s*>/), first = firstRows(after < 0 ? whole.text : whole.text.slice(0, after), /<\/((?:[\w.-]+:)?)row>|<((?:[\w.-]+:)?)row(?:\s[^<>]*)?\/>/g);
+  const text = first.rest ? `${first.head}</${first.prefix}sheetData></${first.prefix}worksheet>` : whole.text;
+  const rows: Node[][] = []; let more = whole.cut, next = 0;
+  // Only the rows of the sheet itself: a drawing's anchor has elements named row too.
+  for (const r of all(part(text), 'sheetData').flatMap((d) => d.kids.filter((k) => k.tag === 'row'))) {
+    const y = r.at.r ? Number(r.at.r) - 1 : next; next = y + 1;
+    if (!(y >= 0 && y < ROWS)) { more = true; continue; }
+    const row: Node[] = (rows[y] = []); let after = 0;
+    for (const c of r.kids.filter((k) => k.tag === 'c')) {
+      const x = c.at.r ? column(c.at.r) : after; after = x + 1;
+      if (x >= 0 && x < COLUMNS) row[x] = c; else more = true;
+    }
+  }
+  const valueOf = (c: Node) => { const v = c.kids.find((k) => k.tag === 'v'); return v ? words(v) : ''; };
+  const asked = new Set(rows.flatMap((r) => (r ?? []).filter((c) => c?.at.t === 's').map((c) => Number(valueOf(c)))));
+  const list = asked.size ? await z.head('xl/sharedStrings.xml', SHARED) : { bytes: new Uint8Array(0), cut: false };
+  const shared = listedWords(new TextDecoder().decode(list.bytes), asked);
   const styles = part(await z.take('xl/styles.xml', PART));
   const from1904 = /^(1|true)$/.test(all(book, 'workbookPr')[0]?.at.date1904 ?? '');
   const codes = new Map(all(styles, 'numFmts').flatMap((x) => all(x, 'numFmt')).map((f) => [Number(f.at.numFmtId), f.at.formatCode ?? '']));
   const known = new Map<number, ReturnType<typeof formatted>>();
   const styled = (id: number) => { if (!known.has(id)) known.set(id, formatted(codes.get(id) ?? BUILT_IN[id] ?? '', from1904)); return known.get(id); };
   const shows = all(styles, 'cellXfs').flatMap((x) => x.kids.filter((k) => k.tag === 'xf')).map((x) => styled(Number(x.at.numFmtId)));
+  let unworded = false;
   const cell = (c: Node): string => {
-    const v = c.kids.find((k) => k.tag === 'v'), raw = v ? words(v) : '', t = c.at.t;
-    if (t === 's') return shared[Number(raw)] ?? '…';
+    const raw = valueOf(c), t = c.at.t;
+    if (t === 's') { const found = shared.get(Number(raw)); if (found === undefined && list.cut) unworded = true; return found ?? '…'; }
     if (t === 'inlineStr') return written(c);
     if (t === 'b') return raw === '1' ? 'TRUE' : 'FALSE';
     const show = raw && t !== 'str' && t !== 'e' ? shows[Number(c.at.s ?? -1)] : undefined;
     return show ? show(Number(raw)) : raw;
   };
-  const out: Sheet[] = [];
-  // Several sheets may name one part: it is unpacked and parsed once.
-  const done = new Map<string, { rows: string[][]; more: boolean }>();
-  const drawn = async (name: string) => {
-    const sheet = await prefix(z, name, SHEET_PART, 'row', (p) => `</${p}sheetData></${p}worksheet>`);
-    const rows: string[][] = []; let more = sheet.cut, next = 0;
-    // Only the rows of the sheet itself: a drawing's anchor has elements named row too.
-    for (const r of all(part(sheet.text), 'sheetData').flatMap((d) => d.kids.filter((k) => k.tag === 'row'))) {
-      const y = r.at.r ? Number(r.at.r) - 1 : next; next = y + 1;
-      if (!(y >= 0 && y < ROWS)) { more = true; continue; }
-      const row: string[] = (rows[y] = []); let after = 0;
-      for (const c of r.kids.filter((k) => k.tag === 'c')) {
-        const x = c.at.r ? column(c.at.r) : after; after = x + 1;
-        if (x >= 0 && x < COLUMNS) row[x] = short(cell(c)); else more = true;
-      }
-    }
-    return { rows: squared(rows), more };
-  };
-  for (const entry of listed.slice(0, SHEETS)) {
-    // The relationship prefix is usually r, but any name may be bound to it.
-    const id = Object.entries(entry.at).find(([k]) => k.endsWith(':id'))?.[1], target = links.get(id ?? '') ?? '';
-    const name = target.startsWith('/') ? target.slice(1) : `xl/${target}`;
-    if (!done.has(name)) done.set(name, await drawn(name));
-    out.push({ name: short(entry.at.name ?? ''), ...done.get(name)! });
-  }
-  if (listed.length > SHEETS) out[out.length - 1].later = 'many';
+  const drawn = squared(rows.map((r) => Array.from(r ?? [], (c) => (c ? short(cell(c)) : ''))));
+  out[on] = { name: out[on].name, later: out[on].later, rows: drawn, more, unworded: unworded || undefined };
   return out;
 }
 
-export async function odsSheets(s: Src): Promise<Sheet[]> {
+/** Where each sheet of an OpenDocument workbook begins and ends, found without parsing it. */
+function tablesIn(text: string): { open: string; from: number; to: number }[] {
+  const tag = /<table:table(?=[\s/>])[^<>]*>|<\/table:table\s*>/g, out: { open: string; from: number; to: number }[] = [];
+  let depth = 0;
+  for (let m = tag.exec(text); m; m = tag.exec(text)) {
+    if (m[0][1] === '/') { if (depth && !--depth) out[out.length - 1].to = tag.lastIndex; continue; }
+    const empty = m[0].endsWith('/>');
+    if (!depth) out.push({ open: m[0], from: m.index, to: empty ? tag.lastIndex : text.length });
+    if (!empty) depth++;
+  }
+  return out;
+}
+
+export async function odsSheets(s: Src, on = 0): Promise<Sheet[]> {
   const z = await openZip(s); if (!z.has('content.xml')) throw damaged();
-  const part = await prefix(z, 'content.xml', PART, 'table:table-row', () => '</table:table></office:spreadsheet></office:body></office:document-content>');
-  const tables = all(xml(part.text), 'table:table'); if (!tables.length) throw part.cut && !part.text ? tooLarge(PART) : damaged();
-  const out = tables.slice(0, SHEETS).map((t, index): Sheet => {
-    const rows: string[][] = []; let more = part.cut && index === tables.length - 1, empty = 0;
-    for (const r of all(t, 'table:table-row')) {
-      const row: string[] = []; let x = 0;
-      for (const c of r.kids.filter((k) => k.tag === 'table:table-cell' || k.tag === 'table:covered-table-cell')) {
-        const times = Number(c.at['table:number-columns-repeated'] ?? 1) || 1, text = paragraphs(c, false).map(odfText).join('\n') || c.at['office:value'] || '';
-        if (text) { for (let i = 0; i < Math.min(times, COLUMNS); i++) if (x + i < COLUMNS) row[x + i] = short(text); else more = true; if (x >= COLUMNS) more = true; }
-        x += times;
-      }
-      // Sheets end with a million empty rows written as one, so empty rows are only kept when something follows.
-      const times = Number(r.at['table:number-rows-repeated'] ?? 1) || 1;
-      if (!row.length) { empty += times; continue; }
-      for (let i = 0; i < Math.min(empty, ROWS); i++) if (rows.length < ROWS) rows.push([]);
-      empty = 0;
-      for (let i = 0; i < Math.min(times, ROWS); i++) if (rows.length < ROWS) rows.push(row); else more = true;
-    }
-    return { name: short(t.at['table:name'] ?? ''), rows: squared(rows), more };
-  });
+  const part = await prefix(z, 'content.xml', PART, 'table:table-row', () => '</table:table>');
+  const tables = tablesIn(part.text); if (!tables.length) throw part.cut && !part.text ? tooLarge(PART) : damaged();
+  const out = tables.slice(0, SHEETS).map((t) => unread(short(all(xml(t.open.endsWith('/>') ? t.open : `${t.open}</table:table>`), 'table:table')[0]?.at['table:name'] ?? '')));
   if (tables.length > SHEETS) out[out.length - 1].later = 'many'; else if (part.cut) out[out.length - 1].later = 'cut';
+  const table = tables[on]; if (!table || !out[on]) throw damaged();
+  const first = firstRows(part.text.slice(table.from, table.to), /<\/table:table-row\s*>|<table:table-row(?:\s[^<>]*)?\/>/g);
+  const t = xml(first.rest ? `${first.head}</table:table>` : first.head);
+  const rows: string[][] = []; let empty = 0;
+  let more = (part.cut && on === tables.length - 1) || /<text:p|office:value=/.test(first.rest);
+  for (const r of all(t, 'table:table-row')) {
+    const row: string[] = []; let x = 0;
+    for (const c of r.kids.filter((k) => k.tag === 'table:table-cell' || k.tag === 'table:covered-table-cell')) {
+      const times = Number(c.at['table:number-columns-repeated'] ?? 1) || 1, text = paragraphs(c, false).map(odfText).join('\n') || c.at['office:value'] || '';
+      if (text) { for (let i = 0; i < Math.min(times, COLUMNS); i++) if (x + i < COLUMNS) row[x + i] = short(text); else more = true; if (x >= COLUMNS) more = true; }
+      x += times;
+    }
+    // Sheets end with a million empty rows written as one, so empty rows are only kept when something follows.
+    const times = Number(r.at['table:number-rows-repeated'] ?? 1) || 1;
+    if (!row.length) { empty += times; continue; }
+    for (let i = 0; i < Math.min(empty, ROWS); i++) if (rows.length < ROWS) rows.push([]); else more = true;
+    empty = 0;
+    for (let i = 0; i < Math.min(times, ROWS); i++) if (rows.length < ROWS) rows.push(row); else more = true;
+  }
+  out[on] = { name: out[on].name, later: out[on].later, rows: squared(rows), more };
   return out;
 }
 
 const BUDGET = 64 << 20, UNPACKED = 128 << 20, VALUES = 5_000_000;
-const value = (v: unknown): string => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : v instanceof Uint8Array ? tp(`(${v.length} bytes)`, `（${v.length} 個 byte）`) : typeof v === 'object' ? JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? String(x) : x)) : String(v));
+const value = (v: unknown, worded: string): string => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : v instanceof Uint8Array ? worded.replace('#', String(v.length)) : typeof v === 'object' ? JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? String(x) : x)) : String(v));
 
 /** Reads the heading of every page that will be unpacked and refuses those that claim too much: the reader
  *  sets aside room by what a page says about itself. */
@@ -185,7 +229,7 @@ async function claims(s: Src, metadata: FileMetaData): Promise<void> {
 }
 
 /** Only the list at the end and the parts that hold the first rows are read. */
-export async function parquetSheets(s: Src): Promise<Sheet[]> {
+export async function parquetSheets(s: Src, worded: string): Promise<Sheet[]> {
   let used = 0, over = false;
   const file = { byteLength: s.size, slice: async (a: number, b = s.size) => { const from = a < 0 ? s.size + a : a; used += b - from; if (used > BUDGET) { over = true; throw tooLarge(BUDGET); } return (await s.read(from, b - from)).slice().buffer as ArrayBuffer; } };
   // Every unpacker counts what it is asked to make room for, before it makes it.
@@ -198,7 +242,7 @@ export async function parquetSheets(s: Src): Promise<Sheet[]> {
     const rows = await parquetReadObjects({ file, metadata, compressors: counted, rowStart: 0, rowEnd: Math.min(ROWS, total) });
     const names = metadata.schema.slice(1, 1 + (metadata.schema[0].num_children ?? 0)).map((c) => c.name);
     const heads = (rows.length ? Object.keys(rows[0]) : names).slice(0, COLUMNS);
-    return [{ name: '', rows: [heads.map(short), ...rows.map((r) => heads.map((h) => short(value(r[h]))))], more: total > rows.length || Object.keys(rows[0] ?? {}).length > COLUMNS }];
+    return [{ name: '', rows: [heads.map(short), ...rows.map((r) => heads.map((h) => short(value(r[h], worded))))], more: total > rows.length || Object.keys(rows[0] ?? {}).length > COLUMNS }];
   } catch { if (over) throw tooLarge(UNPACKED); throw damaged(); }
 }
 
@@ -206,6 +250,8 @@ export function sheetNote(sheets: Sheet[]): string | undefined {
   const later = sheets[sheets.length - 1]?.later;
   return [
     sheets.some((x) => x.more) ? tp(`Only the first ${ROWS} rows and ${COLUMNS} columns are shown, or less for a very large sheet.`, `淨係顯示頭 ${ROWS} 行同 ${COLUMNS} 欄，好大嘅表會再少啲。`) : '',
+    sheets.some((x) => x.over) ? leftOut() : '',
+    sheets.some((x) => x.unworded) ? tp('Some cells show … because the workbook’s list of words is too large to read whole.', '有啲格淨係顯示 …，因為本活頁簿嘅文字清單太大，讀唔晒。') : '',
     later === 'many' ? tp(`Only the first ${SHEETS} sheets are shown. Later sheets are left out.`, `淨係顯示頭 ${SHEETS} 張工作表，之後嘅工作表冇顯示。`)
       : later === 'cut' ? tp('Only the start of this file was read, so any later sheets are not shown.', '淨係讀咗呢個檔嘅開頭，所以之後嘅工作表（如果有）唔會顯示。') : '',
   ].filter(Boolean).join(' ') || undefined;

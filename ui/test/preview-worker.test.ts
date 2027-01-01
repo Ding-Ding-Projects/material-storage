@@ -42,7 +42,8 @@ describe('sheets and slides read in the worker', () => {
   it.each(files)('gives the same %s as without one, and is ended', async (name, data) => {
     const here = await open(src(name, data));
     const seen = withWorker();
-    expect(await open(src(name, data))).toEqual(here);
+    // A way of reading a later sheet is part of the answer, and is a new one each time.
+    expect({ ...await open(src(name, data)), open: undefined }).toEqual({ ...here, open: undefined });
     expect(seen.asked).toBeGreaterThan(0);
     expect(seen.ended).toBe(1);
   });
@@ -76,7 +77,7 @@ describe('sheets and slides read in the worker', () => {
   it('still ends a worker that stays busy between two parts', async () => {
     const end = vi.fn();
     const stuck = (): WorkerLike => { const w: WorkerLike = { terminate: end, onmessage: null, onerror: null, postMessage: (m) => { if ('name' in m) queueMicrotask(() => w.onmessage!({ data: { read: { id: 1, from: 0, length: 1 } } })); } }; return w; };
-    await expect(slow({ name: 'sheets', args: ['xlsx', 'a.xlsx', 1] }, 30, stuck, src('a.xlsx', new Uint8Array(1)))).rejects.toThrow(/too long/);
+    await expect(slow({ name: 'sheets', args: ['xlsx', 'a.xlsx', 1, 0, ''] }, 30, stuck, src('a.xlsx', new Uint8Array(1)))).rejects.toThrow(/too long/);
     expect(end).toHaveBeenCalledTimes(1);
   });
 });

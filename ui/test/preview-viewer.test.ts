@@ -32,7 +32,7 @@ describe('the viewer', () => {
     expect(tabs().map((t) => t.textContent)).toEqual(['First', '<Second>']);
     press(tabs()[0], 'ArrowRight');
     expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
-    expect($('.pv-sheet thead').textContent).toContain('7');
+    await vi.waitFor(() => expect($('.pv-sheet thead')?.textContent).toContain('7'));
     expect($('.f-name').textContent).toBe('a.xlsx');
   });
   it('shows CSV as a table that can still be changed as text', async () => {
