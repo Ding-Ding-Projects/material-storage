@@ -1,6 +1,6 @@
 // Mathematics, statistics, logic, information and lookup functions.
 import { CellError, MAX_COLS, MAX_ROWS, Value, colName } from '../model';
-import { Area, Ctx, Matrix, Result, checkSize, compare, criterion, fail, matrix, matcher, scalar, textCost, toBool, toNumber, toText, Spend } from './values';
+import { Area, Ctx, Matrix, Result, checkSize, compare, criterion, fail, matrix, matcher, readNumber, scalar, textCost, toBool, toNumber, toText, Spend } from './values';
 import { parse } from './parse';
 import { quoteSheet } from './tokens';
 
@@ -148,7 +148,30 @@ define('GCD', 1, MANY, (a, x) => whole(a, x).reduce(gcd, 0));
 define('LCM', 1, MANY, (a, x) => finite(whole(a, x).reduce((p, q) => (p && q ? (p / gcd(p, q)) * q : 0), 1)));
 
 const over = (names: string, f: (l: number[]) => number, take = numbers) => define(names, 1, MANY, (a, x) => finite(f(take(a, x))));
-over('SUM', sum); over('PRODUCT', (l) => (l.length ? l.reduce((p, n) => p * n, 1) : 0)); over('SUMSQ', (l) => sum(l.map((n) => n * n)));
+/** Running totals ask for longer and longer sums of one column, so how far each got is kept. */
+function columnSum(g: Area, x: Ctx): number {
+  const key = `sum ${g.sheet.id} ${g.c1} ${g.r1}`;
+  let held = x.memo!.get(key) as { sums: number[]; error?: CellError } | undefined;
+  if (!held) x.memo!.set(key, (held = { sums: [] }));
+  const { sums } = held;
+  while (!held.error && sums.length < g.h) {
+    const r = g.r1 + sums.length;
+    x.spend(1);
+    const v = x.value(g.sheet, r, g.c1);
+    if (v instanceof CellError) held.error = v;
+    else sums.push((sums.length ? sums[sums.length - 1] : 0) + (typeof v === 'number' ? v : 0));
+  }
+  if (held.error && sums.length < g.h) throw held.error;
+  return sums[g.h - 1];
+}
+define('SUM', 1, MANY, (a, x) => {
+  const first = a[0]();
+  // A short sum costs less to add up than to keep.
+  if (a.length === 1 && x.memo && first instanceof Area && first.w === 1 && first.h > 32 && first.h <= x.rows(first.sheet)) return finite(columnSum(first, x));
+  let rest = false;
+  return finite(sum(numbers([() => (rest ? a[0]() : ((rest = true), first)), ...a.slice(1)], x)));
+});
+over('PRODUCT', (l) => (l.length ? l.reduce((p, n) => p * n, 1) : 0)); over('SUMSQ', (l) => sum(l.map((n) => n * n)));
 over('AVERAGE', mean); over('MIN', least); over('MAX', most); over('MEDIAN', median); over('MODE MODE.SNGL', mode);
 over('AVERAGEA', mean, allValues); over('MINA', least, allValues); over('MAXA', most, allValues);
 over('STDEV STDEV.S', (l) => Math.sqrt(variance(l, true))); over('STDEVP STDEV.P', (l) => Math.sqrt(variance(l, false)));
@@ -230,8 +253,34 @@ function select(pairs: Arg[], take: Area, x: Ctx): Value[] {
   return out;
 }
 const onlyNumbers = (l: Value[]) => l.filter((v): v is number => { if (v instanceof CellError) throw v; return typeof v === 'number'; });
+/** What a value is counted under when a criterion asks for one plain value; null for any other. */
+function countKey(v: Value): number | string | null {
+  // To the 15 digits kept, which a whole number of that size already is.
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v < 1e15 && v > -1e15 ? v : Number(v.toPrecision(15));
+  if (typeof v === 'boolean') return `b${v}`;
+  return typeof v === 'string' ? `s${v.toLowerCase()}` : null;
+}
+/** The key of a criterion that means "equals this"; null for operators, patterns and blanks. */
+function wanted(want: Value): number | string | null {
+  if (typeof want !== 'string') return want instanceof CellError ? null : countKey(want);
+  if (want === '' || want.length > 64 || /^[<>=]|[*?~]/.test(want)) return null;
+  const num = readNumber(want);
+  return countKey(num ?? (/^(true|false)$/i.test(want) ? want.toUpperCase() === 'TRUE' : want));
+}
 define('COUNTIF', 2, 2, (a, x) => {
-  const g = area(a[0]), ok = criterion(val(a[1], x), x.spend);
+  const g = area(a[0]), want = val(a[1], x), key = x.memo && wanted(want);
+  if (key != null) {
+    // One count of each value serves every formula that asks about the same range.
+    const name = `count ${g.sheet.id} ${g.r1} ${g.c1} ${g.r2} ${g.c2}`;
+    let counts = x.memo!.get(name) as Map<number | string, number> | undefined;
+    if (!counts) {
+      counts = new Map();
+      for (const row of x.read(g)) for (const v of row) { const k = countKey(v); if (k !== null) counts.set(k, (counts.get(k) ?? 0) + 1); }
+      x.memo!.set(name, counts);
+    }
+    return counts.get(key) ?? 0;
+  }
+  const ok = criterion(want, x.spend);
   let n = 0, seen = 0;
   for (const row of x.read(g)) for (const v of row) { seen++; if (ok(v)) n++; }
   // Cells past the end of the sheet's content are empty, and an empty-cell test counts them.

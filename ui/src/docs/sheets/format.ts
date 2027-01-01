@@ -58,7 +58,17 @@ const usable = (fmt: string) => (fmt.length > MAX_FORMAT ? 'General' : fmt);
 
 type Piece = { lit: string } | { code: string };
 type Section = { pieces: Piece[]; color?: string; when?: { op: string; than: number } };
+/** Every cell drawn or written out asks again, so each format is taken apart once. */
+const taken = new Map<string, Section[]>();
 function sections(fmt: string): Section[] {
+  let out = taken.get(fmt);
+  if (!out) {
+    if (taken.size >= 2000) taken.clear();
+    taken.set(fmt, (out = takeApart(fmt)));
+  }
+  return out;
+}
+function takeApart(fmt: string): Section[] {
   const out: Section[] = [{ pieces: [] }];
   const re = /"([^"]*)"?|\\(.)|_(.)|\*(.)|\[([^\[\]]*)\]|(;)|(General)|(AM\/PM|A\/P)|([yY]+|[mM]+|[dD]+|[hH]+|[sS]+)|(E[+-])|([0#?.,%@/])|([\s\S])/giy;
   let m: RegExpExecArray | null;

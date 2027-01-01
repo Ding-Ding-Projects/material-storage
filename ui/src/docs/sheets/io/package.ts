@@ -36,7 +36,9 @@ export const utf8 = (text: string) => new TextEncoder().encode(text);
 export function part(files: Entries, name: string): { text: string; root: XNode } | null {
   if (!Object.prototype.hasOwnProperty.call(files, name)) return null;
   // A part written back is UTF-8, so its declaration must not say otherwise.
-  const text = decodeXml(files[name]).replace(/^(<\?xml[^>]*encoding=)(["'])UTF-16[^"']*\2/i, '$1"UTF-8"');
+  const whole = decodeXml(files[name]);
+  // Only the declaration, which is short, is looked through.
+  const text = whole.slice(0, 200).replace(/^(<\?xml[^>]*encoding=)(["'])UTF-16[^"']*\2/i, '$1"UTF-8"') + whole.slice(200);
   return { text, root: parseXml(text) };
 }
 

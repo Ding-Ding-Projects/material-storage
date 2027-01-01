@@ -236,9 +236,13 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
  * with a relative reference means something else in every cell, so it is not taken.
  */
 function namedFormula(node: XNode): string | null {
-  if (node.local === 'named-range') return fromOdf(`of:=[${node.attrs['table:cell-range-address'] ?? ''}]`) || null;
-  if (node.local !== 'named-expression') return null;
-  const formula = fromOdf(node.attrs['table:expression'] ?? '');
+  const range = node.local === 'named-range';
+  if (!range && node.local !== 'named-expression') return null;
+  const said = node.attrs[range ? 'table:cell-range-address' : 'table:expression'] ?? '';
+  // One longer than any formula stays in the file only.
+  if (said.length > LIMITS.formula) return null;
+  if (range) return fromOdf(`of:=[${said}]`) || null;
+  const formula = fromOdf(said);
   if (!formula || formula.length > LIMITS.formula) return null;
   const fixed = (p: { r?: number; c?: number; absR?: boolean; absC?: boolean }) => (p.r === undefined || p.absR) && (p.c === undefined || p.absC);
   return tokenize(formula).every((t) => t.t !== 'ref' || (fixed(t.ref.a) && (!t.ref.b || fixed(t.ref.b)))) ? formula : null;

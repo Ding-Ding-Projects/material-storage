@@ -45,7 +45,7 @@ function richText(n: XNode | undefined): string {
 
 /** The formula as a person writes it, without the prefixes of newer functions. */
 export function plainFormula(f: string): string {
-  return f.indexOf('_xl') < 0 ? f : tokenize(f).map((t) => {
+  return f.length > LIMITS.formula || f.indexOf('_xl') < 0 ? f : tokenize(f).map((t) => {
     if (t.t !== 'func') return t.s;
     const name = t.s.replace(/^_xlfn\.(_xlws\.)?/i, '');
     return NEWER.has(name.toUpperCase()) ? name : t.s;

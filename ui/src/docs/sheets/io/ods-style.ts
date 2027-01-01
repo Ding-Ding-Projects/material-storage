@@ -74,7 +74,8 @@ export function formatCode(n: XNode, named: (name: string) => XNode | undefined)
   const main = plainCode(n);
   const maps: { when: string; code: string }[] = [];
   for (const map of kids(n, 'map').slice(0, 3)) {
-    const m = /^\s*value\(\)\s*(>=|<=|!=|=|>|<)\s*(-?\d+(?:\.\d+)?)\s*$/.exec(map.attrs['style:condition'] ?? '');
+    const condition = map.attrs['style:condition'] ?? '';
+    const m = condition.length > CODE ? null : /^\s*value\(\)\s*(>=|<=|!=|=|>|<)\s*(-?\d+(?:\.\d+)?)\s*$/.exec(condition);
     const target = named(map.attrs['style:apply-style-name']);
     if (m && target) maps.push({ when: `${m[1] === '!=' ? '<>' : m[1]}${Number(m[2])}`, code: plainCode(target) });
   }

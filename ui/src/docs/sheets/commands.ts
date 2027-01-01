@@ -28,7 +28,10 @@ const headerRow = (t: Table): Range => ({ ...t.range, r2: t.range.r1 });
 const heads = (sheet: Sheet, r: number, c: number) => sheet.tables.some((t) => t.header && r === t.range.r1 && c >= t.range.c1 && c <= t.range.c2);
 
 /** A number as people type it: a sign, "$" or "HK$", separators, a percent sign, or "($5)". */
-const NUMBER = /^(\()?\s*([+-])?\s*(HK\$|\$)?\s*([+-])?\s*((?:(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d*)?)|\.\d+)([eE][+-]?\d+)?\s*(%)?\s*(\))?$/;
+// Spaces belong to the sign or mark before them, so no two parts of the pattern can share them.
+const NUMBER = /^(?:(\()\s*)?(?:([+-])\s*)?(?:(HK\$|\$)\s*)?(?:([+-])\s*)?((?:(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d*)?)|\.\d+)([eE][+-]?\d+)?\s*(?:(%)\s*)?(\))?$/;
+/** No number, date or time that is typed is longer than this; anything longer is text. */
+const TYPED = 64;
 
 function parseNumber(t: string): { v: Value; fmt?: string } | null {
   const m = NUMBER.exec(t);
@@ -59,6 +62,7 @@ export function parseInput(text: string, date1904: boolean): { v: Value; f?: str
     return { v: new CellError('#NAME?'), f: text.slice(1) };
   }
   const t = text.trim();
+  if (t.length > TYPED) return { v: text };
   if (/^(true|false)$/i.test(t)) return { v: t.toUpperCase() === 'TRUE' };
   const number = parseNumber(t);
   if (number) return number;

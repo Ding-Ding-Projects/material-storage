@@ -268,13 +268,20 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     }
   };
 
+  /** Whether typing this text back would make something else of it. Long text is only ever text. */
+  const readAsOther = (text: string) => {
+    const t = text.trim();
+    if (t.length > 64) return false;
+    return /^(true|false|[-\d.,%]+|\d{4}-\d\d?-\d\d?(\D.*)?|\d\d?:\d\d(:\d\d(\.\d+)?)?)$/i.test(t) || parseInput(t, wb.date1904).v !== t;
+  };
+
   const editable = (r: number, c: number) => {
     const cell = sheet.cells.get(keyOf(r, c));
     if (!cell) return '';
     if (cell.f !== undefined) return `=${cell.f}`;
     const fmt = wb.styles[cell.s]?.numFmt ?? 'General';
     // Text that would be read as something else when typed back gets the apostrophe that keeps it text.
-    if (typeof cell.v === 'string') return /^['=]/.test(cell.v) || (fmt !== '@' && (/^\s*(true|false|[-\d.,%]+|\d{4}-\d\d?-\d\d?.*|\d\d?:\d\d(:\d\d(\.\d+)?)?)\s*$/i.test(cell.v) || parseInput(cell.v, wb.date1904).v !== cell.v)) ? `'${cell.v}` : cell.v;
+    if (typeof cell.v === 'string') return /^['=]/.test(cell.v) || (fmt !== '@' && readAsOther(cell.v)) ? `'${cell.v}` : cell.v;
     if (typeof cell.v === 'number' && isDateFormat(fmt)) {
       // A value under one day is a time of day. Anything typing could not read back stays a number.
       const p = fromSerial(cell.v, wb.date1904);

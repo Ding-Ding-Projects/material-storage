@@ -20,7 +20,11 @@ export interface Ctx {
   /** The values of an area, cut to the part of the sheet that holds anything unless `whole`. */
   read(area: Area, whole?: boolean): Matrix;
   value(sheet: Sheet, r: number, c: number): Value;
+  /** How many rows of a sheet hold anything. */
+  rows(sheet: Sheet): number;
   sheetByName(name: string): Sheet | undefined;
+  /** Where sums and counts are kept for the rest of the pass; absent when nothing may be. */
+  memo?: Map<string, unknown>;
   /** Counts work, so a hostile formula cannot keep the device busy for ever. */
   spend(n: number): void;
 }

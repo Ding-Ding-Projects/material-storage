@@ -57,6 +57,7 @@ export * from './model';
 export { Editor, parseInput, checkSheetName } from './commands';
 export type { Clip, Input, SortKey, StylePatch } from './commands';
 export { Engine } from './formula/engine';
+export { staleCells } from './formula/stale';
 export type { Report } from './formula/engine';
 export { FUNCTIONS } from './formula/functions';
 export { formatValue, toSerial, fromSerial, isDateFormat } from './format';

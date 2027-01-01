@@ -35,7 +35,8 @@ export function fromOdf(text: string): string | null {
       const ref = body.slice(i + 1, end);
       i = end;
       if (ref.includes('#') && ref.includes("'file")) return null;
-      const ends = /^(\$?(?:'(?:[^']|'')*'|[^.:']*))\.([^:]*)(?::(\$?(?:'(?:[^']|'')*'|[^.:']*))\.(.*))?$/.exec(ref);
+      // A sheet name is quoted, with or without "$" before it, or holds no quote at all.
+      const ends = /^(\$?'(?:[^']|'')*'|[^.:']*)\.([^:]*)(?::(\$?'(?:[^']|'')*'|[^.:']*)\.(.*))?$/.exec(ref);
       if (!ends) return null;
       const sheet = ends[1].replace(/^\$/, '').replace(/^'|'$/g, '').replace(/''/g, "'");
       const other = ends[3]?.replace(/^\$/, '').replace(/^'|'$/g, '').replace(/''/g, "'");
