@@ -4,7 +4,8 @@
 import { fail } from './model';
 
 export interface Attr { n: string; c: string; v: string }
-export interface El { name: string; tag: string; attrs: Attr[]; kids: XNode[]; open: string | null; close: string | null }
+/** The attributes are changed only by `setAttr` and `carry`, as the open mark that was read has to be written again then. */
+export interface El { name: string; tag: string; attrs: readonly Attr[]; kids: XNode[]; open: string | null; close: string | null }
 export interface Txt { text: string; raw: string | null }
 export interface Other { other: string }
 export type XNode = El | Txt | Other;
@@ -156,7 +157,7 @@ export function declare(doc: Doc, ...prefixes: string[]): void {
 }
 
 /** The long lists of attributes by name, so one that many lines ask about is not searched each time. */
-const indexed = new WeakMap<Attr[], Map<string, string>>();
+const indexed = new WeakMap<readonly Attr[], Map<string, string>>();
 export function attrOf(e: El | undefined, name: string): string | undefined {
   if (!e) return undefined;
   if (e.attrs.length <= 12) return e.attrs.find((a) => a.c === name)?.v;
@@ -167,11 +168,19 @@ export function attrOf(e: El | undefined, name: string): string | undefined {
 }
 export function setAttr(e: El, name: string, value: string | undefined): void {
   const i = e.attrs.findIndex((a) => a.c === name);
-  if (value === undefined) { if (i < 0) return; e.attrs.splice(i, 1); } else if (i < 0) e.attrs.push({ n: name, c: name, v: value }); else if (e.attrs[i].v === value) return; else e.attrs[i] = { ...e.attrs[i], v: value };
-  indexed.delete(e.attrs);
-  // The open mark has to be written again; a closed one stays closed.
-  e.open = null;
+  if (value === undefined ? i < 0 : i >= 0 && e.attrs[i].v === value) return;
+  const attrs = e.attrs as Attr[];
+  if (value === undefined) attrs.splice(i, 1); else if (i < 0) attrs.push({ n: name, c: name, v: value }); else attrs[i] = { ...attrs[i], v: value };
+  rewrite(e);
 }
+/** Give an element attributes that another one had, by the names they had there. */
+export function carry(e: El, attrs: readonly Attr[]): void {
+  if (!attrs.length) return;
+  for (const a of attrs) (e.attrs as Attr[]).push({ ...a });
+  rewrite(e);
+}
+/** The open mark has to be written again; a closed one stays closed. */
+function rewrite(e: El): void { indexed.delete(e.attrs); e.open = null; }
 export const elements = (e: El | undefined): El[] => e?.kids.filter(isEl) ?? [];
 export const child = (e: El | undefined, tag: string): El | undefined => e?.kids.find((k): k is El => isEl(k) && k.tag === tag);
 export const children = (e: El | undefined, tag: string): El[] => elements(e).filter((k) => k.tag === tag);

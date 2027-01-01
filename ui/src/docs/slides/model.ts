@@ -413,13 +413,9 @@ export function retext<P, T>(old: ParaUnits<P, T>[], next: string, empty: T, edi
     place = after && after.ch !== '\n' ? after.para : made[i].para + 1;
   }
   typed.push({ units: line, from, place });
-  // A paragraph takes its own look from the old one it stayed as, else from the one most of its kept
-  // characters came from (the one its end came from when they are even).
-  const natural = typed.map((l, n) => {
-    let own = lines.get(n), most = 0;
-    if (own === undefined) for (const [para, count] of l.from) if (count >= most) { own = para; most = count; }
-    return own;
-  });
+  // A paragraph takes its own look from the old one it stayed as, else from the first one that any of
+  // its kept characters came from, so that of two lines joined the upper one goes on.
+  const natural = typed.map((l, n): number | undefined => lines.get(n) ?? [...l.from.keys()][0]);
   const claimed = new Set(natural);
   const out: ParaUnits<P, T>[] = [];
   const owners: number[] = [];

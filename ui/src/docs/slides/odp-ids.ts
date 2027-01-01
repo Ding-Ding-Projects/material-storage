@@ -1,6 +1,6 @@
 // The ids of an .odp and what points at them. An id names one thing in content.xml: a copy gets new
 // ones, and what pointed at a thing that was taken out lets go of it.
-import { El, XNode, attrOf, elements, isEl, setAttr } from './xml';
+import { El, XNode, attrOf, carry, elements, isEl, setAttr } from './xml';
 
 const IDS = new Set(['xml:id', 'text:id', 'draw:id', 'form:id', 'anim:id']);
 /** Attributes that hold one id. */
@@ -26,8 +26,7 @@ export function idsIn(e: El, out = new Set<string>()): Set<string> {
 export function handOn(from: El, to: El): void {
   for (const a of own(from)) {
     setAttr(from, a.c, undefined);
-    to.attrs.push(a);
-    to.open = null;
+    carry(to, [a]);
   }
 }
 

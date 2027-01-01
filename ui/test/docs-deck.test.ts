@@ -170,6 +170,35 @@ describe('things on the stage', () => {
   });
 });
 
+describe('the keys after a button or a menu', () => {
+  // A menu gives the focus back to where it was before its entry is done: here the row of the slide in the list.
+  const fromList = (): Ed => { const d = edit(); d.rows()[0].focus(); expect(document.activeElement).toBe(d.rows()[0]); return d; };
+  it('are for the table just put down, and not for the list of slides', () => {
+    const d = fromList(); d.act('table', '3x3'); expect(document.activeElement).toBe(d.stage);
+    press(document.activeElement!, 'Enter'); type(d, 'a'); press(d.words(), 'Tab'); type(d, 'b');
+    const now = d.file(); expect(now.count).toBe(1); expect(now.slide(0).items[2].cells![0].map((c) => plainText(c.text))).toEqual(['a', 'b', '']);
+  });
+  it('are for a shape, a copy and a picture just put down, so that Delete never takes the slide', async () => {
+    const d = fromList(); d.act('slide-new'); d.rows()[1].focus(); d.act('shape', 'rect'); press(document.activeElement!, 'Delete');
+    expect([d.file().count, d.file().slide(1).items.length]).toEqual([2, 2]);
+    d.act('shape', 'rect'); d.rows()[1].focus(); d.act('again'); expect(document.activeElement).toBe(d.stage);
+    const copied = new Event('copy', { bubbles: true, cancelable: true }), data = new Map<string, string>(), clipboardData = { setData: (k: string, v: string) => { data.set(k, v); }, getData: (k: string) => data.get(k) ?? '', files: [] };
+    Object.defineProperty(copied, 'clipboardData', { value: clipboardData }); d.stage.dispatchEvent(copied);
+    d.rows()[1].focus(); const pasted = new Event('paste', { bubbles: true, cancelable: true }); Object.defineProperty(pasted, 'clipboardData', { value: clipboardData }); d.rows()[1].dispatchEvent(pasted);
+    expect(document.activeElement).toBe(d.stage); press(document.activeElement!, 'Delete');
+    expect([d.file().count, d.file().slide(1).items.length]).toEqual([2, 4]);
+    d.rows()[1].focus(); const PNG = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])], 'dot.png', { type: 'image/png' }), drop = new Event('drop', { bubbles: true, cancelable: true });
+    PNG.arrayBuffer ??= async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]).buffer;
+    Object.defineProperty(drop, 'dataTransfer', { value: { files: [PNG], types: ['Files'] } }); d.stage.dispatchEvent(drop);
+    await vi.waitFor(() => expect(d.file().slide(1).items).toHaveLength(5)); expect(document.activeElement).toBe(d.stage);
+  });
+  it('are for the slide when a button ended the writing, and not lost', () => {
+    const d = edit(); d.act('table', '2x2'); press(d.stage, 'Enter'); type(d, 'a'); d.act('row-add'); expect(document.activeElement).toBe(d.stage);
+    press(document.activeElement!, 'Enter'); expect(document.activeElement).toBe(d.words()); d.act('slide-new'); expect(document.activeElement).toBe(d.stage);
+    press(document.activeElement!, 'PageUp'); expect(d.rows()[0].getAttribute('aria-current')).toBe('true');
+  });
+});
+
 describe('the list of slides', () => {
   const many = (): Ed => { const d = edit(); for (const t of ['B', 'C', 'D']) { d.act('slide-new'); choose(d); press(d.stage, 'Enter'); type(d, t); press(d.words(), 'Escape'); } d.rows()[0].click(); return d; };
   const order = (d: Ed): string => { const f = d.file(); return Array.from({ length: f.count }, (_, i) => text(f, i, 0) || 'A').join(''); };

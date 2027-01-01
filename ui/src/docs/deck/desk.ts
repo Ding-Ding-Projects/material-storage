@@ -241,7 +241,7 @@ export class Desk {
     if (!h?.clips.length || (text !== undefined && text.replace(/\r\n/g, '\n').trim() !== h.text.trim())) return false;
     const by = sameSlide(h.slide, this.spot(this.at)) ? 12 * ++h.times : 0;
     const r = this.run(h.clips.map((clip): Command => ({ type: 'paste', slide: this.at, clip, dx: by, dy: by })));
-    if (r) this.choose(r.map((x) => x.id!));
+    if (r) this.land(r.map((x) => x.id!));
     return true;
   }
   again(): void { const was = this.held; if (this.take() !== undefined) this.put(); this.held = was; }
@@ -255,7 +255,9 @@ export class Desk {
   }
   /** The words for the speaker, as they now stand in their field. */
   note(text: string, caret: number | null = null): boolean { return !!this.run({ type: 'notes', slide: this.at, ...outOfField(this.slide?.notes ?? '', text, caret) }, `notes ${this.at} ${Math.floor(Date.now() / 4000)}`); }
-  add(command: Command, write = false): void { const id = this.run(command)?.[0].id; if (!id) return; this.choose([id]); if (write) this.write(id); }
+  add(command: Command, write = false): void { const id = this.run(command)?.[0].id; if (!id) return; this.land([id]); if (write) this.write(id); }
+  /** What was just put down is chosen, and the next keys are for it, not for the list of slides or the button that was pressed. */
+  private land(ids: string[]): void { this.choose(ids); this.toStage(); }
   async picture(bytes: Uint8Array | null, name?: string): Promise<void> { if (bytes) await this.pictures([{ bytes, name }]); }
   /** Puts down one or several, each a little aside from the one before. All of them are one step of undo. */
   async pictures(list: { bytes: Uint8Array; name?: string }[]): Promise<void> {
@@ -267,7 +269,7 @@ export class Desk {
     const join = `pictures ${++this.burst}`;
     // One that cannot be used is said, and the others are still put down.
     const ids = list.flatMap(({ bytes, name }, n) => this.run({ type: 'addPicture', slide: this.at, box: this.room(...sizes[n]), bytes, ...(name ? { name } : {}) }, join)?.[0].id ?? []);
-    if (ids.length) this.choose(ids);
+    if (ids.length) this.land(ids);
   }
 
   // ---- Writing ----

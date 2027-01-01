@@ -187,7 +187,7 @@ export function piecesOf(p: El): { text: string; from: From }[] {
         add(t, own());
       } else if (k.tag === 'text:s') { add(' '.repeat(spacesIn(k)), own()); space = false; }
       else if (k.tag === 'text:tab') { add('\t', own()); space = false; }
-      else if (k.tag === 'text:line-break') { add('\v', own()); space = true; }
+      else if (k.tag === 'text:line-break') { add('\v', own()); space = false; }
       else if (k.tag === 'text:span' || k.tag === 'text:a') walk(k, [...wrap, k]);
       else {
         const t = k.tag === 'office:annotation' ? '' : textOf(k as XNode);

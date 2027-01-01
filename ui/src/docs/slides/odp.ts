@@ -1,7 +1,7 @@
 // Changing an .odp. All slides live in content.xml; the writer in xml.ts keeps the text of every
 // element nobody touched, so only the edited slide reads differently afterwards.
 import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
-import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf, weigh, weighTag } from './xml';
+import { Doc, El, XNode, all, attrOf, carry, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf, weigh, weighTag } from './xml';
 import { Clip, Command, Edit, Format, Item, ListKind, Result, ShapeName, SHAPES, TableChange, TextFormat, ParaUnits, around, clamp, fail, group, hex, length, number, rescaled, restyle, retext, said, sized, touched, unchanged } from './model';
 import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf, pageText, masterText, points } from './odp-read';
 import { animated, forget, handOn, idsIn, ownIds, rename, unshared } from './odp-ids';
@@ -11,18 +11,19 @@ const MANIFEST = 'META-INF/manifest.xml';
 
 /* Text */
 
-/** Spaces, tabs and breaks the way OpenDocument writes them. */
-function encode(text: string, first: boolean): string {
-  return text.split(/(\t|\v| {2,}|^ )/).map((part, i) => {
+/**
+ * Spaces, tabs and breaks the way OpenDocument writes them. `blank` says that what stands before is
+ * nothing, a space or a break: some programs then read a plain space as layout and drop it.
+ */
+function encode(text: string, blank: boolean): string {
+  return text.split(/(\t|\v| +)/).map((part) => {
     if (!part) return '';
+    const after = blank;
+    blank = part === '\v' || part[0] === ' ';
     if (part === '\t') return '<text:tab/>';
     if (part === '\v') return '<text:line-break/>';
-    if (/^ +$/.test(part)) {
-      // One space may stay a space, unless it would open the paragraph.
-      if (first && i <= 1) return `<text:s text:c="${part.length}"/>`;
-      return part.length === 1 ? ' ' : ` <text:s text:c="${part.length - 1}"/>`;
-    }
-    return escapeText(part);
+    if (part[0] !== ' ') return escapeText(part);
+    return after ? `<text:s text:c="${part.length}"/>` : part.length === 1 ? ' ' : ` <text:s text:c="${part.length - 1}"/>`;
   }).join('');
 }
 const sameFrom = (a: From, b: From) => a.field === b.field && a.wrap.length === b.wrap.length && a.wrap.every((w, i) => w === b.wrap[i]);
@@ -53,7 +54,7 @@ function writeParagraph({ para, units }: ParaUnits<El, From>, read = reader()): 
   /** The element without what it holds. */
   const bare = (e: El): El => { read.spend(weighTag(e)); return { ...e, attrs: e.attrs.map((a) => ({ ...a })), kids: [] }; };
   const made = bare(para);
-  // Whether a space written next would be read as nothing.
+  // Whether a space written next could be read as nothing.
   let space = true;
   // Wrappers shared with the piece before stay one element.
   let open: { from: El; to: El }[] = [];
@@ -154,40 +155,53 @@ function rebuild(parent: El, old: Set<El>, planned: Map<El, Plan>): void {
 
 /**
  * The lines of a box set anew as lists: each line with how deep it stands and the list style it has,
- * or none for a line that is in no list. Only boxes of plain lines and lists are taken apart; what
+ * or none for a line that is in no list; `as` says that the style is a new one. Only boxes of plain lines and lists are taken apart; what
  * else a box may hold is refused rather than lost.
  */
-function relist(holder: El, want: { p: El; depth: number; style?: string }[]): void {
+function relist(holder: El, want: { p: El; depth: number; style?: string; as?: boolean }[]): void {
   const simple = (e: El): boolean => elements(e).every((k) => k.tag === 'text:p' || k.tag === 'text:h' || (k.tag === 'text:list' && elements(k).every((i) => i.tag === 'text:list-item' && simple(i))));
   const words = elements(holder).filter((k) => k.tag === 'text:p' || k.tag === 'text:h' || k.tag === 'text:list');
   if (!words.every((k) => k.tag !== 'text:list' || elements(k).every((i) => i.tag === 'text:list-item' && simple(i)))) throw fail('The lists in this box are made in a way that cannot be changed here.', '呢個框入面啲清單嘅做法，喺呢度改唔到。');
-  // A list that stays keeps its name, which animations and other lists may use.
-  const roots = new Map<El, El>();
-  const gather = (e: El, root?: El) => { for (const k of elements(e)) if (k.tag === 'text:list') gather(k, root ?? k); else if (k.tag === 'text:list-item') gather(k, root); else if (root) roots.set(k, root); };
-  gather(holder);
-  const used = new Set<El>(), made: El[] = [];
+  // What each line stood in: its lists from the outermost in, and its item. They keep their names, which
+  // animations and other lists may use, and all else the file says of them.
+  const stood = new Map<El, { lists: El[]; item: El }>();
+  const gather = (e: El, lists: El[], item?: El) => { for (const k of elements(e)) if (k.tag === 'text:list') gather(k, [...lists, k]); else if (k.tag === 'text:list-item') gather(k, lists, k); else if (item) stood.set(k, { lists, item }); };
+  gather(holder, []);
+  // Nothing but elements is in the lists made here.
+  const lastOf = (e: El) => e.kids[e.kids.length - 1] as El | undefined;
+  const used = new Set<El>(), made: El[] = [], items = new Map<El, El | undefined>();
   let open: { list: El; style?: string }[] = [];
-  for (const { p, depth, style } of want) {
-    if (!depth) { open = []; made.push(p); continue; }
-    if (open[0]?.style !== style) open = [];
+  let last: El | undefined;
+  for (const { p, depth, style, as } of want) {
+    if (!depth) { open = []; last = undefined; made.push(p); continue; }
+    const { lists, item: of } = stood.get(p) ?? { lists: [], item: undefined };
+    // Two lists of the file that stand one behind the other stay two.
+    const root = as ? undefined : lists[0];
+    if (root && last && root !== last) open = [];
+    last = root;
     open = open.slice(0, depth);
+    // A list inside another may have a style of its own.
+    if (open.length === depth && open[depth - 1].style !== style) open.pop();
     while (open.length < depth) {
-      const root = roots.get(p), list = el('<text:list></text:list>');
-      if (!open.length) {
-        if (root && !used.has(root)) { used.add(root); for (const a of root.attrs) list.attrs.push({ ...a }); }
-        setAttr(list, 'text:style-name', style);
-        made.push(list);
-      } else {
-        const above = open[open.length - 1].list;
-        let item = elements(above).pop();
-        if (!item) above.kids.push((item = el('<text:list-item></text:list-item>')));
+      const list = el('<text:list></text:list>'), was = lists[open.length], above = open[open.length - 1];
+      if (was && !used.has(was)) { used.add(was); carry(list, was.attrs); }
+      if (!above || above.style !== style || attrOf(list, 'text:style-name') !== undefined) setAttr(list, 'text:style-name', style);
+      if (!above) made.push(list);
+      else {
+        let item = lastOf(above.list);
+        if (!item) above.list.kids.push((item = el('<text:list-item></text:list-item>')));
         item.kids.push(list);
       }
       open.push({ list, style });
     }
+    const list = open[depth - 1].list, before = lastOf(list);
+    // Several paragraphs of one item stay together.
+    if (before && of && items.get(before) === of) { before.kids.push(p); continue; }
     const item = el('<text:list-item></text:list-item>');
+    if (of && !used.has(of)) { used.add(of); carry(item, of.attrs); }
+    items.set(item, of);
     item.kids.push(p);
-    open[open.length - 1].list.kids.push(item);
+    list.kids.push(item);
   }
   const first = words[0] ? holder.kids.indexOf(words[0]) : holder.kids.length, old = new Set<XNode>(words);
   const rest = holder.kids.filter((k) => !old.has(k));
@@ -639,7 +653,7 @@ export class Odp implements Format {
         if (!chosen.has(i)) return { p: l.p, depth: l.depth, style: l.list };
         if (level) return { p: l.p, depth: level, style: l.list };
         const list = (command as { list: ListKind }).list;
-        return list === 'none' ? { p: l.p, depth: 0 } : sign(l) === list ? { p: l.p, depth: l.depth, style: l.list } : { p: l.p, depth: Math.max(1, l.depth), style: listStyle(doc, list) };
+        return list === 'none' ? { p: l.p, depth: 0 } : sign(l) === list ? { p: l.p, depth: l.depth, style: l.list } : { p: l.p, depth: Math.max(1, l.depth), style: listStyle(doc, list), as: true };
       }));
       if (command.type === 'list' || !command.align) return;
     }

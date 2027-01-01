@@ -84,7 +84,13 @@ export class Stage {
   private write(): void {
     const { desk } = this, at = desk.writing, item = at && desk.item(at.id);
     for (const e of Array.from(this.pic.querySelectorAll<SVGElement>('[data-hidden]'))) { e.removeAttribute('data-hidden'); e.style.visibility = ''; }
-    if (!at || !item || !desk.typing) { this.box?.remove(); this.box = undefined; this.boxed = undefined; return; }
+    if (!at || !item || !desk.typing) {
+      const held = !!this.box?.contains(document.activeElement);
+      this.box?.remove(); this.box = undefined; this.boxed = undefined;
+      // The writing was ended by something else than a key in it: the next keys are for the slide, and not lost.
+      if (held) this.el.focus({ preventScroll: true });
+      return;
+    }
     const part = this.part(at.id), cellName = at.cell?.join(',');
     for (const e of Array.from(part?.querySelectorAll<SVGElement>('foreignObject') ?? [])) if (!at.cell || e.getAttribute('data-cell') === cellName) { e.setAttribute('data-hidden', ''); e.style.visibility = 'hidden'; }
     const b = at.cell ? this.cellBox(item, at.cell) : item;
