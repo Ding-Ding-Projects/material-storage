@@ -7,7 +7,7 @@ import { Clip, Command, Format, Result, Slide, fail } from './model';
 
 export * from './model';
 export { LIMITS } from './package';
-export { draw } from './draw';
+export { draw, drawItem, frame, write } from './draw';
 export { mount, type Stage, type StageOptions } from './stage';
 
 export class Deck {

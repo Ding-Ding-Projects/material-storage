@@ -40,7 +40,31 @@ export interface Finding {
    */
   leave(hit?: Hit): void;
 }
+/**
+ * What an engine adds that lays out a workplace of its own, as slides do, where a text has one page of paper. The frame
+ * then gives it all the room there is and leaves out what only belongs to a page: outline, white paper, page alone.
+ */
+export interface Workplace {
+  /** Ids of the actions under the thumb on a phone. */
+  quick: string[];
+  /** Buttons at the end of the header. The last is the main one. */
+  lead(): DocAction[];
+  zoom(percent: number): void;
+  /** What the numbers of `count` leave out. */
+  countNote: string;
+  /** Groups of actions in the menu of the place the pointer is at. */
+  menu(): string[];
+  /** Names and icons for groups of actions the frame does not know. */
+  groups: Record<string, [label: string, icon: string]>;
+  /** Keys that have no button. */
+  keys(): [key: string, label: string][];
+  /** A key pressed anywhere in the window. True when it was used. */
+  key(e: KeyboardEvent): boolean;
+  /** Takes away what stands over the whole window. Called when the files are locked. */
+  rest(): void;
+}
 export interface Editing {
+  place?: Workplace;
   find: Finding;
   /** Numbers about the whole file: words, characters and the like. */
   count(): [label: string, value: number][];
@@ -80,7 +104,8 @@ export interface Engine {
   open(bytes: Uint8Array, name: string, host: HTMLElement, o: { readOnly: boolean; onChange: () => void; onLook?: () => void; ask: Asks }): Editing;
 }
 
-const TEXT = ['docx', 'odt', 'rtf'];
+const TEXT = ['docx', 'odt', 'rtf'], SLIDES = ['pptx', 'odp'];
 /** Whether a file of this name opens in the editor. */
-export const canEdit = (name: string): boolean => TEXT.includes(extOf(name));
-export const engineFor = (name: string): Promise<Engine> => (canEdit(name) ? import('./text-engine').then((m) => m.textEngine) : Promise.reject(new Error('No editor for this kind of file.')));
+export const canEdit = (name: string): boolean => TEXT.includes(extOf(name)) || isSlides(name);
+export const isSlides = (name: string): boolean => SLIDES.includes(extOf(name));
+export const engineFor = (name: string): Promise<Engine> => (isSlides(name) ? import('./slides-engine').then((m) => m.slidesEngine) : canEdit(name) ? import('./text-engine').then((m) => m.textEngine) : Promise.reject(new Error('No editor for this kind of file.')));

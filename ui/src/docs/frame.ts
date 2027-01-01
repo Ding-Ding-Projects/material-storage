@@ -18,7 +18,7 @@ import { askName } from '../files/dialogs';
 import { saved as saveOut } from '../files/save';
 import { iconFor, toneFor } from '../files/kinds';
 import { view as look } from '../files/viewer';
-import type { DocAction, Editing, Spot, Kept, Task } from './engine';
+import { isSlides, type DocAction, type Editing, type Spot, type Kept, type Task } from './engine';
 import type { Session, Version } from './session';
 import { autosave, setAutosave } from './autosave';
 
@@ -59,7 +59,8 @@ export class View {
   keys(e: KeyboardEvent): void {
     const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), s = this.session;
     const take = () => { e.preventDefault(); e.stopPropagation(); };
-    if (e.key === 'Escape' && this.finder) { take(); this.closeFind(); }
+    if (s.phase === 'ready' && !s.peek && !e.defaultPrevented && s.doc?.place?.key(e)) take();
+    else if (e.key === 'Escape' && this.finder) { take(); this.closeFind(); }
     else if (c && !e.altKey && !e.shiftKey && (k === 'f' || k === 'h') && s.phase === 'ready') { take(); this.openFind(); }
     else if (c && !e.altKey && !e.shiftKey && k === 'p' && s.phase === 'ready') { take(); this.print(); }
     else if (c && !e.altKey && k === '/' && s.phase === 'ready') { take(); void this.shortcuts(); }
@@ -92,12 +93,12 @@ export class View {
     const s = this.session;
     if (s.phase !== 'ready' || !s.doc) return [];
     const a = (id: string, group: string, icon: string, label: string, run: () => void, more: Partial<DocAction> = {}): DocAction => ({ id, task: 'view', group, icon, label, run, named: true, ...more });
-    const side = below(1100), white = this.white ?? s.doc.coloured;
+    const side = below(1100), white = this.white ?? s.doc.coloured, page = !s.doc.place;
     return [
       a('find', 'find', 'search', s.readOnly || s.peek ? tp('Find', '搵字') : tp('Find and replace', '搵字同取代'), () => (this.finder ? this.closeFind() : this.openFind()), { shortcut: 'Ctrl+F', on: !!this.finder }),
-      a('outline', 'show', 'toc', tp('Outline', '大綱'), () => { if (side) this.open('outline'); else { this.outline = !this.outline; this.draw(); } }, { on: side ? this.panel === 'outline' : this.outline && !this.only }),
-      ...(narrow() ? [] : [a('only', 'show', 'center_focus_strong', tp('Only the page', '淨係睇版面'), () => { this.only = !this.only; if (this.only && this.panel) this.open(this.panel); else this.draw(); }, { on: this.only })]),
-      ...(dark() ? [a('white', 'show', 'light_mode', tp('White paper', '白紙'), () => { this.white = !white; this.draw(); }, { on: white })] : []),
+      ...(!page ? [] : [a('outline', 'show', 'toc', tp('Outline', '大綱'), () => { if (side) this.open('outline'); else { this.outline = !this.outline; this.draw(); } }, { on: side ? this.panel === 'outline' : this.outline && !this.only })]),
+      ...(narrow() || !page ? [] : [a('only', 'show', 'center_focus_strong', tp('Only the page', '淨係睇版面'), () => { this.only = !this.only; if (this.only && this.panel) this.open(this.panel); else this.draw(); }, { on: this.only })]),
+      ...(dark() && page ? [a('white', 'show', 'light_mode', tp('White paper', '白紙'), () => { this.white = !white; this.draw(); }, { on: white })] : []),
       a('zoom-out', 'zoom', 'zoom_out', tp('Zoom out', '縮細'), () => this.zoomBy(-10), { off: this.zoom <= 50 ? tp('This is the smallest.', '已經最細。') : undefined }),
       a('zoom-in', 'zoom', 'zoom_in', tp('Zoom in', '放大'), () => this.zoomBy(10), { off: this.zoom >= 200 ? tp('This is the largest.', '已經最大。') : undefined }),
       a('print', 'paper', 'print', tp('Print', '列印'), () => this.print(), { shortcut: 'Ctrl+P' }),
@@ -110,16 +111,18 @@ export class View {
     const s = this.session;
     return s.phase !== 'ready' || !s.doc ? [] : [...(s.peek ? [] : s.doc.tasks()), { id: 'view', label: tp('View', '檢視'), icon: 'visibility' }];
   }
-  private zoomBy(by: number): void { this.zoom = Math.max(50, Math.min(200, this.zoom + by)); this.draw(); }
+  private zoomBy(by: number): void { this.zoom = Math.max(50, Math.min(200, this.zoom + by)); const s = this.session; for (const d of [s.doc, s.peek?.doc]) d?.place?.zoom(this.zoom); this.draw(); }
 
   private async count(): Promise<void> {
     const doc = this.session.peek?.doc ?? this.session.doc!;
-    await dialog(tp('Count words', '數字數'), html`<dl class="dx-facts">${doc.count().map(([label, n]) => html`<dt>${label}</dt><dd>${n.toLocaleString('en-CA')}</dd>`)}</dl><p class="muted">${tp('Text boxes, notes and other kept parts are not counted.', '文字方塊、註腳同其他保留部分唔計。')}</p>`, [{ label: tp('OK', '好'), value: 'ok', primary: true }]);
+    await dialog(tp('Count words', '數字數'), html`<dl class="dx-facts">${doc.count().map(([label, n]) => html`<dt>${label}</dt><dd>${n.toLocaleString('en-CA')}</dd>`)}</dl><p class="muted">${doc.place?.countNote ?? tp('Text boxes, notes and other kept parts are not counted.', '文字方塊、註腳同其他保留部分唔計。')}</p>`, [{ label: tp('OK', '好'), value: 'ok', primary: true }]);
   }
   private async shortcuts(): Promise<void> {
     const keys = new Map<string, string>(this.actions().filter((a) => a.shortcut).map((a) => [a.shortcut!, a.label]));
-    for (const [key, label] of moreKeys()) if (!keys.has(key)) keys.set(key, label);
-    await dialog(tp('Keyboard shortcuts', '鍵盤快捷鍵'), html`<dl class="dx-facts">${[...keys].map(([key, label]) => html`<dt>${label}</dt><dd><kbd>${key}</kbd></dd>`)}</dl>`, [{ label: tp('OK', '好'), value: 'ok', primary: true }]);
+    const own = this.session.doc?.place;
+    // A key may do one thing on the slide and another in its words, so these are a list and not a map.
+    const rest = [...(own ? moreKeys().filter(([key]) => !/Tab|^Esc/.test(key)) : moreKeys()).filter(([key]) => !keys.has(key)), ...(own?.keys() ?? [])];
+    await dialog(tp('Keyboard shortcuts', '鍵盤快捷鍵'), html`<dl class="dx-facts">${[...keys, ...rest].map(([key, label]) => html`<dt>${label}</dt><dd><kbd>${key}</kbd></dd>`)}</dl>`, [{ label: tp('OK', '好'), value: 'ok', primary: true }]);
   }
 
   // ---- Paper ----
@@ -248,7 +251,7 @@ export class View {
   }
 
   /** Puts away everything that stands outside this window. */
-  dispose(): void { this.sheet?.close(); this.clearPrint(); this.finding?.find.mark([], -1); this.finder = undefined; this.roomFor(0); this.seq++; }
+  dispose(): void { this.session.doc?.place?.rest(); this.sheet?.close(); this.clearPrint(); this.finding?.find.mark([], -1); this.finder = undefined; this.roomFor(0); this.seq++; }
 
   /** For a command that reads the file from the storage: it must hold what is on screen first. */
   private async withFile(f: (x: Full) => unknown): Promise<void> {
@@ -273,7 +276,7 @@ export class View {
     contextMenu(r.left, r.bottom + 4, a.choices.map(([v, label]): MenuItem => ({ label, icon: v === a.value ? 'check' : 'more_horiz', run: () => { a.run(v); this.redraw(); } })));
   }
   private menu(x: number, y: number, actions: DocAction[]): void {
-    const groups: Record<string, [string, string]> = { show: [tp('View', '檢視'), 'visibility'], zoom: [tp('View', '檢視'), 'visibility'], look: [tp('Look', '外觀'), 'format_bold'], colour: [tp('Look', '外觀'), 'format_bold'], align: [tp('Align', '對齊'), 'format_align_left'], lists: [tp('Lists', '清單'), 'format_list_bulleted'], things: [tp('Insert', '插入'), 'add'], file: [tp('This file', '呢個檔案'), 'description'] };
+    const groups: Record<string, [string, string]> = { show: [tp('View', '檢視'), 'visibility'], zoom: [tp('View', '檢視'), 'visibility'], look: [tp('Look', '外觀'), 'format_bold'], colour: [tp('Look', '外觀'), 'format_bold'], align: [tp('Align', '對齊'), 'format_align_left'], lists: [tp('Lists', '清單'), 'format_list_bulleted'], things: [tp('Insert', '插入'), 'add'], file: [tp('This file', '呢個檔案'), 'description'], ...(this.session.doc?.place?.groups ?? {}) };
     // An action with a list to pick from is a group of its own.
     contextMenu(x, y, actions.flatMap((a): MenuItem[] => (a.choices
       ? a.choices.map(([v, label]) => ({ label, icon: v === a.value ? 'check' : 'more_horiz', disabled: a.off, group: a.label, groupIcon: a.icon, run: () => { a.run(v); this.redraw(); } }))
@@ -285,7 +288,7 @@ export class View {
     const text = value && a.value ? value : a.label, title = a.off ?? (a.shortcut ? `${a.label} (${a.shortcut})` : a.label);
     const chosen = a.choices && a.value !== undefined ? a.choices.find(([v]) => v === a.value)?.[1] : undefined;
     return html`<button type="button" class="dx-i ${a.on ? 'on' : ''} ${a.named ? 'named' : ''} ${big ? 'big' : ''}" data-action=${a.id} aria-label=${chosen ? `${a.label}: ${chosen}` : a.label} title=${title} aria-pressed=${a.on === undefined ? nothing : String(a.on)} aria-haspopup=${a.choices ? 'menu' : nothing} aria-disabled=${a.off ? 'true' : nothing}
-      @mousedown=${(e: Event) => e.preventDefault()} @click=${(e: Event) => this.act(a, e)}>${plain() ? html`<span>${text}</span>` : html`${icon(a.icon)}${big || a.named ? html`<span>${text}</span>` : nothing}`}${a.id === 'colour' || a.id === 'marker' ? html`<i class="dx-swatch" style=${a.value ? `background:#${a.value}` : ''}></i>` : nothing}</button>`;
+      @mousedown=${(e: Event) => e.preventDefault()} @click=${(e: Event) => this.act(a, e)}>${plain() ? html`<span>${text}</span>` : html`${icon(a.icon)}${big || a.named ? html`<span>${text}</span>` : nothing}`}${a.id === 'colour' || a.id === 'marker' || a.id === 'page-colour' ? html`<i class="dx-swatch" style=${a.value ? `background:#${a.value}` : ''}></i>` : nothing}</button>`;
   }
 
   // ---- What the frame says about saving ----
@@ -295,6 +298,8 @@ export class View {
     return !s.dirty && sync?.state === 'trouble' && (me().places?.length ?? 0) ? sync.errors[0]?.message ?? tp('A storage place could not be reached.', '有個儲存地方連唔到。') : '';
   }
   /** The longest of the words below. The header keeps room for it, so the page under it never moves when they change. */
+  /** With more in the header, the tasks go down to the tools in a wider window already. */
+  private get low(): boolean { return below(this.session.doc?.place ? 1600 : 1100); }
   private roomy(): string {
     const wide = (s: string) => [...s].reduce((n, c) => n + (c > '\u2e80' ? 2 : 1), 0);
     return [tp('Saving', '儲存緊'), tp('Not saved', '未儲存到'), tp('Not saved yet', '未儲存'), tp('Not saved yet, safe copy kept', '未儲存，已留安全副本'), tp('Saved here, not in the storage yet', '儲存喺呢部機，未送到儲存地方'), tp('Saved and locked', '儲存好，上咗鎖')]
@@ -320,11 +325,12 @@ export class View {
       ${plain() || small ? nothing : html`<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span>`}
       <div class="dx-name"><h1 data-user-text title=${s.name}>${s.name.replace(/\.[^.]+$/, '')}</h1>
         <div class="dx-under">${small || s.phase !== 'ready' ? nothing : html`<span class="dx-folder" data-user-text>${this.folderName()}</span>`}<button type="button" class="dx-save ${kind}" aria-live="polite" @click=${() => s.phase === 'ready' && this.open('saved')}>${plain() ? nothing : icon(i)}<span class="dx-says" data-room=${this.roomy()}><span>${says}</span></span></button></div></div>
-      ${small || !tasks.length || below(1100) ? nothing : this.taskBar(tasks)}
+      ${small || !tasks.length || this.low ? nothing : this.taskBar(tasks)}
       <span class="dx-gap"></span>
       ${pick('edit', 'undo', ...(small ? [] : ['redo', 'save'])).map((a) => this.button(a))}
       ${view.filter((a) => a.id === 'find').map((a) => this.button({ ...a, named: false }))}
       ${pick('history').map((a) => this.button(a))}
+      ${small || s.peek || s.phase !== 'ready' ? nothing : (s.doc?.place?.lead() ?? []).map((a, i, all) => html`<span class=${i === all.length - 1 ? 'dx-main-act' : 'dx-lead'}>${this.button(below(1300) ? { ...a, named: false } : a)}</span>`)}
       ${small || below(1100) ? nothing : pick('share').map((a) => this.button({ ...a, id: 'share', label: tp('Share', '分享'), named: !below(1600) }))}
       ${all.length && !small ? html`<button type="button" class="dx-i" aria-haspopup="menu" aria-label=${tp('This file', '呢個檔案')} title=${tp('This file', '呢個檔案')} @click=${(e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); this.menu(r.left, r.bottom + 4, [...this.fileActions(), ...view]); }}>${plain() ? tp('This file', '呢個檔案') : icon('more_vert')}</button>` : nothing}
     </header>`;
@@ -363,7 +369,7 @@ export class View {
 
   // ---- Phone: the tools used most under the thumb, and every tool of every task in a sheet ----
   private dock(): TemplateResult {
-    const all = this.actions(), quick = ['bold', 'italic', 'bullets', 'marker', 'find'].map((id) => all.find((a) => a.id === id)).filter(Boolean) as DocAction[];
+    const all = this.actions(), quick = (this.session.doc?.place?.quick ?? ['bold', 'italic', 'bullets', 'marker', 'find']).map((id) => all.find((a) => a.id === id)).filter(Boolean) as DocAction[];
     return html`<div class="dx-dock" role="toolbar" aria-label=${tp('Quick tools', '常用工具')}>${quick.map((a) => this.button({ ...a, named: false }))}<span class="dx-gap"></span><button type="button" class="dx-i named on" data-action="tools" aria-haspopup="dialog" @mousedown=${(e: Event) => e.preventDefault()} @click=${() => this.openTools()}>${plain() ? nothing : icon('apps')}<span>${tp('Tools', '工具')}</span></button></div>`;
   }
   openTools(): void {
@@ -446,7 +452,7 @@ export class View {
     const step = (done: boolean, on: boolean, text: string) => html`<li class=${done ? 'done' : on ? 'on' : ''} aria-current=${on ? 'step' : nothing}>${plain() ? nothing : icon(done ? 'check_circle' : on ? 'progress_activity' : 'radio_button_unchecked')}<span>${text}</span></li>`;
     return html`<div class="dx-board" aria-busy="true"><div class="dx-card"><h2>${tp(`Opening ${s.name || '…'}`, `開緊 ${s.name || '…'}`)}</h2>
       <progress max=${total || 1} value=${fetched} aria-label=${tp('Opening', '開緊')}></progress>
-      <ol class="dx-steps">${step(all, !all, tp(`Fetched and unlocked on this computer${total ? `: ${size(fetched)} of ${size(total)}` : ''}`, `攞同喺呢部機解鎖${total ? `：${size(fetched)}／${size(total)}` : ''}`))}${step(false, all, tp('Reading the document', '讀緊份文件'))}</ol>
+      <ol class="dx-steps">${step(all, !all, tp(`Fetched and unlocked on this computer${total ? `: ${size(fetched)} of ${size(total)}` : ''}`, `攞同喺呢部機解鎖${total ? `：${size(fetched)}／${size(total)}` : ''}`))}${step(false, all, isSlides(s.name) ? tp('Reading the slides', '讀緊啲投影片') : tp('Reading the document', '讀緊份文件'))}</ol>
       <div class="row wrap">${btn(tp('Stop', '停'), () => { s.stop(); history.length > 1 ? history.back() : (location.hash = '#/files'); this.gone?.(); }, { kind: 'text' })}</div></div></div>`;
   }
   gone?: () => void;
@@ -493,21 +499,23 @@ export class View {
     // Also asked again after the language was changed, which the words of the facts follow.
     const said = tp('1', '2');
     if (this.facts?.at !== s.edits || this.facts.said !== said || s.peek) this.facts = { at: s.peek ? -1 : s.edits, said, facts: doc.facts(), outline: doc.outline(), kept: doc.kept() };
-    const { facts, outline, kept } = this.facts;
+    const { outline, kept } = this.facts;
     this.askVersions();
     this.look(doc);
-    const white = this.white ?? doc.coloured;
-    return html`<div class="dx ${small ? 'phone' : ''} ${white ? 'white' : ''} ${this.finder ? 'finding' : ''}">${this.head()}
-      ${small ? nothing : html`<div class="dx-tool" role="toolbar" aria-label=${tp('Tools', '工具')} @keydown=${(e: KeyboardEvent) => this.rove(e)}>${below(1100) ? this.taskBar(this.tasks()) : nothing}${this.tools()}</div>`}
+    // Which slide is in front is said too, and that changes without any edit.
+    const own = doc.place, facts = own ? doc.facts() : this.facts.facts;
+    const white = !own && (this.white ?? doc.coloured);
+    return html`<div class="dx ${own ? 'own' : ''} ${small ? 'phone' : ''} ${white ? 'white' : ''} ${this.finder ? 'finding' : ''}">${this.head()}
+      ${small ? nothing : html`<div class="dx-tool" role="toolbar" aria-label=${tp('Tools', '工具')} @keydown=${(e: KeyboardEvent) => this.rove(e)}>${this.low ? this.taskBar(this.tasks()) : nothing}${this.tools()}</div>`}
       <div class="dx-bans">${this.banners(kept)}</div>
       <div class="dx-main">
         ${!small && !this.only && this.outline && !below(1100) && outline.length ? html`<aside class="dx-outline" aria-label=${tp('Outline', '大綱')}><h2>${tp('Outline', '大綱')}</h2>${outline.map((o) => html`<button type="button" class="l${o.level}" data-user-text @click=${() => o.show()}>${o.text}</button>`)}</aside>` : nothing}
-        <div class="dx-desk">${this.findBox()}<div class="dx-scroll" @contextmenu=${(e: MouseEvent) => { e.preventDefault(); this.menu(e.clientX, e.clientY, this.actions().filter((a) => ['clip', 'style', 'font', 'look', 'colour', 'align', 'lists', 'things', 'rows', 'columns', 'find', 'paper'].includes(a.group))); }}>
-          <div class="dx-paper" role="region" aria-label=${tp('Page', '版面')} style="zoom:${this.zoom / 100}">${s.sheet}${s.peek?.sheet ?? nothing}</div></div></div>
+        <div class="dx-desk">${this.findBox()}<div class="dx-scroll" @contextmenu=${(e: MouseEvent) => { e.preventDefault(); const here = own?.menu() ?? ['clip', 'style', 'font', 'look', 'colour', 'align', 'lists', 'things', 'rows', 'columns', 'find', 'paper']; this.menu(e.clientX, e.clientY, this.actions().filter((a) => here.includes(a.group))); }}>
+          <div class="dx-paper" role="region" aria-label=${own ? tp('Slides', '投影片') : tp('Page', '版面')} style=${own ? '' : `zoom:${this.zoom / 100}`}>${s.sheet}${s.peek?.sheet ?? nothing}</div></div></div>
         ${this.only ? nothing : this.beside(kept, outline)}
       </div>
       ${this.only && !small ? html`<footer class="dx-foot"><span class="dx-gap"></span>${btn(tp('Show everything again', '顯示返全部'), () => { this.only = false; this.draw(); }, { kind: 'text' })}</footer>` : html`<footer class="dx-foot">${facts.map((f) => html`<span>${f}</span>`)}<span class="dx-gap"></span>
-        ${dark() ? toggle(tp('White paper', '白紙'), white, (on) => { this.white = on; this.draw(); }) : nothing}
+        ${dark() && !own ? toggle(tp('White paper', '白紙'), white, (on) => { this.white = on; this.draw(); }) : nothing}
         <span class="dx-zoom">${iconBtn('remove', tp('Zoom out', '縮細'), () => this.zoomBy(-10), this.zoom <= 50)}<b>${this.zoom}%</b>${iconBtn('add', tp('Zoom in', '放大'), () => this.zoomBy(10), this.zoom >= 200)}</span></footer>`}
       ${small ? this.dock() : nothing}
     </div>`;

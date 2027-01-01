@@ -1,6 +1,6 @@
 // Everything the command palette can do: every page, every setting and every action.
 import { tp } from './i18n';
-import { documentCommands, newDocument } from './docs/way-in';
+import { documentCommands, newDocument, newSlides } from './docs/way-in';
 import { openInEditor } from './editor';
 import { PAGES } from './pages';
 import { TOOLS } from './views/tools/registry';
@@ -57,6 +57,7 @@ export function buildCommands(extra: { newTab?: () => void } = {}): Command[] {
     ...([['add-files', 'files.do.add', 'files'], ['add-folder', 'files.do.addFolder', 'folder']] as const).map(([id, key, what]) => action(id, key, () => void import('./files/actions').then((m) => m.choose(hereFolder(), what)))),
     action('new-folder', 'files.do.newFolder', () => void import('./files/actions').then((m) => m.newFolder(hereFolder()))),
     { id: 'action:new-document', group: 'actions', label: tp('New document', '新文件'), words: 'new document docx 新文件', run: () => void newDocument(hereFolder()) },
+    { id: 'action:new-slides', group: 'actions', label: tp('New slides', '新簡報'), words: 'new slides presentation pptx 新簡報 投影片', run: () => void newSlides(hereFolder()) },
     ...documentCommands().map((c): Command => ({ id: `action:doc-${c.id}`, group: 'actions', label: c.label, words: c.label, run: c.run })),
     action('send-now', 'files.do.send', () => void import('./files/state').then((m) => m.act('sync'))),
     action('lock-now', 'files.do.lock', () => void import('./files/state').then((m) => m.act('lock'))),

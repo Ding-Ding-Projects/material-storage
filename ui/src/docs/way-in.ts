@@ -113,14 +113,16 @@ export function docPage(id: string): TemplateResult {
 }
 
 /** A new, empty document in a folder, opened at once. */
-export async function newDocument(parent: string): Promise<void> {
-  const typed = await askName(tp('New document', '新文件'), tp('Untitled.docx', '未命名.docx'), true);
+export const newDocument = (parent: string): Promise<void> => newFile(parent, '.docx', tp('New document', '新文件'), tp('Untitled.docx', '未命名.docx'), () => import('./empty').then((m) => m.emptyDocument()));
+/** The same for a presentation with one empty title slide. */
+export const newSlides = (parent: string): Promise<void> => newFile(parent, '.pptx', tp('New slides', '新簡報'), tp('Untitled.pptx', '未命名.pptx'), () => import('./deck/empty').then((m) => m.emptySlides()));
+async function newFile(parent: string, end: string, title: string, first: string, make: () => Promise<Uint8Array>): Promise<void> {
+  const typed = await askName(title, first, true);
   if (!typed) return;
-  const name = /\.docx$/i.test(typed) ? typed : `${typed}.docx`;
-  const { emptyDocument } = await import('./empty');
+  const name = typed.toLowerCase().endsWith(end) ? typed : `${typed}${end}`;
   const taken = await act<string[]>('clashes', { parent, names: [name] });
   if (taken?.length) { toast(tp('There is already a file with that name here.', '呢度已經有個同名嘅檔案。'), { tone: 'error' }); return; }
-  const r = await act<{ id: string }>('write', { parent, name, bytes: emptyDocument() });
+  const r = await act<{ id: string }>('write', { parent, name, bytes: await make() });
   if (r?.id) location.hash = `#/doc/${r.id}`;
 }
 
@@ -211,7 +213,7 @@ export function startDocuments(): void {
   addEventListener('beforeunload', (e) => { for (const v of all()) v.session.settle(); const unsaved = all().filter((v) => v.session.dirty); for (const v of unsaved) void v.session.keep(); if (unsaved.length && !inApp()) { e.preventDefault(); e.returnValue = ''; } });
   addEventListener('resize', () => { for (const v of views.values()) v.redraw(); });
   // The keys of the editor also work when the focus is on the app around it.
-  addEventListener('keydown', (e) => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && !e.defaultPrevented && !view.el.contains(e.target as Node) && !(e.target as Element).closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.scrim, .context-menu, .f-viewer') && mine(view) && open()) view.keys(e); });
+  addEventListener('keydown', (e) => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && !e.defaultPrevented && !view.el.contains(e.target as Node) && !(e.target as Element).closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.scrim, .context-menu, .f-viewer, .deck-show') && mine(view) && open()) view.keys(e); });
   // The browser's own print command prints the document in front, not the app around it.
   addEventListener('beforeprint', () => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && mine(view) && open()) view.preparePrint(); });
   // A keyboard on a phone covers the foot of the window: the tools stay above it.

@@ -35,6 +35,35 @@ const POLYGONS: Record<string, number[]> = {
   star5: [0.5, 0, 0.62, 0.38, 1, 0.38, 0.69, 0.62, 0.81, 1, 0.5, 0.76, 0.19, 1, 0.31, 0.62, 0, 0.38, 0.38, 0.38],
 };
 
+/** The box that holds the lines of a shape or a cell: where they stand and how far from its edges. */
+export function frame(anchor: string, inset: number[]): HTMLElement {
+  return div({ display: 'flex', flexDirection: 'column', justifyContent: anchor === 'middle' ? 'center' : anchor === 'bottom' ? 'flex-end' : 'flex-start', width: '100%', height: '100%', boxSizing: 'border-box', padding: `${inset[1]}px ${inset[2]}px ${inset[3]}px ${inset[0]}px`, lineHeight: '1.2' });
+}
+/** The lines themselves, each with its number. The sign of a list line is marked as not being part of the words. */
+export function write(box: HTMLElement, paras: Para[], wrap: boolean): void {
+  paras.forEach((p, index) => {
+    const size = p.runs[0]?.size ?? 18;
+    const line = div({ textAlign: p.align ?? 'left', whiteSpace: wrap ? 'pre-wrap' : 'pre', overflowWrap: 'break-word', fontSize: `${size}px`, marginTop: `${p.before ?? 0}px`, marginBottom: `${p.after ?? 0}px`, paddingLeft: `${p.margin ?? 0}px`, textIndent: `${p.indent ?? 0}px`, minHeight: `${size * 1.2}px` });
+    line.dataset.p = String(index);
+    if (p.spacing) line.style.lineHeight = String(p.spacing * 1.2);
+    const span = (text: string, r: Para['runs'][number]) => {
+      const s = node('span', {}, HTML) as HTMLElement;
+      s.textContent = text;
+      const family = (r.font ?? '').split(',').map((f) => f.replace(/[^\p{L}\p{N} _-]/gu, '').trim()).filter(Boolean).map((f) => `"${f}"`);
+      Object.assign(s.style, { fontSize: `${r.size ?? 18}px`, color: r.color ?? '#000000', fontWeight: r.bold ? '700' : '400', fontStyle: r.italic ? 'italic' : 'normal', fontFamily: [...family, 'sans-serif'].join(', '), textDecoration: [r.underline ? 'underline' : '', r.strike ? 'line-through' : ''].join(' ').trim() || 'none' });
+      return s;
+    };
+    if (p.bullet && p.runs[0]) {
+      const mark = span(p.bullet, p.runs[0]);
+      Object.assign(mark.style, { display: 'inline-block', minWidth: `${Math.max(0, -(p.indent ?? 0))}px`, textIndent: '0', marginRight: p.indent ? '0' : '0.4em', textDecoration: 'none' });
+      mark.dataset.mark = '';
+      line.append(mark);
+    }
+    for (const r of p.runs) if (r.text) line.append(r.text === '\v' ? node('br', {}, HTML) : span(r.text.replace(/\v/g, '\n'), r));
+    box.append(line);
+  });
+}
+
 class Painter {
   private defs = node('defs');
   private prefix = `ms-slide-${++drawings}`;
@@ -92,29 +121,10 @@ class Painter {
   }
 
   private words(paras: Para[], anchor: string, inset: number[], wrap: boolean): HTMLElement {
-    const box = div({ display: 'flex', flexDirection: 'column', justifyContent: anchor === 'middle' ? 'center' : anchor === 'bottom' ? 'flex-end' : 'flex-start', width: '100%', height: '100%', boxSizing: 'border-box', padding: `${inset[1]}px ${inset[2]}px ${inset[3]}px ${inset[0]}px`, lineHeight: '1.2' });
-    for (const p of paras) {
-      const size = p.runs[0]?.size ?? 18;
-      const line = div({ textAlign: p.align ?? 'left', whiteSpace: wrap ? 'pre-wrap' : 'pre', overflowWrap: 'break-word', fontSize: `${size}px`, marginTop: `${p.before ?? 0}px`, marginBottom: `${p.after ?? 0}px`, paddingLeft: `${p.margin ?? 0}px`, textIndent: `${p.indent ?? 0}px`, minHeight: `${size * 1.2}px` });
-      if (p.spacing) line.style.lineHeight = String(p.spacing * 1.2);
-      const span = (text: string, r: Para['runs'][number]) => {
-        const s = node('span', {}, HTML) as HTMLElement;
-        s.textContent = text;
-        const family = (r.font ?? '').split(',').map((f) => f.replace(/[^\p{L}\p{N} _-]/gu, '').trim()).filter(Boolean).map((f) => `"${f}"`);
-        Object.assign(s.style, { fontSize: `${r.size ?? 18}px`, color: r.color ?? '#000000', fontWeight: r.bold ? '700' : '400', fontStyle: r.italic ? 'italic' : 'normal', fontFamily: [...family, 'sans-serif'].join(', '), textDecoration: [r.underline ? 'underline' : '', r.strike ? 'line-through' : ''].join(' ').trim() || 'none' });
-        return s;
-      };
-      if (p.bullet && p.runs[0]) {
-        const mark = span(p.bullet, p.runs[0]);
-        Object.assign(mark.style, { display: 'inline-block', minWidth: `${Math.max(0, -(p.indent ?? 0))}px`, textIndent: '0', marginRight: p.indent ? '0' : '0.4em', textDecoration: 'none' });
-        line.append(mark);
-      }
-      for (const r of p.runs) if (r.text) line.append(r.text === '\v' ? node('br', {}, HTML) : span(r.text.replace(/\v/g, '\n'), r));
-      box.append(line);
-    }
+    const box = frame(anchor, inset);
+    write(box, paras, wrap);
     return box;
   }
-
   private area(x: number, y: number, w: number, h: number, content: HTMLElement): Element {
     const f = node('foreignObject', { x, y, width: Math.max(1, w), height: Math.max(1, h), overflow: 'visible' });
     f.append(content);
@@ -226,4 +236,12 @@ export function draw(deck: Deck, index: number): SVGSVGElement {
   for (const item of slide.behind) svg.append(paint.item(item, false));
   for (const item of slide.items) svg.append(paint.item(item, true));
   return svg;
+}
+
+/** One thing as it would look in another place or size, without touching the file. */
+export function drawItem(deck: Deck, item: Item): Element {
+  const holder = node('g');
+  const made = new Painter(deck, holder).item(item, true);
+  holder.append(made);
+  return holder;
 }

@@ -69,6 +69,8 @@ function fromHsl(h: number, s: number, l: number): [number, number, number] {
   return [f(0), f(8), f(4)];
 }
 
+/** The table styles without colours: a plain grid, and not even that. */
+const BARE = new Set(['{5940675A-B579-460E-94D1-54222C63F5DA}', '{2D5ABB26-0587-4C30-8999-92F81FD0307C}']);
 /** The colour inside a fill or a reference, with its lighter and darker changes applied. */
 export function color(holder: El | undefined, ctx: Ctx, placeholder?: string): string | undefined {
   const c = elements(holder).find((e) => COLOR_TAGS.has(e.tag));
@@ -423,7 +425,8 @@ function readTable(item: Item, table: El, where: Where): Item {
   item.rows = rows.map((r) => Math.max(0, emu(r, 'h')));
   const tblPr = child(table, 'a:tblPr');
   // The named table styles are built into PowerPoint, not into the file; the usual one is imitated.
-  const styled = !!child(tblPr, 'a:tableStyleId');
+  // Two of them are bare, so nothing is imitated there.
+  const style = textOf(child(tblPr, 'a:tableStyleId') ?? { text: '', raw: null }).trim().toUpperCase(), styled = !!style && !BARE.has(style);
   const accent = `#${ctx.theme.colors.accent1}`;
   item.cells = rows.map((row, y) => children(row, 'a:tc').slice(0, 200).map((tc): Cell => {
     if (--where.count.left < 0) return { text: [], colSpan: 1, rowSpan: 1, hidden: true };
