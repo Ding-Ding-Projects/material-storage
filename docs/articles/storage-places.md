@@ -45,11 +45,13 @@ When a file is safe at one place and the next copy has to wait, the line says wh
 
 On an iPhone, sending stops when you leave the app or the screen locks, and goes on when you come back. On Android it may stop. It also stops while your files are locked, and goes on once you open them. How it ended is told then.
 
+Every part is opened on this device before it is sent. When one is damaged here, a good copy from another place takes its place. When there is none, the line says that the file is damaged on this device: add it again from the original. Everything else is sent all the same.
+
 ## Can I delete the app?
 
 Press **Can I delete the app from this phone?** on this page, in More info or in the settings. The app looks at your places once more and answers Yes or No. Yes means that every file, also older versions and what is in the bin, its list and a copy of your account are at a place outside this device, that nothing waits, and that you can get in again. With an account at a host you need its password. An account that lives on this device only needs your recovery key, so the app asks whether you still have it. Type it to be sure: it is checked on this device and not kept. If it is lost, make a new one there.
 
-A place that does not answer within about 20 seconds counts as missing, whatever was known of it before. Other accounts that you use on the same device go with the app too, so they are named, and the answer is No. Sign out, open such an account and ask the same there. What was found then counts for an hour. Words in a document that you did not save yet are named as well.
+A place that does not answer within about 20 seconds counts as missing, whatever was known of it before. Other accounts that you use on the same device go with the app too, so they are named, and the answer is No. Sign out, open such an account and ask the same there. What its places said then counts for an hour from the moment they answered, not from when you signed out. It does not count when one of them had trouble since, or when the clock of the device was set back. Chats and unfinished downloads of those accounts are named too. Words in a document that you did not save yet are named as well.
 
 Otherwise the answer says what is missing, each with a button. Some things go with the app in any case, such as the key behind Face ID, chats and the list of downloads. That is different from **Make room**, which only takes contents off this device that are safe elsewhere.
 

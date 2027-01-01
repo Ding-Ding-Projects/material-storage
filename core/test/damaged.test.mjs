@@ -14,7 +14,7 @@ import { registryStandIn } from './registry-stand-in.mjs';
 
 const PW = 'purple otters dance 41', cost = { ops: 2, mem: 64 << 20 }, secret = { put: async (t) => Buffer.from(t).toString('base64'), get: async (t) => Buffer.from(t, 'base64').toString() }, open = [];
 test.afterEach(async () => { for (const x of open.splice(0).reverse()) await x.close?.(); });
-async function app(config, dir, { dir: own, ...more } = {}) { dir ??= own ?? mkdtempSync(join(tmpdir(), 'ms-damaged-')); const news = [], s = await createStorage(nodePlatform({ dir, secret, name: 'Phone', config, ...more }), { cost, emit: (n, v) => news.push([n, v]) }); open.push(s); return Object.assign(s, { dir, checked: async () => { const { id } = await s.call('check'); for (let i = 0; i < 200; i++) { const w = (await s.call('work')).find((x) => x.id === id); if (w?.ended) break; await new Promise((ok) => setTimeout(ok, 20)); } return news.filter(([n]) => n === 'checked').at(-1)?.[1]; } }); }
+async function app(config, dir, { dir: own, spoil: change, ...more } = {}) { dir ??= own ?? mkdtempSync(join(tmpdir(), 'ms-damaged-')); const news = [], p = nodePlatform({ dir, secret, name: 'Phone', config, ...more }), s = (change?.(p), await createStorage(p, { cost, emit: (n, v) => news.push([n, v]) })); open.push(s); return Object.assign(s, { dir, checked: async () => { const { id } = await s.call('check'); for (let i = 0; i < 200; i++) { const w = (await s.call('work')).find((x) => x.id === id); if (w?.ended) break; await new Promise((ok) => setTimeout(ok, 20)); } return news.filter(([n]) => n === 'checked').at(-1)?.[1]; } }); }
 const src = (b) => bytesSource(b), packs = (p) => [...p.m.keys()].filter((n) => n[0] === 'p'), flip = (b) => { const c = Buffer.from(b); c[c.length >> 1] ^= 1; return c; };
 const vaultAt = async (places, o = {}) => { const v = await openVault({ vk: newVaultKey(), dev: 'aaa', local: memoryPlace('local'), places, copies: 1, ...o }); return v; };
 
@@ -119,4 +119,36 @@ test('a write that fails once loses nothing, and a book that cannot be read free
   let l = {}, fail = 1, blind = false; const book = { read: async () => { if (blind) throw new Error('EIO'); return structuredClone(l); }, change: async (id, n, on) => { if (fail-- > 0) throw new Error('EPERM'); const s = new Set(l[id]); if (on) s.add(n); else s.delete(n); l[id] = [...s]; } };
   const p = memoryPlace('p'), v = await vaultAt([p], { book }), id = await v.add(ROOT, 'a.bin', src(random(300_000))); await v.sync(); blind = true; assert.equal(await v.makeRoom(), 0); blind = false; const [n] = packs(p), put = p.put; p.m.set(n, flip(p.m.get(n))); p.put = async () => { throw new PlaceError('No.', { only: true }); };
   await v.verify(); await v.sync(); assert.notEqual(v.stand(id).s, 'safe'); assert.deepEqual(l, { p: [n] }); assert.equal(await v.makeRoom(), 0); p.put = put; fail = 1; v.hurry(); await v.sync(); assert.equal(v.stand(id).s, 'safe'); await v.settled(); assert.deepEqual(l, { p: [] }); assert.ok(await v.makeRoom() > 0);
+});
+
+// ---- Damaged on this device, before it was ever sent ----
+const spoil = (local, n) => local.m.set(n, flip(local.m.get(n)));
+const names = (v, id) => [...new Set(v.tree.versions(id).flatMap((x) => x.c.flatMap((c) => v.tree.where(c).map(([p]) => p))))];
+const body = async (v, id) => Buffer.from(await v.read(id));
+
+test('a part that went bad here before it was sent never goes out as a good one: its file is named and the others go', async () => {
+  for (const how of [flip, (b) => b.subarray(0, 1000)]) {
+    const local = memoryPlace('local'), p = memoryPlace('p'), v = await vaultAt([p], { local }), bad = await v.add(ROOT, 'bad.bin', src(random(9 << 20))); const [part] = packs(local); const good = await v.add(ROOT, 'good.bin', src(random(9 << 20)));
+    local.m.set(part, how(local.m.get(part))); const r = await v.sync(); assert.equal(v.stand(bad).s, 'fail'); assert.equal(v.stand(bad).why.error.code, 'hurt'); assert.equal(v.stand(good).s, 'safe', JSON.stringify(v.stand(good)));
+    assert.ok(!p.m.has(part), 'the damaged one stays here'); assert.deepEqual([v.holds('here', part), v.ruined(part)], [false, true]); assert.ok(r.errors.every((e) => e.error.code === 'hurt' && e.error.here) && r.errors.length > 0);
+  }
+});
+
+test('a part that went bad here is mended from the other place that has a good one', async () => {
+  const local = memoryPlace('local'), p = memoryPlace('p'), q = memoryPlace('q'), v = await vaultAt([p], { local, copies: 2 }), bytes = random(3 << 20), id = await v.add(ROOT, 'a.bin', src(bytes)); await v.sync(); const [part] = packs(p), good = Buffer.from(p.m.get(part));
+  spoil(local, part); v.setPlaces([p, q], 2); await v.sync(); assert.ok(good.equals(Buffer.from(q.m.get(part))), 'the good one went to the second place'); assert.ok(good.equals(Buffer.from(local.m.get(part))), 'and it lies here again'); assert.equal(v.stand(id).s, 'safe');
+});
+
+test('small files that share a damaged part: only the one that does not open is lost, and adding it again mends it', async () => {
+  const local = memoryPlace('local'), p = memoryPlace('p'), v = await vaultAt([p], { local }), made = []; for (let i = 0; i < 5; i++) { const b = random(600_000); made.push({ b, id: await v.add(ROOT, `${i}.bin`, src(b), { more: i < 4 }) }); }
+  const [part] = packs(local); assert.ok(names(v, made[0].id).includes(part)); spoil(local, part); await v.sync(); await v.sync();
+  const said = made.map((x) => v.stand(x.id).s), lost = made.filter((x, i) => said[i] === 'fail'); assert.ok(lost.length >= 1 && lost.length <= 2, said.join()); for (const x of made) if (!lost.includes(x)) { assert.equal(v.stand(x.id).s, 'safe'); assert.ok((await body(v, x.id)).equals(Buffer.from(x.b))); }
+  for (const x of lost) await v.add(ROOT, 'again.bin', src(x.b)); await v.sync(); await v.sync(); for (const x of lost) { assert.equal(v.stand(x.id).s, 'safe'); assert.ok((await body(v, x.id)).equals(Buffer.from(x.b))); }
+});
+
+test('the app says which file is damaged here, that it is no fault of the place, and never Yes', async () => {
+  const d = await registryStandIn(); open.push(d); const config = { docker: { registry: d.base, hub: d.base, gap: 0 } }; let part, own; const a = await app(config, undefined, { spoil: (p) => { const parts = p.parts; p.parts = async (v) => { own = await parts.call(p, v); const get = own.get; own.get = async (n, ...o) => (n === part ? flip(await get.call(own, n, ...o)) : get.call(own, n, ...o)); return own; }; } }); await a.call('create', FIRST); await a.call('copies', { n: 1 }); const { id } = await a.call('write', { name: 'photo.bin', bytes: random(300_000) });
+  [part] = a.vault.tree.packs();
+  await a.call('place.docker', { user: 'sam', token: 'a token' }); await a.call('sync').catch(() => {}); await a.call('key.have', { yes: true }); await a.call('sync').catch(() => {});
+  const x = await a.call('item', { id }); assert.equal(x.stand.dot, 'bad'); assert.equal(x.stand.why.reason, 'hurt'); const r = await a.call('leave'); assert.equal(r.yes, false); assert.deepEqual(r.why.map((w) => w.code), ['failed']); const s = await a.call('state'); assert.deepEqual(s.places.map((y) => y.trouble), [undefined]); assert.ok(![...d.tags.keys()].some((t) => t.startsWith(`${part}.`)));
 });

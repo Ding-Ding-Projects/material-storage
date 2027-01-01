@@ -176,3 +176,49 @@ test('words of a document that are not saved yet go with the app, so they are na
   const d = await docker(), a = await begin({ config: d.config }), { id } = await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('place.docker', d.place); await a.call('sync'); await a.call('key.have', { yes: true }); await a.call('sync');
   await a.call('draft.keep', { key: 'k1', id, parent: ROOT, name: 'a.txt', base: 'x', bytes: utf8('hello you') }); let r = await a.call('leave'); assert.deepEqual([r.yes, r.why], [false, [{ code: 'draft', n: 1, drafts: [{ id, name: 'a.txt' }] }]]); await a.call('draft.drop', { key: 'k1' }); assert.equal((await a.call('leave')).yes, true);
 });
+
+// ---- What stays known of an account that signed out ----
+const MINUTE = 60_000;
+/** One account that got its Yes, on a clock that the test moves. `next` opens a second one that is safe at the same registry. */
+async function afterYes({ patience } = {}) {
+  const d = await docker(), c = { t: Date.now() }, a = await createStorage(nodePlatform({ dir: tmp(), secret, name: 'Phone', config: d.config }), { cost, patience, now: () => c.t }); open.push(a);
+  await made(a, 'first@b.co'); await a.call('write', { name: 'a.txt', text: 'one' }); await secure(a, d); assert.equal((await a.call('leave')).yes, true);
+  const next = async () => { const e = await docker(); Object.assign(d.config.docker, e.config.docker); await made(a, 'second@b.co'); await a.call('write', { name: 'b.txt', text: 'two' }); await secure(a, e); return a.call('leave'); };
+  return { a, d, c, next };
+}
+const codes = (r) => r.why.map((w) => w.code);
+
+test('an account that signed out counts from when its places answered, not from when it signed out', async () => {
+  const { a, c, next } = await afterYes(), then = c.t; c.t += 50 * MINUTE; await a.call('signOut'); c.t += 5 * MINUTE;
+  let r = await next(); assert.deepEqual([r.yes, r.others], [true, [{ email: 'first@b.co', at: then }]], 'the sheet shows when the places answered');
+  c.t += 6 * MINUTE; r = await a.call('leave'); assert.deepEqual([r.yes, codes(r), r.others], [false, ['kept'], []], 'over an hour since a place said so');
+});
+
+test('a place that vanished, says nothing or refuses after the Yes: the account is not called safe any more once it signed out', async () => {
+  for (const [what, hurt] of [['vanished', (d) => { d.tags.clear(); d.blobs.clear(); d.is.silent = /./; }], ['refuses', (d) => { d.tags.clear(); d.is.closed = true; }]]) {
+    const { a, d, c, next } = await afterYes({ patience: 1500 }); hurt(d); c.t += 10 * MINUTE; const round = a.call('sync').catch(() => {}); if (what === 'refuses') await round; else await wait(300);
+    await a.call('signOut'); const r = await next(); assert.deepEqual([r.yes, codes(r), r.others], [false, ['kept'], []], what);
+  }
+});
+
+test('a clock that is set back makes no old answer new again', async () => {
+  for (const [what, moves] of [['to before the answer', [20, -30]], ['to after the answer, once the hour was over', [50, 20, -55]], ['a little, while the hour runs', [40, -30]]]) {
+    const { a, c, next } = await afterYes(); await a.call('signOut'); let r = await next(); assert.equal(r.yes, true, what);
+    for (const m of moves) { c.t += m * MINUTE; await a.call('sync'); } r = await a.call('leave'); assert.deepEqual([r.yes, codes(r)], [false, ['kept']], what);
+  }
+  const { a, c, next } = await afterYes(); c.t -= 5 * MINUTE; await a.call('signOut'); assert.deepEqual(codes(await next()), ['kept'], 'set back before it signed out');
+  // A clock that corrects itself by a few seconds is no reason to ask everything again.
+  const b = await afterYes(); await b.a.call('signOut'); b.c.t += 5 * MINUTE; assert.equal((await b.next()).yes, true); b.c.t -= 3000; assert.equal((await b.a.call('leave')).yes, true);
+});
+
+test('chats and unfinished downloads of the other accounts are named, also when it was locked before it signed out', async () => {
+  for (const lock of [false, true]) {
+    const { a, next } = await afterYes(); for (const title of ['One', 'Two']) await a.call('chat.keep', { title, model: 'x:1b', turns: [{ role: 'user', content: 'Hello' }] }); await a.call('web.start', { url: 'http://127.0.0.1:9/big.zip' });
+    if (lock) await a.call('lock'); await a.call('signOut'); let r = await next(); assert.deepEqual(r.gone.others, [{ email: 'first@b.co', chats: 2, downloads: 1 }], `locked: ${lock}`); assert.deepEqual([r.gone.chats, r.gone.downloads], [0, 0]);
+  }
+});
+
+test('an account nobody counted is said to take its chats along, without a number', async () => {
+  const d = await docker(), dir = tmp(), one = await app({ dir, config: d.config }); await made(one, 'first@b.co'); await one.call('signOut'); const p = nodePlatform({ dir, secret, name: 'Phone', config: d.config }); await p.kv.delete('left here'); await one.close();
+  const a = await app({ dir, config: d.config }); await made(a, 'second@b.co'); const r = await a.call('leave'); assert.deepEqual(r.gone.others, [{ email: 'first@b.co', chats: undefined, downloads: undefined }]);
+});

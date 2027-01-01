@@ -23,13 +23,13 @@ const outside = (p) => p.kind !== 'folder' && !(p.kind === 'host' && !elsewhere(
 const within = (work, ms) => new Promise((ok) => { const t = setTimeout(ok, ms); t.unref?.(); Promise.resolve().then(work).then(ok, () => ok()).finally(() => clearTimeout(t)); });
 /** An answer that is this young still counts when only the key was asked about since. */
 const YOUNG = 60_000;
-/** How long what was seen of an account before it signed out here still counts. */
+/** How long what the places of an account said before it signed out here still counts. */
 export const KEPT = 3_600_000;
 
 /** `why` holds what is missing, the most urgent first, and is empty when the answer is yes. */
 export async function canLeave(o, fresh) {
   const asked = o.now(), vault = o.vault(), before = vault.rounds, firm = () => vault.places.filter((p) => !p.extra);
-  const told = (p) => { const h = vault.heard(p.id); return !!h && (h.round > before || (!fresh && h.at >= asked - YOUNG && !vault.silent(p.id))) && !o.trouble.has(p.id); };
+  const told = (p) => { const h = vault.heard(p.id); return !!h && (h.round > before || (!fresh && h.at <= asked && h.at >= asked - YOUNG && !vault.silent(p.id))) && !o.trouble.has(p.id); };
   // When nothing is known to wait, the places are asked once more, so the answer is from now. A round that runs already may have asked
   // them before the question, so another one follows it. A place that says nothing is not waited for forever.
   const open0 = o.look(true).undone.length, counts = (p, waits) => (waits && open0 ? !o.trouble.has(p.id) : told(p));
@@ -61,8 +61,8 @@ export async function canLeave(o, fresh) {
   if (!host && !byKey) {
     if (remote) why.push({ code: 'host' }); else { if (!good.length) { /* said above */ } else if (!doors.length) why.push({ code: 'door' }); else if (!open.length) why.push({ code: 'record', places: ids(doors) }); if (!key) why.push({ code: 'key' }); }
   }
-  // This account could go. Signed out right after this, that is remembered of it for a while.
-  o.safe(why.length ? undefined : { good: ids(good), out: ids(out) });
+  // This account could go. Signed out after this, that is remembered of it for a while, counted from when the first of its places answered.
+  o.safe(why.length ? undefined : { at: Math.min(...good.map((p) => vault.heard(p.id).at)), good: ids(good), out: ids(out) });
   // Everything of the other accounts here goes with the app too, and nobody can look into those while they are locked.
   const left = others.filter((x) => !(x.safe > o.now() - KEPT)); if (left.length) why.push({ code: 'kept', n: left.length, accounts: left.map((x) => x.email) });
   const whole = vault.without(ids(good)).whole, first = host ? [] : whole.filter((id) => open.some((p) => p.id === id)).slice(0, 1);
@@ -71,8 +71,10 @@ export async function canLeave(o, fresh) {
     /** What the person needs on the next device. `sign`: the places whose sign-in is asked for there. */
     way: host ? { by: 'host', email: who.email, password: !!who.record.slots.password, google: !!who.record.slots.drive, sign: [] } : { by: 'key', sign: first.length ? first : ids(open.length ? [...open, ...good.filter((p) => !open.includes(p))] : good) },
     /** What is only on this device and goes with the app. */
-    gone: { chats, downloads, face: o.face() },
-    /** Other accounts on this device that were safe elsewhere when they signed out a short while ago: { email, at }. */
+    gone: { chats, downloads, face: o.face() || others.some((x) => x.face), spoiled: vault.spoiled(),
+      /** The same of the other accounts here. Without numbers nobody counted them before they were locked. */
+      others: others.map(({ email, chats: c, downloads: d }) => ({ email, chats: c, downloads: d })) },
+    /** Other accounts on this device that were safe elsewhere when they signed out: { email, at }, and `at` is when their places said so. */
     others: others.filter((x) => !left.includes(x)).map((x) => ({ email: x.email, at: x.safe })),
   };
 }

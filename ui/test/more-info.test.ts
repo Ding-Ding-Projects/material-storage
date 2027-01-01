@@ -128,6 +128,16 @@ describe('Can I delete the app?', () => {
     for (const x of ['No, not yet', '2 things are missing.', 'A document holds words that are not saved', 'Plan.txt', 'Another account is on this device too', 'first@b.co', 'Sign out here, open that account', 'Safe elsewhere when it signed out', 'third@b.co']) expect(t, x).toContain(x);
     expect([...s.querySelectorAll('[data-user-text]')].map((e) => e.textContent)).toEqual(['Plan.txt', 'first@b.co', 'third@b.co']); press(s, 'Sign out'); await settle(); expect(document.querySelector('.leave-sheet')).toBeNull(); expect(document.body.textContent).toContain('Sign out?'); expect(asked.some(([op]) => op === 'signOut')).toBe(false);
   });
+  it('names what the other accounts here lose, and never says "Nothing else" while they do', async () => {
+    const none = { chats: 0, downloads: 0, face: false }, close = async () => { document.querySelector<HTMLElement>('.leave-sheet .sheet-close')!.click(); await settle(); };
+    leave = { ...YES, gone: { ...none, others: [{ email: 'first@b.co', chats: 2, downloads: 1 }, { email: 'third@b.co' }, { email: 'empty@b.co', chats: 0, downloads: 0 }] }, others: [{ email: 'first@b.co', at: NOW }] }; let s = await sheet(), t = text(s.querySelector('.leave-gone')!);
+    for (const x of ['first@b.co: 2 chats with models, 1 download that is not finished', 'third@b.co: Its chats and unfinished downloads go as well, if it has any.']) expect(t, x).toContain(x); expect(t).not.toContain('empty@b.co'); expect(text(s)).not.toContain('Nothing else.'); await close();
+    leave = { ...YES, gone: { ...none, others: [], spoiled: [{ id: 'x', name: 'Old.txt' }] } }; s = await sheet(); expect(text(s)).toContain('Old.txt: An older version, or the one in the bin, is damaged on this device'); await close();
+    leave = { ...YES, gone: none }; expect(text(await sheet())).toContain('Nothing else.');
+  });
+  it('a file that is damaged on this device says so, and what to do', () => {
+    const x = item('s', 'One.txt', { s: 'fail', at: [], size: MB, sent: 0, t: 1, place: 'g', why: { place: 'g', reason: 'hurt' } } as any); expect(wordFor(x, [G, D])).toMatchObject({ tone: 'no', text: ['Not sent: damaged on this device, add it again', '未送到：喺呢部機壞咗，要再加過'] });
+  });
   it('one copy of the two that were asked for is amber and says so, also when the second place is full', () => {
     const x = item('s', 'One.txt', { s: 'safe', at: ['g'], done: true, short: true, copies: 1, size: MB, sent: MB, t: 1 }), el = show(dot(x)); expect(el.querySelector('.dot')!.getAttribute('aria-label')).toBe('Not yet'); expect(wordFor(x, [G, D])).toMatchObject({ tone: 'wt', text: ['Safe at GitHub, with one copy', '喺 GitHub 穩陣，不過得一份'] });
   });

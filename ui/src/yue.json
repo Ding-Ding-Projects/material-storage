@@ -2392,6 +2392,8 @@
   "A name cannot have / or \\ in it.": "個名唔可以有 / 或者 \\。",
   "That name is too long.": "個名太長。",
   "This storage was changed by a newer version of the app. Update this one.": "呢度俾新啲嘅版本改過，更新呢個程式先。",
+  "A part of it is damaged on this device.": "有一份喺呢部機壞咗。",
+  "A part could not be read on this device.": "有一份喺呢部機讀唔到。",
   "That folder is not there right now. Plug in its disk, or connect the folder again.": "而家搵唔到嗰個資料夾。插返隻碟，或者再接駁個資料夾。",
   "That folder cannot be read right now.": "而家讀唔到嗰個資料夾。",
   "No storage place has this part right now.": "而家冇一個儲存地方有呢份。",
