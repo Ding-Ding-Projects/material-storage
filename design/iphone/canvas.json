@@ -1,0 +1,942 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2027-01-01T18:00:00Z"
+ },
+ "title": "Material Storage for iPhone",
+ "launch": {
+  "view": "canvas",
+  "page": "Main"
+ },
+ "pages": [
+  {
+   "id": "Main",
+   "name": "Try it"
+  },
+  {
+   "id": "Home",
+   "name": "Home"
+  },
+  {
+   "id": "Files",
+   "name": "My files"
+  },
+  {
+   "id": "Grid",
+   "name": "My files as a grid"
+  },
+  {
+   "id": "Folder",
+   "name": "A folder"
+  },
+  {
+   "id": "Swipes",
+   "name": "Swipes"
+  },
+  {
+   "id": "Hold",
+   "name": "Hold for a menu"
+  },
+  {
+   "id": "Menu",
+   "name": "Three dots"
+  },
+  {
+   "id": "Picking",
+   "name": "Pick several"
+  },
+  {
+   "id": "Filter",
+   "name": "Filters"
+  },
+  {
+   "id": "View",
+   "name": "A file"
+  },
+  {
+   "id": "Details",
+   "name": "Details"
+  },
+  {
+   "id": "Add",
+   "name": "Add"
+  },
+  {
+   "id": "Adding",
+   "name": "Adding many files"
+  },
+  {
+   "id": "Account",
+   "name": "Upload status"
+  },
+  {
+   "id": "Share",
+   "name": "Share"
+  },
+  {
+   "id": "ShareReady",
+   "name": "The link is ready"
+  },
+  {
+   "id": "Shared",
+   "name": "Shared"
+  },
+  {
+   "id": "Photos",
+   "name": "Photos"
+  },
+  {
+   "id": "PhotosMonth",
+   "name": "Photos, by month"
+  },
+  {
+   "id": "PhotosPick",
+   "name": "Pick photos"
+  },
+  {
+   "id": "Search",
+   "name": "Search"
+  },
+  {
+   "id": "More",
+   "name": "More"
+  },
+  {
+   "id": "Pages",
+   "name": "Open pages"
+  },
+  {
+   "id": "Settings",
+   "name": "Settings"
+  },
+  {
+   "id": "Look",
+   "name": "Look"
+  },
+  {
+   "id": "Duck",
+   "name": "🐤"
+  },
+  {
+   "id": "Tools",
+   "name": "Tools"
+  },
+  {
+   "id": "Tool",
+   "name": "A tool"
+  },
+  {
+   "id": "Places",
+   "name": "Storage places"
+  },
+  {
+   "id": "Bin",
+   "name": "Bin"
+  },
+  {
+   "id": "Notices",
+   "name": "Notifications"
+  },
+  {
+   "id": "LiveFiles",
+   "name": "Live activity: files"
+  },
+  {
+   "id": "LiveShare",
+   "name": "Live activity: a link"
+  },
+  {
+   "id": "Island",
+   "name": "Dynamic Island"
+  },
+  {
+   "id": "Codex",
+   "name": "Codex resets"
+  },
+  {
+   "id": "LiveSettings",
+   "name": "What shows on the lock screen"
+  },
+  {
+   "id": "Locked",
+   "name": "Locked"
+  },
+  {
+   "id": "Start",
+   "name": "First start"
+  },
+  {
+   "id": "HomeLight",
+   "name": "Home, light"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Try it",
+   "page": "Main",
+   "radius": 46,
+   "is_interactive": true
+  },
+  "Home.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Home",
+   "page": "Home",
+   "radius": 46
+  },
+  "Files.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "My files",
+   "page": "Files",
+   "radius": 46
+  },
+  "Grid.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "My files as a grid",
+   "page": "Grid",
+   "radius": 46
+  },
+  "Folder.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "A folder",
+   "page": "Folder",
+   "radius": 46
+  },
+  "Swipes.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Swipes",
+   "page": "Swipes",
+   "radius": 46
+  },
+  "Hold.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Hold for a menu",
+   "page": "Hold",
+   "radius": 46
+  },
+  "Menu.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Three dots",
+   "page": "Menu",
+   "radius": 46
+  },
+  "Picking.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Pick several",
+   "page": "Picking",
+   "radius": 46
+  },
+  "Filter.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Filters",
+   "page": "Filter",
+   "radius": 46
+  },
+  "View.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "A file",
+   "page": "View",
+   "radius": 46
+  },
+  "Details.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Details",
+   "page": "Details",
+   "radius": 46
+  },
+  "Add.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Add",
+   "page": "Add",
+   "radius": 46
+  },
+  "Adding.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Adding many files",
+   "page": "Adding",
+   "radius": 46
+  },
+  "Account.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Upload status",
+   "page": "Account",
+   "radius": 46
+  },
+  "Share.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Share",
+   "page": "Share",
+   "radius": 46
+  },
+  "ShareReady.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "The link is ready",
+   "page": "ShareReady",
+   "radius": 46
+  },
+  "Shared.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Shared",
+   "page": "Shared",
+   "radius": 46
+  },
+  "Photos.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Photos",
+   "page": "Photos",
+   "radius": 46
+  },
+  "PhotosMonth.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Photos, by month",
+   "page": "PhotosMonth",
+   "radius": 46
+  },
+  "PhotosPick.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Pick photos",
+   "page": "PhotosPick",
+   "radius": 46
+  },
+  "Search.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Search",
+   "page": "Search",
+   "radius": 46
+  },
+  "More.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 2160,
+   "title": "More",
+   "page": "More",
+   "radius": 46
+  },
+  "Pages.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Open pages",
+   "page": "Pages",
+   "radius": 46
+  },
+  "Settings.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Settings",
+   "page": "Settings",
+   "radius": 46
+  },
+  "Look.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Look",
+   "page": "Look",
+   "radius": 46
+  },
+  "Duck.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "🐤",
+   "page": "Duck",
+   "radius": 46
+  },
+  "Tools.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Tools",
+   "page": "Tools",
+   "radius": 46
+  },
+  "Tool.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "A tool",
+   "page": "Tool",
+   "radius": 46
+  },
+  "Places.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Storage places",
+   "page": "Places",
+   "radius": 46
+  },
+  "Bin.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Bin",
+   "page": "Bin",
+   "radius": 46
+  },
+  "Notices.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Notifications",
+   "page": "Notices",
+   "radius": 46
+  },
+  "LiveFiles.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Live activity: files",
+   "page": "LiveFiles",
+   "radius": 46
+  },
+  "LiveShare.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Live activity: a link",
+   "page": "LiveShare",
+   "radius": 46
+  },
+  "Island.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Dynamic Island",
+   "page": "Island",
+   "radius": 46
+  },
+  "Codex.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Codex resets",
+   "page": "Codex",
+   "radius": 46
+  },
+  "LiveSettings.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "What shows on the lock screen",
+   "page": "LiveSettings",
+   "radius": 46
+  },
+  "Locked.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Locked",
+   "page": "Locked",
+   "radius": 46
+  },
+  "Start.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "First start",
+   "page": "Start",
+   "radius": 46
+  },
+  "HomeLight.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Home, light",
+   "page": "HomeLight",
+   "radius": 46
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Home.dc.html",
+  "Files.dc.html",
+  "Grid.dc.html",
+  "Folder.dc.html",
+  "Swipes.dc.html",
+  "Hold.dc.html",
+  "Menu.dc.html",
+  "Picking.dc.html",
+  "Filter.dc.html",
+  "View.dc.html",
+  "Details.dc.html",
+  "Add.dc.html",
+  "Adding.dc.html",
+  "Account.dc.html",
+  "Share.dc.html",
+  "ShareReady.dc.html",
+  "Shared.dc.html",
+  "Photos.dc.html",
+  "PhotosMonth.dc.html",
+  "PhotosPick.dc.html",
+  "Search.dc.html",
+  "More.dc.html",
+  "Pages.dc.html",
+  "Settings.dc.html",
+  "Look.dc.html",
+  "Duck.dc.html",
+  "Tools.dc.html",
+  "Tool.dc.html",
+  "Places.dc.html",
+  "Bin.dc.html",
+  "Notices.dc.html",
+  "LiveFiles.dc.html",
+  "LiveShare.dc.html",
+  "Island.dc.html",
+  "Codex.dc.html",
+  "LiveSettings.dc.html",
+  "Locked.dc.html",
+  "Start.dc.html",
+  "HomeLight.dc.html"
+ ],
+ "notes": {
+  "n-Main": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "This one works. Swipe a file to either side, all the way or part of it. Hold a file for its menu. In Photos, hold one and drag over the others to pick several. Swipe from the left edge to go back, and pull a sheet down to close it.",
+   "page": "Main",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Home": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Your newest files come first. The ring around your picture is the upload status: press it for everything that is going up.",
+   "page": "Home",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Files": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "One row of navigation, at the thumb. Filters are chips that open one sheet.",
+   "page": "Files",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Grid": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "The same files with their pictures. The dot beside the size says where a file is.",
+   "page": "Grid",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Folder": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Slides in from the side. A swipe from the left edge takes you back.",
+   "page": "Folder",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Swipes": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Right: star. Left: share, move, bin. All the way does the first or the last one at once, and the bin can be undone. Nothing is ever deleted for good with a swipe.",
+   "page": "Swipes",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Hold": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "A preview with the menu under it. The search stays, and the keyboard only comes when you press it.",
+   "page": "Hold",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Menu": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "The same actions for people who do not swipe or hold.",
+   "page": "Menu",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Picking": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Hold, then drag down the list. The actions stand where the thumb is, the rest is behind the dots.",
+   "page": "Picking",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Filter": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Every choice in one sheet, with search and regex.",
+   "page": "Filter",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-View": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Sideways for the next one, down to close, up for details, pinch to look closer.",
+   "page": "View",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Details": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Where the copies are, with what is still on its way.",
+   "page": "Details",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Add": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "The camera and the photos of the iPhone are one press away.",
+   "page": "Add",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Adding": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "The count moves from the first second. Locked, copied and waiting are three numbers, so it never looks stuck.",
+   "page": "Adding",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Account": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "What the ring opens: what is going up, pause, places and settings.",
+   "page": "Account",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Share": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Pick a way, pick an end, make the link.",
+   "page": "Share",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-ShareReady": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Scan it, send it with the iPhone’s own sheet, or copy it.",
+   "page": "ShareReady",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Shared": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "What is open now and how long it stays.",
+   "page": "Shared",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Photos": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Every picture by month. Two fingers make them larger or smaller.",
+   "page": "Photos",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-PhotosMonth": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Drag the handle at the side to run through the months.",
+   "page": "PhotosMonth",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-PhotosPick": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Hold one and drag over the others, or pick a whole month.",
+   "page": "PhotosPick",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Search": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Files and the app itself in one search, with regex.",
+   "page": "Search",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-More": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "The rest of the app, sorted by what it is for. Every page of the app is on it.",
+   "page": "More",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Pages": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "What were small tabs are cards now: press one, swipe it away, open it again.",
+   "page": "Pages",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Settings": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Every section, with its search.",
+   "page": "Settings",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Look": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Dark, light, colours, glass, vibration, the plain look, and what the swipes do.",
+   "page": "Look",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Duck": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "What the app is doing right now, and what waits.",
+   "page": "Duck",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Tools": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "All of them are still here.",
+   "page": "Tools",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Tool": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Deep pages get the same header, the same back swipe and nothing that gives away a web page.",
+   "page": "Tool",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Places": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "How much each one has.",
+   "page": "Places",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Bin": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Swipe to put something back. Deleting for good always asks.",
+   "page": "Bin",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Notices": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Swipe one away, or act on it.",
+   "page": "Notices",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-LiveFiles": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "On the lock screen while files come in or go out: going, paused, waiting, trouble and done. Only numbers, never names. Done is said after the places have checked it.",
+   "page": "LiveFiles",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-LiveShare": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "How long an open link still works, and one press for more time.",
+   "page": "LiveShare",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Island": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Small, beside another one, and large.",
+   "page": "Island",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Codex": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Your own times count down by themselves. The chance of a reset for everyone names its source and when it was read, and an old reading never looks new. What is days away sits better on the Home Screen.",
+   "page": "Codex",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-LiveSettings": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Each one has a switch. File names are off.",
+   "page": "LiveSettings",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Locked": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "Face ID first, the password second.",
+   "page": "Locked",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-Start": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "One form, one press.",
+   "page": "Start",
+   "size": "m",
+   "fill": "blue"
+  },
+  "n-HomeLight": {
+   "x": 450,
+   "y": 0,
+   "w": 380,
+   "text": "The same by day.",
+   "page": "HomeLight",
+   "size": "m",
+   "fill": "blue"
+  }
+ },
+ "designSystems": []
+}

@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		F11E5A000000000000000020 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000001 /* App.swift */; };
+		F11E5A000000000000000080 /* LookPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000081 /* LookPlugin.swift */; };
+		F11E5A000000000000000082 /* Look in Frameworks */ = {isa = PBXBuildFile; productRef = F11E5A000000000000000083 /* Look */; };
 		F11E5A000000000000000021 /* StoragePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000002 /* StoragePlugin.swift */; };
 		F11E5A000000000000000022 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000003 /* AppDelegate.swift */; };
 		F11E5A000000000000000023 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000004 /* CapacitorView.swift */; };
@@ -79,6 +81,7 @@
 
 /* Begin PBXFileReference section */
 		F11E5A000000000000000001 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = App.swift; path = ../App/App/App.swift; sourceTree = "<group>"; };
+		F11E5A000000000000000081 /* LookPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LookPlugin.swift; path = ../App/App/LookPlugin.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000002 /* StoragePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoragePlugin.swift; path = ../App/App/StoragePlugin.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000003 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = ../App/App/AppDelegate.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000004 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CapacitorView.swift; path = ../App/App/CapacitorView.swift; sourceTree = "<group>"; };
@@ -117,6 +120,7 @@
 			files = (
 				F11E5A000000000000000042 /* CapApp-SPM in Frameworks */,
 				F11E5A000000000000000044 /* FilesKit in Frameworks */,
+				F11E5A000000000000000082 /* Look in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -154,6 +158,7 @@
 			children = (
 				F11E5A000000000000000001 /* App.swift */,
 				F11E5A000000000000000002 /* StoragePlugin.swift */,
+				F11E5A000000000000000081 /* LookPlugin.swift */,
 				F11E5A000000000000000003 /* AppDelegate.swift */,
 				F11E5A000000000000000004 /* CapacitorView.swift */,
 				F11E5A000000000000000005 /* SceneDelegate.swift */,
@@ -235,6 +240,7 @@
 			packageProductDependencies = (
 				F11E5A000000000000000043 /* CapApp-SPM */,
 				F11E5A000000000000000045 /* FilesKit */,
+				F11E5A000000000000000083 /* Look */,
 			);
 			productName = AppTestFlight;
 			productReference = F11E5A00000000000000001C /* App.app */;
@@ -312,6 +318,7 @@
 			packageReferences = (
 				F11E5A00000000000000006F /* XCLocalSwiftPackageReference "../App/CapApp-SPM" */,
 				F11E5A000000000000000070 /* XCLocalSwiftPackageReference "../FilesKit" */,
+				F11E5A000000000000000084 /* XCLocalSwiftPackageReference "../Look" */,
 			);
 			productRefGroup = F11E5A000000000000000050 /* Products */;
 			projectDirPath = "";
@@ -364,6 +371,7 @@
 			files = (
 				F11E5A000000000000000020 /* App.swift in Sources */,
 				F11E5A000000000000000021 /* StoragePlugin.swift in Sources */,
+				F11E5A000000000000000080 /* LookPlugin.swift in Sources */,
 				F11E5A000000000000000022 /* AppDelegate.swift in Sources */,
 				F11E5A000000000000000023 /* CapacitorView.swift in Sources */,
 				F11E5A000000000000000024 /* SceneDelegate.swift in Sources */,
@@ -725,6 +733,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../FilesKit;
 		};
+		F11E5A000000000000000084 /* XCLocalSwiftPackageReference "../Look" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Look;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -742,6 +754,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F11E5A000000000000000070;
 			productName = "FilesKit";
+		};
+		F11E5A000000000000000083 /* Look */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F11E5A000000000000000084;
+			productName = Look;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

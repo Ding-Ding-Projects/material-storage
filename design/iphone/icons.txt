@@ -1,0 +1,9 @@
+home folder folder_open photo_library link more_horiz more_vert search add close check chevron_right chevron_left expand_more arrow_back arrow_upward arrow_downward
+star delete ios_share edit drive_file_move content_copy content_cut content_paste info tune notifications settings account_circle lock lock_open cloud cloud_upload cloud_done cloud_sync cloud_off
+image movie description table_chart music_note folder_zip picture_as_pdf code grid_view view_list sort calendar_month pause play_arrow stop refresh undo
+photo_camera upload_file create_new_folder note_add drive_folder_upload handyman schedule download swap_horiz palette sell offline_pin badge tab select_all open_in_full
+qr_code_2 timer person devices key wifi warning error hard_drive vpn_lock dns help menu_book history update quiz bug_report folder_managed draw extension support_agent timelapse
+translate edit_note accessibility_new volume_up school celebration storage contrast text_fields face swipe_right swipe_left touch_app pinch swipe_down swipe_up drag_indicator
+restore_from_trash delete_forever delete_sweep link_off open_in_new zoom_in zoom_out rotate_right slideshow visibility favorite layers dashboard restart_alt manage_search tab_group
+regular_expression preview edit_document keyboard_arrow_up keyboard_arrow_down play_circle hearing system_update_alt push_pin graph_1 speaker_phone
+mobile swipe touch_long swipe_right_alt swipe_left_alt pinch_zoom_out folder_special cookie

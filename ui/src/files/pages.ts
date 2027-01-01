@@ -34,7 +34,7 @@ export function binPage(): TemplateResult {
 // ---- Search over every name, tag and note ----
 export const find: SearchState = newSearch();
 let index: { from: unknown; paths: Map<string, Crumb[]>; items: Item[] } | null = null;
-function withPaths(): Item[] | undefined {
+export function withPaths(): Item[] | undefined {
   const v = everything().value; if (!v) return undefined; if (index?.from === v) return index.items;
   const by = new Map(v.items.map((x) => [x.id, x])), paths = new Map<string, Crumb[]>(), path = (id: string | null): Crumb[] => { if (!id || id === 'root') return []; if (!paths.has(id)) { const x = by.get(id); paths.set(id, x ? [...path(x.parent), { id, name: x.name }] : []); } return paths.get(id)!; };
   const items = v.items.map((x) => ({ ...x, path: path(x.parent) })); index = { from: v, paths, items }; return items;
