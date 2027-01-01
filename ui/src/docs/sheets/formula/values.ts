@@ -137,17 +137,21 @@ export function matcher(pattern: string, spend: Spend): (text: string) => boolea
   };
 }
 
+/** The number a cell stands for to a criterion: its own, or the one its text spells, as "00123" does. */
+export const numberIn = (v: Value): number | null => (typeof v === 'number' ? v : typeof v === 'string' ? readNumber(v) : null);
+
 /** The test of COUNTIF and its relations: ">5", "<>x", "a*" or a plain value. */
 export function criterion(want: Value, spend: Spend): (v: Value) => boolean {
   if (want instanceof CellError) return (v) => v instanceof CellError && v.code === want.code;
-  if (typeof want !== 'string') return (v) => (want === null ? v === 0 : typeof want === 'number' ? typeof v === 'number' && compare(v, want) === 0 : v === want);
+  const same = (v: Value, num: number) => { const n = numberIn(v); return n !== null && compare(n, num) === 0; };
+  if (typeof want !== 'string') return (v) => (want === null ? v === 0 : typeof want === 'number' ? same(v, want) : v === want);
   const [, op, rest] = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(want)!;
   const num = readNumber(rest);
   const bool = /^(true|false)$/i.test(rest) ? rest.toUpperCase() === 'TRUE' : null;
   const match = rest === '' || num !== null || bool !== null || (op && op !== '=' && op !== '<>') ? null : matcher(rest, spend);
   const equal = (v: Value): boolean => {
     if (rest === '') return v === null || v === '';
-    if (num !== null) return typeof v === 'number' && compare(v, num) === 0;
+    if (num !== null) return same(v, num);
     if (bool !== null) return v === bool;
     return typeof v === 'string' && match!(v);
   };

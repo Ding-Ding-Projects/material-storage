@@ -184,3 +184,98 @@ describe('saving as text', () => {
     expect(staleNotice(wb, 0)).toBeUndefined();
   });
 });
+
+describe('numbers in a CSV file that is saved again', () => {
+  const dec = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  const LONG = ['0.30000000000000004', '3.141592653589793', '43.651070000000004', '0.1234567890123456', '1e-7', '1e+21', '12345678901234568'];
+
+  it('are written with every digit they had', () => {
+    const wb = open(b(`${LONG.join('\n')}\n`), 'a.csv');
+    new Editor(wb).setInput(wb.sheets[0], LONG.length, 0, 'x');
+    expect(dec(save(wb)).split(/\r?\n/).slice(0, LONG.length)).toEqual(LONG);
+  });
+
+  it('keep the marks they were typed with when nothing is lost by that', () => {
+    const wb = open(b('a,b,c,d,e\n'), 'a.csv');
+    const editor = new Editor(wb);
+    ['$1,200.50', '25%', '1,000', 'HK$5', '-$3.25'].forEach((text, c) => editor.setInput(wb.sheets[0], 1, c, text));
+    expect(dec(save(wb)).split(/\r?\n/)[1]).toBe('"$1,200.50",25%,"1,000",HK$5,-$3.25');
+  });
+
+  it('are written in full when the format would round them', () => {
+    const wb = open(b('a,b\n1234.5678,0.123456\n'), 'a.csv');
+    const editor = new Editor(wb);
+    editor.setStyle(wb.sheets[0], { r1: 1, c1: 0, r2: 1, c2: 0 }, { numFmt: '$#,##0.00' });
+    editor.setStyle(wb.sheets[0], { r1: 1, c1: 1, r2: 1, c2: 1 }, { numFmt: '0%' });
+    expect(dec(save(wb)).split(/\r?\n/)[1]).toBe('1234.5678,0.123456');
+  });
+
+  it('of a formula are written as a spreadsheet shows them', () => {
+    const wb = open(b('0.1,0.2\n'), 'a.csv');
+    new Editor(wb).setInput(wb.sheets[0], 0, 2, '=A1+B1');
+    expect(dec(save(wb))).toContain('0.1,0.2,0.3\n');
+  });
+});
+
+describe('a criterion that looks like a number', () => {
+  const t = (ref: string, text: string) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
+
+  it('matches the same code held as text, in SUMIF and COUNTIF', () => {
+    const wb = open(xlsx([['S', data(
+      t('A1', '1001') + n('B1', 40) + f('D1', 'SUMIF(A1:A3,"1001",B1:B3)', 120) + f('E1', 'COUNTIF(A1:A3,"1001")', 2),
+      t('A2', '1001') + n('B2', 80) + f('D2', 'SUMIF(A1:A3,1001,B1:B3)', 120) + f('E2', 'COUNTIF(A1:A3,A1)', 2),
+      t('A3', '2002') + n('B3', 5) + f('D3', 'COUNTIFS(A1:A3,"=1001")', 2) + f('E3', 'COUNTIF(A1:A3,"&lt;&gt;1001")', 1),
+    )]]), 'a.xlsx');
+    new Editor(wb).setInput(wb.sheets[0], 2, 1, '6');
+    expect([at(wb, 0, 3), at(wb, 0, 4), at(wb, 1, 3), at(wb, 1, 4), at(wb, 2, 3), at(wb, 2, 4)]).toEqual([120, 2, 120, 2, 2, 1]);
+    expect(staleCells(wb, 0)).toEqual([]);
+  });
+
+  it('with leading zeros matches text and numbers alike', () => {
+    const wb = open(b('x\n'), 'a.csv');
+    const editor = new Editor(wb), s = wb.sheets[0];
+    ['00123', '00123', '00123', '123'].forEach((text, r) => editor.setInput(s, r, 0, text));
+    ['=COUNTIF(A1:A2,A3)', '=COUNTIF(A1:A2,A1)', '=COUNTIF(A1:A2,"00123")', '=COUNTIF(A1:A4,"00123")', '=COUNTIF(A1:A4,123)', '=COUNTIF(A1:A4,">100")'].forEach((text, c) => editor.setInput(s, 0, c + 2, text));
+    expect([2, 3, 4, 5, 6, 7].map((c) => at(wb, 0, c))).toEqual([2, 2, 2, 4, 4, 1]);
+  });
+});
+
+describe('filtering again beside a criterion that cannot be tested', () => {
+  const CUSTOM = '<filterColumn colId="0"><customFilters><customFilter operator="greaterThan" val="0"/></customFilters></filterColumn>';
+  const make = () => xlsx([['S', `${data(n('A1', 1) + n('B1', 1), n('A2', 2) + n('B2', 2), n('A3', 3) + n('B3', 3), n('A4', 4) + n('B4', 4))}<autoFilter ref="A1:B4">${CUSTOM}</autoFilter>`]]);
+  const hidden = (wb: Workbook) => [1, 2, 3].map((r) => !!wb.sheets[0].rows.get(r)?.hidden);
+  const all = { r1: 0, c1: 0, r2: 3, c2: 1 };
+
+  it('shows again the rows that the editor itself hid', () => {
+    const wb = open(make(), 'a.xlsx');
+    const editor = new Editor(wb);
+    editor.filter(wb.sheets[0], all, 1, ['2']);
+    expect(hidden(wb)).toEqual([false, true, true]);
+    editor.filter(wb.sheets[0], all, 1, ['2', '3']);
+    expect(hidden(wb)).toEqual([false, false, true]);
+    // The rows move, and what the filter hid is still known.
+    editor.insertRows(wb.sheets[0], 0);
+    editor.filter(wb.sheets[0], { r1: 1, c1: 0, r2: 4, c2: 1 }, 1, null);
+    expect([2, 3, 4].map((r) => !!wb.sheets[0].rows.get(r)?.hidden)).toEqual([false, false, false]);
+  });
+
+  it('leaves hidden what was hidden before', () => {
+    const parts = unzipSync(make());
+    parts['xl/worksheets/sheet1.xml'] = b(new TextDecoder().decode(parts['xl/worksheets/sheet1.xml']).replace('<row r="4">', '<row r="4" hidden="1">'));
+    const wb = open(zipSync(parts), 'a.xlsx');
+    const editor = new Editor(wb);
+    editor.filter(wb.sheets[0], all, 1, ['2']);
+    editor.filter(wb.sheets[0], all, 1, null);
+    expect(hidden(wb)).toEqual([false, false, true]);
+  });
+
+  it('writes no column from outside the range filtered now', () => {
+    const wb = open(make(), 'a.xlsx');
+    new Editor(wb).filter(wb.sheets[0], { r1: 0, c1: 1, r2: 3, c2: 1 }, 1, ['2']);
+    const saved = part(save(wb), 'xl/worksheets/sheet1.xml');
+    expect(saved).toContain('<autoFilter ref="B1:B4"><filterColumn colId="0">');
+    expect(saved).not.toContain('colId="-1"');
+    expect(saved).not.toContain('customFilters');
+  });
+});
+

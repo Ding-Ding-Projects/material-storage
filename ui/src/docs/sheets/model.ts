@@ -67,7 +67,7 @@ export interface Style {
 }
 
 export interface Range { r1: number; c1: number; r2: number; c2: number }
-export interface Line { size?: number; hidden?: boolean; attrs?: Record<string, string> }
+export interface Line { size?: number; hidden?: boolean; /** Hidden by a filter chosen here, so it may be shown again. */ filtered?: boolean; attrs?: Record<string, string> }
 export interface Filter {
   range: Range;
   /** The values each column shows, for the criteria this editor can test. */
@@ -267,11 +267,20 @@ export function extent(sheet: Sheet): { r: number; c: number } {
 
 export const sameValue = (a: Value, b: Value) => a === b || (a instanceof CellError && b instanceof CellError && a.code === b.code) || (a !== a && b !== b);
 
+/** By list of styles: where the first of each kind stands, and how far the list has been read. */
+const STYLES = new WeakMap<Style[], { at: Map<string, number>; read: number }>();
+
 /** The index of a style like this one, added to the table if it is new. */
 export function styleIndex(wb: Workbook, style: Style): number {
-  const key = styleKey(style);
-  const at = wb.styles.findIndex((s) => styleKey(s) === key);
-  if (at >= 0) return at;
+  let known = STYLES.get(wb.styles);
+  if (!known) STYLES.set(wb.styles, (known = { at: new Map(), read: 0 }));
+  // A list of styles only grows, so each one is read once and not searched for again.
+  for (; known.read < wb.styles.length; known.read++) {
+    const key = styleKey(wb.styles[known.read]);
+    if (!known.at.has(key)) known.at.set(key, known.read);
+  }
+  const at = known.at.get(styleKey(style));
+  if (at !== undefined) return at;
   if (wb.styles.length >= LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.', '呢本活頁簿嘅儲存格樣式太多喇。');
   wb.styles.push(style);
   return wb.styles.length - 1;

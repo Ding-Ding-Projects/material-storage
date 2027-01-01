@@ -19,6 +19,12 @@ const VOLATILE = new Set(['NOW', 'TODAY', 'RAND', 'RANDBETWEEN', 'OFFSET', 'INDI
  */
 const OPENING = 20_000_000;
 const CHANGE = 3_000_000;
+/**
+ * The parts of one formula that reading it, and working it out, take for nothing: what is charged
+ * for a formula as a whole already covers them. Only what goes past this, as a very long formula or
+ * names that stand for each other do, is counted part by part.
+ */
+const FREE = 32;
 
 interface Formula {
   id: number;
@@ -64,6 +70,8 @@ export class Engine {
   private memo = new Map<string, unknown>();
   private work = 0;
   private opening = false;
+  /** Parts still free in the formula being read or worked out. */
+  private free = 0;
   private time = 0;
   /** Sheets, their places and the defined names by name in small letters, so none is searched for. */
   private sheets = new Map<string, Sheet>();
@@ -118,6 +126,7 @@ export class Engine {
     const id = nodeId(sheet.id, key);
     const cell = sheet.cells.get(key)!;
     const f: Formula = { id, sheet, key, tree: cell.fx ? null : this.tree(cell.f!), reads: [], volatile: false, pass: 0, at: 0 };
+    this.free = FREE;
     if (f.tree && !this.collect(f.tree, sheet, f, 0)) f.tree = null;
     this.formulas.set(id, f);
     if (!f.tree) this.unread.add(f);
@@ -138,8 +147,8 @@ export class Engine {
 
   /** Notes what a tree reads. False when it uses a function or name that is not known. */
   private collect(n: Node, here: Sheet, f: Formula, depth: number): boolean {
-    // Names that stand for each other grow without end, so every part looked at is counted.
-    if (--this.work < 0) return false;
+    // Names that stand for each other grow without end, so the parts looked at are counted.
+    if (--this.free < 0 && --this.work < 0) return false;
     switch (n.k) {
       case 'ref': {
         const sheet = n.ref.sheet === undefined ? here : this.sheet(n.ref.sheet);
@@ -148,7 +157,9 @@ export class Engine {
         const [r1, r2] = a.r === undefined ? [0, MAX_ROWS - 1] : [Math.min(a.r, b.r!), Math.max(a.r, b.r!)];
         const [c1, c2] = a.c === undefined ? [0, MAX_COLS - 1] : [Math.min(a.c, b.c!), Math.max(a.c, b.c!)];
         // A range is noted under each of its columns, up to the widest held that way.
-        this.work -= Math.min(64, c2 - c1 + 1);
+        const columns = Math.min(64, c2 - c1 + 1);
+        this.work -= Math.max(0, columns - Math.max(0, this.free));
+        this.free -= columns;
         f.reads.push({ sheet: sheet.id, r1, c1, r2, c2 });
         return true;
       }
@@ -447,6 +458,7 @@ export class Engine {
     // What OFFSET and INDIRECT read may not be ready yet, so nothing of theirs is kept.
     x.memo = f.volatile ? undefined : this.memo;
     x.spend(8);
+    this.free = FREE;
     const out = this.eval(f.tree!, x, 0);
     const v = scalar(out, x);
     // A formula that lands on an empty cell shows 0.
@@ -454,7 +466,7 @@ export class Engine {
   }
 
   private eval(n: Node, x: Ctx, depth: number): Result {
-    x.spend(1);
+    if (--this.free < 0) x.spend(1);
     switch (n.k) {
       case 'lit': return n.v;
       case 'none': return null;

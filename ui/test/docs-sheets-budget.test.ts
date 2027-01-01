@@ -174,6 +174,31 @@ describe('an ordinary workbook of 20,000 rows', () => {
   }, 60_000);
 });
 
+describe('very many cell styles', () => {
+  it('are restyled without looking through the whole list for each one', () => {
+    const wb = open(book([[1]]), 'a.xlsx');
+    const sheet = wb.sheets[0];
+    for (let i = 0; i < 8000; i++) sheet.cells.set(keyOf(i, 0), { v: i, s: wb.styles.push({ numFmt: `0 "${i}"` }) - 1 });
+    const editor = new Editor(wb);
+    const [, took] = timed(() => editor.setStyle(sheet, { r1: 0, c1: 0, r2: 7999, c2: 0 }, { bold: true }));
+    expect(took).toBeLessThan(1500);
+    expect(wb.styles[at(sheet, 'A8000')!.s]).toMatchObject({ numFmt: '0 "7999"', bold: true });
+  }, 120_000);
+});
+
+describe('a large workbook near the allowance', () => {
+  it('still works out most formulas after rows are inserted', () => {
+    const rows = Array.from({ length: 60_000 }, (_, i): Made[] => {
+      const r = i + 1;
+      return [(i % 100) + 1, 2, ...[`A${r}*B${r}`, `A${r}+B${r}`, `SUM(A${r}:B${r})`, `IF(A${r}>0,C${r},D${r})`, `ROUND(E${r}/3,2)`, `F${r}+G${r}*2`, `VLOOKUP(A${r},$A$1:$B$100,2,FALSE)`].map((f) => ({ f, v: 1 }))];
+    });
+    const wb = open(book(rows), 'a.xlsx');
+    new Editor(wb).insertRows(wb.sheets[0], 30_000);
+    // The allowance ends before the last formula; what is past it, and no more, is marked.
+    expect(staleCells(wb, 0).length).toBeLessThan(60_000);
+  }, 120_000);
+});
+
 describe('saving as CSV tells when a value is stale', () => {
   it('names the cells whose exported value was not worked out again', () => {
     const wb = open(book([['Q1', 'Sum'], [1, { f: 'SUM(T[Q1])', v: 3 }], [2]], ['Q1', 'Sum']), 'a.xlsx');

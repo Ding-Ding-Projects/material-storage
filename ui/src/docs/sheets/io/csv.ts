@@ -4,6 +4,7 @@ import { parseCsv, writeCsv } from '../../../tools/convert/data';
 import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Workbook, colOf, createWorkbook, keyOf, rowOf } from '../model';
 import { formatValue, isDateFormat, plainNumber } from '../format';
 import { Written, decode, encode } from './encoding';
+import { parseInput } from '../commands';
 
 /** The width of every row as it was, so trailing empty cells come back. */
 const WIDTHS = new WeakMap<Workbook, number[]>();
@@ -64,13 +65,21 @@ function movedWidths(widths: number[], shifts: Sheet['shifts']): number[] {
   return out;
 }
 
-/** One sheet as text; formulas are written as their values. */
-/** A number as a text file keeps it: as shown when nothing is lost by that, and in full when it is. */
-function written(v: number, fmt: string, date1904: boolean): string {
-  if (fmt === 'General') return plainNumber(v);
+/**
+ * A number as a text file keeps it: as shown when nothing is lost by that, and in full when it is.
+ * A number that was read or typed keeps every digit; a formula's result has the 15 that are shown.
+ */
+function written(v: number, worked: boolean, fmt: string, date1904: boolean): string {
+  const full = worked ? plainNumber(v) : String(v);
+  if (fmt === 'General') return full;
   const shown = formatValue(v, fmt, date1904).text;
-  return isDateFormat(fmt) || Number(shown) === v ? shown : plainNumber(v);
+  if (isDateFormat(fmt)) return shown;
+  // Money, percentages and thousands are kept when typing them again would give the same number.
+  const back = Number.isNaN(Number(shown)) ? parseInput(shown, date1904).v : Number(shown);
+  return typeof back === 'number' && (back === v || (worked && plainNumber(back) === full)) ? shown : full;
 }
+
+/** One sheet as text; formulas are written as their values. */
 
 export function writeDelimited(wb: Workbook, format: 'csv' | 'tsv', index = 0): Uint8Array {
   const sheet = wb.sheets[index];
@@ -86,7 +95,7 @@ export function writeDelimited(wb: Workbook, format: 'csv' | 'tsv', index = 0): 
     while (row.length < c) row.push('');
     const fmt = wb.styles[cell.s]?.numFmt ?? 'General';
     const v = cell.v;
-    row[c] = typeof v === 'string' ? v : v instanceof CellError ? v.code : typeof v === 'number' ? written(v, fmt, wb.date1904) : formatValue(v, fmt, wb.date1904).text;
+    row[c] = typeof v === 'string' ? v : v instanceof CellError ? v.code : typeof v === 'number' ? written(v, cell.f !== undefined, fmt, wb.date1904) : formatValue(v, fmt, wb.date1904).text;
   }
   // Rows that were emptied or deleted leave no tail behind.
   while (rows.length && rows[rows.length - 1].every((x) => x === '') && rows.length > widths.length) rows.pop();

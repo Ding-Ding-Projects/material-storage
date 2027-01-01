@@ -1,6 +1,6 @@
 // Mathematics, statistics, logic, information and lookup functions.
 import { CellError, MAX_COLS, MAX_ROWS, Value, colName } from '../model';
-import { Area, Ctx, Matrix, Result, checkSize, compare, criterion, fail, matrix, matcher, readNumber, scalar, textCost, toBool, toNumber, toText, Spend } from './values';
+import { Area, Ctx, Matrix, Result, checkSize, compare, criterion, fail, matrix, matcher, numberIn, readNumber, scalar, textCost, toBool, toNumber, toText, Spend } from './values';
 import { parse } from './parse';
 import { quoteSheet } from './tokens';
 
@@ -275,7 +275,7 @@ define('COUNTIF', 2, 2, (a, x) => {
     let counts = x.memo!.get(name) as Map<number | string, number> | undefined;
     if (!counts) {
       counts = new Map();
-      for (const row of x.read(g)) for (const v of row) { const k = countKey(v); if (k !== null) counts.set(k, (counts.get(k) ?? 0) + 1); }
+      for (const row of x.read(g)) for (const v of row) { const k = countKey(numberIn(v) ?? v); if (k !== null) counts.set(k, (counts.get(k) ?? 0) + 1); }
       x.memo!.set(name, counts);
     }
     return counts.get(key) ?? 0;

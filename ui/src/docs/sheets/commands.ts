@@ -640,7 +640,10 @@ export class Editor {
         const tag = `${was.slice(0, was.indexOf('>')).replace(/\/$/, '')}/>`;
         if (allowed || /Button=/.test(tag)) file.set(col, tag); else file.delete(col);
       }
-      // A criterion that cannot be tested may be what hid a row, so then no row is shown again.
+      // A filter has no column outside its range; what was chosen for one there goes.
+      for (const map of [columns, file]) for (const c of [...map.keys()]) if (c < g.c1 || c > g.c2) map.delete(c);
+      // A criterion that cannot be tested may be what hid a row, so then only the rows that a
+      // filter chosen here hid are shown again.
       const untested = [...file].some(([c, xml]) => !columns.has(c) && !xml.endsWith('/>'));
       this.showRows(sheet, g, columns, untested);
       this.put(sheet, 'filter', { ...sheet.filter, range: g, columns, file });
@@ -658,14 +661,17 @@ export class Editor {
     const cell = sheet.cells.get(keyOf(r, c));
     return cell ? formatValue(cell.v, this.workbook.styles[cell.s]?.numFmt ?? 'General', this.workbook.date1904).text : '';
   }
-  /** With `keep`, rows already hidden stay so: a criterion that cannot be tested may have hidden them. */
+  /** With `keep`, only rows hidden here are shown: a criterion that cannot be tested may have hidden the others. */
   private showRows(sheet: Sheet, g: Range, columns: Map<number, string[]>, keep = false) {
     const rows = new Map(sheet.rows);
     const tests = [...columns].map(([col, allowed]) => [col, new Set(allowed)] as const);
     for (let r = g.r1 + 1; r <= Math.min(g.r2, extent(sheet).r); r++) {
       const hidden = !tests.every(([col, allowed]) => allowed.has(this.text(sheet, r, col)));
-      if (hidden !== !!rows.get(r)?.hidden && (hidden || !keep)) rows.set(r, { ...rows.get(r), hidden });
+      const line = rows.get(r);
+      if (hidden !== !!line?.hidden && (hidden || !keep || line?.filtered)) rows.set(r, { ...line, hidden, filtered: hidden });
     }
+    // Rows the filter hid that its range no longer covers are not left behind.
+    for (const [r, line] of rows) if (line.filtered && line.hidden && (r <= g.r1 || r > g.r2)) rows.set(r, { ...line, hidden: false, filtered: false });
     this.put(sheet, 'rows', rows);
   }
 }
