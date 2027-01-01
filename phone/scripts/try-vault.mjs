@@ -43,7 +43,7 @@ function android() {
 function ios() {
   const sim = (...a) => quiet('xcrun', 'simctl', ...a), list = JSON.parse(String(sim('list', 'devices', 'available', '-j'))).devices;
   const phone = Object.entries(list).filter(([k]) => /iOS/.test(k)).sort().reverse().flatMap(([, v]) => v).find((x) => /^iPhone/.test(x.name)).udid;
-  const bio = 'com.apple.BiometricKit', tell = (...a) => sim('spawn', phone, 'notifyutil', ...a), files = [join(out, 'log.txt'), join(out, 'log.err')];
+  const bio = 'com.apple.BiometricKit', tell = (...a) => sim('spawn', phone, 'notifyutil', ...a), files = [join(out, 'log.txt'), join(out, 'log.err')]; let face = null, faces = 0;
   const picture = (n) => { const r = spawnSync('xcrun', ['simctl', 'io', phone, 'screenshot', join(out, `${n}.png`)], { timeout: 90_000 }); if (r.status !== 0) told(`no picture of ${n}`); };
   const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? walk(join(d, x.name)) : [join(d, x.name)]));
   return {
@@ -53,8 +53,8 @@ function ios() {
       execFileSync('xcrun', ['simctl', 'install', phone, app], { timeout: 240_000 }); told('the app is on it'); tell('-s', `${bio}.enrollmentChanged`, '1'); tell('-p', `${bio}.enrollmentChanged`);
       for (let i = 1; i < 4; i++) { const r = spawnSync('xcrun', ['simctl', 'launch', '--terminate-running-process', `--stdout=${files[0]}`, `--stderr=${files[1]}`, phone, id], { timeout: 180_000 }); told(`opened the app: ${r.status === 0 ? 'yes' : `no, ${i}`}`); if (r.status === 0) return; }
     },
-    // Not waited for: a slow computer would be late with the next face.
-    yes: () => { spawn('xcrun', ['simctl', 'spawn', phone, 'notifyutil', '-p', `${bio}_Sim.pearl.match`], { stdio: 'ignore', timeout: 30_000 }); }, no: () => tell('-p', `${bio}_Sim.pearl.nomatch`),
+    // Not waited for, and never two at once: one that comes late would answer the next question.
+    yes: () => { if (face) return; face = spawn('xcrun', ['simctl', 'spawn', phone, 'notifyutil', '-p', `${bio}_Sim.pearl.match`], { stdio: 'ignore', timeout: 20_000, killSignal: 'SIGKILL' }); const n = ++faces; told(`face ${n} goes`); face.on('exit', (code) => { face = null; told(`face ${n} was shown: ${code}`); }); }, no: () => tell('-p', `${bio}_Sim.pearl.nomatch`),
     /** A face that does not fit brings a window with Try again. Nothing here can press it, and leaving the app ends it too. */
     async giveUp() { sim('launch', phone, 'com.apple.Preferences'); await wait(5000); sim('launch', phone, id); },
     /** Another app takes the screen. The picture that the system took of ours, for the list of open apps, is a file. */
