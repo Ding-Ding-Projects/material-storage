@@ -13,7 +13,7 @@ import { backupsPage } from './backups';
 import { drawing, forget, guests, nodes, PveError, pve, reload, resources, Server, serverOf, servers } from './client';
 import { clusterPage, devicesPage, firewallPage, notifyPage, peoplePage, poolsPage, sdnPage, upPage } from './cluster';
 import { commands } from './commands';
-import { frame, gauge, lamp, many, more, percent, say, size, to, trouble } from './frame';
+import { frame, gauge, lamp, many, more, percent, say, size, to, trouble, user } from './frame';
 import { machine } from './machine';
 import { create } from './new';
 import { node } from './node';
@@ -32,7 +32,7 @@ function away(s: Server): void {
 }
 function card(s: Server): TemplateResult {
   const k = s.open ? resources(s.id) : undefined, all = s.open ? guests(s.id) : [], ns = s.open ? nodes(s.id) : [], e = k?.error as PveError | undefined, on = all.filter((g) => g.status === 'running').length, mem = ns.reduce((n, x) => n + (x.mem ?? 0), 0), most = ns.reduce((n, x) => n + (x.maxmem ?? 0), 0);
-  return html`<article class="pv-card server"><header>${lamp(!s.open ? 'unknown' : e ? 'error' : k?.value ? 'running' : 'unknown')}<h2><a href=${to(s.id)} data-user-text>${s.name}</a></h2>${more(s.name, [{ label: tp('Rename', '改名'), icon: 'edit', run: () => void promptText(tp('Its name here', '喺呢度叫咩名'), s.name).then((name) => { if (name) void pve('edit', { id: s.id, name }).then(reload, say); }) }, { label: tp('Take it off the list', '由清單攞走'), icon: 'delete', run: () => away(s) }])}</header><p class="muted" data-user-text>${s.host}${s.port === 8006 ? '' : `:${s.port}`}, ${s.sign === 'token' ? tp('with a key of its own', '有自己嘅鎖匙') : tp('password each time', '每次打密碼')}</p>
+  return html`<article class="pv-card server"><header>${lamp(!s.open ? 'unknown' : e ? 'error' : k?.value ? 'running' : 'unknown')}<h2><a href=${to(s.id)} data-user-text>${s.name}</a></h2>${more(s.name, [{ label: tp('Rename', '改名'), icon: 'edit', run: () => void promptText(tp('Its name here', '喺呢度叫咩名'), s.name).then((name) => { if (name) void pve('edit', { id: s.id, name }).then(reload, say); }) }, { label: tp('Take it off the list', '由清單攞走'), icon: 'delete', run: () => away(s) }])}</header><p class="muted">${user(s.host)}${s.port === 8006 ? '' : `:${s.port}`}, ${s.sign === 'token' ? tp('with a key of its own', '有自己嘅鎖匙') : tp('password each time', '每次打密碼')}</p>
     ${!s.open ? html`<a class="t-back" href=${to(s.id)}>${icon('key')}${tp('Sign in', '登入')}</a>` : e && !k?.value ? trouble(s.id, e) : k?.value ? html`<div class="pv-gauges">${gauge(tp('Machines on', '開咗嘅機'), `${on} / ${all.filter((g) => !g.template).length}`, many(ns.length, 'server', 'servers', '部伺服器'))}${gauge(tp('Memory', '記憶體'), size(mem), tp(`of ${size(most)}`, `共 ${size(most)}`), percent(mem, most))}</div><a class="t-back" href=${to(s.id)}>${icon('open_in_full')}${tp('Open', '打開')}</a>` : html`<div class="pv-wait" aria-busy="true"><i></i><i></i></div>`}</article>`;
 }
 function home(): TemplateResult {

@@ -4,6 +4,8 @@ import { TOOLS } from '../src/views/tools/registry';
 import { danger } from '../src/views/tools/proxmox/guard';
 import { putTogether, takeApart } from '../src/views/tools/proxmox/form';
 import { open, real, schema, until, wait } from './proxmox-door';
+import { clearVocabulary, saveVocabulary } from '../src/vocab';
+import { startOwnWords } from '../src/own-words';
 
 let a: Awaited<ReturnType<typeof open>>; afterEach(async () => { await a?.close(); });
 const told = (m: string, p: RegExp) => a.s.w.calls.filter((c: any) => c.method === m && p.test(c.path));
@@ -66,4 +68,15 @@ describe.runIf(real)('every page', () => {
     for (const p of pages) { await a.go(a.id, ...p); await a.still().catch((e) => bad.push(`${p.join('/')}: ${e.message}`)); const wrong = [...a.box.querySelectorAll('.t-note.bad')].map((x) => x.textContent!.replace(/\s+/g, ' ').trim()); if (wrong.length) bad.push(`${p.join('/')}: ${wrong.join(' | ')}`); if (/undefined|NaN|\[object/.test(a.text())) bad.push(`${p.join('/')}: ${/.{30}(undefined|NaN|\[object).{10}/.exec(a.text())?.[0]}`); }
     expect(bad).toEqual([]);
   }, 60_000);
+});
+
+describe("a person's own words", () => {
+  it('are on these pages too, but never in the name of a machine or in what has to be typed', async () => {
+    a = await open({ rights: 'all' }); startOwnWords(); saveVocabulary(JSON.stringify({ entries: { machine: 'gadget', running: 'humming', files: 'sheets', memory: 'brains', web: 'net' } }));
+    try {
+      await a.go(a.id); await a.still(); await until(() => a.text().includes('Humming')); expect(a.text()).toContain('New gadget'); expect(a.text()).not.toMatch(/machine/i); expect(a.text()).not.toMatch(/sheets|\bnet\b/);
+      await a.go(a.id, 'vm', 100, 'parts'); await a.still(); expect(a.text()).toContain('100 files'); expect(a.text()).toContain('Brains');
+      await a.click('Shut down'); await until(() => a.sheet()); await wait(5); expect(a.sheet()!.textContent).toContain('100 files'); expect(a.sheet()!.textContent).not.toContain('sheets');
+    } finally { clearVocabulary(); }
+  });
 });

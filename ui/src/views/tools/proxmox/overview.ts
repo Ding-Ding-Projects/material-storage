@@ -10,7 +10,7 @@ import { note, panel } from '../parts';
 import { AREAS } from './areas';
 import { api, Guest, guests, nodes, resources, Row, Server, storages } from './client';
 import { askFirst } from './guard';
-import { gauge, given, many, more, percent, row, rows, say, size, STATE, tag, title, to } from './frame';
+import { gauge, given, many, more, percent, row, rows, say, size, STATE, tag, title, to, user } from './frame';
 import { cloneIt, menuOf, power } from './machine';
 import { nodeMenu } from './node';
 import { taskRow } from './tasks';
@@ -21,7 +21,7 @@ const key = (s: string, g: Guest) => `${s} ${g.vmid}`;
 export function guestRow(s: string, g: Guest, pick = true): TemplateResult {
   const w = power(s, g), on = g.status === 'running', k = key(s, g), has = picked.has(k);
   return html`<li class="pv-row guest ${has ? 'picked' : ''}" data-vmid=${g.vmid}>${pick ? html`<input type="checkbox" class="pv-pick" aria-label=${tp(`Pick ${g.name}`, `揀 ${g.name}`)} .checked=${has} @change=${() => { if (has) picked.delete(k); else picked.add(k); redraw(); }}>` : nothing}<i class="pv-led ${on ? 'on' : g.status === 'paused' ? 'mid' : ''}"></i>${plain() ? nothing : icon(g.template ? 'content_copy' : g.type === 'qemu' ? 'monitor' : 'deployed_code')}
-    <div class="pv-what"><a href=${to(s, 'vm', g.vmid)} data-user-text>${g.name}</a><small data-user-text>${[g.vmid, tp(`on ${g.node}`, `喺 ${g.node}`), STATE(g), g.lock].filter(Boolean).join(', ')}</small></div><span class="pv-num">${on ? `${Math.round(g.cpu * 100)}%` : ''}</span><span class="pv-num wide">${on ? tp(`${size(g.mem)} of ${size(g.maxmem)}`, `${size(g.mem)} / ${size(g.maxmem)}`) : ''}</span><span class="pv-tags">${(g.tags ?? '').split(/[;,]/).filter(Boolean).slice(0, 3).map((t) => tag(t))}</span>
+    <div class="pv-what"><a href=${to(s, 'vm', g.vmid)} data-user-text>${g.name}</a><small>${[g.vmid, tp(`on ${g.node}`, `喺 ${g.node}`), STATE(g), g.lock].filter(Boolean).join(', ')}</small></div><span class="pv-num">${on ? `${Math.round(g.cpu * 100)}%` : ''}</span><span class="pv-num wide">${on ? tp(`${size(g.mem)} of ${size(g.maxmem)}`, `${size(g.mem)} / ${size(g.maxmem)}`) : ''}</span><span class="pv-tags">${(g.tags ?? '').split(/[;,]/).filter(Boolean).slice(0, 3).map((t) => tag(t))}</span>
     <div class="pv-end">${w.start ? iconBtn('play_arrow', tp(`Start ${g.name}`, `開 ${g.name}`), w.start) : on ? iconBtn('monitor', tp(`Screen of ${g.name}`, `${g.name} 嘅畫面`), () => { location.hash = to(s, 'vm', g.vmid, 'screen'); }) : g.template ? iconBtn('content_copy', tp(`New machine from ${g.name}`, `由 ${g.name} 整新機`), () => cloneIt(s, g)) : nothing}${more(g.name, menuOf(s, g))}</div></li>`;
 }
 async function together(s: string, l: Guest[], what: 'start' | 'shutdown' | 'vzdump'): Promise<void> {
@@ -30,7 +30,7 @@ async function together(s: string, l: Guest[], what: 'start' | 'shutdown' | 'vzd
   for (const g of l) { const name = `${w[0]} ${g.vmid} ${g.name}`, at = `/nodes/${encodeURIComponent(g.node)}`; if (what === 'vzdump') { const t = storages(s, g.node).find((x) => String(x.content).includes('backup')); if (!t) { say(new Error(tp(`${g.node} has no storage for backups.`, `${g.node} 冇放備份嘅儲存。`))); continue; } await run(s, { method: 'POST', path: `${at}/vzdump`, params: { vmid: g.vmid, storage: t.storage, mode: 'snapshot', compress: 'zstd' } }, { name, asked: true }).catch(say); } else await run(s, { method: 'POST', path: `${at}/${g.type}/${g.vmid}/status/${what}` }, { name, asked: true }).catch(say); }
 }
 export function overview(sv: Server): TemplateResult {
-  const s = sv.id, k = resources(s); return html`${title(sv.name, html`<span data-user-text>${[sv.host, api<Row>(s, '/version').value?.version && tp(`version ${api<Row>(s, '/version').value!.version}`, `版本 ${api<Row>(s, '/version').value!.version}`)].filter(Boolean).join(', ')}</span>`, html`<a class="t-back pv-go" href=${to(s, 'new')}>${icon('add')}${tp('New machine', '新機')}</a>`)}
+  const s = sv.id, k = resources(s); return html`${title(user(sv.name), html`<span>${[sv.host, api<Row>(s, '/version').value?.version && tp(`version ${api<Row>(s, '/version').value!.version}`, `版本 ${api<Row>(s, '/version').value!.version}`)].filter(Boolean).join(', ')}</span>`, html`<a class="t-back pv-go" href=${to(s, 'new')}>${icon('add')}${tp('New machine', '新機')}</a>`)}
   ${given(s, k, () => {
     const all = guests(s), ns = nodes(s), up = ns.filter((n) => n.status === 'online'), sum = (l: Row[], x: string) => l.reduce((n, r) => n + (Number(r[x]) || 0), 0), cores = sum(up, 'maxcpu'), used = up.reduce((n, r) => n + (r.cpu ?? 0) * (r.maxcpu ?? 0), 0), disks = [...new Map(ns.flatMap((n) => storages(s, n.node)).map((x) => [x.shared ? x.storage : `${x.node} ${x.storage}`, x])).values()], away = ns.filter((n) => n.status !== 'online');
     const some = all.filter((g) => !f.show || (f.show === 'on' ? g.status === 'running' : f.show === 'off' ? g.status !== 'running' && !g.template : f.show === 'qemu' || f.show === 'lxc' ? g.type === f.show && !g.template : f.show === 'template' ? g.template : f.show.startsWith('tag ') ? (g.tags ?? '').split(/[;,]/).includes(f.show.slice(4)) : f.show.startsWith('pool ') ? g.pool === f.show.slice(5) : true)), got = filterBy(st, some, (g) => `${g.vmid} ${g.name} ${g.node} ${g.tags ?? ''} ${g.pool ?? ''} ${STATE(g)}`, redraw), mine = all.filter((g) => picked.has(key(s, g)));

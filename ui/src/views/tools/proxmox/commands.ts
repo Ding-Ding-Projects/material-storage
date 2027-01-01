@@ -11,7 +11,7 @@ import { note, panel } from '../parts';
 import { Entry, fill, nodes, Params, PveError, schema } from './client';
 import { askFirst, danger } from './guard';
 import { fieldsOf, fieldView, Values, changes } from './form';
-import { given, shown, title, to, go } from './frame';
+import { given, shown, title, to, go, user } from './frame';
 import { run } from './work';
 
 const st = newSearch(), f = { method: '', open: '', values: {} as Values, out: undefined as unknown, asked: false, wrong: {} as Record<string, string>, error: '', busy: false, most: 60 };
@@ -31,7 +31,7 @@ async function send(s: string, e: Entry): Promise<void> {
 function one(s: string, e: Entry): TemplateResult {
   const set = (n: string, v: string) => { f.values[n] = v; delete f.wrong[n]; redraw(); }, names = [...e.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]), fields = fieldsOf(e, f.values, { all: true, path: names }), numbered = fields.filter((x) => x.n.endsWith('[n]')), plainOnes = fields.filter((x) => !x.n.endsWith('[n]')), ctx = { s, node: f.values.node, vmid: f.values.vmid };
   const extra = Object.keys(f.values).filter((k) => numbered.some((x) => new RegExp(`^${x.n.slice(0, -3)}\\d+$`).test(k)));
-  return html`<a class="t-back" href=${to(s, 'commands')}>${icon('arrow_back')}${tp('Every command', '所有指令')}</a>${title(html`<span class="pv-verb ${e.method}">${e.method}</span> ${e.path}`, '')}${panel(tp('What it does', '佢做啲乜'), html`<p data-user-text>${e.about}</p>${e.token ? nothing : note('plain', tp('Only after a full sign-in, not with a key.', '要完整登入，鎖匙唔得。'))}${e.who ? html`<details><summary>${tp('Who may do it', '邊個做得')}</summary><p data-user-text>${e.who}</p></details>` : nothing}`)}
+  return html`<a class="t-back" href=${to(s, 'commands')}>${icon('arrow_back')}${tp('Every command', '所有指令')}</a>${title(html`<span class="pv-verb ${e.method}">${e.method}</span> ${user(e.path)}`, '')}${panel(tp('What it does', '佢做啲乜'), html`<p data-user-text>${e.about}</p>${e.token ? nothing : note('plain', tp('Only after a full sign-in, not with a key.', '要完整登入，鎖匙唔得。'))}${e.who ? html`<details><summary>${tp('Who may do it', '邊個做得')}</summary><p data-user-text>${e.who}</p></details>` : nothing}`)}
     ${panel(tp('Fields', '欄位'), html`<div class="pv-form">${[...plainOnes.filter((x) => !x.optional), ...plainOnes.filter((x) => x.optional)].map((x) => fieldView(ctx, x, f.values, set, f.wrong[x.n]))}${extra.map((k) => fieldView(ctx, { ...numbered.find((x) => new RegExp(`^${x.n.slice(0, -3)}\\d+$`).test(k))!, n: k }, f.values, set, f.wrong[k]))}</div>${numbered.length ? select(tp('Add a numbered field', '加有編號嘅欄位'), '', [['', tp('Pick one', '揀一個')], ...numbered.map((x): [string, string] => [x.n, x.n])], (v) => { if (!v) return; let i = 0; while (`${v.slice(0, -3)}${i}` in f.values) i++; set(`${v.slice(0, -3)}${i}`, ''); }) : nothing}${fields.length ? nothing : html`<p class="muted">${tp('It needs nothing.', '乜都唔使填。')}</p>`}
       ${f.error ? note('bad', html`<strong data-user-text>${f.error}</strong>${Object.entries(f.wrong).map(([k, v]) => html`<div data-user-text>${k}: ${v}</div>`)}`) : nothing}<div class="row end">${btn(f.busy ? tp('Sending', '送緊') : e.method === 'GET' ? tp('Ask', '問') : tp('Send it', '送出'), () => void send(s, e), { id: 'pv-go', disabled: f.busy })}</div>`)}
     ${f.asked ? panel(tp('The answer', '回覆'), shown(f.out), iconBtn('content_copy', tp('Copy the answer', '複製回覆'), () => void copy(typeof f.out === 'string' ? f.out : JSON.stringify(f.out, null, 2), tp('The answer', '回覆')))) : nothing}`;

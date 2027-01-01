@@ -70,7 +70,7 @@ export function askFirst(s: string, d: Danger): Promise<boolean> {
     let typed = '', yes = false; const ok = () => !d.type || typed.trim() === d.type, where = serverOf(s)?.name ?? '';
     const m = openModal(() => { const ready = ok(); return html`<div class="pv-ask"><h2>${plain() ? '' : icon('warning')}<span data-user-text>${d.title}</span></h2><p>${d.loses}</p>
       ${d.hits?.length ? html`<ul class="pv-hits">${d.hits.map((h) => html`<li><code data-user-text>${h}</code></li>`)}</ul>` : ''}<p class="muted">${tp('At the server', '喺伺服器')} <strong data-user-text>${where}</strong></p>
-      ${d.type ? textField(tp(`Type ${d.type} to go on`, `打 ${d.type} 先可以繼續`), typed, (v) => { typed = v; m.redraw(); }, { id: 'pv-type' }) : ''}
+      ${d.type ? html`<div data-user-text>${textField(tp(`Type ${d.type} to go on`, `打 ${d.type} 先可以繼續`), typed, (v) => { typed = v; m.redraw(); }, { id: 'pv-type' })}</div>` : ''}
       <div class="row end">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}<span class="pv-danger">${btn(d.yes, () => { if (!ok()) return; yes = true; m.close(); }, { id: 'pv-yes', disabled: !ready })}</span></div></div>`; }, { label: d.title, alert: true, onClose: () => resolve(yes) });
   });
 }

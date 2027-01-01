@@ -3,6 +3,7 @@
 import { call, on } from '../../../files/client';
 import { redraw } from '../../../load';
 import { redrawModals } from '../../../modal';
+import { keepNames } from '../../../vocab';
 
 export interface Server { id: string; name: string; host: string; port: number; pin?: string; trusted?: boolean; sign: 'token' | 'password'; user: string; token?: string; rights: string; added: number; open: boolean; full?: string }
 export interface Seen { pin: string; name: string; by: string; from: number; to: number; names: string[]; trusted: boolean; why?: string }
@@ -33,11 +34,18 @@ export async function ask<T = any>(s: string, o: Order): Promise<T> {
   return r.data as T;
 }
 
+/** What the server's people wrote or named stays as it is, also where a person uses words of their own for things. */
+const NAMED = ['name', 'vmname', 'node', 'storage', 'pool', 'poolid', 'iface', 'sdn', 'zone', 'vnet', 'snapname', 'id', 'userid', 'groupid', 'roleid', 'realm', 'group', 'comment', 'comments', 'description', 'notes', 'alias', 'volid', 'filename', 'tags', 'Title', 'Description', 'Package'];
+function names(v: unknown): void {
+  const l = (Array.isArray(v) ? v.slice(0, 3000) : v && typeof v === 'object' ? [v] : []) as Row[];
+  for (const r of l) if (r && typeof r === 'object') { keepNames(NAMED.map((n) => r[n]).filter((x): x is string => typeof x === 'string' && x.length < 400)); if (r.vmid && r.name) keepNames([`${r.vmid} ${r.name}`]); }
+}
+
 export interface Kept<T = any> { value?: T; error?: PveError; at: number; busy: boolean }
 interface Held extends Kept { every: number; stale: boolean; seen: number; fetch: () => Promise<unknown> }
 const store = new Map<string, Held>(); let beat: ReturnType<typeof setInterval> | undefined, turn = 0;
 const here = () => /^#\/tools\/proxmox/.test(location.hash) && !document.hidden;
-async function bring(k: Held): Promise<void> { k.busy = true; k.stale = false; try { k.value = await k.fetch(); k.error = undefined; } catch (e) { k.error = e as PveError; } k.busy = false; k.at = Date.now(); drawn(); }
+async function bring(k: Held): Promise<void> { k.busy = true; k.stale = false; try { k.value = await k.fetch(); names(k.value); k.error = undefined; } catch (e) { k.error = e as PveError; } k.busy = false; k.at = Date.now(); drawn(); }
 function pulse(): void {
   if (!here()) return; const now = Date.now();
   // What was not on the page the last few times it was drawn is let go of after a while.
