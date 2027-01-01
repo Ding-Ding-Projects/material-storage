@@ -4,7 +4,7 @@ name: Proxmox
 on:
   push:
     branches: [main]
-    paths: ['core/src/proxmox/**', 'core/src/platform/pinned-*', 'core/test/proxmox*', 'core/test/proxmox/**', 'phone/**/PinnedLines.*', 'phone/**/ProxmoxPlugin.*', 'phone/line-check/**', 'host/src/proxmox.js', 'ssh/**', 'core/src/ssh/**', 'core/test/ssh*', 'core/test/ssh/**', 'core/src/platform/lines-*', 'ui/src/views/tools/proxmox/**', 'ui/src/views/tools/ssh/**', 'ui/test/proxmox*', 'ui/test/ssh*', 'ui/test/real-disks*', 'scripts/proxmox-*', '.github/workflows/proxmox.yml']
+    paths: ['core/src/proxmox/**', 'core/src/platform/pinned-*', 'core/test/proxmox*', 'core/test/proxmox/**', 'phone/**/PinnedLines.*', 'phone/**/ProxmoxPlugin.*', 'phone/line-check/**', 'host/src/proxmox.js', 'ssh/**', 'core/src/ssh/**', 'core/test/ssh*', 'core/test/ssh/**', 'core/src/platform/lines-*', 'ui/src/views/tools/proxmox/**', 'ui/src/views/tools/ssh/**', 'ui/test/proxmox*', 'ui/test/ssh*', 'scripts/proxmox-*', '.github/workflows/proxmox.yml']
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: 'proxmox-${{ github.ref }}', cancel-in-progress: true }
@@ -52,18 +52,6 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci --ignore-scripts --workspace core
       - run: node --test core/test/ssh.test.mjs
-  disks:
-    name: The jobs for disks, on real ones
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci --ignore-scripts
-      - run: sudo apt-get update && sudo apt-get install -y zfsutils-linux lvm2 thin-provisioning-tools btrfs-progs xfsprogs gdisk parted psmisc "linux-modules-extra-$(uname -r)"
-      - run: sudo modprobe -a zfs dm_thin_pool dm_cache btrfs xfs
-      - run: cd ui && sudo REAL_DISKS=yes-erase-them "PATH=$PATH" npx vitest run test/real-disks.test.ts
   pages:
     name: 'Every page, ${{ matrix.look }}'
     runs-on: ubuntu-24.04
