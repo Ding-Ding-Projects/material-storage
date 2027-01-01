@@ -51,3 +51,19 @@ export async function moveIn(store, base = 'material-storage') {
   await book.clear('parts').catch(() => {}); await book.clear('app').catch(() => {}); book.db.close();
   return entries.length > 0;
 }
+
+/** What was picked with the phone's own picker. One is asked for after the other, two ahead, so the first is in while the last is still being made ready. */
+export const lookPicked = (ask) => (picked) => ({
+  files: picked.length, folders: 0, bytes: 0, title: picked.length === 1 ? picked[0].name : new Set(picked.map((p) => p.path?.[0] ?? '')).size === 1 && picked[0]?.path?.length ? picked[0].path[0] : `${picked.length} files`,
+  end: () => ask('pick.done', { ids: picked.map((p) => p.id) }),
+  entries: (async function* () {
+    const ahead = new Map(), open = (i) => { if (i < picked.length && !ahead.has(i)) { const w = ask('pick.open', { id: picked[i].id }); w.catch(() => {}); ahead.set(i, w); } };
+    try {
+      for (let i = 0; i < picked.length; i++) {
+        const { id, name, path = [] } = picked[i]; for (const n of [i, i + 1, i + 2]) open(n); let o;
+        try { o = await ahead.get(i); } catch (e) { ahead.delete(i); yield { kind: 'file', path: [...path, name], trouble: e.message }; continue; }
+        ahead.delete(i); yield { kind: 'file', path: [...path, name], mtime: o.mtime, source: { size: o.size, read: async (from, to) => new Uint8Array(await ask('pick.read', { id, from, to })), close: () => ask('pick.close', { id }) } };
+      }
+    } finally { for (const [i, w] of ahead) void w.then(() => ask('pick.close', { id: picked[i].id })).catch(() => {}); }
+  })(),
+});
