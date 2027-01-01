@@ -4,9 +4,10 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { connect, isIP } from 'node:net';
 import { connect as tls } from 'node:tls';
+import { linesNode } from '../../src/platform/lines-node.js';
 
 export function playedPhone() {
-  const lines = new Map(); let n = 0;
+  const lines = new Map(), plain = new Map(), doors = new Map(), node = linesNode({ agentAt: undefined }); let n = 0;
   const reach = ({ host, port }) => new Promise((ok) => { const s = tls({ host, port, ...(isIP(host) ? {} : { servername: host }), rejectUnauthorized: false }); s.once('error', (e) => ok({ trouble: { ECONNREFUSED: 'refused', ENOTFOUND: 'name' }[e.code] ?? 'tls' })); s.once('secureConnect', () => { const der = s.getPeerCertificate().raw; ok({ s, der: new Uint8Array(der), pin: createHash('sha256').update(der).digest('hex').toUpperCase().match(/../g).join(':'), trusted: s.authorized }); }); });
   return async (op, o) => {
     if (op === 'pve.look') { const { s, ...r } = await reach(o); s?.destroy(); return r; }
@@ -15,6 +16,12 @@ export function playedPhone() {
       const line = `l${++n}`, l = { s, got: [], over: false, wake: () => {} }; s.on('data', (b) => { l.got.push(b); l.wake(); }); s.on('error', () => {}); s.on('close', () => { l.over = true; l.wake(); }); lines.set(line, l); return { line };
     }
     if (op === 'pve.find') return { hosts: await new Promise((ok) => { const s = connect({ host: '127.0.0.1', port: o.port }); s.once('connect', () => { s.destroy(); ok(['127.0.0.1']); }); s.once('error', () => ok([])); }) };
+    // The plain ones, for SSH.
+    if (op === 'pve.plain') { try { const line = `l${++n}`; plain.set(line, await node.dial(o)); return { line }; } catch (e) { return { trouble: 'refused', why: e.message }; } }
+    if (op === 'pve.door') { const line = `d${++n}`, d = { came: [], wake: () => {} }; try { d.at = await node.listen(o, (l) => { const c = `l${++n}`; plain.set(c, l); d.came.push(c); d.wake(); }); } catch { return { trouble: 'used' }; } doors.set(line, d); return { line, port: d.at.port }; }
+    if (op === 'pve.came') { const d = doors.get(o.line); while (d && !d.over && !d.came.length) await new Promise((r) => { d.wake = r; }); return d?.came.length ? { line: d.came.shift() } : {}; }
+    if (doors.has(o.line)) { const d = doors.get(o.line); doors.delete(o.line); d.over = true; d.at.close(); d.wake(); return {}; }
+    if (plain.has(o.line)) { const l = plain.get(o.line); if (op === 'pve.read') { const data = await l.read(); return data ? { data } : { end: true }; } if (op === 'pve.write') return l.write(o.data).then(() => ({}), () => ({ trouble: 'lost' })); if (op === 'pve.finish') { l.finish(); return {}; } l.close(); plain.delete(o.line); return {}; }
     if (op === 'pve.clear') { for (const l of lines.values()) l.s.destroy(); lines.clear(); return {}; }
     const l = lines.get(o.line); if (!l) return { end: true };
     if (op === 'pve.read') { while (!l.got.length && !l.over) await new Promise((r) => { l.wake = r; }); return l.got.length ? { data: new Uint8Array(Buffer.concat(l.got.splice(0))) } : { end: true }; }

@@ -10,12 +10,12 @@ import { lookPicked, moveIn, phoneStore } from '../../../core/src/platform/phone
 // @ts-ignore plain JavaScript, shared by every app
 import config from '../../../core/src/config.js';
 // @ts-ignore plain JavaScript, shared by every app
-import { pinnedHost } from '../../../core/src/platform/pinned-host.js';
+import { linesHost, pinnedHost } from '../../../core/src/platform/pinned-host.js';
 // @ts-ignore plain JavaScript, shared by every app
 import { sshEngine } from '../../../core/src/ssh/engine.js';
 import sshPack from '../../../core/src/ssh/ssh.pack?url';
 // @ts-ignore plain JavaScript, shared by every app
-import { pinnedPhone } from '../../../core/src/platform/pinned-phone.js';
+import { freshPhone, linesPhone, pinnedPhone } from '../../../core/src/platform/pinned-phone.js';
 
 const post = (m: unknown, move: Transferable[] = []) => (self as unknown as Worker).postMessage(m, move);
 const agent = navigator.userAgent, os = /iPhone|iPad/.test(agent) ? 'iPhone' : /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows' : /Mac/.test(agent) ? 'Mac' : 'Linux';
@@ -42,7 +42,7 @@ const viaHost = (input: any, o: RequestInit = {}): Promise<Response> => {
 };
 
 /** A Proxmox server can be reached from a browser only through a host of one's own that this page comes from. */
-const ownHost = () => { const s = mine?.me?.session; return !phone && s?.kind === 'own' && new URL(s.base).origin === self.location.origin ? s : undefined; }, throughHost = pinnedHost({ session: ownHost }), throughPhone = phone ? pinnedPhone(need) : undefined;
+const ownHost = () => { const s = mine?.me?.session; return !phone && s?.kind === 'own' && new URL(s.base).origin === self.location.origin ? s : undefined; }, throughHost = pinnedHost({ session: ownHost }), once = freshPhone(need), throughPhone = phone ? pinnedPhone(need, once) : undefined, linesThere = phone ? linesPhone(need, once) : linesHost({ session: ownHost });
 /** The files of a phone are files of the app. Should they not fit there yet, they stay in the page and the next start tries again. */
 async function ownStore(): Promise<any> { const s = phoneStore((op: string, o: any) => need(op, o)); try { await moveIn(s); return s; } catch (e) { post({ news: 'trouble', value: packError(e) }); return undefined; } }
 const ready = (async () => {
@@ -50,7 +50,7 @@ const ready = (async () => {
   const picked = lookPicked((op: string, o: unknown) => need(op, o)), look = (from: any) => (from.picked ? picked(from.picked) : platform.look(from));
   // The phone keeps the key of the private vault behind a face or a finger.
   const vaultKey = about?.vault ? { face: Object.fromEntries(['keep', 'open', 'drop'].map((op) => [op, (o: unknown) => need(`face.${op}`, o)])) } : {};
-  return (mine = await createDrives({ ...platform, look, ssh: () => sshEngine(() => fetch(sshPack)), ...vaultKey, get pinned() { return phone ? throughPhone : ownHost() ? throughHost : undefined; }, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) } } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
+  return (mine = await createDrives({ ...platform, look, ssh: () => sshEngine(() => fetch(sshPack)), ...vaultKey, get pinned() { return phone ? throughPhone : ownHost() ? throughHost : undefined; }, get lines() { return phone || ownHost() ? linesThere : undefined; }, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) } } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
 })();
 self.onmessage = async (e: MessageEvent) => {
   if (e.data.answer) { const w = open.get(e.data.answer); open.delete(e.data.answer); if (e.data.failed) w?.no(new Error(e.data.failed)); else w?.ok(e.data.value); return; }

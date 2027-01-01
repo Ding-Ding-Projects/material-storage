@@ -6,7 +6,7 @@ import Foundation
 public class ProxmoxPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "ProxmoxPlugin"
     public let jsName = "Proxmox"
-    public let pluginMethods: [CAPPluginMethod] = ["look", "dial", "read", "write", "shut", "clear", "find"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
+    public let pluginMethods: [CAPPluginMethod] = ["look", "dial", "read", "write", "shut", "clear", "find", "plain", "finish", "door", "came"].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
     private let lines = PinnedLines()
 
     @objc func look(_ call: CAPPluginCall) { lines.look(call.getString("host") ?? "", call.getInt("port") ?? 0) { call.resolve($0.told) } }
@@ -28,4 +28,9 @@ public class ProxmoxPlugin: CAPPlugin, CAPBridgedPlugin {
     /// A page that starts anew knows nothing of the connections of the one before.
     @objc func clear(_ call: CAPPluginCall) { lines.shutAll(); call.resolve() }
     @objc func find(_ call: CAPPluginCall) { lines.find(call.getInt("port") ?? 8006) { call.resolve(["hosts": $0]) } }
+    /// Plain connections and ports of this phone, for SSH.
+    @objc func plain(_ call: CAPPluginCall) { lines.plain(call.getString("host") ?? "", call.getInt("port") ?? 0) { call.resolve($0.told) } }
+    @objc func finish(_ call: CAPPluginCall) { lines.finish(call.getString("line") ?? ""); call.resolve() }
+    @objc func door(_ call: CAPPluginCall) { lines.door(call.getString("host") ?? "127.0.0.1", call.getInt("port") ?? 0) { call.resolve($0.told) } }
+    @objc func came(_ call: CAPPluginCall) { lines.came(call.getString("line") ?? "") { call.resolve($0.map { ["line": $0] } ?? [:]) } }
 }

@@ -68,5 +68,5 @@ describe.runIf(platform() === 'linux')('under the hood', () => {
   it('a machine in trouble has its own list', async () => {
     await begin(); await go('for', '100'); expect(a.text()).toContain('100 files'); expect(a.box.querySelectorAll('.pv-row').length).toBeGreaterThan(8); expect([...a.box.querySelectorAll('a')].some((x) => /vmid%3D(vm)?100/.test(x.href))).toBe(true);
   });
-  it('says so where no line can be opened', async () => { await begin(); n.data.can = false; await go(); expect(a.text()).toContain('This needs the app'); });
+  it('says so where no line can be opened', async () => { await begin(); n.data.can = false; await go(); expect(a.text()).toContain('Not from here'); });
 });

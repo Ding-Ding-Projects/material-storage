@@ -6,15 +6,20 @@ import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { linesNode } from '../src/platform/lines-node.js';
+import { linesPhone } from '../src/platform/pinned-phone.js';
 import { readConfig } from '../src/ssh/config.js';
 import { sshEngine } from '../src/ssh/engine.js';
 import { sshOps, whereOf } from '../src/ssh/ops.js';
 import { command, quote, raw, sh } from '../src/ssh/quote.js';
+import { playedPhone, realPhone } from './proxmox/phone.mjs';
 import { hasServer, startServer } from './ssh/server.mjs';
+
+// Every way to reach a server goes through the same tests. PVE_PHONE starts the real code of a phone, or a played one.
+const way = process.env.PVE_PHONE, real1 = way && way !== 'played' ? realPhone(way) : undefined, linesHere = () => (way ? linesPhone(real1 ?? playedPhone()) : linesNode({ agentAt: undefined })); if (real1) test.after(() => real1.close());
 
 const wake = () => sshEngine(async () => new Uint8Array(readFileSync(new URL('../src/ssh/ssh.pack', import.meta.url)))), until = async (f) => { for (let i = 0; i < 400; i++) { const v = await f(); if (v) return v; await new Promise((r) => setTimeout(r, 10)); } throw new Error('It never came.'); };
 /** The app with one server on its list. `answer` plays the person. */
-async function app(t, s, { answer = () => 'yes', lines = linesNode({ agentAt: undefined }), vault } = {}) {
+async function app(t, s, { answer = () => 'yes', lines = linesHere(), vault } = {}) {
   let data = {}; const news = [], asked = [], p = sshOps({ platform: { lines, ssh: wake }, now: Date.now, need: () => ({ data }), change: async (f) => { data = f(data); }, vault: () => vault, emit: (_n, v) => { news.push(v); if (v.ask) { asked.push(v); void Promise.resolve(answer(v)).then((value) => p.ops['ssh.answer']({ ask: v.ask, value })); } } });
   t.after(() => p.stop()); const call = (op, o) => p.ops[`ssh.${op}`](o ?? {});
   return { call, news, asked, run: p.run, stop: p.stop, get data() { return data; }, set data(v) { data = v; }, async host(more = {}) { const k = await call('key.make', { name: 'mine' }); if (s) s.allow(k.public); return { key: k, id: (await call('save', { host: { host: '127.0.0.1', port: s.port, user: s.user, keys: [k.id], ...more } })).id }; } };
@@ -86,5 +91,10 @@ test('doors lead through the server in all three directions, and close', real, a
 test('one server can lead to the next, and a key is handed to it once', real, async (t) => {
   const s = await startServer(), deep = await startServer(); t.after(() => { s.close(); deep.close(); }); const a = await app(t, s), { id, key } = await a.host(); deep.allow(key.public); const two = (await a.call('save', { host: { host: '127.0.0.1', port: deep.port, user: deep.user, keys: [key.id], jump: id } })).id; assert.match((await a.call('run', { host: two, command: 'echo $SSH_CONNECTION' })).out, new RegExp(` ${deep.port}\\n$`)); assert.equal((await a.call('list')).up.length, 2);
   const home = s.at('home'); mkdirSync(join(home, '.ssh'), { recursive: true }); writeFileSync(join(home, '.ssh/authorized_keys'), 'no-pty ssh-ed25519 AAAA last line without an end'); const more = await a.call('key.make', { name: "it's; $(mine)" }), give = a.run; for (let i = 0; i < 2; i++) { const line = more.public.split(' ').slice(0, 2).join(' '), r = await give(id, `HOME=${quote(home)}; export HOME; umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && { grep -qF -- ${quote(line)} ~/.ssh/authorized_keys || { [ -z "$(tail -c1 ~/.ssh/authorized_keys)" ] || echo >> ~/.ssh/authorized_keys; cat >> ~/.ssh/authorized_keys; }; }`, { input: `${more.public}\n` }); assert.equal(r.code, 0, r.err); } assert.deepEqual(readFileSync(join(home, '.ssh/authorized_keys'), 'utf8').split('\n'), ['no-pty ssh-ed25519 AAAA last line without an end', more.public, '']);
+});
+test('a line that died while the device slept is noticed at once', real, async (t) => {
+  const s = await startServer(); t.after(() => s.close()); let frozen = false; const mid = createServer((c) => { const far = connect(s.port, '127.0.0.1'); for (const [x, y] of [[c, far], [far, c]]) { x.on('data', (b) => { if (!frozen) y.write(b); }); x.on('error', () => {}); x.on('close', () => y.destroy()); } }).listen(0, '127.0.0.1'); t.after(() => mid.close()); await new Promise((r) => mid.once('listening', r));
+  const a = await app(t, s), { id } = await a.host(); await a.call('save', { host: { id, host: '127.0.0.1', port: mid.address().port } }); await a.call('run', { host: id, command: 'true' }); await a.call('awake', { wait: 3000 }); assert.equal((await a.call('list')).up.length, 1);
+  frozen = true; await a.call('awake', { wait: 200 }); await until(async () => !(await a.call('list')).up.length); frozen = false; assert.equal((await a.call('run', { host: id, command: 'true' })).code, 0);
 });
 test('leaving ends everything', real, async (t) => { const s = await startServer(); t.after(() => s.close()); const a = await app(t, s), { id } = await a.host(), { line } = await a.call('shell', { host: id, command: '/bin/sh' }); a.stop(); await until(() => a.news.some((x) => x.host === id && x.gone)); await until(() => a.news.some((x) => x.line === line && x.closed)); });
