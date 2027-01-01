@@ -127,9 +127,11 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
     busy++; res.on('close', () => { busy--; if (over() && !busy) finish(); });
     try {
       const u = new URL(req.url, 'http://x'), p = u.pathname, me = grandma.mark(who(req)); let m; const may = grandma.request(me, p === '/' ? 'open' : 'other'); if (!may.ok) throw Object.assign(no(429, may.why), { wait: may.wait });
-      if (over()) { if (p === '/' && req.method === 'GET') { res.writeHead(410, { ...HEAD, 'content-type': 'text/html; charset=utf-8' }); res.end(page); return; } throw no(410, 'over'); }
+      if (over()) { if (p === '/' && req.method === 'GET') { res.writeHead(410, { ...HEAD, 'content-type': 'text/html; charset=utf-8' }); res.end(page); return; } if (p === '/api/open') res.setHeader('access-control-allow-origin', '*'); throw no(410, 'over'); }
       if ((p === '/' || p === '/index.html') && /^(GET|HEAD)$/.test(req.method)) { const small = /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), b = small ? packed : page; res.writeHead(200, { ...HEAD, 'content-type': 'text/html; charset=utf-8', 'content-length': b.length, vary: 'accept-encoding', ...(small ? { 'content-encoding': 'gzip' } : {}), 'x-frame-options': 'DENY' }); res.end(req.method === 'HEAD' ? undefined : b); return; }
       if (p === '/api/share' && req.method === 'GET') { sweep(); json(res, 200, { list, now: now(), until: end, orders: orders.size, collects: far.size > 0 && !(ahead && list2().every(here)) }); return; }
+      // For the page of a lasting link: whether the shop is open here. It says nothing else.
+      if (p === '/api/open' && req.method === 'GET') { const b = Buffer.from('{"open":true}'); res.writeHead(200, { ...HEAD, 'content-type': 'application/json', 'content-length': b.length, 'access-control-allow-origin': '*' }); res.end(b); return; }
       if ((m = /^\/p\/([a-z0-9]{27})\.bin$/.exec(p)) && /^(GET|HEAD)$/.test(req.method)) { await part(req, res, m[1], me); return; }
       // Everything that is kept about whoever asks, read from where it is kept. Only their own.
       if (p === '/api/me' && req.method === 'GET') { const l = [...orders.values()].filter((o) => o.by === me); json(res, 200, { ...grandma.knows(me), codes: [...new Set(l.map((o) => o.code).filter(Boolean))], numbers: l.map((o) => o.number), hot: grandma.hot || undefined, ends: end, now: now() }); return; }

@@ -7,10 +7,12 @@ import config from '@material-storage/core/config';
 import { createDrive } from './drive/index.mjs';
 import { createRadicle } from './radicle.mjs';
 import { createOutside } from './outside.mjs';
+import { createGithubCli } from './local/github-cli.mjs';
 import { createLive } from './live.mjs';
 import { createVpnRunner } from './vpn.mjs';
 import { createHome } from './home.mjs';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const door = process.parentPort, waiting = new Map(); let n = 0;
 const ask = (what, value) => new Promise((ok, no) => { waiting.set(++n, { ok, no }); door.postMessage({ ask: what, id: n, value }); });
@@ -24,7 +26,8 @@ const wipe = platform.wipe; platform.wipe = async (v) => { await wipe(v); if (pl
 Object.assign(kvLater, platform.kv);
 // The page of a shared link lies beside this file in the packaged app, and is made on the spot while developing.
 const beside = (f) => readFile(new URL(f, import.meta.url), 'utf8'), maker = '../../share/build.mjs';
-platform.live = createLive({ dir, kv: platform.kv, tell: () => news('shares', {}), assets: async () => { try { return { page: await beside('./share.html'), keeper: await beside('./keeper.mjs') }; } catch { const m = await import(new URL(maker, import.meta.url)); return { page: await m.buildPage(), keeper: await m.buildKeeper() }; } } });
+platform.live = createLive({ dir, kv: platform.kv, tell: () => { news('shares', {}); void storage?.follow(); }, assets: async () => { try { return { page: await beside('./share.html'), keeper: await beside('./keeper.mjs'), watcher: await beside('./watcher.mjs'), lasting: await beside('./lasting.html') }; } catch { const m = await import(new URL(maker, import.meta.url)); return { page: await m.buildPage(), keeper: await m.buildKeeper(), watcher: await m.buildWatcher(), lasting: await m.buildLasting() }; } } });
+platform.githubCli = createGithubCli({ root: join(dir, 'tools', 'github-cli'), exe: process.env.MS_GH || undefined });
 let outside;
 const ready = (async () => {
   storage = await createStorage(platform, { emit: news });
