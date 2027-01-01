@@ -1,12 +1,13 @@
 // Every change to a workbook goes through here, so it can be undone, redone and recalculated.
 // A change is a list of swaps: each one holds the value it replaced, and swapping it again puts the
 // new value back, so undo and redo are the same walk in two directions.
-import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Table, Value, Workbook, colOf, extent, keyOf, newSheet, normal, overlaps, rangeName, rowOf, styleIndex, styleUnder } from './model';
+import { Cell, CellError, Chart, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Table, Value, Workbook, colOf, extent, keyOf, newSheet, normal, overlaps, rangeName, rowOf, styleIndex, styleUnder } from './model';
 import { Engine, Report } from './formula/engine';
 import { Ref, mapRefs, renameColumns, renameRefs, shiftRefs, shiftSpan, translate } from './formula/tokens';
 import { compare } from './formula/values';
+import { broken } from './formula/parse';
 import { renameOdf } from './io/ods-formula';
-import { formatValue, parseDate } from './format';
+import { formatValue, isDateFormat, parseDate } from './format';
 
 type Step = { o: any; k: string; v: any } | { m: Map<number, Cell>; k: number; v: Cell | undefined; sheet: Sheet };
 
@@ -52,6 +53,11 @@ function parseNumber(t: string): { v: Value; fmt?: string } | null {
 
 const HISTORY = 200;
 
+/** Refuses typed text that is a formula with something missing, so that the typing goes on. */
+export function checkFormula(text: string) {
+  if (text.startsWith('=') && text.length > 1 && broken(text.slice(1))) throw new SheetError('This formula is not finished. Look at its brackets and quotes, or begin with \' to write words.', "呢條公式未完整。睇下啲括號同引號，或者開頭加 ' 當文字。");
+}
+
 /** What typed text means: a formula, a number, TRUE or FALSE, a date, or text. "007" stays text. */
 export function parseInput(text: string, date1904: boolean): { v: Value; f?: string; fmt?: string } {
   if (text.length > LIMITS.text) throw new SheetError('A cell can hold at most 32,767 characters.', '一格最多放得 32,767 個字元。');
@@ -87,6 +93,8 @@ export class Editor {
   private listeners = new Set<() => void>();
   /** What the last recalculation found: circular references and formulas left as they were. */
   report: Report;
+  /** The cells the last change, undo or redo was about, so the person can be brought to them. */
+  changed: { sheet: Sheet; range: Range } | null = null;
 
   constructor(readonly workbook: Workbook) {
     this.engine = new Engine(workbook);
@@ -172,7 +180,35 @@ export class Editor {
       for (const s of steps) if ('m' in s) cells.push([s.sheet, s.k]);
       if (cells.length) this.report = this.engine.recalc(cells);
     }
+    this.changed = this.about(steps);
     for (const listener of this.listeners) listener();
+  }
+  private about(steps: Step[]): { sheet: Sheet; range: Range } | null {
+    let sheet: Sheet | undefined, range: Range | undefined;
+    for (const s of steps) {
+      if (!('m' in s)) continue;
+      const r = rowOf(s.k), c = colOf(s.k);
+      if (!range) { sheet = s.sheet; range = { r1: r, c1: c, r2: r, c2: c }; }
+      else if (s.sheet === sheet) { range.r1 = Math.min(range.r1, r); range.c1 = Math.min(range.c1, c); range.r2 = Math.max(range.r2, r); range.c2 = Math.max(range.c2, c); }
+    }
+    return sheet && range && this.workbook.sheets.includes(sheet) ? { sheet, range } : null;
+  }
+
+  /**
+   * Runs `read` as if what is being typed were in its cell already, and puts everything back. So a copy of the
+   * file holds words that are not finished yet. What its cell would refuse goes in as plain text.
+   */
+  pending<T>(sheet: Sheet, r: number, c: number, input: string, read: () => T): T {
+    const { done, undone, listeners, changed } = this, { dirty } = this.workbook, was = sheet.dirty;
+    this.done = []; this.undone = []; this.listeners = new Set();
+    try {
+      try { this.setCells(sheet, [{ r, c, input }]); } catch { this.setCells(sheet, [{ r, c, value: input }]); }
+      try { return read(); } finally { this.undo(); }
+    } finally {
+      Object.assign(this, { done, undone, listeners, changed });
+      this.workbook.dirty = dirty;
+      sheet.dirty = was;
+    }
   }
 
   /**
@@ -213,8 +249,10 @@ export class Editor {
   }
 
   // Cells.
-  setCells(sheet: Sheet, list: Input[]) {
-    this.command(() => {
+  setCells(sheet: Sheet, list: Input[]) { this.setCellsIn([[sheet, list]]); }
+  /** Cells of several sheets as one change. */
+  setCellsIn(sheets: [Sheet, Input[]][]) {
+    this.command(() => { for (const [sheet, list] of sheets) {
       for (const item of list) {
         if (!(item.r >= 0 && item.r < MAX_ROWS && item.c >= 0 && item.c < MAX_COLS)) throw new SheetError('That cell is outside the sheet.', '嗰格喺工作表外面。');
         const key = keyOf(item.r, item.c), old = sheet.cells.get(key);
@@ -227,6 +265,8 @@ export class Editor {
           else {
             const read = parseInput(item.input, this.workbook.date1904);
             ({ v, f } = read);
+            // A formula that is not finished stays the words it is.
+            if (f !== undefined && broken(f)) { v = item.input; f = undefined; }
             if (read.fmt && this.workbook.styles[s].numFmt === 'General') s = this.restyle(s, { numFmt: read.fmt });
           }
         } else if (f !== undefined) v = new CellError('#NAME?');
@@ -234,9 +274,10 @@ export class Editor {
         this.putCell(sheet, key, v === null && f === undefined && (!old || (!s && !note && !orig)) ? undefined : { v, f, s, note, orig });
       }
       if (sheet.cells.size > LIMITS.cells) throw new SheetError('This sheet cannot hold more cells.', '呢張工作表放唔落更多儲存格。');
-    });
+    } });
   }
   setInput(sheet: Sheet, r: number, c: number, input: string) {
+    checkFormula(input);
     this.setCells(sheet, [{ r, c, input }]);
   }
   /** Empties the cells and keeps their formatting. */
@@ -358,6 +399,89 @@ export class Editor {
       if (f !== cell.f) this.putCell(sheet, key, { ...cell, f, raw: undefined });
     }
     this.names((d) => moved(d.formula, '', ''));
+    this.charts((f) => moved(f, '', ''));
+  }
+
+  /**
+   * Goes on with `from` over the rest of `to`, which is longer than it in one direction: evenly spaced numbers and
+   * dates and words that end in a number count on, everything else is repeated, and formulas are copied as by hand.
+   */
+  fill(sheet: Sheet, from: Range, to: Range) {
+    const g = normal(from), t = normal(to), down = t.r1 < g.r1 || t.r2 > g.r2;
+    if ((t.r2 - t.r1 + 1) * (t.c2 - t.c1 + 1) > 1_000_000) throw new SheetError('That selection is too large for one change.', '揀得太大，一次改唔晒。');
+    this.command(() => {
+      const [first, last, start, end] = down ? [g.r1, g.r2, t.r1, t.r2] : [g.c1, g.c2, t.c1, t.c2];
+      const size = last - first + 1;
+      const rest: Range[] = down ? [{ ...g, r1: start, r2: first - 1 }, { ...g, r1: last + 1, r2: end }] : [{ ...g, c1: start, c2: first - 1 }, { ...g, c1: last + 1, c2: end }];
+      if (sheet.merges.some((m) => overlaps(m, g) || rest.some((x) => x.r1 <= x.r2 && x.c1 <= x.c2 && overlaps(m, x)))) throw new SheetError('Joined cells are in the way. Split them first.', '有合併咗嘅格仔擋住，請先拆開。');
+      for (let line = down ? g.c1 : g.r1; line <= (down ? g.c2 : g.r2); line++) {
+        const place = (i: number): [number, number] => (down ? [i, line] : [line, i]);
+        const source = Array.from({ length: size }, (_, i) => { const [r, c] = place(first + i); return sheet.cells.get(keyOf(r, c)); });
+        if (source.some((x) => x?.fx)) throw new SheetError('An array formula cannot be moved or copied here.', '陣列公式喺呢度唔可以搬或者抄。');
+        const next = this.series(source);
+        for (let i = start; i <= end; i++) {
+          if (i >= first && i <= last) continue;
+          const n = i - first, k = ((n % size) + size) % size, like = source[k], [r, c] = place(i), [r0, c0] = place(first + k), old = sheet.cells.get(keyOf(r, c));
+          const s = like?.s ?? styleUnder(sheet.styled, r0, c0), keep = { note: old?.note, orig: undefined };
+          const f = like?.f === undefined ? undefined : translate(like.f, r - r0, c - c0);
+          const v: Value = f !== undefined ? new CellError('#NAME?') : next ? next(n) : like?.v ?? null;
+          this.putCell(sheet, keyOf(r, c), v === null && !s && !old?.note ? undefined : { v, f, s, ...keep });
+        }
+      }
+      if (sheet.cells.size > LIMITS.cells) throw new SheetError('This sheet cannot hold more cells.', '呢張工作表放唔落更多儲存格。');
+    });
+  }
+  /** How a run of cells counts on, or nothing when it is only repeated. */
+  private series(source: (Cell | undefined)[]): ((n: number) => Value) | null {
+    if (source.some((x) => !x || x.f !== undefined)) return null;
+    const even = (list: number[], alone: number): [number, number] | null => {
+      const step = list.length > 1 ? list[1] - list[0] : alone;
+      return step && list.every((x, i) => Math.abs(x - list[0] - i * step) < 1e-9 * Math.max(1, Math.abs(x))) ? [list[0], step] : null;
+    };
+    const values = source.map((x) => x!.v);
+    if (values.every((v): v is number => typeof v === 'number')) {
+      const dated = isDateFormat(this.workbook.styles[source[0]!.s]?.numFmt ?? 'General');
+      const run = even(values, dated ? (values[0] < 1 ? 1 / 24 : 1) : 0);
+      return run && ((n) => Number((run[0] + n * run[1]).toPrecision(15)));
+    }
+    const parts = values.map((v) => (typeof v === 'string' ? /^(.*?)(\d{1,9})$/s.exec(v) : null));
+    if (!parts.every((p): p is RegExpExecArray => !!p && p[1] === parts[0]![1] && !!p[1].trim())) return null;
+    const run = even(parts.map((p) => Number(p[2])), 1), wide = parts[0][2].startsWith('0') ? parts[0][2].length : 0;
+    return run && ((n) => { const x = run[0] + n * run[1]; return x < 0 ? parts[0][0] : parts[0][1] + String(x).padStart(wide, '0'); });
+  }
+
+  // Charts.
+  addChart(chart: Omit<Chart, 'id' | 'part' | 'fixed' | 'touched'>): Chart {
+    const made: Chart = { ...chart, id: Math.max(0, ...this.workbook.charts.map((c) => c.id)) + 1 };
+    this.command(() => this.put(this.workbook, 'charts', [...this.workbook.charts, made]));
+    return made;
+  }
+  changeChart(id: number, patch: Partial<Pick<Chart, 'title' | 'alt' | 'kind' | 'labels' | 'series' | 'at' | 'size' | 'stack'>>) {
+    const was = this.workbook.charts.find((c) => c.id === id);
+    if (!was) return;
+    if (was.fixed) throw new SheetError('This chart is kept as it is and cannot be changed here.', '呢個圖表原封保留，喺呢度改唔到。');
+    this.command(() => this.put(this.workbook, 'charts', this.workbook.charts.map((c) => (c === was ? { ...was, ...patch, touched: true } : c))));
+  }
+  removeChart(id: number) {
+    const was = this.workbook.charts.find((c) => c.id === id);
+    if (!was) return;
+    if (was.fixed) throw new SheetError('This chart is kept as it is and cannot be taken out here.', '呢個圖表原封保留，喺呢度攞唔走。');
+    this.command(() => this.put(this.workbook, 'charts', this.workbook.charts.filter((c) => c !== was)));
+  }
+  /** Charts read their cells by place, so what moves the cells is told to them too. */
+  private charts(change: (formula: string) => string, moved?: (chart: Chart) => Partial<Chart>) {
+    let touched = false;
+    const next = this.workbook.charts.map((chart) => {
+      const place = moved?.(chart), series = chart.series.map((s) => {
+        const ref = (f?: string) => (f === undefined ? undefined : change(f));
+        const now = { ...s, nameRef: ref(s.nameRef), cats: ref(s.cats), vals: change(s.vals) };
+        return now.nameRef === s.nameRef && now.cats === s.cats && now.vals === s.vals ? s : now;
+      });
+      if (!place && series.every((s, i) => s === chart.series[i])) return chart;
+      touched = true;
+      return { ...chart, series, ...place };
+    });
+    if (touched) this.put(this.workbook, 'charts', next);
   }
 
   // Formatting.
@@ -367,8 +491,10 @@ export class Editor {
     return styleIndex(this.workbook, { ...old, ...patch, border });
   }
   /** Bold, colours, borders, number format and the rest. A border side set to undefined is removed. */
-  setStyle(sheet: Sheet, range: Range, patch: StylePatch) {
-    this.command(() => {
+  setStyle(sheet: Sheet, range: Range, patch: StylePatch) { this.setStyles(sheet, [[range, patch]]); }
+  /** Several looks as one change, such as a line round a block. */
+  setStyles(sheet: Sheet, parts: [Range, StylePatch][]) {
+    this.command(() => { for (const [range, patch] of parts) {
       const g = this.bounded(sheet, range), made = new Map<number, number>();
       const styled = sheet.styled.filter((a) => overlaps(a, g));
       // The file's own xlsx cell keeps everything it said; only the style it names changes.
@@ -384,11 +510,11 @@ export class Editor {
         if (s === undefined) made.set(was, (s = this.restyle(was, patch)));
         if (s !== was) this.putCell(sheet, key, cell ? { ...cell, s, raw: renamed(cell.raw, s) } : { v: null, s });
       }
-    });
+    } });
   }
   private line(sheet: Sheet, which: 'rows' | 'cols', index: number, change: { size?: number; hidden?: boolean }) {
     const map = new Map(sheet[which]);
-    map.set(index, { ...map.get(index), ...change });
+    map.set(index, { ...map.get(index), ...change, ...(change.size === undefined ? {} : { auto: undefined }) });
     this.put(sheet, which, map);
   }
   setColumnWidth(sheet: Sheet, col: number, pixels: number) {
@@ -396,6 +522,25 @@ export class Editor {
   }
   setRowHeight(sheet: Sheet, row: number, pixels: number) {
     this.command(() => this.line(sheet, 'rows', row, { size: Math.round(Math.max(0, Math.min(1000, pixels))) }));
+  }
+  /** One size for several rows or columns, or whether they are seen. */
+  setLines(sheet: Sheet, which: 'rows' | 'cols', from: number, to: number, change: { size?: number; hidden?: boolean }) {
+    if (to - from >= 100_000) throw new SheetError('That selection is too large for one change.', '揀得太大，一次改唔晒。');
+    const max = which === 'rows' ? 1000 : 2000;
+    this.command(() => {
+      const map = new Map(sheet[which]);
+      for (let i = from; i <= to; i++) map.set(i, { ...map.get(i), ...(change.size === undefined ? {} : { size: Math.round(Math.max(1, Math.min(max, change.size))), auto: undefined }), ...(change.hidden === undefined ? {} : { hidden: change.hidden, filtered: false }) });
+      this.put(sheet, which, map);
+    });
+  }
+  /** A size of its own for each of several rows or columns. */
+  setSizes(sheet: Sheet, which: 'rows' | 'cols', sizes: Map<number, number>) {
+    const max = which === 'rows' ? 1000 : 2000;
+    this.command(() => {
+      const map = new Map(sheet[which]);
+      for (const [i, size] of sizes) map.set(i, { ...map.get(i), size: Math.round(Math.max(1, Math.min(max, size))), auto: undefined });
+      this.put(sheet, which, map);
+    });
   }
   freeze(sheet: Sheet, rows: number, cols: number) {
     this.command(() => this.put(sheet, 'frozen', { rows: Math.max(0, Math.min(1000, rows)), cols: Math.max(0, Math.min(100, cols)) }));
@@ -506,6 +651,9 @@ export class Editor {
       this.put(sheet, 'styled', sheet.styled.flatMap((g) => (n > 0 && g[start] < at && g[end] >= at ? [{ ...g, [end]: at - 1 }, { ...g, [start]: at }] : [g])).flatMap((g) => moveRange(g) ?? []));
       this.put(sheet, 'shifts', [...sheet.shifts, { axis, at, n }]);
       this.names((d) => shiftRefs(d.formula, '', sheet.name, axis, at, n));
+      const near = (i: number) => Math.min(max - 1, i < at ? i : n > 0 ? i + n : Math.max(at, i + n));
+      const corner = (s: Chart['at']) => ({ ...s, [axis]: near(s[axis]) });
+      this.charts((f) => shiftRefs(f, '', sheet.name, axis, at, n), (chart) => (chart.sheet === sheet.id && (near(chart.at[axis]) !== chart.at[axis] || (chart.to && near(chart.to[axis]) !== chart.to[axis])) ? { at: corner(chart.at), to: chart.to && corner(chart.to) } : undefined) as Partial<Chart>);
     });
   }
 
@@ -551,6 +699,7 @@ export class Editor {
         if (f !== cell.f) this.putCell(other, key, { ...cell, f, raw: undefined });
       }
       this.names((d) => renameRefs(d.formula, old, name));
+      this.charts((f) => renameRefs(f, old, name));
       this.put(sheet, 'name', name);
       this.put(this.workbook, 'restructured', true);
     });
@@ -573,6 +722,8 @@ export class Editor {
         if (f !== cell.f) this.putCell(other, key, { ...cell, f, raw: undefined });
       }
       this.names((d) => renameRefs(d.formula, sheet.name, null, order));
+      if (wb.charts.some((c) => c.sheet === sheet.id)) this.put(wb, 'charts', wb.charts.filter((c) => c.sheet !== sheet.id));
+      this.charts((f) => renameRefs(f, sheet.name, null, order));
     });
   }
   /** A new list of sheets; names that belong to one sheet follow it to its new place. */

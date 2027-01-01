@@ -103,3 +103,23 @@ export function parse(formula: string): Node {
   if (at !== toks.length) throw new Unsupported();
   return tree;
 }
+
+/**
+ * A formula no program could read: its brackets or quotes are not closed, or something is missing in it. Written into a
+ * file it would make other programs call the file damaged. One that only this editor cannot work out is not broken.
+ */
+export function broken(formula: string): boolean {
+  try { parse(formula); return false; } catch (e) { if (!(e instanceof Unsupported)) return false; }
+  const open: string[] = [], pair: Record<string, string> = { ')': '(', '}': '{', ']': '[' };
+  let quote = '', bare = '';
+  for (let i = 0; i < formula.length; i++) {
+    const c = formula[i], inside = open[open.length - 1] === '[';
+    if (quote) { if (c === quote) { if (formula[i + 1] === quote) i++; else quote = ''; } continue; }
+    if (inside && c === "'") { i++; continue; }
+    if ((c === '"' && !inside) || (c === "'" && !inside)) { quote = c; bare += 'q'; continue; }
+    if ('([{'.includes(c)) open.push(c); else if (pair[c] && open.pop() !== pair[c]) return true;
+    bare += c;
+  }
+  // Things this editor does not know stand in such signs; without one, the formula itself is wrong.
+  return !!quote || open.length > 0 || /[-+*/^&=<>,;(]\s*$/.test(bare) || !/[[{#@!:]/.test(bare);
+}

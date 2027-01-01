@@ -6,6 +6,7 @@ import { parseDate } from '../format';
 import { Entries, part, relations } from './package';
 import { readStyles, themeColours } from './styles';
 import { NEWER } from './common';
+import { readCharts } from './xlsx-charts';
 
 export interface XlsxMeta {
   main: string;
@@ -79,6 +80,7 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
   for (const r of rels) if (!byId.has(r.id)) byId.set(r.id, r);
   for (const entry of listed) {
     const sheet = newSheet(wb, entry.attrs.name ?? `Sheet${wb.sheets.length + 1}`);
+    if (/hidden/i.test(entry.attrs.state ?? '')) sheet.hidden = true;
     sheet.dirty = false;
     const rel = byId.get(attr(entry, 'id') ?? '');
     if (rel && !rel.external) sheet.part = rel.target;
@@ -95,6 +97,8 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
     wb.names.push({ name: name ?? '', formula: plainFormula(textOf(d)), sheet: at, attrs: { ...rest } });
   }
   meta.names = wb.names;
+  // A chart that cannot be read is kept all the same and is only not shown.
+  try { readCharts(files, wb); } catch { wb.charts = []; }
   return meta;
 }
 
@@ -133,7 +137,7 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
     const gone = hidden === '1' || hidden === 'true';
     const own = tall || gone || Object.keys(rest).some((k) => !k.includes(':'));
     if (own && ++spent.rows > LIMITS.lines) throw new SheetError('This workbook has more rows with their own settings than can be opened.', '呢本活頁簿有自己設定嘅行太多，開唔到。');
-    if (own) sheet.rows.set(r, { size: ht === undefined ? undefined : Math.round((Number(ht) * 96) / 72), hidden: gone, attrs: rest });
+    if (own) sheet.rows.set(r, { size: ht === undefined ? undefined : Math.round((Number(ht) * 96) / 72), hidden: gone, auto: rest.customHeight !== '1' && rest.customHeight !== 'true', attrs: rest });
     const rowStyle = rest.customFormat === '1' || rest.customFormat === 'true' ? Number(rest.s) || 0 : 0;
     // A row's style stands over a column's, so rows are noted first.
     if (rowStyle && wb.styles[rowStyle]) addStyled(sheet, { r1: r, c1: 0, r2: r, c2: MAX_COLS - 1, s: rowStyle });

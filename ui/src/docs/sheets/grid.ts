@@ -2,10 +2,11 @@
 // scrolls like a short one. Everything from the file is put on screen as text, never as markup, and
 // no link is followed.
 import { tp } from '../../i18n';
-import { Clip, Editor, parseInput } from './commands';
+import { Clip, Editor } from './commands';
+import { Axis, PASTE, editable, lineEnds, parseTsv, tsvCell, words } from './cell-text';
 import { nodeId } from './formula/engine';
 import { CellError, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Workbook, colName, extent, keyOf, normal, refName } from './model';
-import { formatValue, fromSerial, isDateFormat, parseDate } from './format';
+import { formatValue } from './format';
 
 export interface GridOptions {
   onChange?: (workbook: Workbook) => void;
@@ -24,54 +25,6 @@ export interface GridHandle {
 const ROW = 22, COL = 96, HEAD_W = 56, HEAD_H = 22;
 /** The most rows and columns beyond the content that can be scrolled to. */
 const SPARE_ROWS = 100, SPARE_COLS = 10;
-/** The most characters taken from the clipboard at once. */
-const PASTE = 5_000_000;
-
-/** Clipboard text as rows of cells. A cell that holds a line break or a tab is written in quotes. */
-export function parseTsv(text: string): string[][] {
-  const quoted = /"((?:[^"]|"")*)"(?=\t|\n|$)/y, plain = /[^\t\n]*/y;
-  const all = text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
-  const rows: string[][] = [[]];
-  for (let at = 0; ; at++) {
-    quoted.lastIndex = plain.lastIndex = at;
-    const q = all[at] === '"' ? quoted.exec(all) : null;
-    rows[rows.length - 1].push(q ? q[1].replace(/""/g, '"') : plain.exec(all)![0]);
-    at = q ? quoted.lastIndex : plain.lastIndex;
-    if (at >= all.length) return rows;
-    if (all[at] === '\n') rows.push([]);
-  }
-}
-const tsvCell = (s: string) => (/[\t\r\n]/.test(s) || s.startsWith('"') ? `"${s.replace(/"/g, '""')}"` : s);
-const lineEnds = (s: string) => s.replace(/\r\n?/g, '\n').replace(/\n$/, '');
-
-/** Positions along one side: everything is the default size except the few lines listed. */
-export class Axis {
-  private odd: number[];
-  private extra: number[];
-  constructor(private base: number, lines: Map<number, { size?: number; hidden?: boolean }>, readonly count: number) {
-    this.odd = [...lines.keys()].filter((i) => i < count && (lines.get(i)!.hidden || lines.get(i)!.size !== undefined)).sort((a, b) => a - b);
-    this.extra = [0];
-    for (const i of this.odd) {
-      const line = lines.get(i)!;
-      this.extra.push(this.extra[this.extra.length - 1] + (line.hidden ? 0 : line.size!) - base);
-    }
-  }
-  /** Where line `i` starts. */
-  start(i: number): number {
-    let lo = 0, hi = this.odd.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (this.odd[mid] < i) lo = mid + 1; else hi = mid; }
-    return i * this.base + this.extra[lo];
-  }
-  size(i: number) { return this.start(i + 1) - this.start(i); }
-  get total() { return this.start(this.count); }
-  /** The line under a position. */
-  at(position: number): number {
-    let lo = 0, hi = this.count - 1;
-    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (this.start(mid) <= position) lo = mid; else hi = mid - 1; }
-    return lo;
-  }
-}
-
 export function mount(host: HTMLElement, workbook: Workbook | Editor, options: GridOptions = {}): GridHandle {
   const editor = workbook instanceof Editor ? workbook : new Editor(workbook);
   const wb = editor.workbook;
@@ -270,40 +223,11 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     }
   };
 
-  /** Whether typing this text back would make something else of it. Long text is only ever text. */
-  const readAsOther = (text: string) => {
-    const t = text.trim();
-    if (t.length > 64) return false;
-    return /^(true|false|[-\d.,%]+|\d{4}-\d\d?-\d\d?(\D.*)?|\d\d?:\d\d(:\d\d(\.\d+)?)?)$/i.test(t) || parseInput(t, wb.date1904).v !== t;
-  };
-
-  const editable = (r: number, c: number) => {
-    const cell = sheet.cells.get(keyOf(r, c));
-    if (!cell) return '';
-    if (cell.f !== undefined) return `=${cell.f}`;
-    const fmt = wb.styles[cell.s]?.numFmt ?? 'General';
-    // Text that would be read as something else when typed back gets the apostrophe that keeps it text.
-    if (typeof cell.v === 'string') return /^['=]/.test(cell.v) || (fmt !== '@' && readAsOther(cell.v)) ? `'${cell.v}` : cell.v;
-    if (typeof cell.v === 'number' && isDateFormat(fmt)) {
-      // A value under one day is a time of day. Anything typing could not read back stays a number.
-      const p = fromSerial(cell.v, wb.date1904);
-      const ms = Math.round(cell.v * 86_400_000) % 1000;
-      const fraction = ms ? `.${String(ms).padStart(3, '0')}` : '';
-      if (p && cell.v < 1) return formatValue(cell.v, 'hh:mm:ss', wb.date1904).text + fraction;
-      const text = p && formatValue(cell.v, cell.v % 1 ? 'yyyy-mm-dd h:mm:ss' : 'yyyy-mm-dd', wb.date1904).text + fraction;
-      if (text && parseDate(text, wb.date1904)) return text;
-    }
-    if (typeof cell.v !== 'number') return formatValue(cell.v, 'General', wb.date1904).text;
-    // The stored number to the 15 digits a spreadsheet keeps, not as the cell rounds it.
-    const full = Number(cell.v.toPrecision(15));
-    return /^-?\d{16}/.test(String(full)) ? full.toExponential() : String(full);
-  };
-
   const edit = (start?: string) => {
     if (options.readOnly || input) return;
     const merge = sheet.merges.find((m) => focus.r >= m.r1 && focus.r <= m.r2 && focus.c >= m.c1 && focus.c <= m.c2);
     const r = merge?.r1 ?? focus.r, c = merge?.c1 ?? focus.c;
-    const before = editable(r, c);
+    const before = editable(wb, sheet, r, c);
     // A one-line field would drop the line breaks, so a cell of several lines gets a larger one.
     const field = el(before.includes('\n') ? 'textarea' : 'input', `position:absolute;width:${Math.max(COL, cols.size(c))}px;height:${Math.max(ROW, rows.size(r))}px;z-index:10;box-sizing:border-box;font:inherit;`) as HTMLInputElement;
     field.value = start ?? before;
@@ -344,26 +268,9 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     return m ? { r: Number(m[2]) - 1, c: [...m[1]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1 } : null;
   };
 
-  const tsv = () => {
-    const g = selection(), used = extent(sheet);
-    const lines: string[] = [];
-    for (let r = g.r1; r <= Math.min(g.r2, Math.max(g.r1, used.r)); r++) {
-      if (!rows.size(r)) continue;
-      const line: string[] = [];
-      for (let c = g.c1; c <= Math.min(g.c2, Math.max(g.c1, used.c)); c++) if (cols.size(c)) {
-        // A number shown in the plain format goes out in full, not as the cell rounds it.
-        const cell = sheet.cells.get(keyOf(r, c));
-        const plain = typeof cell?.v === 'number' && (wb.styles[cell.s]?.numFmt ?? 'General') === 'General';
-        line.push(tsvCell(plain ? String(Number((cell!.v as number).toPrecision(15))) : editor.text(sheet, r, c)));
-      }
-      lines.push(line.join('\t'));
-    }
-    return lines.join('\n');
-  };
-
   /** Puts the selection on the clipboard and remembers its cells. A cut moves them only when pasted. */
   const take = (e: ClipboardEvent, cut: boolean) => {
-    const text = tsv();
+    const text = words(editor, sheet, selection(), (r) => rows.size(r) > 0, (c) => cols.size(c) > 0).map((l) => l.map(tsvCell).join('\t')).join('\n');
     e.clipboardData!.setData('text/plain', text);
     e.preventDefault();
     held = null;

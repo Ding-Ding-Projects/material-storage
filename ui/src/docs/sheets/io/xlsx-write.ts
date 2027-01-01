@@ -5,6 +5,7 @@ import { XNode, Splice, append, attrs, escapeXml, find, kid, kids, parseXml, ret
 import { renameColumns, tokenize } from '../formula/tokens';
 import { moveReferences, movedXml } from './xlsx-refs';
 import { Entries, folderOf, part, relations, relsOf, utf8, writePackage } from './package';
+import { writeCharts } from './xlsx-charts';
 import { SKELETON_STYLES, extendStyles } from './styles';
 import { XlsxMeta, px } from './xlsx-read';
 import { NEWER } from './common';
@@ -82,6 +83,7 @@ export function writeXlsxPackage(wb: Workbook, opened: XlsxMeta | undefined): Ui
     if (styles && wb.styles.length > meta.styleCount) files[meta.styles] = utf8(extendStyles(styles.text, wb.styles, meta.styleCount, own, meta.theme));
   }
   writeBook(files, wb, meta, parts, added, own, rewritten);
+  writeCharts(files, wb, parts, SHEET_ORDER);
   return writePackage(files);
 }
 

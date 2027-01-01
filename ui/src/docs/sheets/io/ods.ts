@@ -1,5 +1,6 @@
 // Reading OpenDocument spreadsheets. What was read from each row and column element is noted, so
 // that saving can tell what was edited and keep the rest of the file as it was (ods-write.ts).
+import { readOdsCharts } from './ods-charts';
 import { Cell, CellError, DefinedName, LIMITS, Line, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Value, Workbook, addStyled, colOf, keyOf, newSheet, rowOf, styleUnder } from '../model';
 import { XNode, find, kid, kids, textOf } from '../xml';
 import { parseDate } from '../format';
@@ -68,7 +69,7 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
   const root = doc && kids(doc.root)[0];
   const body = kid(kid(root ?? undefined, 'body'), 'spreadsheet');
   if (!doc || !body) throw new SheetError('This is not an OpenDocument spreadsheet.', '呢個唔係 OpenDocument 試算表。');
-  const wb: Workbook = { format: 'ods', sheets: [], styles: [{ numFmt: 'General' }], date1904: false, names: [], dirty: false, restructured: false, nextSheetId: 1, source: { bytes, files } };
+  const wb: Workbook = { format: 'ods', sheets: [], styles: [{ numFmt: 'General' }], date1904: false, names: [], charts: [], dirty: false, restructured: false, nextSheetId: 1, source: { bytes, files } };
   wb.date1904 = kid(kid(body, 'calculation-settings'), 'null-date')?.attrs['table:date-value']?.startsWith('1904') ?? false;
 
   const automatic = kids(kid(root!, 'automatic-styles'));
@@ -180,7 +181,7 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
       if (rowStyle && r < MAX_ROWS) addStyled(sheet, { r1: r, c1: 0, r2: Math.min(MAX_ROWS, r + down) - 1, c2: MAX_COLS - 1, s: rowStyle });
       const note: RowRecord = { taken: 0 };
       if ((hidden || (size !== undefined && down <= 1000)) && down <= 10_000) {
-        const line = (note.line = { size, hidden, attrs: { ...row.attrs } });
+        const line = (note.line = { size, hidden, auto: kid(byName.get(row.attrs['table:style-name']), 'table-row-properties')?.attrs['style:use-optimal-row-height'] !== 'false', attrs: { ...row.attrs } });
         for (let i = 0; i < down && r + i < MAX_ROWS && take(hidden); i++, note.taken++) sheet.rows.set(r + i, line);
       }
       if (repeat) note.cells = new Array<Cell | null>(slot).fill(null);
@@ -226,6 +227,8 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
     meta.named.set(node.start, name);
   }
   pinRanges(files, body, wb, meta.named);
+  // A chart that cannot be read is kept all the same and is only not shown.
+  try { readOdsCharts(files, body, wb); } catch { wb.charts = []; }
   meta.styleCount = wb.styles.length;
   META.set(wb, meta);
   return wb;

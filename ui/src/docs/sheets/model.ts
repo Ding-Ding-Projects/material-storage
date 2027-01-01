@@ -67,7 +67,7 @@ export interface Style {
 }
 
 export interface Range { r1: number; c1: number; r2: number; c2: number }
-export interface Line { size?: number; hidden?: boolean; /** Hidden by a filter chosen here, so it may be shown again. */ filtered?: boolean; attrs?: Record<string, string> }
+export interface Line { size?: number; hidden?: boolean; /** The program that wrote the file chose the height, for its own letters. */ auto?: boolean; /** Hidden by a filter chosen here, so it may be shown again. */ filtered?: boolean; attrs?: Record<string, string> }
 export interface Filter {
   range: Range;
   /** The values each column shows, for the criteria this editor can test. */
@@ -93,9 +93,38 @@ export interface Table {
   sums: (Cell | undefined)[];
 }
 
+/** What one line, set of bars or ring of a chart reads. The places are formulas that name their sheet. */
+export interface Series { name: string; nameRef?: string; cats?: string; vals: string; kind: ChartKind }
+export type ChartKind = 'bar' | 'column' | 'line' | 'area' | 'scatter' | 'pie';
+/** A corner of a chart: a cell, and how far into it in pixels. */
+export interface Spot { r: number; c: number; x: number; y: number }
+export interface Chart {
+  readonly id: number;
+  /** The id of the sheet it stands on. */
+  readonly sheet: number;
+  readonly title: string;
+  readonly alt: string;
+  readonly kind: ChartKind | 'other';
+  readonly stack?: 'stacked' | 'percent';
+  readonly labels: boolean;
+  readonly series: readonly Series[];
+  readonly at: Spot;
+  /** The corner it reaches to, or its own size in pixels. */
+  readonly to?: Spot;
+  readonly size?: { w: number; h: number };
+  /** The part of the file it was read from. */
+  readonly part?: string;
+  /** It holds something this editor cannot write, so it is shown and kept as it is. */
+  readonly fixed?: boolean;
+  /** Changed here since it was read, beyond following its cells. */
+  readonly touched?: boolean;
+}
+
 export interface Sheet {
   readonly id: number;
   name: string;
+  /** The file keeps it out of the row of sheets. */
+  hidden?: boolean;
   cells: Map<number, Cell>;
   /** Only rows and columns that differ from the default. Sizes are pixels. */
   rows: Map<number, Line>;
@@ -129,6 +158,8 @@ export interface Workbook {
   styles: Style[];
   date1904: boolean;
   names: DefinedName[];
+  /** Every chart, in the order of the file. Like cells, one is never changed in place. */
+  charts: Chart[];
   /** True once anything differs from the file that was opened. */
   dirty: boolean;
   /** Sheets or names were added, removed, renamed or moved. */
@@ -175,7 +206,7 @@ export function newSheet(wb: Pick<Workbook, 'nextSheetId'>, name: string): Sheet
 }
 
 export function createWorkbook(format: Format = 'xlsx', names: string[] = ['Sheet1']): Workbook {
-  const wb: Workbook = { format, sheets: [], styles: [{ numFmt: 'General' }], date1904: false, names: [], dirty: true, restructured: false, nextSheetId: 1 };
+  const wb: Workbook = { format, sheets: [], styles: [{ numFmt: 'General' }], date1904: false, names: [], charts: [], dirty: true, restructured: false, nextSheetId: 1 };
   for (const name of names) wb.sheets.push(newSheet(wb, name));
   return wb;
 }
