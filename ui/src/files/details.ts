@@ -7,7 +7,8 @@ import { tp } from '../i18n';
 import { formatTime, contextMenu } from '../ui';
 import { bytes } from '../kit/format';
 import type { Item, Place } from './client';
-import { act, full, me, places } from './state';
+import { act, folder, full, me, places } from './state';
+import { openModal, type Modal } from '../modal';
 import * as pick from './pick';
 import { details, exportThem, go, menuFor, openItem, share, star, bin } from './actions';
 import { iconFor, toneFor } from './kinds';
@@ -18,9 +19,16 @@ export const placeIcon = (k: Place['kind']): string => ({ github: 'code', docker
 const row = (i: string, a: unknown, b: unknown, bad = false) => html`<div class="f-fact ${bad ? 'bad' : ''}">${plain() ? nothing : icon(i)}<span>${a}</span><small>${b}</small></div>`;
 
 const addPlace = async (e: Event) => { const at = e.currentTarget as Element; (await import('./places-page')).connectHere(at); };
-export function detailsPanel(list: Item[], here?: Item): TemplateResult {
-  const l = pick.items(), one = l.length === 1 ? l[0] : l.length ? undefined : here;
-  const head = (title: string, i: string, tone: string) => html`<header>${plain() ? nothing : html`<span class="f-ic" data-tone=${tone}>${icon(i)}</span>`}<h2 data-user-text>${title}</h2>${iconBtn('close', tp('Close details', '閂咗詳情'), () => details(false))}</header>`;
+let sheet: Modal | undefined;
+/** The same details over the page, where there is no room beside the files. */
+export function detailsSheet(only?: Item): void {
+  sheet?.close(); const at = /^#\/files\/([^/?]+)/.exec(location.hash)?.[1] ?? 'root', close = () => sheet?.close();
+  sheet = openModal(() => detailsPanel(pick.around(), folder(at).value?.folder, only), { label: tp('Details', '詳情'), className: 'sheet f-details', onClose: () => { sheet = undefined; removeEventListener('hashchange', close); } });
+  addEventListener('hashchange', close);
+}
+export function detailsPanel(list: Item[], here?: Item, only?: Item): TemplateResult {
+  const l = only ? [only] : pick.items(), one = l.length === 1 ? l[0] : l.length ? undefined : here;
+  const head = (title: string, i: string, tone: string) => html`<header>${plain() ? nothing : html`<span class="f-ic" data-tone=${tone}>${icon(i)}</span>`}<h2 data-user-text>${title}</h2>${iconBtn('close', tp('Close details', '閂咗詳情'), () => (sheet ? sheet.close() : details(false)))}</header>`;
   if (!one) { if (!l.length) return html`<aside class="f-info" aria-label=${tp('Details', '詳情')}>${head(tp('Details', '詳情'), 'info', 'grey')}<p class="muted">${tp('Pick something to see more about it.', '揀樣嘢就睇到多啲。')}</p></aside>`; const size = l.reduce((n, x) => n + x.size, 0); return html`<aside class="f-info" aria-label=${tp('Details', '詳情')}>${head(tp(`${l.length} picked`, `揀咗 ${l.length} 樣`), 'select_check_box', 'blue')}<div class="f-stack">${l.slice(0, 4).map((x) => html`<f-thumb .file=${x}></f-thumb>`)}</div>${row('data_usage', tp('Together', '總共'), bytes(size))}<div class="row wrap">${btn(tp('Share', '分享'), () => share(l), { kind: 'tonal', icon: 'link' })}${btn(tp('Export', '匯出'), () => exportThem(l), { kind: 'tonal', icon: 'ios_share' })}${btn(tp('Bin', '垃圾桶'), () => void bin(l), { kind: 'text', icon: 'delete' })}</div></aside>`; }
   const x = one.id === 'root' ? null : full(one.id).value;
   if (one.id === 'root' || !x) return html`<aside class="f-info" aria-label=${tp('Details', '詳情')}>${head(one.id === 'root' ? tp('My files', '我的檔案') : one.name, 'home_storage', 'folder')}${row('folder_open', tp('Here', '呢度'), tp(list.length === 1 ? '1 item' : `${list.length} items`, `${list.length} 樣嘢`))}<p class="muted">${tp('Pick something to see more about it.', '揀樣嘢就睇到多啲。')}</p></aside>`;

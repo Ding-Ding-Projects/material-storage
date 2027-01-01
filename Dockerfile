@@ -1,6 +1,8 @@
 # The web version: the whole app in a browser, and a host for accounts and locked files.
 #   docker run -d --name material-storage -p 8787:8787 -v material-storage:/data ghcr.io/ding-ding-projects/material-storage
-FROM node:22-alpine AS build
+# The pages are the same for every kind of computer, so they are built once, on the computer that builds.
+# Built inside an imitated ARM computer, this step sometimes never ended.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY core/package.json core/

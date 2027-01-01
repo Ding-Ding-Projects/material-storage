@@ -157,7 +157,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   // The same list as everywhere, less “Open” (it is open) and with “Details” leading to the panel behind.
   function menu(a: typeof import('./actions')) {
     const mine = x;
-    return a.menuFor([mine], 'list').filter((i) => i.icon !== 'open_in_full').map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true); }) }));
+    return a.menuFor([mine], 'list').filter((i) => i.icon !== 'open_in_full').map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true, mine); }) }));
   }
   function draw(): void {
     const how = shown?.how ?? shows(x.name), i = list.findIndex((y) => y.id === x.id), text = writable();

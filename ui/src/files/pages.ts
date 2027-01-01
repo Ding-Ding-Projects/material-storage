@@ -18,7 +18,7 @@ import * as a from './actions';
 
 const wait = html`<div class="f-none" aria-busy="true"></div>`;
 const page = (title: string, tools: unknown, body: unknown, items?: Item[], where: 'list' | 'bin' = 'list', lead?: string): TemplateResult => html`<div class="f-page ${items && a.panelOpen() && where !== 'bin' ? 'with-info' : ''}" @click=${(e: MouseEvent) => { if (!(e.target as HTMLElement).closest('button, a, input, mr-select, .f-info, .f-tile, .f-row')) pick.clear(); }}><section class="f-sheet"><header class="f-head"><div><h1>${title}</h1>${lead ? html`<p class="muted">${lead}</p>` : nothing}</div><div class="f-tools">${tools}</div></header>${items?.length ? bars(where, items) : nothing}${body}</section>${items && a.panelOpen() && where !== 'bin' ? detailsPanel(items) : nothing}</div>`;
-const tools = () => html`${iconBtn('info', a.panelOpen() ? tp('Hide details', '收埋詳情') : tp('Show details', '顯示詳情'), () => a.details())}${viewSwitch()}`;
+const tools = () => html`${iconBtn('info', a.panelOpen() && !a.slim() ? tp('Hide details', '收埋詳情') : tp('Show details', '顯示詳情'), () => a.details())}${viewSwitch()}`;
 const none = (i: string, h: string, p: string) => html`<span class="f-ic big" data-tone="grey">${icon(i)}</span><h2>${h}</h2><p>${p}</p>`;
 
 export function listPage(what: 'recent' | 'starred'): TemplateResult {

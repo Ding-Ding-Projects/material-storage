@@ -352,7 +352,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async changePassword({ old, password }) { need(); const r = await changePassword(me.host, me.session, { email: me.email, old, password, cost }).catch((e) => { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; }); me.session = r.session; me.record = r.record; await remember(); return {}; },
     /** The same files and keys at another host. */
     async rehost({ email, password, host, invite }) {
-      need(); const h = hostOf(host), old = me.host, was = me.session, r = await moveAccount(h, { email: email ?? me.email, password, vk: me.vk, vault: me.vault, data: me.data, invite, cost });
+      need(); const h = hostOf(host), old = me.host, was = me.session;
+      // A slip here would become the password at the new host, so it has to be the one of today. An account with Google alone chooses its first one.
+      if (me.record.slots.password) { const { openWithPassword } = await import('./record.js'); try { openWithPassword(me.record, password); } catch (e) { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; } }
+      const r = await moveAccount(h, { email: email ?? me.email, password, vk: me.vk, vault: me.vault, data: me.data, invite, cost }).catch((e) => { throw e.code === 'taken' ? new AccountError('taken', 'That email has an account at that host already, so nothing was moved. Use another email here.') : e; });
       Object.assign(me, { host: h, session: r.session, record: r.record, email: r.session.email ?? email ?? me.email }); await remember(); if (old.kind === 'device') await old.remove(was); tellState(); soon(100); return { sheet: r.sheet };
     },
     async signOut({ wipe = true } = {}) {
