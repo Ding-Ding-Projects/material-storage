@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStorage } from '../src/storage.js';
 import { nodePlatform } from '../src/platform/node.js';
+import './locks.mjs';
 
 const cost = { ops: 2, mem: 64 << 20 }, PW = 'purple otters dance 41';
 const secret = { put: async (t) => Buffer.from(t).toString('base64'), get: async (t) => Buffer.from(t, 'base64').toString() };
