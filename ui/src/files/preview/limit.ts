@@ -322,6 +322,19 @@ export function listWithin(list: Listing): Listing {
   return { ...list, entries, over: room.over };
 }
 
+/** Whether coloured text stays small once it is drawn line by line: every line opens again the colours
+ *  still open, so a few that run on over many lines become very many. */
+function colourable(html: string): boolean {
+  const marks = /<span\b|<\/span>|\n/g;
+  let elements = 0, depth = 0;
+  for (let m = marks.exec(html); m && elements <= MOST.elements && depth <= DEEPEST; m = marks.exec(html)) {
+    if (m[0] === '\n') elements += depth;
+    else if (m[0] === '</span>') depth--;
+    else { elements++; depth++; }
+  }
+  return elements <= MOST.elements && depth <= DEEPEST;
+}
+
 /** What a worker answers, cut to what the window can draw. */
 export function bounded(job: Job['name'], value: unknown): unknown {
   switch (job) {
@@ -330,7 +343,7 @@ export function bounded(job: Job['name'], value: unknown): unknown {
     case 'mail': return mailWithin(value as Mail);
     case 'list': return listWithin(value as Listing);
     // Colours only: text with too many of them is shown without.
-    case 'highlight': return (value as string).split('<span').length > MOST.elements ? '' : value;
+    case 'highlight': return colourable(value as string) ? value : '';
     case 'markdown': return htmlWithin(value as string);
     // A document also counts the pictures its reader left out.
     default: { const { html, pictures, ...more } = value as { html: string; pictures: number }, page = htmlWithin(html); return { ...more, ...page, undrawn: page.undrawn + pictures }; }

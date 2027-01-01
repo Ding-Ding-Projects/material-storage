@@ -40,7 +40,7 @@ async function counted(file: Uint8Array): Promise<{ stored: Uint8Array; drawings
     used += part.bytes.length; files[e.name] = part.bytes;
   }
   // Charts and diagrams are parts of their own, which the page made from a document does not hold.
-  return { stored: zipSync(files, { level: 0 }), drawings: z.entries.some((e) => /^word\/(diagrams|charts)\/|^Object [^/]*\/content\.xml$/.test(e.name)) };
+  return { stored: zipSync(files, { level: 0 }), drawings: z.entries.some((e) => /^word\/charts\/chart[^/]*\.xml$|^word\/diagrams\/data[^/]*\.xml$|^Object [^/]*\/content\.xml$/.test(e.name)) };
 }
 
 /** The one way out: whatever was read is cut here to what the window can draw. */

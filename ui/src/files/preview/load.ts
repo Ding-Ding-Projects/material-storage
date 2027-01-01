@@ -36,8 +36,8 @@ const DOC_MOST = 60 << 20, FONT_MOST = 30 << 20, MAIL_PART = 8 << 20;
 const firstPart = (most: number, size: number) => tp(`This file is ${bytes(size)}. Only its first ${bytes(most)} is shown.`, `呢個檔有 ${bytes(size)}，淨係顯示開頭 ${bytes(most)}。`);
 
 async function text(s: Src, orCard: boolean): Promise<Preview> {
-  const cut = s.size > TEXT_WHOLE, want = cut ? TEXT_PART : s.size, b = await s.read(0, want), t = textOf(b, cut);
-  // Less than the storage told is a text cut off: it must never reach the box it could be saved from.
+  const cut = s.size > TEXT_WHOLE, want = cut ? TEXT_PART : s.size, b = await s.read(0, cut ? want : want + 1), t = textOf(b, cut);
+  // Less or more than the storage told is a text cut off: it must never reach the box it could be saved from.
   if (b.length !== want) throw damaged();
   if (!t) return card(s, orCard ? b : undefined);
   // Colours go on the lines as they are drawn.
@@ -109,7 +109,7 @@ export async function load(s: Src, how: Shows): Promise<Preview> {
     case 'slides': {
       const deck = await slow<Deck>({ name: 'slides', args: [ext, s.name, s.size] }, DOC_TIME, undefined, s);
       const notes = [SLIDE_NOTE(), deck.total > deck.slides.length && tp(`Showing ${deck.slides.length} of ${deck.total} slides.`, `${deck.total} 張入面顯示緊 ${deck.slides.length} 張。`), deck.undrawn > 0 && notDrawn(deck.undrawn),
-        deck.commented && commentsNote(), deck.slides.some((x) => x.unread) && tp('Some charts or drawings hold words that are not shown.', '有啲圖表或者圖入面啲字冇顯示。'), deck.over && leftOut()];
+        deck.commented && commentsNote(), deck.symbols && symbolsNote(), deck.slides.some((x) => x.unread) && tp('Some charts or drawings hold words that are not shown.', '有啲圖表或者圖入面啲字冇顯示。'), deck.over && leftOut()];
       return { as: 'slides', deck, note: joined(...notes) };
     }
     case 'office': return document(s);

@@ -1,13 +1,14 @@
 // Slides of PowerPoint and OpenDocument: their words and their pictures, one card each. The layout of the
 // real slide is not drawn.
 import { encodeBase64 } from '../../tools/bytes';
+import { inFont, symbol, symbolFont, UNKNOWN } from '../../tools/convert/symbols';
 import { damaged, Src, tooLarge } from './source';
 import { all, comment, Node, odfText, paragraphs, words, xml } from './xml';
 import { openZip, unsealed, Zip } from './zip';
 
 /** `unread` says it holds a chart, diagram or object whose words are not shown. */
 export interface Slide { lines: string[]; pictures: string[]; unread?: boolean; /** It holds a picture that is not shown. */ hidden?: boolean; /** Some of its words are left out. */ cut?: boolean }
-export interface Deck { slides: Slide[]; total: number; undrawn: number; /** Part of it is left out of the drawing. */ over?: boolean; /** It holds comments, which are not shown. */ commented?: boolean }
+export interface Deck { slides: Slide[]; total: number; undrawn: number; /** Part of it is left out of the drawing. */ over?: boolean; /** It holds comments, which are not shown. */ commented?: boolean; /** Some symbols are not known here. */ symbols?: boolean }
 const SLIDES = 100, PICTURES = 6, PICTURE = 8 << 20, ALL_PICTURES = 40 << 20, PART = 4 << 20, WORDS = 32 << 20, NAME = 1000;
 const KIND: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp', bmp: 'bmp' };
 
@@ -46,7 +47,17 @@ export async function pptx(s: Src): Promise<Deck> {
   if (!z.has('ppt/presentation.xml')) throw damaged();
   const rels = async (part: string) => new Map(all(xml(part ? await read(`${part.slice(0, part.lastIndexOf('/') + 1)}_rels/${part.slice(part.lastIndexOf('/') + 1)}.rels`) : undefined), 'Relationship').map((r) => [r.at.Id, r.at.TargetMode === 'External' ? '' : beside(part, r.at.Target)]));
   const links = await rels('ppt/presentation.xml'), p = pictures(z), slides: Slide[] = [];
-  const text = (n: Node): string => n.kids.map((k) => (k.tag === 'a:t' || k.tag === 'm:t' ? words(k) : k.tag === 'a:br' ? '\n' : text(k))).join('');
+  let symbols: boolean | undefined;
+  const missed = () => { symbols = true; };
+  /** A run in a symbol font draws shapes: all its letters, or those set aside for them. */
+  const shaped = (run: Node): string => {
+    const said = text(run), pr = run.kids.find((k) => k.tag === 'a:rPr');
+    const face = (tag: string) => pr?.kids.find((k) => k.tag === tag)?.at.typeface;
+    const latin = face('a:latin'), some = face('a:sym');
+    if (symbolFont(latin)) return inFont(latin!, said, missed);
+    return symbolFont(some) ? said.replace(/[\uf000-\uf0ff]/g, (c) => symbol(some, c.charCodeAt(0)) ?? (missed(), UNKNOWN)) : said;
+  };
+  const text = (n: Node): string => n.kids.map((k) => (k.tag === 'a:t' || k.tag === 'm:t' ? words(k) : k.tag === 'a:br' ? '\n' : k.tag === 'a:r' ? shaped(k) : text(k))).join('');
   const said = (n: Node): string[] => all(n, 'a:p').map(text).filter((l) => l.trim());
   /** The words of a diagram or a chart, which lie in parts of their own, or nothing when they cannot be read. */
   const inside = async (name: string): Promise<string[] | undefined> => {
@@ -66,8 +77,8 @@ export async function pptx(s: Src): Promise<Deck> {
       let unread = false;
       for (const frame of all(doc, 'p:graphicFrame')) {
         const named = [...all(frame, 'dgm:relIds').map((d) => d.at['r:dm']), ...all(frame, 'c:chart').map((c) => c.at['r:id'])];
-        // A table's words are in the slide itself.
-        if (!named.length) { if (!all(frame, 'a:tbl').length) unread = true; continue; }
+        // A table's words are in the slide itself, and a frame with nothing in it holds no drawing.
+        if (!named.length) { if (!all(frame, 'a:tbl').length && all(frame, 'a:graphicData').some((g) => g.kids.some((k) => k.tag !== '#text'))) unread = true; continue; }
         for (const link of named) { const more = await inside(own.get(link) ?? ''); if (more) lines.push(...more); else unread = true; }
       }
       was = { size: spent - before, lines, pictures: all(doc, 'a:blip').filter((b) => b.at['r:embed'] || b.at['r:link']).map((b) => own.get(b.at['r:embed']) ?? ''), unread };
@@ -77,7 +88,7 @@ export async function pptx(s: Src): Promise<Deck> {
     for (const name of was.pictures) await p.add(slide, name);
     slides.push(slide);
   }
-  return { slides, total: ids.length, undrawn: p.deck.undrawn };
+  return { slides, total: ids.length, undrawn: p.deck.undrawn, symbols };
 }
 
 export async function odp(s: Src): Promise<Deck> {

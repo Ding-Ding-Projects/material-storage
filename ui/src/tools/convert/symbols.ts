@@ -4,7 +4,7 @@ const table = (from: number, signs: string): [number, string][] => [...signs].ma
 const pairs = (list: string): [number, string][] => list.split(' ').map((p) => [parseInt(p.slice(0, 2), 16), p.slice(2)]);
 
 const FONTS: Record<string, Map<number, string>> = {
-  wingdings: new Map(pairs('22✂ 28☎ 2A✉ 6C● 6D❍ 6E■ 6F□ 70□ 71❑ 72❒ 73⬧ 74⧫ 75◆ 76❖ 77⬥ 9F• A0▪ A1○ A4◉ A5◎ A7▪ A8◻ AB★ D8➢ DF← E0→ E1↑ E2↓ E3↖ E4↗ E5↙ E6↘ E7⬅ E8➔ E9⬆ EA⬇ EF⇦ F0⇨ F1⇧ F2⇩ F3⬄ F4⇳ FB✗ FC✔ FD☒ FE☑')),
+  wingdings: new Map(pairs('22✂ 28☎ 2A✉ 4A☺ 4B😐 4C☹ 6C● 6D❍ 6E■ 6F□ 70□ 71❑ 72❒ 73⬧ 74⧫ 75◆ 76❖ 77⬥ 9E· 9F• A0▪ A1○ A2⭕ A4◉ A5◎ A7▪ A8◻ AA✦ AB★ AC✶ AD✴ AE✹ AF✵ D8➢ DF← E0→ E1↑ E2↓ E3↖ E4↗ E5↙ E6↘ E7⬅ E8➔ E9⬆ EA⬇ EB⬉ EC⬈ ED⬋ EE⬊ EF⇦ F0⇨ F1⇧ F2⇩ F3⬄ F4⇳ F5⬀ F6⬁ F7⬃ F8⬂ FB✗ FC✔ FD☒ FE☑')),
   'wingdings 2': new Map(pairs('4F✗ 50✓ 51☒ 52☑ 53☒ 54☒ 97● 98● A3☐')),
   symbol: new Map([
     ...table(0x21, '!∀#∃%&∍()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_'),

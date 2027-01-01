@@ -58,7 +58,9 @@ export function textOf(b: Uint8Array, cut = false): Text | undefined {
   catch {
     // Chinese text that is not UTF-8 is in Big5 or GBK, as the names in a ZIP may be. Text from Hong Kong also
     // uses the Big5 letters below A1. The start of a large file says which it is.
-    const page = codePage([head], 0x87, 0xfe, cut || b.length > head.length);
+    // Judged from the first letters that are not plain, which may come late.
+    const from = Math.max(0, b.findIndex((c) => c > 127)), sample = b.subarray(from, from + 65536);
+    const page = codePage([sample], 0x87, 0xfe, cut || from + sample.length < b.length);
     return { text: new TextDecoder(page).decode(b, { stream: cut }), utf8: false };
   }
 }

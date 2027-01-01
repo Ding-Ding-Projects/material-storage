@@ -22,6 +22,8 @@ const safeLink = (u: string) => (/^(https?:|mailto:|#)/i.test(u.trim()) ? u.trim
 const KIND: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp', bmp: 'bmp' };
 /** What a reader leaves out of its page: pictures of a kind that cannot be drawn, or that the file does not hold. */
 export interface Left { pictures: number; /** It holds comments, which are not shown. */ comments?: boolean; /** Some symbols are not known here. */ symbols?: boolean }
+/** How much the repeats of a table may add to a page, in characters. */
+const COPIES = 8 << 20;
 const drawable = (files: Entries, name: string) => !!KIND[name.split('.').pop()!.toLowerCase()] && !!files[name];
 const picture = (files: Entries, name: string, about = '', left?: Left) => { if (!drawable(files, name)) { if (left) left.pictures++; return ''; } return `<img alt="${esc(about)}" src="data:image/${KIND[name.split('.').pop()!.toLowerCase()]};base64,${encodeBase64(files[name])}"/>`; };
 const beside = (from: string, to: string) => { const parts = [...from.split('/').slice(0, -1), ...decodeURIComponent(to.split('#')[0]).split('/')]; const out: string[] = []; for (const p of parts) if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); return out.join('/'); };
@@ -84,15 +86,21 @@ export function docxToHtml(bytes: Uint8Array, left?: Left): string {
   const on = (pr: Node | undefined, tag: string) => { const x = one(pr, tag); return x && !/^(0|false|none)$/.test(x.at['w:val'] ?? ''); };
   const missed = () => { if (left) left.symbols = true; };
   const shape = (font: string | undefined, code: number) => { const s = symbol(font, code); if (s === undefined) missed(); return esc(s ?? UNKNOWN); };
-  // A field may run over several runs. A SYMBOL field with nothing written for it shows its character.
-  let field: { code: string; written: boolean } | undefined;
+  // A field may run over several runs. A SYMBOL field with nothing written for it shows its character, and
+  // a check box of a form its box.
+  let field: { code: string; written: boolean; ticked: boolean } | undefined;
   const fields = (c: Node): string => {
     const type = c.at['w:fldCharType'];
     if (c.tag === 'w:instrText') { if (field) field.code += words(c); return ''; }
-    if (type === 'begin') field = { code: '', written: false };
+    if (type === 'begin') {
+      const box = one(one(c, 'w:ffData'), 'w:checkBox'), set = one(box, 'w:checked') ?? one(box, 'w:default');
+      field = { code: '', written: false, ticked: !!set && !/^(0|false|off)$/.test(set.at['w:val'] ?? '') };
+    }
     if (type !== 'end') return '';
-    const named = field && !field.written ? symbolField(field.code) : undefined;
+    const done = field && !field.written ? field : undefined;
     field = undefined;
+    if (done && /^\s*FORMCHECKBOX\b/i.test(done.code)) return done.ticked ? '☒' : '☐';
+    const named = done && symbolField(done.code);
     return named ? shape(named.font, named.code) : '';
   };
   const written = (c: Node, font: string | undefined): string => {
@@ -176,9 +184,9 @@ export function odtToHtml(bytes: Uint8Array, left?: Left): string {
   };
   const inline = (n: Node): string => n.kids.map((k) => {
     if (k.tag === '#text') return esc(k.text.replace(/\s+/g, ' '));
-    if (k.tag === 'text:s') return ' '.repeat(Number(k.at['text:c'] ?? 1));
+    if (k.tag === 'text:s') return ' '.repeat(Math.max(1, Math.min(1000, Number(k.at['text:c'] ?? 1) || 1)));
     // A comment is not part of the sentence it is pinned to.
-    if (k.tag === 'office:annotation' || k.tag === 'office:annotation-end') { if (left && k.tag === 'office:annotation') left.comments = true; return ''; }
+    if (k.tag === 'office:annotation' || k.tag === 'office:annotation-end') return '';
     if (k.tag === 'text:ruby') { const base = one(k, 'text:ruby-base'), over = one(k, 'text:ruby-text'), said = base ? inline(base) : '', guide = over ? inline(over) : ''; return guide ? `<ruby>${said}<rt>${guide}</rt></ruby>` : said; }
     if (k.tag === 'text:tab') return '\t';
     if (k.tag === 'text:line-break') return '<br/>';
@@ -202,24 +210,32 @@ export function odtToHtml(bytes: Uint8Array, left?: Left): string {
     if (k.tag === 'table:table') return `<table>${all(k, 'table:table-row').map(line).join('')}</table>\n`;
     return HOLDS.has(k.tag) ? blocks(k, depth, style) : '';
   }).join('');
+  // A few bytes can ask for millions of copies, of whole tables inside tables too. Only the copies are
+  // limited, by what they add: every cell the file holds is written at least once.
+  let copied = 0;
+  const repeated = (s: string, times: number): string => {
+    const more = Math.max(0, Math.min(times - 1, Math.floor((COPIES - copied) / (s.length || 1))));
+    copied += more * s.length;
+    return s.repeat(1 + more);
+  };
   /** One row. Cells hidden under a merged one are left to its width and height. Repeats are written out,
    *  except the endless empty ones that only pad a table to its edge. */
-  let cells = 0;
   function line(r: Node): string {
     const own = r.kids.filter((c) => c.tag === 'table:table-cell' || c.tag === 'table:covered-table-cell');
     let empty = true;
     const out = own.map((c, i) => {
-      if (c.tag !== 'table:table-cell' || cells > 50_000) return '';
+      if (c.tag !== 'table:table-cell') return '';
       const inside = blocks(c).trim().replace(/^<p>([\s\S]*)<\/p>$/, '$1');
       const span = (name: string, as: string) => { const n = Math.min(1000, Number(c.at[name] ?? 1) || 1); return n > 1 ? ` ${as}="${n}"` : ''; };
       const times = !inside && i === own.length - 1 ? 1 : Math.max(1, Math.min(100, Number(c.at['table:number-columns-repeated'] ?? 1) || 1));
       if (inside) empty = false;
-      cells += times;
-      return `<td${span('table:number-columns-spanned', 'colspan')}${span('table:number-rows-spanned', 'rowspan')}>${inside}</td>`.repeat(times);
+      return repeated(`<td${span('table:number-columns-spanned', 'colspan')}${span('table:number-rows-spanned', 'rowspan')}>${inside}</td>`, times);
     }).join('');
-    return `<tr>${out}</tr>`.repeat(empty ? 1 : Math.max(1, Math.min(100, Number(r.at['table:number-rows-repeated'] ?? 1) || 1)));
+    return repeated(`<tr>${out}</tr>`, empty ? 1 : Math.max(1, Math.min(100, Number(r.at['table:number-rows-repeated'] ?? 1) || 1)));
   }
   const page = blocks(body);
+  // A comment may be pinned between paragraphs or to a cell, where nothing above walks past it.
+  if (left && /<office:annotation[\s/>]/.test(utf8(files['content.xml']))) left.comments = true;
   return notes.length ? `${page}<hr/>\n${notes.join('')}` : page;
 }
 
@@ -280,6 +296,8 @@ export function rtfToHtml(text: string, left?: Left): string {
   const names = new Map<number, string>(), missed = () => { if (left) left.symbols = true; };
   const font = () => (symbolFont(names.get(s.f)) ? names.get(s.f) : undefined);
   let code = '', awaited: { shape: string; at: number } | undefined;
+  // The state of a form's check box: what it was set to, and 25 for its default.
+  let ticked = 25, usually = 0;
   const say = (t: string) => { if (drop > 0) { drop--; return; } if (s.skip || s.gone) return; const shapes = font(); if (shapes) t = inFont(shapes, t, missed); let h = esc(t); if (t.trim()) { if (s.i) h = `<em>${h}</em>`; if (s.b) h = `<strong>${h}</strong>`; } line += h; };
   // Whether the last byte waiting is the first half of a letter, kept as each one is taken.
   let half = false;
@@ -314,7 +332,8 @@ export function rtfToHtml(text: string, left?: Left): string {
       if (inner.boxed && !s.boxed) end();
       if (inner.instr && !s.instr) {
         const named = symbolField(code);
-        if (named) { const shape = symbol(named.font, named.code); if (shape === undefined) missed(); awaited = { shape: shape ?? UNKNOWN, at: line.length }; }
+        if (/^\s*FORMCHECKBOX/i.test(code)) awaited = { shape: (ticked === 25 ? usually : ticked) === 1 ? '☒' : '☐', at: line.length };
+        else if (named) { const shape = symbol(named.font, named.code); if (shape === undefined) missed(); awaited = { shape: shape ?? UNKNOWN, at: line.length }; }
         code = '';
       }
       // The field wrote nothing of its own, so the symbol it names is written here.
@@ -329,14 +348,15 @@ export function rtfToHtml(text: string, left?: Left): string {
       else if (s.fonts && (word === 'f' || word === 'fcharset' || word === 'cpg')) { if (word === 'f') listing = v; else { const p = word === 'cpg' ? v : CHARSET[v]; if (p) pages.set(listing, p); } }
       else if (word === 'f') s.f = v; else if (word === 'deff') s.f = usual = v;
       else if (word === 'ansicpg') ansi = v; else if (word === 'mac') ansi = 10000;
-      else if (word === 'fldinst') { s.skip = s.instr = true; code = ''; }
+      else if (word === 'fldinst') { s.skip = s.instr = true; code = ''; ticked = 25; usually = 0; }
+      else if (word === 'ffres') ticked = v; else if (word === 'ffdefres') usually = v;
       else if (word === 'fldrslt') s.result = true;
       else if (word === 'deleted') s.gone = v !== 0;
       else if (word === 'shp') had = false;
       else if (word === 'shpinst') s.inside = s.star;
       else if (word === 'object') { s.inside = !s.skip; s.skip = true; }
-      else if (word === 'result') { if (s.inside) s.skip = false; }
-      else if (word === 'shptxt') { if (s.inside) { end(); s.skip = false; s.boxed = had = true; } }
+      else if (word === 'result') { if (s.inside && !s.gone) s.skip = false; }
+      else if (word === 'shptxt') { if (s.inside) { had = true; if (!s.gone) { end(); s.skip = false; s.boxed = true; } } }
       else if (word === 'shprslt') { if (had) s.skip = true; }
       else if (word === 'shppict') s.shppict = s.star;
       else if (word === 'nonshppict') s.skip = true;
@@ -376,6 +396,9 @@ function grid(table: Node): (Node | undefined)[][] {
   });
 }
 
+/** What a table holds that is in no cell: a caption, words between cells or rows. */
+const outsideCells = (n: Node): Node[] => n.kids.flatMap((k) => (k.tag === 'tr' ? k.kids.filter((c) => c.tag !== 'td' && c.tag !== 'th') : /^(thead|tbody|tfoot)$/.test(k.tag) ? outsideCells(k) : [k]));
+
 export function tidyToMarkdown(html: string): string {
   html = guides(html);
   const plain = (t: string) => t.replace(/[\\`*_[\]<]/g, '\\$&').replace(/\s+/g, ' ');
@@ -395,13 +418,16 @@ export function tidyToMarkdown(html: string): string {
     }
   }).join('');
   const BLOCK = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'table', 'pre', 'blockquote', 'hr']);
-  const list = (n: Node, pad: string): string => n.kids.filter((k) => k.tag === 'li').map((li, i) => {
-    const mark = n.tag === 'ol' ? `${i + 1}. ` : '- ';
+  const list = (n: Node, pad: string): string => { let i = 0; return n.kids.map((li) => {
+    // A list inside a list, or words that are in no item.
+    if (li.tag === 'ul' || li.tag === 'ol') return list(li, `${pad}  `);
+    if (li.tag !== 'li') { const s = inline({ tag: '', at: {}, text: '', kids: [li] }).trim(); return s ? `${pad}- ${s}` : ''; }
+    const mark = n.tag === 'ol' ? `${++i}. ` : '- ';
     const inner = pad + ' '.repeat(mark.length);
     const first = inline({ ...li, kids: li.kids.filter((k) => !BLOCK.has(k.tag)) }).trim();
     const rest = li.kids.filter((k) => BLOCK.has(k.tag)).map((k) => (k.tag === 'ul' || k.tag === 'ol' ? list(k, inner) : `${inner}${inline(k).trim()}`));
     return [`${pad}${mark}${first || (rest.length ? rest.shift()!.trim() : '')}`, ...rest].join('\n');
-  }).join('\n');
+  }).filter(Boolean).join('\n'); };
   const block = (n: Node): string[] => {
     const out: string[] = []; let loose: Node[] = [];
     const flush = () => { const s = inline({ tag: '', at: {}, text: '', kids: loose }).trim(); if (s) out.push(s); loose = []; };
@@ -414,6 +440,7 @@ export function tidyToMarkdown(html: string): string {
       else if (k.tag === 'pre') out.push(`\`\`\`\n${words(k).replace(/\n+$/, '')}\n\`\`\``);
       else if (k.tag === 'blockquote') out.push(block(k).join('\n\n').replace(/^/gm, '> '));
       else if (k.tag === 'table') {
+        out.push(...outsideCells(k).flatMap((x) => block({ tag: '', at: {}, text: '', kids: [x] })));
         const rows = grid(k).map((r) => Array.from(r, (c) => (c ? inline(c).trim().replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|') : '')));
         const width = Math.max(1, ...rows.map((r) => r.length));
         const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => r[i] ?? '').join(' | ')} |`;
@@ -430,7 +457,10 @@ export const tidyToText = (html: string): string => {
   const lines = (n: Node): string => n.kids.map((k): string => {
     if (k.tag === '#text') return k.text.trim() || !k.text.includes('\n') ? k.text.replace(/\n/g, ' ') : '';
     if (k.tag === 'br') return '\n';
-    if (k.tag === 'table') return grid(k).map((r) => `${Array.from(r, (c) => (c ? lines(c).trim() : '')).join('\t').replace(/[ \t]+$/, '')}\n`).join('');
+    if (k.tag === 'table') {
+      const loose = outsideCells(k).map((x) => lines({ tag: '', at: {}, text: '', kids: [x] }).trim()).filter(Boolean);
+      return [...loose, ...grid(k).map((r) => Array.from(r, (c) => (c ? lines(c).trim() : '')).join('\t').replace(/[ \t]+$/, ''))].map((l) => `${l}\n`).join('');
+    }
     return /^(p|h\d|li|pre)$/.test(k.tag) ? `${lines(k).trimEnd()}\n` : lines(k);
   }).join('');
   return lines({ tag: '', at: {}, text: '', kids: tree(parser.parse(`<x>${guides(html)}</x>`)) }).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim() + '\n';
