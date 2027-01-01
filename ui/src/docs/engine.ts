@@ -23,7 +23,22 @@ export interface DocAction {
 }
 export interface Spot { text: string; level: number; show(): void }
 export interface Kept { label: string; text: string; count: number; show(): void }
+/** One run of words that can be searched (a paragraph, a cell), and a stretch of it. */
+export interface Piece { id: number; text: string }
+export interface Hit { id: number; from: number; to: number }
+export interface Finding {
+  pieces(): Piece[];
+  /** Marks the places, the current one more strongly, and brings it into sight when asked. */
+  mark(hits: Hit[], current: number, reveal?: boolean): void;
+  /** One step of undo. */
+  replace(edits: (Hit & { text: string })[]): void;
+}
 export interface Editing {
+  find: Finding;
+  /** Numbers about the whole file: words, characters and the like. */
+  count(): [label: string, value: number][];
+  /** A copy of the pages for paper. */
+  printable(): HTMLElement;
   /** The whole file as it stands, in its own format. */
   bytes(): Uint8Array;
   tasks(): Task[];

@@ -47,6 +47,7 @@ function create(id: string): View {
 function close(id: string): void {
   const v = views.get(id);
   views.delete(id);
+  v?.dispose();
   v?.session.destroy();
   closeTab(`doc/${id}`);
 }
@@ -55,7 +56,7 @@ function close(id: string): void {
 export function docPage(id: string): TemplateResult {
   if (!id || !open()) return html``;
   let view = views.get(id);
-  if (view && !mine(view)) { if (view.session.dirty) return html`<p class="dx-board">${tp('This document has unsaved changes from another account. Sign in there to keep them.', '呢份文件有另一個戶口未儲存嘅改動，登入返嗰個戶口先留得低。')}</p>`; view.session.destroy(); views.delete(id); view = undefined; }
+  if (view && !mine(view)) { if (view.session.dirty) return html`<p class="dx-board">${tp('This document has unsaved changes from another account. Sign in there to keep them.', '呢份文件有另一個戶口未儲存嘅改動，登入返嗰個戶口先留得低。')}</p>`; view.dispose(); view.session.destroy(); views.delete(id); view = undefined; }
   view ??= create(id);
   view.redraw();
   return html`${view.el}`;
@@ -92,7 +93,7 @@ function closing(key: string): boolean {
   const id = key.slice(4), view = views.get(id);
   if (!view) return true;
   const s = view.session;
-  if (!s.dirty || !mine(view)) { if (!s.dirty) { views.delete(id); s.destroy(); } return true; }
+  if (!s.dirty || !mine(view)) { if (!s.dirty) { views.delete(id); view.dispose(); s.destroy(); } return true; }
   void (async () => {
     if (await s.save() && !s.dirty) return void close(s.id);
     const safe = await s.keep();
@@ -123,7 +124,7 @@ export function startDocuments(): void {
     const now = open();
     if (!now) {
       // Locked or signed out: pages that are all saved are taken out of memory. The others wait.
-      for (const [id, v] of views) if (!v.session.dirty) { views.delete(id); v.session.destroy(); }
+      for (const [id, v] of views) if (!v.session.dirty) { views.delete(id); v.dispose(); v.session.destroy(); } else v.dispose();
     } else if (!was || account !== me().email) {
       for (const v of all()) if (v.session.dirty) void v.session.save();
       void remind();
@@ -141,6 +142,15 @@ export function startDocuments(): void {
   // A browser asks before the tab goes. The desktop app closes at once, with the safe copy sent on its way.
   addEventListener('beforeunload', (e) => { const unsaved = all().filter((v) => v.session.dirty); for (const v of unsaved) void v.session.keep(); if (unsaved.length && !inApp()) { e.preventDefault(); e.returnValue = ''; } });
   addEventListener('resize', () => { for (const v of views.values()) v.redraw(); });
+  // The keys of the editor also work when the focus is on the app around it.
+  addEventListener('keydown', (e) => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && !e.defaultPrevented && !view.el.contains(e.target as Node) && !(e.target as Element).closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.scrim, .context-menu') && mine(view) && open()) view.keys(e); });
+  // The browser's own print command prints the document in front, not the app around it.
+  addEventListener('beforeprint', () => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && mine(view) && open()) view.preparePrint(); });
+  // A keyboard on a phone covers the foot of the window: the tools stay above it.
+  const seen = globalThis.visualViewport;
+  const lift = () => document.documentElement.style.setProperty('--dx-keyboard', `${Math.max(0, Math.round(innerHeight - seen!.height - seen!.offsetTop))}px`);
+  seen?.addEventListener('resize', lift);
+  seen?.addEventListener('scroll', lift);
   // The white paper switch is only there in a dark theme.
   if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { for (const v of views.values()) v.redraw(); });
 }

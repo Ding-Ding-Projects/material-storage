@@ -79,17 +79,72 @@
 .dx.phone .dx-head { flex-wrap: nowrap; gap: 2px; padding: 2px 4px; }
 .dx.phone .dx-name { flex: 1; } .dx.phone .dx-gap { display: none; } .dx.phone .dx-head > * { flex-shrink: 0; } .dx.phone .dx-head > .dx-name { flex-shrink: 1; }
 .dx.phone .dx-i { min-width: 48px; height: 48px; }
-.dx.phone .dx-main { padding: 0; flex-direction: column; }
+.dx.phone .dx-main { padding: 0; gap: 0; flex-direction: column; }
 .dx.phone .dx-scroll { padding: 0; border-radius: 0; }
 .dx.phone .dx-page { border-radius: 0; box-shadow: none; padding: 24px 20px 40px; min-height: 100%; }
 .dx.phone .dx-page .doc-text { min-height: 300px; }
 .dx.phone .dx-side { width: auto; max-height: 55%; border-radius: 28px 28px 0 0; }
 .dx.phone .dx-foot { display: none; }
-.dx-dock { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 24px 24px 0 0; background: var(--md-sys-color-surface-container); }
-.dx-dock .dx-tasks { margin: 0; overflow-x: auto; background: none; padding: 0; }
-.dx-dock .dx-task { min-height: 48px; flex: none; }
-.dx-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-height: 172px; overflow: auto; }
-.dx.phone .dx-i.big { flex-direction: column; height: auto; min-height: 78px; padding: 10px 2px 6px; border-radius: 16px; white-space: normal; text-align: center; font-size: .75rem; line-height: 1.2; background: var(--md-sys-color-surface-container-highest); }
-.dx.phone .dx-i.big.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
-@media (max-width: 1100px) { .dx-outline { display: none; } }
+.dx-dock { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 8px calc(8px + var(--dx-keyboard, 0px)); border-radius: 24px 24px 0 0; background: var(--md-sys-color-surface-container); }
+.dx.phone .dx-dock .dx-i.named { border-radius: 24px; padding: 0 16px; }
+/* The sheet with every tool. It is a dialog of its own, outside the editor. */
+.dx-all { display: flex; flex-direction: column; gap: 10px; max-height: 80dvh; }
+.dx-all h2 { margin: 0; font-size: 1.1rem; }
+.dx-all .dx-tasks { margin: 0; flex-wrap: wrap; background: none; padding: 0; }
+.dx-all .dx-task { min-height: 48px; }
+.dx-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 6px; overflow: auto; min-height: 0; }
+.dx-all .dx-i.big { flex-direction: column; height: auto; min-height: 78px; min-width: 0; padding: 10px 4px 6px; border-radius: 16px; white-space: normal; text-align: center; font-size: .75rem; line-height: 1.2; background: var(--md-sys-color-surface-container-highest); }
+.dx-all .dx-i.big.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+/* Find and replace floats over the page, so the words stay in view. */
+.dx-desk { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.dx-find { position: absolute; z-index: 3; inset-inline-end: 16px; top: 12px; width: min(500px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; box-sizing: border-box; border-radius: 24px; background: color-mix(in srgb, var(--md-sys-color-surface-container-high) 82%, transparent); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 8px 28px -10px rgba(0,0,0,.5); animation: dx-in calc(var(--m-sheets-dur) * var(--motion-scale, 1)) var(--m-sheets-ease); }
+:root[data-glass="solid"] .dx-find { background: var(--md-sys-color-surface-container-high); backdrop-filter: none; }
+.dx-find > * { flex: none; }
+.dx-find .dx-i.named { background: var(--md-sys-color-surface-container-highest); border-radius: 20px; padding: 0 14px; min-height: 36px; }
+.dx-find .dx-i.named.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.dx-findrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dx-in { flex: 1; min-width: 170px; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; box-sizing: border-box; border-radius: 22px; background: var(--md-sys-color-surface-container-lowest); border: 1px solid var(--md-sys-color-outline-variant); }
+.dx-in:focus-within { border-color: var(--md-sys-color-primary); outline: 2px solid var(--md-sys-color-primary); outline-offset: -1px; }
+.dx-in input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; height: 40px; }
+.dx-count { font-size: .78rem; color: var(--md-sys-color-on-surface-variant); white-space: nowrap; }
+.dx-rx { min-width: 36px; height: 36px; border: 0; border-radius: 12px; background: none; color: var(--md-sys-color-on-surface-variant); font: 600 .9rem 'Google Sans Code Variable', monospace; cursor: pointer; }
+.dx-rx[aria-pressed="true"] { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+.dx-find .regex-error { margin: 0; }
+.dx.phone .dx-desk { flex: 1; }
+.dx.phone .dx-find { position: static; width: auto; max-height: 60%; flex: none; margin: 0 8px 8px; animation: none; }
+.dx.phone .dx-rx { min-width: 44px; height: 40px; }
+.dx.phone .dx-in { min-width: 130px; padding-inline-start: 8px; gap: 4px; }
+.dx.phone .dx-save span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38vw; }
+.dx.phone .dx-under { overflow: hidden; }
+.dx.phone .dx-ban:not(.warn):not(.bad) span { display: none; } .dx.phone .dx-ban > div:first-of-type { min-width: 0; }
+@media (max-width: 1100px) { .dx-tool { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: thin; } .dx-tool .dx-group { flex: none; flex-wrap: nowrap; } }
+::highlight(dx-find) { background-color: rgba(255, 196, 0, .4); }
+::highlight(dx-find-now) { background-color: #ffb000; color: #1a1b21; }
+.dx-page .doc-text [data-found] { box-shadow: -6px 0 0 -3px var(--md-sys-color-primary); }
+.dx :is(button, a):focus-visible, .dx-all button:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 1px; }
+.dx-facts { display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; margin: 0; } .dx-facts dd { margin: 0; text-align: end; }
+.dx-facts kbd { font: .82rem 'Google Sans Code Variable', monospace; padding: 2px 8px; border-radius: 8px; background: var(--md-sys-color-surface-container-highest); }
+.dx-under { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dx-folder { font-size: .78rem; color: var(--md-sys-color-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 20ch; }
+.dx-side { animation: dx-in calc(var(--m-sheets-dur) * var(--motion-scale, 1)) var(--m-sheets-ease); }
+.dx-tool .dx-group { animation: dx-in calc(var(--m-sheets-dur) * var(--motion-scale, 1)) var(--m-sheets-ease) backwards; }
+@keyframes dx-in { from { opacity: 0; transform: translateY(8px); } }
+:root[data-m-off~="sheets"] .dx-find, :root[data-m-off~="sheets"] .dx-side, :root[data-m-off~="sheets"] .dx-tool .dx-group { animation: none; }
+:root[data-motion="reduced"] .dx, :root[data-motion="reduced"] .dx * { animation: none !important; transition: none !important; }
+/* On paper there is only the document: the app, its tools and the marks of kept parts stay off. */
+.dx-print { display: none; }
+@media print {
+  body.dx-printing { background: #fff !important; height: auto !important; overflow: visible !important; }
+  body.dx-printing > :not(.dx-print) { display: none !important; }
+  body.dx-printing .dx-print { display: block; color-scheme: light; color: #000; background: #fff; }
+  body.dx-printing .dx-print, body.dx-printing .dx-print * { visibility: visible; }
+  body.dx-printing .dx-print .dx-page { background: #fff; color: #000; box-shadow: none; border-radius: 0; padding: 0; min-height: 0; }
+  body.dx-printing .dx-print .doc-text { min-height: 0; }
+  body.dx-printing .dx-print [data-break] { break-before: page; border-top: 0 !important; }
+  body.dx-printing .dx-print .doc-page-break { break-after: page; border: 0 !important; font-size: 0; }
+  body.dx-printing .dx-print [data-mark] { display: none; }
+  body.dx-printing .dx-print .doc-kept { border: 0; }
+  body.dx-printing .dx-print tr { break-inside: avoid; }
+}
+@media (max-width: 1100px) { .dx-side { width: 260px; } }
 @media (prefers-reduced-motion: reduce) { .dx *, .dx { transition: none !important; animation: none !important; } }

@@ -111,3 +111,4 @@
 | Questions people ask, in the app and on the site | Done | One file holds them for the app, the site and the README |
 | The next step can start while another one runs | Done | Files come in, go out and are copied in the background |
 | Codex reset meter with an estimate and updates in colour | Done | The numbers come from codex-reset.com and name it |
+| Material Docs: documents (docx, odt, rtf) | Done | Find and replace, count, print, versions and a phone layout; sheets and slides are not built yet |

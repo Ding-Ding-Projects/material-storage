@@ -42,7 +42,10 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [ ] One release that holds every app: Windows, Linux, the drive, Android, iPhone and the web, with one number and from one commit
 - [ ] A rich preview on double click for every format that can have one: sheets, slides, archives, fonts, camera raw, HEIC, TIFF, and a look at the first bytes of anything else
 - [ ] "Download as…": convert a file first, then save it
-- [ ] Material Docs: an editor for every Office format, designed on a canvas first. Documents (docx, odt, rtf), sheets (xlsx, ods, csv), slides (pptx, odp)
+- [x] Material Docs, documents (docx, odt, rtf): open and edit inside the app, looks of letters, headings, lists, alignment, links, pictures, tables with rows and columns, page breaks, find and replace (plain or regular expression, stopped when too slow), count words, zoom, print, versions, a locked safe copy of unsaved work, a phone layout
+- [ ] Material Docs, documents: comments and suggestions, spelling, read aloud, compare; page set-up (paper, margins, columns, page numbers, line spacing); headers and footers, contents, footnotes, equations, symbols, shapes, charts; merging, colouring and sorting cells; cropping and sizing pictures; naming versions and showing what changed
+- [ ] Material Docs, sheets (xlsx, ods, csv)
+- [ ] Material Docs, slides (pptx, odp)
 - [ ] Material Storage Drive: its entries in the first right-click menu for a person who is no administrator (they are under Show more options now)
 - [x] Windows: the tiny online installer: no internet, cancelling, one press to install, and the app starts
 - [x] Linux: the published `.deb` through the one-command setup, used with the drive, on a fresh Ubuntu

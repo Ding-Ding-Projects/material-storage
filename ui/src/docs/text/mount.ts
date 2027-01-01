@@ -12,7 +12,7 @@ export type Toggle = 'bold' | 'italic' | 'underline' | 'strike' | 'superscript' 
 export interface Options { onChange?: (model: DocModel) => void; readOnly?: boolean }
 type Props = Partial<Pick<Paragraph, 'heading' | 'list' | 'align' | 'pageBreakBefore'>>;
 /** What is said about the place of the caret, so a toolbar can show what is on. */
-export interface Current { look: Look & { link?: string }; paragraph: Required<Pick<Props, 'heading' | 'align' | 'pageBreakBefore'>> & Pick<Props, 'list'>; table: boolean }
+export interface Current { selected: boolean; look: Look & { link?: string }; paragraph: Required<Pick<Props, 'heading' | 'align' | 'pageBreakBefore'>> & Pick<Props, 'list'>; table: boolean }
 export interface Editor {
   current(): Current | null;
   history(): { undo: boolean; redo: boolean };
@@ -25,10 +25,21 @@ export interface Editor {
   pageBreak(): void;
   row(how: 'add' | 'remove'): void;
   column(how: 'add' | 'remove'): void;
+  /** Puts words in at the selection, as one step of undo. */
+  words(text: string): void;
+  /** The words of each paragraph that is seen, for searching. Kept marks are left out, a picture is one sign. */
+  texts(): Found[];
+  /** Marks the places given, the current one more strongly, and brings it into sight when asked. */
+  mark(hits: Place[], current: number, reveal?: boolean): void;
+  /** Puts other words at each place, keeping the look of what was there. One step of undo. */
+  replace(edits: (Place & { text: string })[]): void;
   undo(): void;
   redo(): void;
   destroy(): void;
 }
+export interface Found { id: number; text: string }
+/** A stretch of the words `texts` gave for one paragraph. */
+export interface Place { id: number; from: number; to: number }
 
 export const labels = (): Record<string, string> => ({
   'Comment': tp('Comment', '留言'), 'Tracked insertion': tp('Tracked insertion', '追蹤：加咗'), 'Tracked deletion': tp('Tracked deletion', '追蹤：刪咗'),
@@ -90,6 +101,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       const label = labels()[i.label] ?? '';
       node = el('span', { ...at, contenteditable: 'false', 'data-atom': '', class: 'doc-kept', ...(label && { title: label }) });
       node.textContent = i.text || (label && `[${label}]`);
+      if (!i.text) node.setAttribute('data-mark', '');
     }
     const look = i as Look, s = node.style;
     if (look.bold !== undefined) s.fontWeight = look.bold ? 'bold' : 'normal';
@@ -109,7 +121,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   function paragraphNode(p: Paragraph, mark: string): HTMLElement {
     const node = el(p.heading ? (`h${p.heading}` as 'h1') : 'p', { 'data-id': String(p.id), style: 'white-space:pre-wrap;min-height:1.4em' });
     if (p.align) node.style.textAlign = p.align;
-    if (p.pageBreakBefore) node.style.borderTop = '2px dashed';
+    if (p.pageBreakBefore) { node.style.borderTop = '2px dashed'; node.setAttribute('data-break', ''); }
     if (p.list) {
       node.style.marginInlineStart = `${p.list.indent === undefined ? (p.list.level + 1) * 24 : Math.round(p.list.indent / 15)}px`;
       node.setAttribute('data-number', mark);
@@ -528,6 +540,75 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     changed();
   };
 
+  // ---- Finding and replacing ----
+  const shownText = (i: Inline) => (i.type === 'text' ? i.text : i.type === 'tab' ? '\t' : i.type === 'break' ? '\n' : i.type === 'image' ? OTHER : '');
+  const texts = (): Found[] => { const all = paragraphsOf(model); return order().map((id) => ({ id, text: all.get(id)!.inlines.map(shownText).join('') })); };
+  /** The places in a paragraph of a stretch of the searched words. */
+  function stretch(p: Paragraph, from: number, to: number): [number, number] {
+    const at = (index: number) => {
+      let seenSoFar = 0, offset = 0;
+      for (const i of p.inlines) {
+        const n = shownText(i).length;
+        if (index < seenSoFar + n) return offset + index - seenSoFar;
+        seenSoFar += n;
+        offset += length(i);
+      }
+      return offset;
+    };
+    return [at(from), at(to - 1) + 1];
+  }
+  const painted = () => (globalThis as { CSS?: { highlights?: Map<string, unknown> } }).CSS?.highlights;
+  function unmark() {
+    painted()?.delete('dx-find');
+    painted()?.delete('dx-find-now');
+    page.querySelector('[data-found]')?.removeAttribute('data-found');
+  }
+  function mark(hits: Place[], current: number, reveal = false) {
+    unmark();
+    const store = painted(), Paint = (globalThis as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+    const all = paragraphsOf(model), others: Range[] = [];
+    hits.forEach((hit, n) => {
+      const box = node(hit.id), p = all.get(hit.id);
+      if (!box || !p) return;
+      if (n === current) {
+        box.setAttribute('data-found', '');
+        if (reveal) box.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+      }
+      if (!store || !Paint) return;
+      const [a, b] = stretch(p, hit.from, hit.to), range = document.createRange();
+      range.setStart(...spot(box, a));
+      range.setEnd(...spot(box, b));
+      if (n === current) store.set('dx-find-now', new Paint(range)); else others.push(range);
+    });
+    if (store && Paint && others.length) store.set('dx-find', new Paint(...others));
+  }
+  function replaceAll(edits: (Place & { text: string })[]) {
+    if (!editable || !edits.length) return;
+    unmark();
+    remember(state());
+    const all = paragraphsOf(model);
+    // From the end, so the places in front stay where they were.
+    for (const edit of [...edits].sort((a, b) => (a.id === b.id ? b.from - a.from : 0))) {
+      const p = all.get(edit.id);
+      if (!p) continue;
+      const [from, to] = stretch(p, edit.from, edit.to), like = letterAt(p, from);
+      remove(model, p, from, to);
+      let offset = from;
+      for (const piece of edit.text.split(/([\t\n])/)) {
+        if (!piece) continue;
+        if (piece === '\t') insert(model, p.id, offset, { type: 'tab' });
+        else if (piece === '\n') insert(model, p.id, offset, { type: 'break', page: false });
+        else type({ id: p.id, offset }, piece, like);
+        offset += piece.length;
+      }
+    }
+    getSelection()?.removeAllRanges();
+    const first = { id: edits[0].id, offset: 0 };
+    last = { a: first, b: first };
+    draw();
+    changed();
+  }
+
   function current(): Current | null {
     const s = selection();
     if (!s) return null;
@@ -535,7 +616,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     // A selection shows its first letter, a caret the one before it.
     const t = (collapsed() ? undefined : letterAt(p, s.a.offset)) ?? letterAt(p, Math.max(0, s.a.offset - 1));
     const { type: _, text: __, keep: ___, ...look } = (t ?? {}) as Text;
-    return { look, paragraph: { heading: p.heading, align: p.align, pageBreakBefore: p.pageBreakBefore, list: p.list }, table: !!tableAt() };
+    return { selected: !collapsed(), look, paragraph: { heading: p.heading, align: p.align, pageBreakBefore: p.pageBreakBefore, list: p.list }, table: !!tableAt() };
   }
 
   const editor: Editor = {
@@ -596,9 +677,13 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     }),
     row: (how) => { const t = tableAt(); if (t) run(() => { if (how === 'add') addRow(model, t.table, t.row); else removeRow(t.table, t.row); }); },
     column: (how) => { const t = tableAt(); if (t) run(() => { if (how === 'add') addColumn(model, t.table, t.column); else removeColumn(t.table, t.column); }); },
+    words: (text) => { typing = ''; words(text); typing = ''; },
+    texts,
+    mark,
+    replace: replaceAll,
     undo: () => step(past, future),
     redo: () => step(future, past),
-    destroy: () => { document.removeEventListener('selectionchange', watch); page.remove(); past = future = []; },
+    destroy: () => { unmark(); document.removeEventListener('selectionchange', watch); page.remove(); past = future = []; },
   };
 
   const watch = () => { selection(); };
