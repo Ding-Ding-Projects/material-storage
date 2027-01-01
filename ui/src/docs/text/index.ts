@@ -10,7 +10,7 @@ import { DocError, LIMITS, tooBig } from './limits';
 export * from './model';
 export { DocError, LIMITS } from './limits';
 export { mount } from './mount';
-export type { Editor, Options, Toggle } from './mount';
+export type { Current, Editor, Options, Toggle } from './mount';
 
 export function open(bytes: Uint8Array, name: string): DocModel {
   if (bytes.length > LIMITS.file) throw tooBig('its size', '檔案大小');

@@ -51,6 +51,7 @@ import { accountPage } from './files/account';
 import { cover } from './files/auth';
 import { copyPlaces, me, open as inside, places, ready } from './files/state';
 import { choose, newFolder, newText } from './files/actions';
+import { docPage, newDocument } from './docs/way-in';
 import { placeIcon, placeName } from './files/details';
 import { bytes } from './kit/format';
 import { hereFolder } from './commands';
@@ -98,6 +99,7 @@ export function viewFor(l: Location): TemplateResult {
     case 'settings': return settingsView(l.params, draw);
     case 'home': return homePage();
     case 'files': case 'folder': return folderPage(l.params[0] || 'root');
+    case 'doc': return docPage(l.params[0] ?? '');
     case 'recent': case 'starred': return listPage(l.name);
     case 'bin': return binPage();
     case 'photos': return photosPage();
@@ -171,7 +173,7 @@ function titleBar(): TemplateResult {
 function menuBar(): TemplateResult {
   const to = (id: string, hash = id) => ({ label: t(byId(id).key), run: () => { location.hash = `#/${hash}`; } }), key = () => tabKey(current);
   const menus: [string, MenuItem[]][] = [
-    [tp('File', '檔案'), [{ label: tp('New folder', '新資料夾'), run: () => void newFolder(hereFolder()) }, { label: tp('New text file', '新文字檔'), run: () => void newText(hereFolder()) }, { label: tp('Add files', '加檔案'), run: () => choose(hereFolder(), 'files') }, { label: tp('Add a folder', '加成個資料夾'), run: () => choose(hereFolder(), 'folder') }, to('places'), { label: t('tabs.new'), run: openCatalog }, { label: t('tabs.close'), shortcut: shortcut('closeTab'), run: () => closeTab(key()) }, { label: tp('Open the closed tab again', '開返啱啱閂咗嗰個分頁'), shortcut: shortcut('reopenTab'), run: reopenTab }, ...(desktop ? [{ label: tp('Exit', '離開'), run: () => desktop!.close() }] : [])]],
+    [tp('File', '檔案'), [{ label: tp('New folder', '新資料夾'), run: () => void newFolder(hereFolder()) }, { label: tp('New text file', '新文字檔'), run: () => void newText(hereFolder()) }, { label: tp('New document', '新文件'), run: () => void newDocument(hereFolder()) }, { label: tp('Add files', '加檔案'), run: () => choose(hereFolder(), 'files') }, { label: tp('Add a folder', '加成個資料夾'), run: () => choose(hereFolder(), 'folder') }, to('places'), { label: t('tabs.new'), run: openCatalog }, { label: t('tabs.close'), shortcut: shortcut('closeTab'), run: () => closeTab(key()) }, { label: tp('Open the closed tab again', '開返啱啱閂咗嗰個分頁'), shortcut: shortcut('reopenTab'), run: reopenTab }, ...(desktop ? [{ label: tp('Exit', '離開'), run: () => desktop!.close() }] : [])]],
     [tp('Edit', '編輯'), [{ label: tp('Find anything', '搵嘢'), shortcut: shortcut('palette'), run: openPalette }, { label: t('dock.find'), run: openTabSearch }, to('history'), to('settings')]],
     [tp('View', '檢視'), [{ label: t('command.reload'), shortcut: 'F5', run: () => location.reload() }, { label: t('dock.layouts'), run: openLayouts }, { label: t('dock.reset'), run: resetLayout }, { label: t('a11y.button'), run: openAccess }, { label: tp('Light', '光'), run: () => settings.set({ theme: 'light' }) }, { label: tp('Dark', '暗'), run: () => settings.set({ theme: 'dark' }) }, { label: tp('Go back to the modern look', '用返現代外觀'), run: () => settings.set({ look: 'modern' }) }]],
     [tp('Go', '去'), PAGES.map((p) => to(p.id))],
@@ -197,7 +199,7 @@ const placeOf = (name: string) => [...name].reduce((n, c) => (n * 7 + c.charCode
 function newButton(more = ''): TemplateResult {
   const items = (): MenuItem[] => { const at = hereFolder(); return [
     { label: tp('New folder', '新資料夾'), icon: 'create_new_folder', shortcut: 'Shift+F', run: () => void newFolder(at) }, { label: tp('Add files', '加檔案'), icon: 'upload_file', shortcut: 'Shift+U', run: () => choose(at, 'files') }, ...(matchMedia('(pointer: coarse)').matches ? [{ label: tp('Take a photo', '影張相'), icon: 'photo_camera', run: () => choose(at, 'photo') }] : []), { label: tp('Add a folder', '加成個資料夾'), icon: 'drive_folder_upload', shortcut: 'Shift+I', run: () => choose(at, 'folder') },
-    { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(at) }, { label: tp('Connect a storage place', '接駁儲存地方'), icon: 'cloud', run: () => { location.hash = '#/places'; } }, { label: tp('Open a tool', '開個工具'), icon: 'handyman', run: () => { location.hash = '#/tools'; } },
+    { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(at) }, { label: tp('New document', '新文件'), icon: 'description', run: () => void newDocument(at) }, { label: tp('Connect a storage place', '接駁儲存地方'), icon: 'cloud', run: () => { location.hash = '#/places'; } }, { label: tp('Open a tool', '開個工具'), icon: 'handyman', run: () => { location.hash = '#/tools'; } },
   ]; };
   const label = tp('New', '新增');
   return html`<button class="fab${more}" aria-label=${label} title=${label} aria-haspopup="menu" @click=${(e: Event) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom + 6, items(), 'starts'); }}>${icon('add')}<span>${label}</span></button>`;

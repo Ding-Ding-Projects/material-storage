@@ -23,6 +23,7 @@ import { maybeDimSum } from './dimsum';
 import { t } from './i18n';
 import { start as startFiles } from './files/start';
 import filesCss from './styles/files.css?inline';
+import docsCss from './styles/docs.css?inline';
 import hubCss from './styles/hub.css?inline';
 import apiCss from './styles/api.css?inline';
 import toolsCss from './styles/tools.css?inline';
@@ -37,7 +38,7 @@ dock.textContent = dockviewCss;
 document.head.prepend(dock);
 const modern = document.createElement('style');
 modern.id = 'modern-look';
-modern.textContent = [modernCss, shellCss, recordsCss, lookCss, personalCss, workspaceCss, toolsCss, apiCss, machinesCss, webCss, hubCss, glassCss, googleCss, filesCss].join('\n');
+modern.textContent = [modernCss, shellCss, recordsCss, lookCss, personalCss, workspaceCss, toolsCss, apiCss, machinesCss, webCss, hubCss, glassCss, googleCss, filesCss, docsCss].join('\n');
 document.head.append(modern);
 for (const [name, value] of Object.entries(shapeVars())) document.documentElement.style.setProperty(name, value);
 // What was answered during the one-command setup.

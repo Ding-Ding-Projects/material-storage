@@ -3,7 +3,7 @@
 import { nothing, TemplateResult } from 'lit';
 import { shortcut } from './records/shortcuts';
 import { settings } from './settings';
-import { t, tf } from './i18n';
+import { t, tf, tp } from './i18n';
 import { icon, plain } from './c';
 import { toast, MenuItem } from './ui';
 import { PAGES } from './pages';
@@ -56,18 +56,31 @@ export function moveBy(s: TabState, key: string, delta: -1 | 1): TabState {
 /** The name of a folder, asked from the part that knows the files. */
 let nameOf: (id: string) => string | undefined = () => undefined;
 export const nameFolders = (f: typeof nameOf): void => { nameOf = f; };
+let documentName: (id: string) => string | undefined = () => undefined;
+export const nameDocuments = (f: typeof documentName): void => { documentName = f; };
+/** Asked before a tab closes. Giving false keeps it open, and the asker closes it later if it should. */
+let mayClose: (key: string) => boolean = () => true;
+export const guardTabs = (f: typeof mayClose): void => { mayClose = f; };
+/** The same tab, now showing something under another address. */
+export function renameTab(from: string, to: string): void {
+  const s = state(), swap = (l: string[]) => l.map((k) => (k === from ? to : k));
+  apply(normalise({ openTabs: swap(s.openTabs), pinnedTabs: swap(s.pinnedTabs), closedTabs: s.closedTabs }));
+  if (current() === from) location.replace(tabHref(to));
+}
 /** The sign a tab folds into while it is not in front. */
-export const tabIcon = (key: string): string => (key.startsWith('folder/') ? 'folder' : PAGES.find((p) => p.id === key)?.icon ?? 'tab');
+export const tabIcon = (key: string): string => (key.startsWith('folder/') ? 'folder' : key.startsWith('doc/') ? 'description' : PAGES.find((p) => p.id === key)?.icon ?? 'tab');
 
 /** A folder opened in a tab of its own keeps that tab; every other page has one. */
 export function tabKey(l: { name: string; params: string[] }): string {
   if (l.name === 'folder' && l.params[0]) return `folder/${l.params[0]}`;
+  if (l.name === 'doc' && l.params[0]) return `doc/${l.params[0]}`;
   // An address that names no page shows "not found" in the Home tab rather than making a tab of it.
   return PAGES.some((p) => p.id === l.name) ? l.name : 'home';
 }
 export const tabHref = (key: string): string => `#/${key}`;
 export function tabTitle(key: string): string {
   if (key.startsWith('folder/')) return nameOf(key.slice(7)) ?? t('nav.files');
+  if (key.startsWith('doc/')) return documentName(key.slice(4)) ?? tp('Document', '文件');
   const p = PAGES.find((x) => x.id === key);
   return p ? (p.emojiOnly ?? t(p.key)) : key;
 }
@@ -103,6 +116,7 @@ export function closeTab(key: string): void {
   const s = state();
   if (s.pinnedTabs.includes(key)) { toast(t('tabs.pinned.keep')); return; }
   if (settings.get().workspace.locked.includes(key)) { toast(t('dock.locked')); return; }
+  if (!mayClose(key)) return;
   apply(closeKeys(s, [key]));
   leaveIfClosed(s.openTabs);
   toast(drafts.has(key) ? t('draft.kept') : tf('tabs.closed', { name: tabTitle(key) }), { action: t('tabs.reopen'), onAction: reopenTab });
@@ -111,7 +125,8 @@ export function closeTab(key: string): void {
 export function closeOtherTabs(key: string): void {
   const before = state().openTabs;
   const lockedTabs = settings.get().workspace.locked;
-  apply(closeKeys(state(), before.filter((k) => k !== key && !lockedTabs.includes(k))));
+  const pinned = state().pinnedTabs;
+  apply(closeKeys(state(), before.filter((k) => k !== key && !lockedTabs.includes(k) && !pinned.includes(k) && mayClose(k))));
   leaveIfClosed(before);
 }
 

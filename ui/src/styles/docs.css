@@ -1,0 +1,95 @@
+/* The document editor: the window of design/material-docs, in the app's own colours. */
+.dx-host, .dx { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.dock-page > div:has(> .dx-host) { height: 100%; }
+.dx { gap: 0; min-height: 480px; color: var(--md-sys-color-on-surface); }
+.dx h1, .dx h2, .dx h3 { margin: 0; }
+.dx-head { display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 4px 8px; flex: none; flex-wrap: wrap; }
+.dx-name { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; }
+:root .dx .dx-name h1, :root[data-style="google"] .dx .dx-name h1 { margin: 0; font-size: 1.125rem; font-weight: 550; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38ch; }
+.dx-save { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0; border: 0; background: none; font: inherit; font-size: .78rem; color: var(--md-sys-color-on-surface-variant); cursor: pointer; text-align: start; }
+.dx-save md-icon { font-size: 16px; color: var(--md-sys-color-primary); }
+.dx-save.off md-icon { color: var(--md-sys-color-tertiary); }
+.dx-save.bad, .dx-save.bad md-icon { color: var(--md-sys-color-error); }
+.dx-gap { flex: 1; }
+.dx-i { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 40px; height: 40px; padding: 0 8px; border: 0; border-radius: 12px; background: none; font: inherit; font-size: .82rem; font-weight: 520; color: var(--md-sys-color-on-surface-variant); cursor: pointer; white-space: nowrap; text-decoration: none; transition: background var(--m-hover-dur) var(--m-hover-ease, ease), border-radius var(--m-hover-dur) var(--m-hover-ease, ease); }
+.dx-i:hover { background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); }
+:root[data-m-off~="hover"] .dx-i { transition: none; }
+.dx-i.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); border-radius: 20px; }
+.dx-i[aria-disabled="true"] { opacity: .45; cursor: default; }
+.dx-i.named { padding: 0 12px 0 10px; }
+.dx-swatch { width: 12px; height: 12px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--md-sys-color-outline); }
+.dx-tasks { display: flex; gap: 2px; margin-inline: auto; padding: 4px; border-radius: 24px; background: var(--md-sys-color-surface-container); }
+.dx-task { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border: 0; border-radius: 19px; background: none; font: inherit; font-weight: 520; color: var(--md-sys-color-on-surface-variant); cursor: pointer; white-space: nowrap; }
+.dx-task.on { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.dx-task md-icon, .dx-i md-icon { font-size: 20px; }
+.dx-tool { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px; flex: none; }
+.dx-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; border-radius: 16px; background: var(--md-sys-color-surface-container); }
+.dx-bans { display: flex; flex-direction: column; gap: 6px; padding: 0 8px; flex: none; max-height: 40%; overflow: auto; }
+.dx-bans:not(:empty) { padding-bottom: 8px; }
+.dx-ban { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 6px 12px 6px 16px; border-radius: 16px; background: var(--md-sys-color-surface-container-high); }
+.dx-ban > div:first-of-type { flex: 1; min-width: 200px; display: flex; flex-direction: column; }
+.dx-ban span { font-size: .85rem; }
+.dx-ban.warn { background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); }
+.dx-ban.bad { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
+.dx-ban.good { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.dx-link { color: inherit; font-weight: 600; }
+.dx-main { display: flex; flex: 1; min-height: 0; gap: 10px; padding: 0 8px; }
+.dx-outline, .dx-side { flex: none; overflow: auto; border-radius: 20px; background: var(--md-sys-color-surface-container-low); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.dx-outline { width: 220px; gap: 2px; }
+.dx-outline h2, .dx-side h2 { font-size: 1rem; font-weight: 550; }
+.dx-outline button { flex: none; text-align: start; border: 0; background: none; font: inherit; color: var(--md-sys-color-on-surface-variant); min-height: 38px; padding: 4px 12px; border-radius: 12px; cursor: pointer; }
+.dx-outline button:hover { background: var(--md-sys-color-surface-container-highest); }
+.dx-outline .l2 { padding-inline-start: 22px; } .dx-outline .l3, .dx-outline .l4, .dx-outline .l5, .dx-outline .l6 { padding-inline-start: 32px; font-size: .85rem; }
+.dx-side { width: 300px; }
+.dx-side > * { flex: none; }
+.dx-panel-head { display: flex; align-items: center; justify-content: space-between; }
+.dx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dx-list button { display: flex; flex-direction: column; width: 100%; min-height: 48px; padding: 8px 12px; border: 0; border-radius: 14px; background: var(--md-sys-color-surface-container); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.dx-list li.on button, .dx-list button:hover { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.dx-list small { opacity: .8; overflow-wrap: anywhere; }
+.dx-lock { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; text-align: center; }
+.dx-lock md-icon { font-size: 40px; color: var(--md-sys-color-primary); }
+.dx-side dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; } .dx-side dt { color: var(--md-sys-color-on-surface-variant); } .dx-side dd { margin: 0; text-align: end; }
+.dx-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; border-radius: 20px; background: light-dark(var(--md-sys-color-surface-container-high), var(--md-sys-color-surface-container-lowest)); padding: 24px 16px 40px; }
+.dx-paper { width: 760px; max-width: 100%; margin: 0 auto; }
+.dx-page { background: light-dark(#fff, var(--md-sys-color-surface-container)); color: var(--md-sys-color-on-surface); border-radius: 6px; padding: 56px 68px 72px; min-height: 900px; box-sizing: border-box; font-size: 15.5px; line-height: 1.65; overflow-wrap: anywhere; box-shadow: 0 1px 3px rgba(0,0,0,.25), 0 10px 30px -18px rgba(0,0,0,.5); }
+.dx.white .dx-page { background: #fff; color: #1a1b21; color-scheme: light; }
+.dx-sheet[hidden] { display: none; }
+.dx-page .doc-text { min-height: 780px; caret-color: currentColor; }
+.dx-page .doc-text p { margin: 0 0 .6em; }
+.dx-page .doc-text h1 { font-size: 2.1em; font-weight: 600; line-height: 1.2; margin: 0 0 .4em; }
+.dx-page .doc-text h2 { font-size: 1.4em; font-weight: 600; line-height: 1.3; margin: .8em 0 .4em; }
+.dx-page .doc-text h3, .dx-page .doc-text h4, .dx-page .doc-text h5, .dx-page .doc-text h6 { font-size: 1.1em; margin: .8em 0 .3em; }
+.dx-page .doc-text [data-number]::before { display: inline-block; min-width: 24px; margin-inline-start: -24px; }
+.dx-page .doc-text table { margin-bottom: .8em; }
+.dx-page .doc-text td { border-color: var(--md-sys-color-outline-variant) !important; min-width: 2em; }
+.dx-page .doc-kept { border: 1.5px dashed var(--md-sys-color-outline); border-radius: 6px; padding: 0 4px; opacity: .85; }
+.dx-page .doc-link { cursor: text; }
+.dx-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; min-height: 40px; padding: 0 16px; font-size: .8rem; color: var(--md-sys-color-on-surface-variant); flex: none; }
+.dx-zoom { display: inline-flex; align-items: center; } .dx-zoom b { min-width: 44px; text-align: center; }
+.dx-board { flex: 1; display: grid; place-items: center; padding: 20px; overflow: auto; }
+.dx-card { width: min(620px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 24px; border-radius: 28px; background: var(--md-sys-color-surface-container); box-sizing: border-box; overflow-wrap: anywhere; }
+.dx-card > md-icon { font-size: 44px; color: var(--md-sys-color-error); }
+.dx-card p, .dx-card ul { margin: 0; }
+.dx-card progress { width: 100%; }
+.dx-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dx-steps li { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 12px; border-radius: 12px; background: var(--md-sys-color-surface-container-high); }
+.dx-steps li.on { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+/* On a phone the page takes the window and the tools sit under it. */
+.dx.phone .dx-head { flex-wrap: nowrap; gap: 2px; padding: 2px 4px; }
+.dx.phone .dx-name { flex: 1; } .dx.phone .dx-gap { display: none; } .dx.phone .dx-head > * { flex-shrink: 0; } .dx.phone .dx-head > .dx-name { flex-shrink: 1; }
+.dx.phone .dx-i { min-width: 48px; height: 48px; }
+.dx.phone .dx-main { padding: 0; flex-direction: column; }
+.dx.phone .dx-scroll { padding: 0; border-radius: 0; }
+.dx.phone .dx-page { border-radius: 0; box-shadow: none; padding: 24px 20px 40px; min-height: 100%; }
+.dx.phone .dx-page .doc-text { min-height: 300px; }
+.dx.phone .dx-side { width: auto; max-height: 55%; border-radius: 28px 28px 0 0; }
+.dx.phone .dx-foot { display: none; }
+.dx-dock { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 24px 24px 0 0; background: var(--md-sys-color-surface-container); }
+.dx-dock .dx-tasks { margin: 0; overflow-x: auto; background: none; padding: 0; }
+.dx-dock .dx-task { min-height: 48px; flex: none; }
+.dx-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-height: 172px; overflow: auto; }
+.dx.phone .dx-i.big { flex-direction: column; height: auto; min-height: 78px; padding: 10px 2px 6px; border-radius: 16px; white-space: normal; text-align: center; font-size: .75rem; line-height: 1.2; background: var(--md-sys-color-surface-container-highest); }
+.dx.phone .dx-i.big.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+@media (max-width: 1100px) { .dx-outline { display: none; } }
+@media (prefers-reduced-motion: reduce) { .dx *, .dx { transition: none !important; animation: none !important; } }

@@ -1,0 +1,155 @@
+// How a document is reached and how it is left: its tab, a new one, and saving before anything that would end it.
+import { TemplateResult } from 'lit';
+import { html } from '../words';
+import { tp } from '../i18n';
+import { redraw } from '../load';
+import { confirm, toast } from '../ui';
+import { beforeLeaving, call, inApp } from '../files/client';
+import { act, me, open, stampNow, watch } from '../files/state';
+import { askName } from '../files/dialogs';
+import { closeTab, guardTabs, nameDocuments, renameTab } from '../tabs';
+import type { Asks } from './engine';
+import { Draft, Session } from './session';
+import { autosave, View } from './frame';
+
+const views = new Map<string, View>();
+const mine = (v: View) => v.session.account === (me().email ?? '');
+const all = () => [...views.values()].filter(mine);
+
+const ask: Asks = {
+  text: (title, first) => askName(title, first),
+  picture: () => new Promise((ok) => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/png,image/jpeg,image/gif,image/bmp,image/webp';
+    i.onchange = () => { const f = i.files?.[0]; void (f ? f.arrayBuffer().then((b) => new Uint8Array(b)) : Promise.resolve(null)).then(ok); };
+    i.oncancel = () => ok(null); i.click();
+  }),
+  say: (message) => toast(message, { tone: 'error' }),
+};
+
+function create(id: string): View {
+  let view: View;
+  const account = me().email ?? '';
+  const session: Session = new Session(id, account, {
+    redraw: () => view.redraw(),
+    moved: (from, to) => { views.delete(from); views.set(to, view); renameTab(`doc/${from}`, `doc/${to}`); },
+    ask, autosave,
+    open: (): boolean => open() && (me().email ?? '') === account,
+  });
+  view = new View(session);
+  view.gone = () => close(session.id);
+  views.set(id, view);
+  view.draw();
+  // The tab takes the name of the file once it is known.
+  void session.load().then(() => { view.draw(); redraw(); });
+  return view;
+}
+
+function close(id: string): void {
+  const v = views.get(id);
+  views.delete(id);
+  v?.session.destroy();
+  closeTab(`doc/${id}`);
+}
+
+/** The page of one document. The same window is handed back each time, so nothing written in it is drawn over. */
+export function docPage(id: string): TemplateResult {
+  if (!id || !open()) return html``;
+  let view = views.get(id);
+  if (view && !mine(view)) { if (view.session.dirty) return html`<p class="dx-board">${tp('This document has unsaved changes from another account. Sign in there to keep them.', '呢份文件有另一個戶口未儲存嘅改動，登入返嗰個戶口先留得低。')}</p>`; view.session.destroy(); views.delete(id); view = undefined; }
+  view ??= create(id);
+  view.redraw();
+  return html`${view.el}`;
+}
+
+/** A new, empty document in a folder, opened at once. */
+export async function newDocument(parent: string): Promise<void> {
+  const typed = await askName(tp('New document', '新文件'), tp('Untitled.docx', '未命名.docx'), true);
+  if (!typed) return;
+  const name = /\.docx$/i.test(typed) ? typed : `${typed}.docx`;
+  const { emptyDocument } = await import('./empty');
+  const taken = await act<string[]>('clashes', { parent, names: [name] });
+  if (taken?.length) { toast(tp('There is already a file with that name here.', '呢度已經有個同名嘅檔案。'), { tone: 'error' }); return; }
+  const r = await act<{ id: string }>('write', { parent, name, bytes: emptyDocument() });
+  if (r?.id) location.hash = `#/doc/${r.id}`;
+}
+
+/** What the command search offers while a document is in front. */
+export function documentCommands(): { id: string; label: string; run: () => void }[] {
+  const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined;
+  return view && mine(view) ? view.actions().filter((a) => !a.off && !a.choices).map((a) => ({ id: a.id, label: a.label, run: () => a.run() })) : [];
+}
+
+/** Saves what it can, and in any case makes sure the safe copy is there. */
+async function secure(s: Session): Promise<boolean> {
+  const safe = await s.keep();
+  // A save that hangs must not keep the files from locking: the safe copy is already written.
+  const saved = await Promise.race([s.save(), new Promise<boolean>((ok) => { setTimeout(() => ok(false), 10_000); })]);
+  return saved || safe || !s.exposed;
+}
+
+function closing(key: string): boolean {
+  if (!key.startsWith('doc/')) return true;
+  const id = key.slice(4), view = views.get(id);
+  if (!view) return true;
+  const s = view.session;
+  if (!s.dirty || !mine(view)) { if (!s.dirty) { views.delete(id); s.destroy(); } return true; }
+  void (async () => {
+    if (await s.save() && !s.dirty) return void close(s.id);
+    const safe = await s.keep();
+    const yes = await confirm(safe ? tp('It is not saved yet', '未儲存到') : tp('What you wrote would be lost', '你寫嘅嘢會冇咗'),
+      safe ? tp('A locked safe copy stays on this computer. It comes back when the file is opened again.', '上咗鎖嘅安全副本會留喺呢部機，再打開個檔案就返嚟。') : tp('It could not be saved, and no safe copy could be written.', '儲存唔到，安全副本亦寫唔到。'), tp('Close it anyway', '照閂'));
+    if (yes) close(s.id);
+  })();
+  return false;
+}
+
+let started = false;
+export function startDocuments(): void {
+  if (started) return; started = true;
+  nameDocuments((id) => views.get(id)?.session.name);
+  guardTabs(closing);
+  beforeLeaving(async (op) => {
+    for (const v of all()) {
+      const s = v.session;
+      if (!s.dirty) continue;
+      const safe = await secure(s);
+      // Locking never waits on a question: what could not be kept stays in memory until the files are open again.
+      if (op === 'signOut' && s.dirty && !(await confirm(tp(`${s.name} is not saved`, `${s.name} 未儲存`), safe ? tp('A locked safe copy stays on this computer. It comes back when you sign in here with this account again.', '上咗鎖嘅安全副本會留喺呢部機，用呢個戶口喺度再登入就返嚟。') : tp('It could not be saved, and what you wrote would be lost.', '儲存唔到，你寫嘅嘢會冇咗。'), tp('Sign out anyway', '照登出'))))
+        throw new Error(tp('Nothing was signed out.', '冇登出到。'));
+    }
+  });
+  let was = false, stamp = stampNow(), account = '';
+  watch(() => {
+    const now = open();
+    if (!now) {
+      // Locked or signed out: pages that are all saved are taken out of memory. The others wait.
+      for (const [id, v] of views) if (!v.session.dirty) { views.delete(id); v.session.destroy(); }
+    } else if (!was || account !== me().email) {
+      for (const v of all()) if (v.session.dirty) void v.session.save();
+      void remind();
+    } else if (stamp !== stampNow()) for (const v of all()) void v.session.look();
+    was = now; account = me().email ?? ''; stamp = stampNow();
+    for (const v of views.values()) v.redraw();
+  });
+  let frame = 0;
+  document.addEventListener('selectionchange', () => { frame ||= requestAnimationFrame(() => { frame = 0; const at = getSelection()?.anchorNode; for (const v of views.values()) if (at && v.session.sheet.contains(at)) v.draw(); }); });
+  const flush = () => { for (const v of all()) if (v.session.dirty) { void v.session.keep(); if (autosave()) void v.session.save(); } };
+  // Leaving the document for another page, another program, or another window.
+  addEventListener('hashchange', flush);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  addEventListener('pagehide', flush);
+  // A browser asks before the tab goes. The desktop app closes at once, with the safe copy sent on its way.
+  addEventListener('beforeunload', (e) => { const unsaved = all().filter((v) => v.session.dirty); for (const v of unsaved) void v.session.keep(); if (unsaved.length && !inApp()) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('resize', () => { for (const v of views.values()) v.redraw(); });
+  // The white paper switch is only there in a dark theme.
+  if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { for (const v of views.values()) v.redraw(); });
+}
+
+/** After a start or an unlock, says which documents hold words that never reached their file. */
+async function remind(): Promise<void> {
+  const drafts = await call<Draft[]>('draft.list').catch(() => undefined);
+  const waiting = (Array.isArray(drafts) ? drafts : []).filter((d) => !views.has(d.id));
+  if (!waiting.length) return;
+  const d = waiting[0];
+  toast(tp(waiting.length === 1 ? `Unsaved changes in ${d.name} were kept.` : `Unsaved changes in ${waiting.length} documents were kept.`, waiting.length === 1 ? `${d.name} 未儲存嘅改動留低咗。` : `${waiting.length} 份文件未儲存嘅改動留低咗。`), { timeout: 12_000, action: tp('Open', '打開'), onAction: () => { location.hash = `#/doc/${d.id}`; } });
+}

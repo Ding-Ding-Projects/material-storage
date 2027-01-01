@@ -1,0 +1,56 @@
+// What the frame of the editor asks of an engine, whatever kind of file it edits. The frame owns the title, the save
+// state, versions and saving; an engine owns the page and says what can be done on it. One list of actions feeds the
+// toolbar, the menus, the tiles of a phone and the command search.
+import { extOf } from '../files/kinds';
+
+export interface Task { id: string; label: string; icon: string }
+export interface DocAction {
+  id: string; label: string; icon: string;
+  /** The task whose toolbar holds it. */
+  task: string;
+  /** Actions of one group sit together. */
+  group: string;
+  shortcut?: string;
+  on?: boolean;
+  /** Why it cannot be used now. */
+  off?: string;
+  /** A list to pick from; `run` then gets the value picked. */
+  choices?: [value: string, label: string][];
+  value?: string;
+  /** Whether the name is written on the button, not only its icon. */
+  named?: boolean;
+  run(value?: string): void;
+}
+export interface Spot { text: string; level: number; show(): void }
+export interface Kept { label: string; text: string; count: number; show(): void }
+export interface Editing {
+  /** The whole file as it stands, in its own format. */
+  bytes(): Uint8Array;
+  tasks(): Task[];
+  actions(): DocAction[];
+  undo(): void;
+  redo(): void;
+  history(): { undo: boolean; redo: boolean };
+  /** Short facts for the bar below the page. */
+  facts(): string[];
+  outline(): Spot[];
+  /** Parts that are written back unchanged and cannot be edited. */
+  kept(): Kept[];
+  notes: string[];
+  /** Whether the file chooses letter colours of its own, which ask for white paper. */
+  coloured: boolean;
+  destroy(): void;
+}
+export interface Asks {
+  text(title: string, first: string): Promise<string | null>;
+  picture(): Promise<Uint8Array | null>;
+  say(message: string): void;
+}
+export interface Engine {
+  open(bytes: Uint8Array, name: string, host: HTMLElement, o: { readOnly: boolean; onChange: () => void; ask: Asks }): Editing;
+}
+
+const TEXT = ['docx', 'odt', 'rtf'];
+/** Whether a file of this name opens in the editor. */
+export const canEdit = (name: string): boolean => TEXT.includes(extOf(name));
+export const engineFor = (name: string): Promise<Engine> => (canEdit(name) ? import('./text-engine').then((m) => m.textEngine) : Promise.reject(new Error('No editor for this kind of file.')));

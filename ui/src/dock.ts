@@ -34,7 +34,7 @@ const hashFor = (key: string) => last.get(key) ?? tabHref(key);
 
 /** Whether a tab id from a stored layout still names a page this version has. */
 export function knownKey(key: string): boolean {
-  return /^folder\/./.test(key) || PAGES.some((p) => p.id === key);
+  return /^(folder|doc)\/./.test(key) || PAGES.some((p) => p.id === key);
 }
 
 /** The tab ids a stored layout holds, or null when it is not a layout this version can restore. */

@@ -11,7 +11,11 @@ import { DocError } from './limits';
 export type Toggle = 'bold' | 'italic' | 'underline' | 'strike' | 'superscript' | 'subscript';
 export interface Options { onChange?: (model: DocModel) => void; readOnly?: boolean }
 type Props = Partial<Pick<Paragraph, 'heading' | 'list' | 'align' | 'pageBreakBefore'>>;
+/** What is said about the place of the caret, so a toolbar can show what is on. */
+export interface Current { look: Look & { link?: string }; paragraph: Required<Pick<Props, 'heading' | 'align' | 'pageBreakBefore'>> & Pick<Props, 'list'>; table: boolean }
 export interface Editor {
+  current(): Current | null;
+  history(): { undo: boolean; redo: boolean };
   format(change: Look & { link?: string }): void;
   toggle(what: Toggle): void;
   paragraph(props: Props): void;
@@ -26,7 +30,7 @@ export interface Editor {
   destroy(): void;
 }
 
-const labels = (): Record<string, string> => ({
+export const labels = (): Record<string, string> => ({
   'Comment': tp('Comment', '留言'), 'Tracked insertion': tp('Tracked insertion', '追蹤：加咗'), 'Tracked deletion': tp('Tracked deletion', '追蹤：刪咗'),
   'Tracked change': tp('Tracked change', '追蹤修訂'), 'Field': tp('Field', '功能變數'), 'Footnote': tp('Footnote', '腳註'), 'Endnote': tp('Endnote', '尾註'),
   'Embedded object': tp('Embedded object', '嵌入物件'), 'Drawing': tp('Drawing', '繪圖'), 'Formula': tp('Formula', '公式'), 'Symbol': tp('Symbol', '符號'),
@@ -524,7 +528,19 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     changed();
   };
 
+  function current(): Current | null {
+    const s = selection();
+    if (!s) return null;
+    const p = paragraphAt(s.a.id);
+    // A selection shows its first letter, a caret the one before it.
+    const t = (collapsed() ? undefined : letterAt(p, s.a.offset)) ?? letterAt(p, Math.max(0, s.a.offset - 1));
+    const { type: _, text: __, keep: ___, ...look } = (t ?? {}) as Text;
+    return { look, paragraph: { heading: p.heading, align: p.align, pageBreakBefore: p.pageBreakBefore, list: p.list }, table: !!tableAt() };
+  }
+
   const editor: Editor = {
+    current,
+    history: () => ({ undo: past.length > 0, redo: future.length > 0 }),
     format: (change) => run(() => {
       // With only a caret there are no words to change, and the paragraph is not to be written again.
       if (collapsed()) return false;

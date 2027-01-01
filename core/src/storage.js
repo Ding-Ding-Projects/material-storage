@@ -224,6 +224,20 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   const chat = drawer('chat'), chatList = async () => (await chat.get('list')) ?? [];
 
+  // ---- Safe copies of documents being written: what is not saved yet, locked on this device until it is ----
+  const draft = drawer('draft'), draftList = async () => (await draft.get('list')) ?? [];
+  const draftOps = {
+    'draft.keep': ({ key, id, parent, name, base, bytes }) => draft.inLine(async () => {
+      const k = String(key), entry = { key: k, id, parent, name: String(name).slice(0, 240), base, at: now() };
+      // The copy first, then the list: a copy that is listed is always there.
+      await draft.put(k, { ...entry, data: b64(new Uint8Array(bytes)) });
+      await draft.put('list', [entry, ...(await draftList()).filter((x) => x.key !== k)]); return { at: entry.at };
+    }),
+    'draft.list': async () => { need(); return draftList(); },
+    'draft.open': async ({ key }) => { const d = await draft.get(String(key)); if (!d) return null; const { data, ...entry } = d; return { ...entry, bytes: unb64(data) }; },
+    'draft.drop': ({ key }) => draft.inLine(async () => { const k = String(key); if (k === 'list') return {}; await draft.put('list', (await draftList()).filter((x) => x.key !== k)); await draft.forget(k); return {}; }),
+  };
+
   // ---- Downloads from websites, straight into the locked files ----
   let webTurn = 0; const web = drawer('web'), webNow = new Map(), webList = async () => (await web.get('list')) ?? [];
   const webPut = (r) => web.inLine(async () => { const l = await webList(), i = l.findIndex((x) => x.id === r.id); if (i < 0) l.unshift(r); else l[i] = { ...l[i], ...r }; await web.put('list', l.slice(0, 500)); emit('web', shown(i < 0 ? r : l[i])); });
@@ -323,7 +337,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
     // ---- Changing ----
     folder: async ({ parent = ROOT, name }) => ({ id: await vaultNow().folder(parent, name) }),
-    write: async ({ id, parent = ROOT, name, text, bytes }) => { const { bytesSource } = await import('./vault.js'), b = bytes ?? new TextEncoder().encode(text ?? ''), s = bytesSource(new Uint8Array(b)); if (id) { await vaultNow().write(id, s, {}); return { id }; } return { id: await vaultNow().add(parent, name, s, {}) }; },
+    // With `base`, the version the writer opened: see vault.writeIf. The answer then names the file and version written.
+    write: async ({ id, parent = ROOT, name, text, bytes, base }) => { const { bytesSource } = await import('./vault.js'), b = bytes ?? new TextEncoder().encode(text ?? ''), s = bytesSource(new Uint8Array(b)); if (id && base !== undefined) return vaultNow().writeIf(id, base, name, s); if (id) { await vaultNow().write(id, s, {}); return { id }; } return { id: await vaultNow().add(parent, name, s, {}) }; },
     rename: async ({ id, name }) => { await vaultNow().rename(id, name); return {}; },
     move: async ({ ids, parent }) => { const was = ids.map((id) => [id, vault.item(id)?.parent]); await vaultNow().move(ids, parent); return { was }; },
     copy: async ({ ids, parent }) => { const out = []; for (const id of ids) out.push(await vaultNow().copy(id, parent)); return { ids: out }; },
@@ -371,6 +386,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     keepHere: ({ ids }) => { need(); const list = [...tree(ids)].filter((e) => e.kind === 'file'), names = new Set(list.flatMap((e) => (vault.tree.version(e.id)?.c ?? []).map((c) => vault.tree.where(c)[0]?.[0]).filter(Boolean))); const w = work.start('keep', list.length === 1 ? list[0].path.at(-1) : 'Files for this device', async (h) => { let n = 0; for (const p of names) { await h.step({ done: n++, total: names.size, unit: 'parts' }); await vault.hold(p); } tellState(); changed(); }, { unit: 'parts', total: names.size }); w.ended.catch(() => {}); return { work: w.id }; },
 
     // ---- Chats ----
+    ...draftOps,
     chats: () => chatList(),
     'chat.open': async ({ id }) => (id === 'list' ? null : (await chat.get(String(id))) ?? null),
     'chat.keep': ({ id, title, model, turns }) => chat.inLine(async () => {

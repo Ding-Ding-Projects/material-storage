@@ -8,12 +8,13 @@ import { inApp, Item } from './client';
 import * as pick from './pick';
 import { askClash, askColor, askExport, askFolder, askName, askNote } from './dialogs';
 import { askShare } from './share';
+import { canEdit } from '../docs/engine';
 import { view } from './viewer';
 import { shows } from './kinds';
 import { canHand } from './save';
 
 export const go = (id: string): void => { location.hash = id === 'root' ? '#/files' : `#/files/${id}`; };
-export function openItem(x: Item): void { if (x.kind === 'folder') go(x.id); else view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
+export function openItem(x: Item): void { if (x.kind === 'folder') go(x.id); else if (canEdit(x.name) && !x.trash) location.hash = `#/doc/${x.id}`; else view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
 const names = (l: Item[]) => (l.length === 1 ? l[0].name : tp(`${l.length} items`, `${l.length} 樣嘢`));
 const undo = (text: string, back: () => unknown) => toast(text, { action: tp('Undo', '還原'), onAction: () => void back(), timeout: 8000 });
 
@@ -60,7 +61,7 @@ export const share = (l: Item[]): void => askShare(l);
 export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', parent = 'root'): MenuItem[] {
   const one = l.length === 1 ? l[0] : undefined, file = one?.kind === 'file', can = me().can;
   if (!l.length) return [
-    { label: tp('New folder', '新資料夾'), icon: 'create_new_folder', shortcut: 'Shift+F', run: () => void newFolder(parent) }, { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(parent) },
+    { label: tp('New folder', '新資料夾'), icon: 'create_new_folder', shortcut: 'Shift+F', run: () => void newFolder(parent) }, { label: tp('New text file', '新文字檔'), icon: 'note_add', shortcut: 'Shift+T', run: () => void newText(parent) }, { label: tp('New document', '新文件'), icon: 'description', run: () => void import('../docs/way-in').then((m) => m.newDocument(parent)) },
     { label: tp('Add files', '加檔案'), icon: 'upload_file', shortcut: 'Shift+U', run: () => choose(parent, 'files') }, { label: tp('Add a folder', '加成個資料夾'), icon: 'drive_folder_upload', shortcut: 'Shift+I', run: () => choose(parent, 'folder') },
     ...(pick.clip.ids.length ? [{ label: tp(`Paste ${pick.clip.ids.length}`, `貼上 ${pick.clip.ids.length} 樣`), icon: 'content_paste', shortcut: 'Ctrl+V', run: () => void paste(parent) }] : []), { label: tp('Pick everything', '全部揀晒'), icon: 'select_all', shortcut: 'Ctrl+A', run: pick.all },
   ];

@@ -40,7 +40,15 @@ export const useDoor = (d: Door | undefined): void => { test = d; };
 const door = async (): Promise<Door> => test ?? desktop() ?? worker();
 export const inApp = (): boolean => !!desktop();
 
+/**
+ * Work that must be done before the files are locked or the account signed out, such as saving a document that is
+ * being written. Signing out is called off when one of these throws.
+ */
+const leaving = new Set<(op: 'lock' | 'signOut') => Promise<void>>();
+export const beforeLeaving = (f: (op: 'lock' | 'signOut') => Promise<void>): void => { leaving.add(f); };
+
 export async function call<T = any>(op: string, o?: unknown): Promise<T> {
+  if (op === 'lock' || op === 'signOut') for (const f of leaving) await f(op);
   const r = await (await door()).call(op, o);
   if (r && r.failed) throw new Refused(r.failed);
   return r?.value as T;
