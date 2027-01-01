@@ -35,9 +35,13 @@ const POLYGONS: Record<string, number[]> = {
   star5: [0.5, 0, 0.62, 0.38, 1, 0.38, 0.69, 0.62, 0.81, 1, 0.5, 0.76, 0.19, 1, 0.31, 0.62, 0, 0.38, 0.38, 0.38],
 };
 
-/** The box that holds the lines of a shape or a cell: where they stand and how far from its edges. */
+/**
+ * The box that holds the lines of a shape or a cell: where they stand and how far from its edges. It is a grid, whose
+ * rows are always as tall as their words. In a flex column they give way when the box is too low, and the lines are
+ * then drawn over each other; here they go on past the edge, as in other programs.
+ */
 export function frame(anchor: string, inset: number[]): HTMLElement {
-  return div({ display: 'flex', flexDirection: 'column', justifyContent: anchor === 'middle' ? 'center' : anchor === 'bottom' ? 'flex-end' : 'flex-start', width: '100%', height: '100%', boxSizing: 'border-box', padding: `${inset[1]}px ${inset[2]}px ${inset[3]}px ${inset[0]}px`, lineHeight: '1.2' });
+  return div({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridAutoRows: 'max-content', alignContent: anchor === 'middle' ? 'center' : anchor === 'bottom' ? 'end' : 'start', width: '100%', height: '100%', boxSizing: 'border-box', padding: `${inset[1]}px ${inset[2]}px ${inset[3]}px ${inset[0]}px`, lineHeight: '1.2' });
 }
 /**
  * What stands in for a font that is not on this computer. They are named one by one, as the browser

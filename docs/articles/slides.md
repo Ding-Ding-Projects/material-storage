@@ -10,7 +10,7 @@
 - **Arrange** puts things in front or behind, lines them up, spaces them out and keeps several together as a group. **Design** sets the colour or picture behind a slide and the size of all slides. Properties takes exact numbers.
 - **Notes** for the speaker stand under each slide. Find and replace looks in the slides and in the notes. Print puts every slide on a page of its own.
 - **Show** with the Start the show button or F5, from this slide with Shift+F5. Go on with a click, a swipe, Space or the arrow keys. L is a light dot, D a pen, B makes the screen black, S shows your notes, the next slide and a clock, and Esc ends the show at any time.
-- **With a second screen**, press S, then Window for the audience. Take the new window to the other screen and double click it. Your notes stay with you.
+- **With a second screen**, press S, then Window for the audience. Take the new window to the other screen and double click it. Your notes stay with you. Long notes: press Tab until you are on them, then the up and down arrows move them.
 - **Saving makes a new version**, and unsaved work is kept as a locked safe copy, as it is for documents. If the file changed somewhere else in the meantime, both are kept.
 - **Parts the editor cannot change**, such as charts, videos, comments, transitions and animations, are listed and written back unchanged. The show does not play transitions, animations, sound or video.
 - **Not here yet:** changing the layout of a slide that is already there, links, cropping pictures, making charts, comments, writing inside a group without taking it apart, and copying slides from one presentation into another.

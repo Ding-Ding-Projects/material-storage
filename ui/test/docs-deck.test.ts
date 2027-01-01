@@ -10,6 +10,9 @@ import { aligned, angleTo, offered, pulled, snapped } from '../src/docs/deck/geo
 import { clearVocabulary, saveVocabulary } from '../src/vocab';
 import { idsTwice } from './docs-slides-ids';
 import { odp, pptx } from './docs-slides-fixtures';
+import { settings } from '../src/settings';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const made: Editing[] = [], said: string[] = [];
 afterEach(() => { for (const e of made.splice(0)) e.destroy(); document.body.replaceChildren(); said.length = 0; vi.restoreAllMocks(); });
@@ -326,9 +329,69 @@ describe('the show', () => {
       show().querySelector<HTMLElement>('.deck-show-time :is(button, md-text-button)')!.click(); vi.advanceTimersByTime(2000); expect(clock()).toBe('01:07');
     } finally { vi.useRealTimers(); }
   });
+  it('hears every key after a button that goes away or can do no more was pressed', () => {
+    const d = four(), held = () => show().contains(document.activeElement), push = (e: HTMLElement) => { e.focus(); e.click(); };
+    // The browser takes the focus from a button that is switched off, so none may be.
+    d.act('show'); press(show(), 'ArrowRight'); push(b('before')); expect(at()).toBe('1 / 3'); expect(b('before').matches(':disabled')).toBe(false); expect(b('before').getAttribute('aria-disabled')).toBe('true'); expect(held()).toBe(true);
+    push(b('before')); expect(at()).toBe('1 / 3'); press(document.activeElement!, 'ArrowRight'); expect(at()).toBe('2 / 3'); expect(b('before').hasAttribute('aria-disabled')).toBe(false);
+    const s = show().querySelector('.deck-show-slide')!; s.querySelector('svg')!.getBoundingClientRect = () => ({ left: 0, top: 0, width: 960, height: 540 }) as DOMRect;
+    press(show(), 'd'); point(s, 'pointerdown', 10, 10); point(s, 'pointermove', 50, 50); point(s, 'pointerup', 50, 50); push(b('wipe')); expect(b('wipe')).toBeNull(); expect(held()).toBe(true);
+    const other = document.implementation.createHTMLDocument(''), away = { document: other, closed: false, close() { away.closed = true; } }; vi.spyOn(window, 'open').mockReturnValue(away as unknown as Window);
+    press(show(), 's'); push(show().querySelector<HTMLElement>('.deck-show-side :is(md-filled-tonal-button, button)')!); expect(show().textContent).toContain('Only you see this'); expect(held()).toBe(true);
+    // Wherever the focus went, the keys are for the show, and only for it.
+    let behind = 0; const more = () => { behind++; }; addEventListener('keydown', more);
+    (document.activeElement as HTMLElement).blur(); expect(document.activeElement).toBe(document.body);
+    press(document.body, 'ArrowLeft'); expect(at()).toBe('1 / 3'); press(other.body, 'ArrowRight'); expect(at()).toBe('2 / 3'); press(document.body, 'b'); expect(show().querySelector('.deck-show-black')).toBeTruthy();
+    press(document.body, 'Escape'); expect(show()).toBeNull(); expect(away.closed).toBe(true); expect(behind).toBe(0);
+    press(document.body, 'ArrowRight'); expect(behind).toBe(1); removeEventListener('keydown', more);
+  });
+  it.each(['modern', 'plain'] as const)('Tab goes to everything in the show and back again: %s look', (look) => {
+    // The buttons of Material do not run here. This lets them take the focus, as the real ones do.
+    settings.set({ look });
+    try {
+      const d = four(); d.act('show'); press(show(), 's'); show().querySelectorAll<HTMLElement>('md-filled-tonal-button, md-text-button').forEach((e) => { e.tabIndex = -1; }); const way: string[] = [], now = () => document.activeElement as HTMLElement;
+      for (let i = 0; i < 12; i++) { press(now(), 'Tab'); way.push(now().dataset.show ?? (now().matches('.deck-show-notes') ? 'the notes' : now().textContent!.replace(/^[a-z_]+(?=[A-Z])/, '').trim())); }
+      expect(way.slice(0, 11)).toEqual(['before', 'next', 'dot', 'pen', 'black', 'notes', 'end', 'Window for the audience', 'Pause', 'the notes', 'before']);
+      press(now(), 'Tab', { shiftKey: true }); press(now(), 'Tab', { shiftKey: true }); expect(now().matches('.deck-show-notes')).toBe(true);
+      // Long notes are read on with the keys up and down; the keys of a clicker still turn the slides.
+      expect(press(now(), 'ArrowDown')).toBe(false); expect(at()).toBe('2 / 3');
+      Object.defineProperties(now(), { scrollHeight: { value: 900 }, clientHeight: { value: 120 } });
+      expect(press(now(), 'ArrowDown')).toBe(true); expect(press(now(), 'End')).toBe(true); expect(at()).toBe('2 / 3'); press(now(), 'PageDown'); expect(at()).toBe('3 / 3');
+      // Space on Pause presses it, and turns nothing.
+      press(now(), 'Tab', { shiftKey: true }); expect(now().textContent).toContain('Pause'); expect(press(now(), ' ')).toBe(true); expect(press(now(), 'Enter')).toBe(true); expect(at()).toBe('3 / 3');
+      now().blur(); press(document.body, 'Tab', { shiftKey: true }); expect(now().matches('.deck-show-notes')).toBe(true);
+    } finally { settings.set({ look: 'modern' }); }
+  });
+  it('the slide on the screen has the shape of a slide, so nothing is drawn beside it and the pen writes where it is', () => {
+    const d = four(); d.act('show'); const style = () => show().querySelector('.deck-show-slide svg')!.getAttribute('style')!;
+    expect(style()).toContain('aspect-ratio:1.77778'); expect(style()).toContain('width:min(100cqw,177.778cqh)'); expect(style()).toContain('overflow:hidden'); expect(style()).not.toMatch(/height:100%/);
+  });
   it('ends when the files are locked', () => { const d = four(); d.act('show'); d.e.place!.rest(); expect(show()).toBeNull(); });
   it('F5 starts from the first slide, and with Shift from this one', () => {
     const d = four(), key = (shiftKey: boolean) => d.e.place!.key(new KeyboardEvent('keydown', { key: 'F5', shiftKey })); d.rows()[1].click();
     expect(key(true)).toBe(true); expect(at()).toBe('2 / 3'); press(show(), 'Escape'); key(false); expect(at()).toBe('1 / 3');
+  });
+});
+
+describe('how it looks', () => {
+  const css = (...p: string[]) => readFileSync(join(__dirname, '..', ...p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), deck = css('src', 'styles', 'deck.css'), plain = css('public', 'plain.css');
+  it('lines that are taller than their box are never pushed into each other', () => {
+    // Only a flex column takes height away from what stands in it.
+    const d = edit(); d.act('slide-new'); choose(d, 1); press(d.stage, 'Enter'); for (let i = 0; i < 30; i++) { type(d, 'A line that is long enough to go on in the next one'); edited(d, 'insertParagraph'); }
+    const holders = new Set([...document.querySelectorAll<HTMLElement>('[data-p]')].map((e) => e.parentElement!)); expect(holders.size).toBeGreaterThan(1);
+    const kinds = [...holders, ...[...holders].map((e) => e.parentElement!)].filter((e) => e.style.display).map((e) => e.style.display); expect(kinds.length).toBeGreaterThan(1); expect(new Set(kinds)).toEqual(new Set(['grid']));
+    expect(/\.deck-words \{([^}]*)\}/.exec(deck)![1]).toMatch(/display: grid;.*grid-auto-rows: max-content/);
+  });
+  it('every colour of the plain look is one that it has, and its words can be read by day and night', () => {
+    const named = new Map([...plain.matchAll(/--([a-z]+): light-dark\((#\w+), (#\w+)\)/g)].map(([, n, day, night]) => [n, [day, night]])), own = new Map([...deck.matchAll(/--(deck-[a-z-]+): ([^;]+);/g)].map(([, n, v]) => [n, v]));
+    const last = (v: string): string => { const m = /var\(--(?!md-)([a-z-]+)/.exec(v); return m && own.has(m[1]) ? last(own.get(m[1])!) : m?.[1] ?? v; };
+    const asked = [...deck.matchAll(/var\(--(?!md-|deck-|m-|motion-|dot)([a-z-]+)/g)].map((m) => m[1]); expect(asked.length).toBeGreaterThan(10); expect(asked.filter((n) => !named.has(n))).toEqual([]);
+    const light = (c: string) => { const [r, g, b] = (c.length === 4 ? [...c.slice(1)].map((x) => x + x) : c.slice(1).match(/../g)!).map((x) => { const v = parseInt(x, 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const against = (a: string, b: string, n: number) => { const [x, y] = [a, b].map((v) => light(named.get(last(`var(--${v})`))![n])).sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    for (const n of [0, 1]) for (const [words, ground] of [['deck-on-ink', 'deck-on'], ['deck-ink', 'deck-low'], ['deck-ink', 'deck-mid'], ['deck-ink', 'deck-high'], ['deck-soft', 'deck-low'], ['deck-soft', 'deck-mid'], ['deck-soft', 'deck-high']]) expect(against(words, ground, n), `${words} on ${ground}, ${n ? 'night' : 'day'}`).toBeGreaterThanOrEqual(4.5);
+    // The name of a colour stands beside it, not on it.
+    settings.set({ look: 'plain' }); try { const d = edit(); if (!d.host.querySelector('.deck-dot')) d.act('props'); const dot = d.host.querySelector('.deck-dot:not(.none)'); expect(dot?.textContent).toBeTruthy(); expect(dot!.classList.contains('named')).toBe(true); } finally { settings.set({ look: 'modern' }); }
+    // The show is dark by day too, so what it takes from the plain look has to be the dark kind.
+    expect(/\.deck-show \{([^}]*)\}/.exec(deck)![1]).toContain('color-scheme: dark');
   });
 });

@@ -3,6 +3,7 @@
 import { nothing, render } from 'lit';
 import { html } from '../../words';
 import { btn, icon, plain } from '../../c';
+import { stopsIn } from '../../focusable';
 import { tp } from '../../i18n';
 import { draw, type Deck } from '../slides';
 
@@ -35,7 +36,8 @@ export class Show {
     e.className = 'deck-show'; e.tabIndex = -1;
     e.setAttribute('role', 'dialog'); e.setAttribute('aria-modal', 'true'); e.setAttribute('aria-label', tp('The show', '播放緊'));
     this.stage.className = 'deck-show-slide'; this.next.className = 'deck-show-next'; this.next.setAttribute('aria-hidden', 'true');
-    e.addEventListener('keydown', (x) => this.key(x));
+    // The show is all there is while it runs, so every key of the window is for it, wherever the focus went.
+    addEventListener('keydown', (x) => this.key(x), { ...on, capture: true });
     e.addEventListener('pointermove', (x) => { this.wake(); this.point(x); });
     e.addEventListener('focusin', () => this.wake());
     // No menu over the slides, neither ours nor the one of the browser.
@@ -76,11 +78,13 @@ export class Show {
 
   private key(e: KeyboardEvent): void {
     const k = e.key.toLowerCase(), take = () => { e.preventDefault(); e.stopPropagation(); };
-    if (e.key === 'Tab') { this.wake(); const all = Array.from(this.el.querySelectorAll<HTMLElement>('button')).filter((b) => !b.hasAttribute('disabled')), at = all.indexOf(document.activeElement as HTMLElement); take(); all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus(); return; }
+    const all = stopsIn(this.el), held = all.find((b) => b.contains(e.target as Node)), notes = held?.matches('.deck-show-notes');
+    if (e.key === 'Tab') { const at = all.indexOf(document.activeElement as HTMLElement); this.wake(); take(); all[e.shiftKey ? (at > 0 ? at : all.length) - 1 : (at + 1) % all.length]?.focus(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) { if (k === 'p' || k === 'f') take(); return; }
-    // A button in hand is pressed by Space and Enter.
-    const button = (e.target as Element).closest?.('button');
-    if (button && (e.key === ' ' || e.key === 'Enter')) { e.stopPropagation(); return; }
+    // A button in hand is pressed by Space and Enter. Long notes in hand are read on with the keys that go up and down;
+    // Page Up and Page Down still turn the slides, as a clicker in the hand of the speaker sends those.
+    if (held && !notes && (e.key === ' ' || e.key === 'Enter')) { e.stopPropagation(); return; }
+    if (held && notes && held.scrollHeight > held.clientHeight && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) { e.stopPropagation(); return; }
     if (e.key === 'Escape') { take(); this.end(); }
     else if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key) || k === 'n') { take(); if (!e.repeat) this.step(1); }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key) || k === 'p') { take(); if (!e.repeat) this.step(-1); }
@@ -112,6 +116,8 @@ export class Show {
     else if (Math.hypot(dx, dy) < 12 && !this.dot) this.step(1);
   }
 
+  /** As large as the screen lets it be and never larger than the slide, so what goes past its edge is cut off there and a point on it is where the pointer is. */
+  private sized(svg: SVGSVGElement): SVGSVGElement { const shape = this.deck.width / this.deck.height; svg.setAttribute('style', `display:block;overflow:hidden;width:min(100cqw,${(shape * 100).toFixed(3)}cqh);height:auto;aspect-ratio:${shape.toFixed(5)}`); return svg; }
   /** The slide itself, and the same for the window the audience sees. */
   private paint(): void {
     const key = `${this.at} ${this.over}`, hosts = [this.stage, ...(this.away && !this.away.closed ? [this.away.document.body] : [])];
@@ -120,7 +126,7 @@ export class Show {
     for (const host of hosts) {
       if (fresh || !host.querySelector('svg, .end')) {
         if (this.over) { const p = document.createElement('p'); p.className = 'end'; p.textContent = tp('That was the last slide.', '播完喇。'); host.replaceChildren(host.ownerDocument.importNode(p, true)); }
-        else { const svg = draw(this.deck, this.at); svg.append(document.createElementNS(SVG, 'g')); svg.lastElementChild!.setAttribute('data-ink', ''); host.replaceChildren(host.ownerDocument === document ? svg : host.ownerDocument.importNode(svg, true)); }
+        else { const svg = this.sized(draw(this.deck, this.at)); svg.append(document.createElementNS(SVG, 'g')); svg.lastElementChild!.setAttribute('data-ink', ''); host.replaceChildren(host.ownerDocument === document ? svg : host.ownerDocument.importNode(svg, true)); }
       }
       const doc = host.ownerDocument, ink = host.querySelector('[data-ink]');
       if (ink) {
@@ -138,7 +144,7 @@ export class Show {
       this.away = w; this.notes = true;
       w.document.title = tp('The slides', '投影片');
       w.document.documentElement.style.cssText = 'height:100%;background:#000';
-      w.document.body.style.cssText = 'margin:0;height:100%;display:grid;place-items:center;overflow:hidden;color:#fff;font:24px sans-serif';
+      w.document.body.style.cssText = 'margin:0;height:100%;container-type:size;display:grid;place-items:center;overflow:hidden;color:#fff;font:24px sans-serif';
       w.document.addEventListener('keydown', (e) => this.key(e));
       w.document.addEventListener('dblclick', () => void w.document.documentElement.requestFullscreen?.().catch(() => {}));
       this.shown = '';
@@ -146,12 +152,13 @@ export class Show {
     this.draw();
   }
 
+  /** One that can do nothing just now says so and keeps the focus: switched off for real it would drop it. */
   private button(id: string, i: string, label: string, run: () => void, on?: boolean, key?: string, off = false): unknown {
-    return html`<button type="button" class="deck-show-b ${on ? 'on' : ''}" data-show=${id} aria-label=${label} title=${key ? `${label} (${key})` : label} aria-pressed=${on === undefined ? nothing : String(on)} ?disabled=${off} @click=${run}>${plain() ? label : icon(i)}</button>`;
+    return html`<button type="button" class="deck-show-b ${on ? 'on' : ''}" data-show=${id} aria-label=${label} title=${key ? `${label} (${key})` : label} aria-pressed=${on === undefined ? nothing : String(on)} aria-disabled=${off ? 'true' : nothing} @click=${() => { if (!off) run(); }}>${plain() ? label : icon(i)}</button>`;
   }
   draw(): void {
     if (this.done) return;
-    const n = this.order.length, slide = this.deck.slide(this.at), after = this.order[this.i + 1], lines = this.lines.get(this.at)?.length;
+    const n = this.order.length, slide = this.deck.slide(this.at), after = this.order[this.i + 1], lines = this.lines.get(this.at)?.length, held = this.el.contains(document.activeElement);
     this.paint();
     if (this.notes && this.next.dataset.at !== String(after)) { this.next.dataset.at = String(after); this.next.replaceChildren(...(after === undefined ? [] : [draw(this.deck, after)])); }
     this.el.classList.toggle('noted', this.notes); this.el.classList.toggle('pointing', this.dot || this.pen);
@@ -175,5 +182,7 @@ export class Show {
         <h2>${tp('Next', '下一張')}</h2>${after === undefined ? html`<p>${tp('This is the last slide', '呢張係最後一張')}</p>` : this.next}
         <h2>${tp('Notes', '備註')}</h2><div class="deck-show-notes" tabindex="0" data-user-text>${slide.notes.replace(/\v/g, '\n') || tp('No notes for this slide.', '呢張投影片冇備註。')}</div>
         <p class="muted">${tp('Arrow keys turn the slides. B makes the screen black. Esc ends the show.', '箭咀掣轉投影片。B 會熄黑個畫面。Esc 完場。')}</p></aside>` : nothing}`, this.el);
+    // What had the focus may be gone now, such as the button that wipes the lines away.
+    if (held && !this.el.contains(document.activeElement)) this.el.focus();
   }
 }
