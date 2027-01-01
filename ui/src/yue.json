@@ -2724,5 +2724,6 @@
   "This server has no way to hand over files.": "呢部伺服器冇方法傳檔案。",
   "Something else on this device uses that port already.": "呢部機有第二樣嘢用緊嗰個埠。",
   "This computer does not let the app do that.": "呢部電腦唔俾個 app 咁做。",
-  "Somebody changed this file since you opened it.": "你開咗之後有人改過呢個檔案。"
+  "Somebody changed this file since you opened it.": "你開咗之後有人改過呢個檔案。",
+  "Look for them first.": "請先搵下有啲乜。"
 }

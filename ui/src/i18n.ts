@@ -40,6 +40,7 @@ const S: Record<string, Entry> = {
   'tools.web': { en: 'Web app builder', yue: '網站整作台' },
   'tools.servers': { en: 'Minecraft servers', yue: 'Minecraft 伺服器' },
   'tools.proxmox': { en: 'Proxmox', yue: 'Proxmox' },
+  'tools.ssh': { en: 'SSH', yue: 'SSH' },
   'tools.machines': { en: 'Machine tools', yue: '機器工具' },
   'tools.json': { en: 'JSON editor', yue: 'JSON 編輯器' },
   // Host pages: account and connections.
