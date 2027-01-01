@@ -18,7 +18,7 @@ import { askName } from '../files/dialogs';
 import { saved as saveOut } from '../files/save';
 import { iconFor, toneFor } from '../files/kinds';
 import { view as look } from '../files/viewer';
-import type { DocAction, Editing, Spot, Kept, Task } from './engine';
+import { isSheet, type DocAction, type Editing, type Spot, type Kept, type Task } from './engine';
 import type { Session, Version } from './session';
 import { autosave, setAutosave } from './autosave';
 
@@ -41,20 +41,28 @@ export class View {
   worker?: WorkerFactory;
   private sheet?: Modal; private paper?: HTMLElement; private folder?: { id: string; name: string };
   versions?: Version[]; private asked = -1; private lastGood?: Version; private sought = false;
-  private facts?: { at: number; said: string; facts: string[]; outline: Spot[]; kept: Kept[] };
+  private facts?: { at: number; looked?: number; said: string; facts: string[]; outline: Spot[]; kept: Kept[] };
   private frame = 0;
 
   constructor(public session: Session, el = document.createElement('div')) {
     this.el = el;
     this.el.className = 'dx-host';
     this.el.addEventListener('keydown', (e) => this.keys(e));
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.fit()).observe(this.el);
     // A button pressed with the mouse leaves the caret, or the field being typed in, where it is.
     this.el.addEventListener('mousedown', (e) => { if ((e.target as Element).closest('button, md-icon-button, md-text-button, md-filled-tonal-button')) e.preventDefault(); });
   }
 
   /** Draws once for any number of changes in one turn. */
   redraw(): void { this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.draw(); }); }
-  draw(): void { render(this.template(), this.el); this.rove(); }
+  draw(): void { render(this.template(), this.el); this.rove(); this.fit(); }
+  /** With no room for the name beside the tasks and the buttons, the head takes a second row. Two languages need it sooner. */
+  private fit(): void {
+    const page = this.el.querySelector<HTMLElement>('.dx'), head = page?.querySelector<HTMLElement>('.dx-head'), width = head?.clientWidth ?? 0;
+    if (!page || !head || !width) return;
+    const taken = [...head.children].reduce((n, c) => n + (c.matches('.dx-name, .dx-gap') ? 0 : (c as HTMLElement).offsetWidth + 6), 0);
+    page.toggleAttribute('data-tight', width <= 872 || width - taken < 250);
+  }
 
   keys(e: KeyboardEvent): void {
     const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), s = this.session;
@@ -92,16 +100,16 @@ export class View {
     const s = this.session;
     if (s.phase !== 'ready' || !s.doc) return [];
     const a = (id: string, group: string, icon: string, label: string, run: () => void, more: Partial<DocAction> = {}): DocAction => ({ id, task: 'view', group, icon, label, run, named: true, ...more });
-    const side = below(1100), white = this.white ?? s.doc.coloured;
+    const side = below(1100), white = this.white ?? s.doc.coloured, desk = s.doc.desk, { least, most } = this.reach();
     return [
       a('find', 'find', 'search', s.readOnly || s.peek ? tp('Find', '搵字') : tp('Find and replace', '搵字同取代'), () => (this.finder ? this.closeFind() : this.openFind()), { shortcut: 'Ctrl+F', on: !!this.finder }),
-      a('outline', 'show', 'toc', tp('Outline', '大綱'), () => { if (side) this.open('outline'); else { this.outline = !this.outline; this.draw(); } }, { on: side ? this.panel === 'outline' : this.outline && !this.only }),
-      ...(narrow() ? [] : [a('only', 'show', 'center_focus_strong', tp('Only the page', '淨係睇版面'), () => { this.only = !this.only; if (this.only && this.panel) this.open(this.panel); else this.draw(); }, { on: this.only })]),
-      ...(dark() ? [a('white', 'show', 'light_mode', tp('White paper', '白紙'), () => { this.white = !white; this.draw(); }, { on: white })] : []),
-      a('zoom-out', 'zoom', 'zoom_out', tp('Zoom out', '縮細'), () => this.zoomBy(-10), { off: this.zoom <= 50 ? tp('This is the smallest.', '已經最細。') : undefined }),
-      a('zoom-in', 'zoom', 'zoom_in', tp('Zoom in', '放大'), () => this.zoomBy(10), { off: this.zoom >= 200 ? tp('This is the largest.', '已經最大。') : undefined }),
+      ...(desk ? [] : [a('outline', 'show', 'toc', tp('Outline', '大綱'), () => { if (side) this.open('outline'); else { this.outline = !this.outline; this.draw(); } }, { on: side ? this.panel === 'outline' : this.outline && !this.only })]),
+      ...(desk || narrow() ? [] : [a('only', 'show', 'center_focus_strong', tp('Only the page', '淨係睇版面'), () => { this.only = !this.only; if (this.only && this.panel) this.open(this.panel); else this.draw(); }, { on: this.only })]),
+      ...(!desk && dark() ? [a('white', 'show', 'light_mode', tp('White paper', '白紙'), () => { this.white = !white; this.draw(); }, { on: white })] : []),
+      a('zoom-out', 'zoom', 'zoom_out', tp('Zoom out', '縮細'), () => this.zoomBy(-10), { off: this.zoom <= least ? tp('This is the smallest.', '已經最細。') : undefined }),
+      a('zoom-in', 'zoom', 'zoom_in', tp('Zoom in', '放大'), () => this.zoomBy(10), { off: this.zoom >= most ? tp('This is the largest.', '已經最大。') : undefined }),
       a('print', 'paper', 'print', tp('Print', '列印'), () => this.print(), { shortcut: 'Ctrl+P' }),
-      a('count', 'paper', 'numbers', tp('Count words', '數字數'), () => void this.count()),
+      ...(desk ? [] : [a('count', 'paper', 'numbers', tp('Count words', '數字數'), () => void this.count())]),
       a('keys', 'paper', 'keyboard', tp('Keyboard shortcuts', '鍵盤快捷鍵'), () => void this.shortcuts(), { shortcut: 'Ctrl+/' }),
     ];
   }
@@ -110,7 +118,9 @@ export class View {
     const s = this.session;
     return s.phase !== 'ready' || !s.doc ? [] : [...(s.peek ? [] : s.doc.tasks()), { id: 'view', label: tp('View', '檢視'), icon: 'visibility' }];
   }
-  private zoomBy(by: number): void { this.zoom = Math.max(50, Math.min(200, this.zoom + by)); this.draw(); }
+  /** How far the page can be made smaller and larger. */
+  private reach(): { least: number; most: number } { return this.session.doc?.desk?.zoom ?? { least: 50, most: 200 }; }
+  private zoomBy(by: number): void { const { least, most } = this.reach(); this.zoom = Math.max(least, Math.min(most, this.zoom + by)); for (const d of [this.session.doc, this.session.peek?.doc]) d?.desk?.zoom.set(this.zoom); this.draw(); }
 
   private async count(): Promise<void> {
     const doc = this.session.peek?.doc ?? this.session.doc!;
@@ -118,7 +128,7 @@ export class View {
   }
   private async shortcuts(): Promise<void> {
     const keys = new Map<string, string>(this.actions().filter((a) => a.shortcut).map((a) => [a.shortcut!, a.label]));
-    for (const [key, label] of moreKeys()) if (!keys.has(key)) keys.set(key, label);
+    for (const [key, label] of this.session.doc?.desk?.keys() ?? moreKeys()) if (!keys.has(key)) keys.set(key, label);
     await dialog(tp('Keyboard shortcuts', '鍵盤快捷鍵'), html`<dl class="dx-facts">${[...keys].map(([key, label]) => html`<dt>${label}</dt><dd><kbd>${key}</kbd></dd>`)}</dl>`, [{ label: tp('OK', '好'), value: 'ok', primary: true }]);
   }
 
@@ -132,6 +142,13 @@ export class View {
     box.append(doc.printable());
     document.body.append(box); document.body.classList.add('dx-printing');
     addEventListener('afterprint', () => this.clearPrint(), { once: true });
+  }
+  /** The white round the words is the page too: the caret goes to the nearest line. */
+  private margin(e: MouseEvent): void {
+    const s = this.session, on = e.target as Element, box = e.currentTarget as HTMLElement, edge = box.getBoundingClientRect();
+    // Not the scroll bar at the edge, and not a page that is only looked at.
+    if (e.button || e.shiftKey || s.peek || on.closest('.doc-text') || e.clientX > edge.left + box.clientWidth || e.clientY > edge.top + box.clientHeight) return;
+    s.doc?.near?.(e.clientX, e.clientY);
   }
   private clearPrint(): void { this.paper?.remove(); this.paper = undefined; document.body.classList.remove('dx-printing'); }
   private print(): void { this.preparePrint(); window.print(); }
@@ -218,11 +235,11 @@ export class View {
     const doc = this.session.doc, f = this.finder;
     // Only on the places found in the words as they are now.
     if (!doc || !f || this.session.readOnly || this.session.peek || !this.matches.length || this.found !== this.wanted) return;
-    const edits = all ? this.matches : [this.matches[this.at]], n = edits.length, more = this.more;
+    const edits = all ? this.matches : [this.matches[this.at]], more = this.more;
     if (!all) this.resume = { id: edits[0].id, offset: edits[0].from + edits[0].text.length };
-    doc.find.replace(edits);
+    const n = doc.find.replace(edits) ?? edits.length;
     this.reveal = true;
-    if (all) toast(more ? tp(`${n} replaced. There are more: press All again.`, `換咗 ${n} 個。仲有，再撳「全部」。`) : tp(n === 1 ? '1 replaced' : `${n} replaced`, `換咗 ${n} 個`));
+    if (all && n) toast(more ? tp(`${n} replaced. There are more: press All again.`, `換咗 ${n} 個。仲有，再撳「全部」。`) : tp(n === 1 ? '1 replaced' : `${n} replaced`, `換咗 ${n} 個`));
     this.draw();
   }
   private findBox(): unknown {
@@ -273,7 +290,7 @@ export class View {
     contextMenu(r.left, r.bottom + 4, a.choices.map(([v, label]): MenuItem => ({ label, icon: v === a.value ? 'check' : 'more_horiz', run: () => { a.run(v); this.redraw(); } })));
   }
   private menu(x: number, y: number, actions: DocAction[]): void {
-    const groups: Record<string, [string, string]> = { show: [tp('View', '檢視'), 'visibility'], zoom: [tp('View', '檢視'), 'visibility'], look: [tp('Look', '外觀'), 'format_bold'], colour: [tp('Look', '外觀'), 'format_bold'], align: [tp('Align', '對齊'), 'format_align_left'], lists: [tp('Lists', '清單'), 'format_list_bulleted'], things: [tp('Insert', '插入'), 'add'], file: [tp('This file', '呢個檔案'), 'description'] };
+    const groups: Record<string, [string, string]> = { show: [tp('View', '檢視'), 'visibility'], zoom: [tp('View', '檢視'), 'visibility'], look: [tp('Look', '外觀'), 'format_bold'], colour: [tp('Look', '外觀'), 'format_bold'], align: [tp('Align', '對齊'), 'format_align_left'], lists: [tp('Lists', '清單'), 'format_list_bulleted'], things: [tp('Insert', '插入'), 'add'], file: [tp('This file', '呢個檔案'), 'description'], ...this.session.doc?.desk?.menu().names };
     // An action with a list to pick from is a group of its own.
     contextMenu(x, y, actions.flatMap((a): MenuItem[] => (a.choices
       ? a.choices.map(([v, label]) => ({ label, icon: v === a.value ? 'check' : 'more_horiz', disabled: a.off, group: a.label, groupIcon: a.icon, run: () => { a.run(v); this.redraw(); } }))
@@ -363,7 +380,7 @@ export class View {
 
   // ---- Phone: the tools used most under the thumb, and every tool of every task in a sheet ----
   private dock(): TemplateResult {
-    const all = this.actions(), quick = ['bold', 'italic', 'bullets', 'marker', 'find'].map((id) => all.find((a) => a.id === id)).filter(Boolean) as DocAction[];
+    const all = this.actions(), quick = (this.session.doc?.desk?.quick ?? ['bold', 'italic', 'bullets', 'marker', 'find']).map((id) => all.find((a) => a.id === id)).filter(Boolean) as DocAction[];
     return html`<div class="dx-dock" role="toolbar" aria-label=${tp('Quick tools', '常用工具')}>${quick.map((a) => this.button({ ...a, named: false }))}<span class="dx-gap"></span><button type="button" class="dx-i named on" data-action="tools" aria-haspopup="dialog" @mousedown=${(e: Event) => e.preventDefault()} @click=${() => this.openTools()}>${plain() ? nothing : icon('apps')}<span>${tp('Tools', '工具')}</span></button></div>`;
   }
   openTools(): void {
@@ -411,7 +428,8 @@ export class View {
 
   // ---- Beside the page ----
   private beside(kept: Kept[], outline: Spot[] = []): unknown {
-    const s = this.session;
+    const s = this.session, own = this.panel || s.phase !== 'ready' ? undefined : (s.peek?.doc ?? s.doc)?.desk?.side();
+    if (own) return html`<aside class="dx-side" aria-label=${own.label}><div class="dx-panel-head"><h2>${own.label}</h2>${iconBtn('close', tp('Close', '閂'), () => { own.close(); this.draw(); })}</div>${own.body}</aside>`;
     if (!this.panel || s.phase !== 'ready') return nothing;
     const head = (title: string) => html`<div class="dx-panel-head"><h2>${title}</h2>${iconBtn('close', tp('Close', '閂'), () => this.open(this.panel))}</div>`;
     if (this.panel === 'outline') return html`<aside class="dx-side" aria-label=${tp('Outline', '大綱')}>${head(tp('Outline', '大綱'))}
@@ -446,7 +464,7 @@ export class View {
     const step = (done: boolean, on: boolean, text: string) => html`<li class=${done ? 'done' : on ? 'on' : ''} aria-current=${on ? 'step' : nothing}>${plain() ? nothing : icon(done ? 'check_circle' : on ? 'progress_activity' : 'radio_button_unchecked')}<span>${text}</span></li>`;
     return html`<div class="dx-board" aria-busy="true"><div class="dx-card"><h2>${tp(`Opening ${s.name || '…'}`, `開緊 ${s.name || '…'}`)}</h2>
       <progress max=${total || 1} value=${fetched} aria-label=${tp('Opening', '開緊')}></progress>
-      <ol class="dx-steps">${step(all, !all, tp(`Fetched and unlocked on this computer${total ? `: ${size(fetched)} of ${size(total)}` : ''}`, `攞同喺呢部機解鎖${total ? `：${size(fetched)}／${size(total)}` : ''}`))}${step(false, all, tp('Reading the document', '讀緊份文件'))}</ol>
+      <ol class="dx-steps">${step(all, !all, tp(`Fetched and unlocked on this computer${total ? `: ${size(fetched)} of ${size(total)}` : ''}`, `攞同喺呢部機解鎖${total ? `：${size(fetched)}／${size(total)}` : ''}`))}${step(false, all, isSheet(s.name) ? tp('Reading the cells', '讀緊啲格仔') : tp('Reading the document', '讀緊份文件'))}</ol>
       <div class="row wrap">${btn(tp('Stop', '停'), () => { s.stop(); history.length > 1 ? history.back() : (location.hash = '#/files'); this.gone?.(); }, { kind: 'text' })}</div></div></div>`;
   }
   gone?: () => void;
@@ -492,7 +510,8 @@ export class View {
     if (!doc) return html``;
     // Also asked again after the language was changed, which the words of the facts follow.
     const said = tp('1', '2');
-    if (this.facts?.at !== s.edits || this.facts.said !== said || s.peek) this.facts = { at: s.peek ? -1 : s.edits, said, facts: doc.facts(), outline: doc.outline(), kept: doc.kept() };
+    const looked = doc.desk?.looked();
+    if (this.facts?.at !== s.edits || this.facts.looked !== looked || this.facts.said !== said || s.peek) this.facts = { at: s.peek ? -1 : s.edits, looked, said, facts: doc.facts(), outline: doc.outline(), kept: doc.kept() };
     const { facts, outline, kept } = this.facts;
     this.askVersions();
     this.look(doc);
@@ -502,13 +521,13 @@ export class View {
       <div class="dx-bans">${this.banners(kept)}</div>
       <div class="dx-main">
         ${!small && !this.only && this.outline && !below(1100) && outline.length ? html`<aside class="dx-outline" aria-label=${tp('Outline', '大綱')}><h2>${tp('Outline', '大綱')}</h2>${outline.map((o) => html`<button type="button" class="l${o.level}" data-user-text @click=${() => o.show()}>${o.text}</button>`)}</aside>` : nothing}
-        <div class="dx-desk">${this.findBox()}<div class="dx-scroll" @contextmenu=${(e: MouseEvent) => { e.preventDefault(); this.menu(e.clientX, e.clientY, this.actions().filter((a) => ['clip', 'style', 'font', 'look', 'colour', 'align', 'lists', 'things', 'rows', 'columns', 'find', 'paper'].includes(a.group))); }}>
-          <div class="dx-paper" role="region" aria-label=${tp('Page', '版面')} style="zoom:${this.zoom / 100}">${s.sheet}${s.peek?.sheet ?? nothing}</div></div></div>
+        ${doc.desk ? html`<div class="dx-desk full" @contextmenu=${(e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); const own = s.peek ? undefined : s.doc?.desk?.menu().groups; this.menu(e.clientX, e.clientY, own ? own.flatMap((g) => this.actions().filter((a) => a.group === g)) : this.viewActions()); }}>${this.findBox()}<div class="dx-fill">${s.sheet}${s.peek?.sheet ?? nothing}</div></div>` : html`<div class="dx-desk">${this.findBox()}<div class="dx-scroll" @click=${(e: MouseEvent) => this.margin(e)} @contextmenu=${(e: MouseEvent) => { e.preventDefault(); this.menu(e.clientX, e.clientY, this.actions().filter((a) => ['clip', 'style', 'font', 'look', 'colour', 'align', 'lists', 'things', 'rows', 'columns', 'find', 'paper'].includes(a.group))); }}>
+          <div class="dx-paper" role="region" aria-label=${tp('Page', '版面')} style="zoom:${this.zoom / 100}">${s.sheet}${s.peek?.sheet ?? nothing}</div></div></div>`}
         ${this.only ? nothing : this.beside(kept, outline)}
       </div>
       ${this.only && !small ? html`<footer class="dx-foot"><span class="dx-gap"></span>${btn(tp('Show everything again', '顯示返全部'), () => { this.only = false; this.draw(); }, { kind: 'text' })}</footer>` : html`<footer class="dx-foot">${facts.map((f) => html`<span>${f}</span>`)}<span class="dx-gap"></span>
-        ${dark() ? toggle(tp('White paper', '白紙'), white, (on) => { this.white = on; this.draw(); }) : nothing}
-        <span class="dx-zoom">${iconBtn('remove', tp('Zoom out', '縮細'), () => this.zoomBy(-10), this.zoom <= 50)}<b>${this.zoom}%</b>${iconBtn('add', tp('Zoom in', '放大'), () => this.zoomBy(10), this.zoom >= 200)}</span></footer>`}
+        ${dark() && !doc.desk ? toggle(tp('White paper', '白紙'), white, (on) => { this.white = on; this.draw(); }) : nothing}
+        <span class="dx-zoom">${iconBtn('remove', tp('Zoom out', '縮細'), () => this.zoomBy(-10), this.zoom <= this.reach().least)}<b>${this.zoom}%</b>${iconBtn('add', tp('Zoom in', '放大'), () => this.zoomBy(10), this.zoom >= this.reach().most)}</span></footer>`}
       ${small ? this.dock() : nothing}
     </div>`;
   }

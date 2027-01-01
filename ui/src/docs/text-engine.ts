@@ -122,6 +122,7 @@ export const textEngine: Engine = {
           [tp('Paragraphs with words', '有字嘅段落'), all.filter((t) => t.trim()).length],
         ];
       },
+      near: (x, y) => { if (!o.readOnly) editor.near(x, y); },
       printable: () => {
         const copy = page.cloneNode(true) as HTMLElement;
         for (const name of ['contenteditable', 'role', 'aria-multiline']) copy.removeAttribute(name);

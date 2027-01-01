@@ -1,6 +1,7 @@
 // What the frame of the editor asks of an engine, whatever kind of file it edits. The frame owns the title, the save
 // state, versions and saving; an engine owns the page and says what can be done on it. One list of actions feeds the
 // toolbar, the menus, the tiles of a phone and the command search.
+import type { TemplateResult } from 'lit';
 import { extOf } from '../files/kinds';
 
 export interface Task { id: string; label: string; icon: string }
@@ -30,8 +31,8 @@ export interface Finding {
   pieces(): Piece[];
   /** Marks the places, the current one more strongly, and brings it into sight when asked. */
   mark(hits: Hit[], current: number, reveal?: boolean): void;
-  /** One step of undo. */
-  replace(edits: (Hit & { text: string })[]): void;
+  /** One step of undo. An engine that had to leave places as they are answers how many it replaced. */
+  replace(edits: (Hit & { text: string })[]): number | void;
   /** Where on the screen the current place is, or nothing when there is none. */
   where(): DOMRect | undefined;
   /**
@@ -40,11 +41,32 @@ export interface Finding {
    */
   leave(hit?: Hit): void;
 }
+/**
+ * What an engine adds when it fills the whole space under the toolbar with a view of its own, as the grid of a workbook
+ * does, instead of lying on paper. The frame then leaves out what belongs to pages: outline, white paper and words counted.
+ */
+export interface Desk {
+  /** The tools under the thumb on a phone, by the id of their action. */
+  quick: string[];
+  /** The groups of actions in the menu of what was pressed last, in this order, and the name and picture of a group. */
+  menu(): { groups: string[]; names: Record<string, [label: string, icon: string]> };
+  /** Keys that work here and have no action of their own. */
+  keys(): [key: string, label: string][];
+  /** What stands beside it now, such as the settings of a chart. */
+  side(): { label: string; body: TemplateResult; close(): void } | undefined;
+  /** How large it is drawn, in percent, and how far that goes. */
+  zoom: { least: number; most: number; set(percent: number): void };
+  /** Grows whenever the facts may differ though nothing was changed, as when other cells are chosen. */
+  looked(): number;
+}
 export interface Editing {
+  desk?: Desk;
   find: Finding;
   /** Numbers about the whole file: words, characters and the like. */
   count(): [label: string, value: number][];
   /** A copy of the pages for paper. */
+  /** A press on the paper beside or below the words, at a place on the screen. */
+  near?(x: number, y: number): void;
   printable(): HTMLElement;
   /** Takes in what is still being composed by an input method, before the document is saved or left. */
   settle(): void;
@@ -80,7 +102,10 @@ export interface Engine {
   open(bytes: Uint8Array, name: string, host: HTMLElement, o: { readOnly: boolean; onChange: () => void; onLook?: () => void; ask: Asks }): Editing;
 }
 
-const TEXT = ['docx', 'odt', 'rtf'];
+const TEXT = ['docx', 'odt', 'rtf'], SHEETS = ['xlsx', 'ods', 'csv'];
+export const isSheet = (name: string): boolean => SHEETS.includes(extOf(name));
 /** Whether a file of this name opens in the editor. */
-export const canEdit = (name: string): boolean => TEXT.includes(extOf(name));
-export const engineFor = (name: string): Promise<Engine> => (canEdit(name) ? import('./text-engine').then((m) => m.textEngine) : Promise.reject(new Error('No editor for this kind of file.')));
+export const canEdit = (name: string): boolean => TEXT.includes(extOf(name)) || isSheet(name);
+/** The code of an engine is fetched when a file of its kind is opened, and not before. */
+export const engineFor = (name: string): Promise<Engine> => (isSheet(name) ? import('./sheet-engine').then((m) => m.sheetEngine)
+  : canEdit(name) ? import('./text-engine').then((m) => m.textEngine) : Promise.reject(new Error('No editor for this kind of file.')));
