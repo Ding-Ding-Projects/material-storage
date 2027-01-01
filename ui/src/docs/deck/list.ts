@@ -15,14 +15,19 @@ export class SlideList {
   private rows: Row[] = [];
   private eye?: IntersectionObserver;
   private timer?: ReturnType<typeof setTimeout>;
-  private drag?: { id: number; x: number; y: number; from: number; on: boolean; to: number; touch: boolean; timer?: ReturnType<typeof setTimeout> };
+  private drag?: { id: number; x: number; y: number; from: number; on: boolean; to: number; touch: boolean; moved?: boolean; menu?: boolean; timer?: ReturnType<typeof setTimeout> };
   private host?: HTMLElement;
   private was = -1;
+  private gone = new AbortController();
 
   constructor(private desk: Desk, private redraw: () => void) {
     if (typeof IntersectionObserver === 'function') this.eye = new IntersectionObserver((all) => { for (const e of all) { const row = this.rows.find((r) => r.thumb === e.target); if (row) { row.seen = e.isIntersecting; if (row.seen && !row.fresh) this.soon(0); } } }, { rootMargin: '200px' });
+    // While a finger carries a slide, nothing may scroll under it. The browser asks this only of a listener it knew of
+    // before the finger came down, and deep inside the docked pages it overlooks one on the list itself. So the whole
+    // window listens as long as the list is there.
+    addEventListener('touchmove', (e) => { if (this.drag?.on && e.cancelable) e.preventDefault(); }, { passive: false, signal: this.gone.signal });
   }
-  destroy(): void { this.eye?.disconnect(); clearTimeout(this.timer); clearTimeout(this.drag?.timer); }
+  destroy(): void { this.gone.abort(); this.eye?.disconnect(); clearTimeout(this.timer); clearTimeout(this.drag?.timer); }
 
   /** Called before every drawing of the screen. */
   private sync(): void {
@@ -86,12 +91,22 @@ export class SlideList {
     if (!d || d.id !== e.pointerId) return;
     const far = Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6;
     if (!d.on) { if (!far) return; if (d.touch) { this.stop(); return; } this.start(d); }
-    const box = this.host!.getBoundingClientRect();
-    if (e.clientY < box.top + 30) this.host!.scrollTop -= 12; else if (e.clientY > box.bottom - 30) this.host!.scrollTop += 12;
+    d.moved ||= far;
+    this.roll(e.clientY);
     d.to = this.place(e.clientX, e.clientY);
     this.redraw();
   }
-  private up(e: PointerEvent): void { const d = this.drag; if (!d || d.id !== e.pointerId) return; this.stop(); if (d.on) { this.dropped = Date.now(); this.desk.moveSlides(d.to); this.redraw(); } }
+  /** Near an edge the list goes on, or the page around it where the list has no end of its own, as on a phone. */
+  private roll(y: number): void {
+    let s: HTMLElement | null = this.host!;
+    while (s && !(s.scrollHeight > s.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement;
+    if (!s) return;
+    const box = s.getBoundingClientRect();
+    if (y < Math.max(0, box.top) + 30) s.scrollTop -= 12; else if (y > Math.min(innerHeight, box.bottom) - 30) s.scrollTop += 12;
+  }
+  /** A finger that rests asks some systems for the menu while it still carries the slide. It gets it when it is lifted without having moved. */
+  private menu(e: MouseEvent): void { const d = this.drag; if (d?.touch && d.on) { e.preventDefault(); e.stopPropagation(); d.menu = true; } }
+  private up(e: PointerEvent): void { const d = this.drag; if (!d || d.id !== e.pointerId) return; this.stop(); if (d.on) { this.dropped = Date.now(); if (d.moved) this.desk.moveSlides(d.to); this.redraw(); if (d.menu && !d.moved) this.host?.querySelectorAll('[role=option]')[d.from]?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: d.x, clientY: d.y })); } }
   private dropped = 0;
   private stop(): void { clearTimeout(this.drag?.timer); this.drag = undefined; }
 
@@ -109,17 +124,11 @@ export class SlideList {
     const { desk } = this, { deck } = desk, d = this.drag?.on ? this.drag : undefined, shape = `${deck.width} / ${deck.height}`, slide = tp('Slide', '投影片'), out = tp('left out of the show', '播放嗰陣唔出');
     return html`<aside class="deck-side-list" aria-label=${tp('Slides', '簡報')}>
       <div class="deck-list ${d ? 'moving' : ''}" role="listbox" aria-multiselectable="true" aria-orientation="vertical" aria-label=${tp('Slides', '投影片')} data-slides
-        @keydown=${(e: KeyboardEvent) => this.key(e)} @pointermove=${(e: PointerEvent) => this.move(e)} @pointerup=${(e: PointerEvent) => this.up(e)} @pointercancel=${() => { this.stop(); this.redraw(); }}>
+        @keydown=${(e: KeyboardEvent) => this.key(e)} @pointermove=${(e: PointerEvent) => this.move(e)} @pointerup=${(e: PointerEvent) => this.up(e)} @pointercancel=${() => { this.stop(); this.redraw(); }} @contextmenu=${(e: MouseEvent) => this.menu(e)}>
         ${this.rows.map((r, i) => this.row(r, i, this.rows.length - 1, d, shape, slide, out))}
       </div>
       ${desk.readOnly ? nothing : btn(tp('New slide', '新投影片'), () => { desk.addSlide(); this.show(); }, { kind: 'tonal', icon: 'add' })}
     </aside>`;
   }
-  attach(root: HTMLElement): void {
-    const host = root.querySelector<HTMLElement>('[data-slides]') ?? undefined;
-    if (host === this.host) return;
-    this.host = host;
-    // While a finger carries a slide, the list must not scroll under it.
-    host?.addEventListener('touchmove', (e) => { if (this.drag?.on) e.preventDefault(); }, { passive: false });
-  }
+  attach(root: HTMLElement): void { this.host = root.querySelector<HTMLElement>('[data-slides]') ?? undefined; }
 }

@@ -9,7 +9,9 @@ import { emptySlides } from '../src/docs/deck/empty';
 import { aligned, angleTo, offered, pulled, snapped } from '../src/docs/deck/geometry';
 import { clearVocabulary, saveVocabulary } from '../src/vocab';
 import { idsTwice } from './docs-slides-ids';
-import { odp, pptx } from './docs-slides-fixtures';
+import { b as bytesOf, odp, pptx, t as textOf } from './docs-slides-fixtures';
+import { nameOf } from '../src/docs/deck/desk';
+import type { Entries } from '../src/tools/convert/archive';
 import { settings } from '../src/settings';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -192,6 +194,37 @@ describe('the list of slides', () => {
       point(d.rows()[3], 'pointerdown', 50, 350, t); vi.advanceTimersByTime(400); point(list, 'pointermove', 50, 20, t); point(list, 'pointerup', 50, 20, t); expect(order(d)).toBe('DABC');
     } finally { vi.useRealTimers(); }
   });
+  it('nothing scrolls under a finger that carries a slide, and everything does under one that does not', () => {
+    vi.useFakeTimers();
+    const heard = vi.spyOn(window, 'addEventListener');
+    try {
+      const d = many(), list = d.host.querySelector('.deck-list')!, t = { pointerType: 'touch' }, scrolls = (cancelable = true) => list.dispatchEvent(new Event('touchmove', { bubbles: true, cancelable }));
+      // A browser asks only a listener that says it may refuse, and only one that is there before the finger. In the docked
+      // pages it overlooks one on the list, so this must be the window.
+      const at = heard.mock.calls.filter(([type]) => String(type) === 'touchmove'); expect(at.map(([, , o]) => (o as AddEventListenerOptions).passive)).toEqual([false]);
+      expect(scrolls()).toBe(true);
+      point(d.rows()[3], 'pointerdown', 50, 350, t); expect(scrolls()).toBe(true); vi.advanceTimersByTime(400); expect(list.classList.contains('moving')).toBe(true);
+      const stopped = new Event('touchmove', { bubbles: true, cancelable: true }); let inside = true; list.addEventListener('touchmove', (e) => { inside = e.defaultPrevented; }, { once: true });
+      list.dispatchEvent(stopped); expect([inside, stopped.defaultPrevented]).toEqual([false, true]);
+      point(list, 'pointerup', 50, 350, t); expect(scrolls()).toBe(true); expect(order(d)).toBe('ABCD');
+      // Gone with the editor.
+      point(d.rows()[3], 'pointerdown', 50, 350, t); vi.advanceTimersByTime(400); expect(scrolls()).toBe(false); d.e.destroy(); made.splice(made.indexOf(d.e), 1); expect(window.dispatchEvent(new Event('touchmove', { cancelable: true }))).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+  it('a carried slide takes the page along where the list has no end of its own', () => {
+    const d = many(), list = d.host.querySelector<HTMLElement>('.deck-list')!; d.host.style.overflowY = 'auto';
+    Object.defineProperties(d.host, { scrollHeight: { value: 2000 }, clientHeight: { value: 400 } }); d.host.getBoundingClientRect = () => ({ left: 0, right: 100, width: 100, top: 0, bottom: 400, height: 400 }) as DOMRect;
+    point(d.rows()[0], 'pointerdown', 50, 100); point(list, 'pointermove', 50, 390); expect(d.host.scrollTop).toBe(12); point(list, 'pointermove', 50, 10); expect(d.host.scrollTop).toBe(0); point(list, 'pointerup', 50, 10);
+  });
+  it('a finger that rests gets the menu when it is lifted, and none when it carried the slide away', () => {
+    vi.useFakeTimers();
+    try {
+      const d = many(), list = d.host.querySelector('.deck-list')!, t = { pointerType: 'touch' }; d.rows().forEach((r, i) => { r.getBoundingClientRect = () => ({ left: 0, right: 100, width: 100, top: i * 100, bottom: i * 100 + 100, height: 100 }) as DOMRect; });
+      let menus = 0; d.host.addEventListener('contextmenu', () => { menus++; }); const rest = () => { point(d.rows()[3], 'pointerdown', 50, 350, t); vi.advanceTimersByTime(400); point(d.rows()[3], 'contextmenu', 50, 350); };
+      rest(); expect([menus, list.classList.contains('moving')]).toEqual([0, true]); point(list, 'pointerup', 50, 350, t); expect([menus, order(d)]).toEqual([1, 'ABCD']);
+      rest(); point(list, 'pointermove', 50, 20, t); point(list, 'pointerup', 50, 20, t); expect([menus, order(d)]).toEqual([1, 'DABC']);
+    } finally { vi.useRealTimers(); }
+  });
   it('never removes the last slide, and says so', () => { const d = edit(); d.act('slide-remove'); expect(d.file().count).toBe(1); expect(said[0]).toContain('at least one slide'); });
   it('colours, hides and sizes', () => {
     const d = many(); press(d.rows()[0], 'a', { ctrlKey: true }); d.act('page-colour', 'eaf0ff'); d.act('hide'); d.act('slide-size', 'old');
@@ -288,6 +321,44 @@ describe('what the frame asks', () => {
     expect([text(file, 0, 0), file.slide(1).notes, hits().length]).toEqual(['Hell00 W00rld', 'y00u t0000', 0]); d.e.undo(); expect(text(d.file(), 0, 0)).toBe('Hello World');
   });
   it('closing the search opens the box at the place', () => { const d = edit(pptx()); d.e.find.pieces(); d.e.find.mark([{ id: 0, from: 0, to: 5 }], 0, true); d.e.find.leave({ id: 0, from: 0, to: 5 }); type(d, '!'); expect(text(d.file(), 0, 0)).toBe('Hello! World'); });
+  describe('words inside a group', () => {
+    const into = (p: Entries, name: string, end: string, put: string) => { const s = textOf(p[name]); expect(s).toContain(end); p[name] = bytesOf(s.replace(end, () => put + end)); };
+    const xf = (tag: string, more = '') => `<${tag}><a:off x="127000" y="254000"/><a:ext cx="1270000" cy="635000"/>${more}</${tag}>`;
+    const box = (id: number, words: string, ph = '') => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="s${id}"/><p:cNvSpPr/><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr>${xf('a:xfrm')}<a:prstGeom prst="rect"/></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:txBody></p:sp>`;
+    const group = (id: number, inner: string) => `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="g${id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xf('a:xfrm', '<a:chOff x="127000" y="254000"/><a:chExt cx="1270000" cy="635000"/>')}</p:grpSpPr>${inner}</p:grpSp>`;
+    const table = `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="25" name="t"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>${xf('p:xfrm')}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid><a:gridCol w="635000"/><a:gridCol w="635000"/></a:tblGrid><a:tr h="635000"><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>a zebra</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>zebra b</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+    const P = () => pptx((p) => into(p, 'ppt/slides/slide2.xml', '</p:spTree>', group(20, box(21, 'one zebra') + group(22, box(23, 'zebra, zebra')) + table)));
+    const O = () => odp((p) => into(p, 'content.xml', '<presentation:notes>', '<draw:g draw:id="g"><draw:rect draw:id="in" svg:x="2cm" svg:y="2cm" svg:width="4cm" svg:height="1cm"><text:p>one zebra</text:p></draw:rect><draw:g draw:id="h"><draw:rect draw:id="deep" svg:x="2cm" svg:y="4cm" svg:width="4cm" svg:height="1cm"><text:p>zebra, zebra</text:p></draw:rect></draw:g></draw:g>'));
+    const hits = (d: Ed) => d.e.find.pieces().flatMap((p) => [...p.text.matchAll(/zebra/g)].map((m) => ({ id: p.id, from: m.index!, to: m.index! + 5 })));
+    const inside = (d: Deck, slide: number): string => JSON.stringify(d.slide(slide).items.filter((i) => i.kind === 'group'));
+    it.each([['a.pptx', P, 1, 5], ['a.odp', O, 0, 3]] as const)('are found, shown, replaced in one step and counted: %s', (name, make, slide, n) => {
+      const d = edit(make(), name), all = hits(d), before = inside(d.file(), slide); expect(all).toHaveLength(n);
+      d.e.find.mark(all, 1, true); expect(d.e.facts()[0]).toContain(`Slide ${slide + 1} of`); expect(d.e.actions().find((a) => a.id === 'ungroup')?.off).toBeUndefined();
+      d.e.find.leave(all[1]); expect(said).toEqual([]); expect(d.host.querySelector('.deck-words')).toBeNull();
+      const words = (d.e.count() as [string, number][])[2][1]; d.e.find.replace(hits(d).map((h) => ({ ...h, text: 'big okapi' }))); expect((d.e.count() as [string, number][])[2][1]).toBe(words + n);
+      const now = inside(d.file(), slide); expect([now.match(/big okapi/g)!.length, /zebra/.test(now)]).toEqual([n, false]); expect(idsTwice(d.e.bytes() as Uint8Array)).toEqual([]);
+      d.e.undo(); expect(inside(d.file(), slide)).toBe(before); expect(d.e.place!.countNote).not.toContain('group');
+    });
+    it('are marked where they stand, in their own box', () => {
+      class Paint { ranges: Range[]; constructor(...r: Range[]) { this.ranges = r; } }
+      const marks = new Map<string, Paint>(); vi.stubGlobal('CSS', { highlights: marks }); vi.stubGlobal('Highlight', Paint);
+      try {
+        const d = edit(P()), all = hits(d); d.e.find.mark(all, 2, true); const now = marks.get('dx-find-now')!.ranges, rest = marks.get('dx-find')!.ranges;
+        expect(now.map((r) => [r.toString(), r.startContainer.textContent, r.startOffset])).toEqual([['zebra', 'zebra, zebra', 7]]); expect(rest.map((r) => r.toString())).toEqual(Array(4).fill('zebra'));
+        expect(new Set(rest.map((r) => r.startContainer.textContent))).toEqual(new Set(['one zebra', 'zebra, zebra', 'a zebra', 'zebra b']));
+        // A click on words in a group takes hold of the group.
+        expect(now[0].startContainer.parentElement!.closest('[data-id]')!.getAttribute('data-id')).toBe('20');
+      } finally { vi.unstubAllGlobals(); }
+    });
+    it('of a box that shares its number with another are left, and that is said', () => {
+      const d = edit(pptx((p) => into(p, 'ppt/slides/slide2.xml', '</p:spTree>', box(30, 'zebra one') + group(20, box(30, 'zebra two'))))), all = hits(d); expect(all).toHaveLength(2);
+      expect(d.e.find.replace(all.map((h) => ({ ...h, text: 'okapi' })))).toBe(1); const f = d.file(); expect(plainText(f.slide(1).items[1].text)).toBe('okapi one'); expect(inside(f, 1)).toContain('zebra two'); expect(said[0]).toContain('left as they are');
+    });
+    it('name the group and the slide for a person who cannot see them', () => {
+      const d = edit(pptx((p) => { into(p, 'ppt/slides/slide2.xml', '</p:spTree>', group(20, box(21, 'A garden') + box(23, 'on the roof'))); p['ppt/slides/slide2.xml'] = bytesOf(textOf(p['ppt/slides/slide2.xml']).replace('Untouched', '')); }));
+      expect(nameOf(d.file().slide(1).items[1])).toBe('Group: A garden, on the roof');
+    });
+  });
   it('counts, and puts every slide on a page of its own size', () => {
     const d = edit(pptx()); expect(Object.fromEntries(d.e.count() as [string, number][])).toMatchObject({ Slides: 2 });
     const p = d.e.printable!() as HTMLElement; expect(p.querySelectorAll('.deck-sheet-paper > svg')).toHaveLength(2); expect(p.querySelector('style')!.textContent).toContain('720pt 540pt');
@@ -370,6 +441,26 @@ describe('the show', () => {
   it('F5 starts from the first slide, and with Shift from this one', () => {
     const d = four(), key = (shiftKey: boolean) => d.e.place!.key(new KeyboardEvent('keydown', { key: 'F5', shiftKey })); d.rows()[1].click();
     expect(key(true)).toBe(true); expect(at()).toBe('2 / 3'); press(show(), 'Escape'); key(false); expect(at()).toBe('1 / 3');
+  });
+  it('from the first slide means the first one that is not left out', () => {
+    const d = four(), opened = () => { const a = at(); press(show(), 'Escape'); return a; };
+    const out = (i: number) => { d.rows()[i].click(); d.act('hide'); }, f5 = (shiftKey = false) => d.e.place!.key(new KeyboardEvent('keydown', { key: 'F5', shiftKey }));
+    out(0); d.rows()[2].click(); f5(); expect(opened()).toBe('1 / 2'); expect(d.e.facts()[0]).toBe('Slide 2 of 4'); d.act('show-first'); opened(); expect(d.e.facts()[0]).toBe('Slide 2 of 4');
+    out(1); d.act('show-first'); expect(opened()).toBe('1 / 1'); expect(d.e.facts()[0]).toBe('Slide 4 of 4');
+    // Asked for from this very slide, it is shown. With nothing else to show, all are.
+    d.rows()[1].click(); f5(true); expect(opened()).toBe('1 / 2'); expect(d.e.facts()[0]).toBe('Slide 2 of 4');
+    out(3); d.act('show-first'); expect(opened()).toBe('1 / 4'); expect(d.e.facts()[0]).toBe('Slide 1 of 4');
+  });
+  it('no key loads the app again, leaves the page or reaches what is behind while the show runs', () => {
+    const d = four(); d.act('show'); press(show(), 'ArrowRight'); let behind = 0; const more = () => { behind++; }; addEventListener('keydown', more);
+    try {
+      for (const [key, o] of [['F5', {}], ['F5', { shiftKey: true }], ['F5', { ctrlKey: true }], ['r', { ctrlKey: true }], ['r', { metaKey: true }], ['ArrowLeft', { altKey: true }], ['BrowserBack', {}], ['BrowserRefresh', {}], ['k', { ctrlKey: true }], ['p', { ctrlKey: true }]] as const) expect([key, press(show(), key, o)]).toEqual([key, false]);
+      // Larger and smaller, copying, the whole screen and closing the window stay with the browser.
+      for (const [key, o] of [['+', { ctrlKey: true }], ['c', { ctrlKey: true }], ['F11', {}], ['F4', { altKey: true }], ['x', {}]] as const) expect([key, press(show(), key, o)]).toEqual([key, true]);
+      expect([at(), behind]).toEqual(['2 / 3', 0]);
+      const other = document.implementation.createHTMLDocument(''); vi.spyOn(window, 'open').mockReturnValue({ document: other, closed: false, close() {} } as unknown as Window);
+      press(show(), 's'); show().querySelector<HTMLElement>('.deck-show-side :is(md-filled-tonal-button, button)')!.click(); expect(press(other.body, 'F5')).toBe(false);
+    } finally { removeEventListener('keydown', more); }
   });
 });
 

@@ -2,7 +2,7 @@
 // and the one way every change goes to the deck. The stage, the list and the panel all read and ask here.
 import { tp } from '../../i18n';
 import type { Asks } from '../engine';
-import { around, plainText, type Clip, type Command, type Deck, type Item, type ListKind, type Para, type Result, type Slide, type TextFormat } from '../slides';
+import { around, everything, plainText, type Clip, type Command, type Deck, type Item, type ListKind, type Para, type Result, type Slide, type TextFormat } from '../slides';
 import { aligned, type Align } from './geometry';
 import { Typing } from './typing';
 
@@ -26,11 +26,11 @@ const shortened = (s: string, n: number): string => { const one = s.replace(/\s+
 /** What a thing is called for a person who cannot see it. */
 export function nameOf(i: Item): string {
   const kind = i.kind === 'unknown' ? partName(i) : (i.placeholder && Object.hasOwn(PLACES, i.placeholder) ? PLACES[i.placeholder] : KINDS[i.kind])();
-  const says = shortened(i.kind === 'table' ? (i.cells ?? []).flat().map((c) => plainText(c.text)).filter(Boolean).join(', ') : plainText(i.text), 60) || (i.descr ? shortened(i.descr, 60) : '');
+  const says = shortened([...everything([i])].flatMap(({ item }) => item.kind === 'table' ? (item.cells ?? []).flat().map((c) => plainText(c.text)) : [plainText(item.text)]).filter((t) => t.trim()).join(', '), 60) || (i.descr ? shortened(i.descr, 60) : '');
   return says ? `${kind}: ${says}` : i.placeholder || i.kind === 'text' ? `${kind}, ${tp('empty', '空白')}` : kind;
 }
 export function titleOf(s: Slide): string {
-  const t = s.items.find((i) => isTitle(i) && plainText(i.text).trim()) ?? s.items.find((i) => plainText(i.text).trim());
+  const all = [...everything(s.items)].map((e) => e.item).filter((i) => plainText(i.text).trim()), t = all.find(isTitle) ?? all[0];
   return t ? shortened(plainText(t.text), 80) : '';
 }
 /** A field of a page has one sign for every break, so those inside a paragraph are shown in it as new lines. */

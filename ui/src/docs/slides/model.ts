@@ -45,6 +45,11 @@ export interface Item extends Box {
   canRotate?: boolean;
 }
 
+/** Everything on a slide, what is inside groups too, in the order it is drawn; `whole` is the thing it is chosen and moved with. */
+export function* everything(items: Item[], whole?: Item): Generator<{ item: Item; whole: Item }> {
+  for (const item of items) { yield { item, whole: whole ?? item }; if (item.children) yield* everything(item.children, whole ?? item); }
+}
+
 export interface Slide {
   id: string;
   name: string;

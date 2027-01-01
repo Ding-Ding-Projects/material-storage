@@ -1,7 +1,7 @@
 // The slide engine as the frame sees it: its workplace, its facts and its actions.
 import { tp } from '../i18n';
 import type { DocAction, Editing, Engine, Hit, Kept } from './engine';
-import { draw, open, plainText, type Command, type ShapeName, type TextFormat } from './slides';
+import { draw, everything, open, plainText, type Command, type ShapeName, type TextFormat } from './slides';
 import { Desk, partName, titleOf, type Cell } from './deck/desk';
 import type { Align } from './deck/geometry';
 import { inks, pages } from './deck/panel';
@@ -23,7 +23,8 @@ let segmenter: Intl.Segmenter | undefined;
 const words = (s: string): number => { if (!Intl.Segmenter) return s.split(/\s+/).filter(Boolean).length; let n = 0; for (const x of (segmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' })).segment(s)) if (x.isWordLike) n++; return n; };
 let screens = 0;
 
-interface Place { slide: number; item?: string; cell?: Cell; text: string }
+/** `whole` is the thing of the slide the words stand in: the box itself, or the group around it. */
+interface Place { slide: number; item?: string; whole?: string; cell?: Cell; text: string; /** An earlier thing of the slide has the same number in the file, so a change would reach that one. */ twin?: boolean }
 
 export const slidesEngine: Engine = {
   open(bytes, name, host, o): Editing {
@@ -38,14 +39,16 @@ export const slidesEngine: Engine = {
     const width = typeof matchMedia === 'function' ? matchMedia('(max-width: 1100px)') : undefined, turned = () => desk.draw(); width?.addEventListener?.('change', turned);
     let show: Show | undefined, places: Place[] = [], keptAt = -1, kept: Kept[] = [];
 
-    /** Every stretch of words of the deck that can be searched: boxes, cells and notes, slide by slide. */
+    /** Every stretch of words of the deck that can be searched: boxes, cells and notes, slide by slide, and what is kept together as a group. */
     function pieces(): { id: number; text: string }[] {
       places = [];
       for (let i = 0; i < deck.count; i++) {
-        const s = deck.slide(i);
-        for (const item of s.items) {
-          if (item.kind === 'table') item.cells?.forEach((row, r) => row.forEach((c, n) => { if (!c.hidden) places.push({ slide: i, item: item.id, cell: [r, n], text: plainText(c.text) }); }));
-          else if (item.text) places.push({ slide: i, item: item.id, text: plainText(item.text) });
+        const s = deck.slide(i), ids = new Set<string>();
+        for (const { item, whole } of everything(s.items)) {
+          const at = { slide: i, item: item.id, whole: whole.id, twin: ids.has(item.id) };
+          ids.add(item.id);
+          if (item.kind === 'table') item.cells?.forEach((row, r) => row.forEach((c, n) => { if (!c.hidden) places.push({ ...at, cell: [r, n], text: plainText(c.text) }); }));
+          else if (item.text) places.push({ ...at, text: plainText(item.text) });
         }
         if (s.notes) places.push({ slide: i, text: s.notes });
       }
@@ -53,31 +56,34 @@ export const slidesEngine: Engine = {
     }
     const mark = (hits: Hit[], current: number, reveal?: boolean): void => {
       const now = hits[current], at = now && places[now.id];
-      if (at && reveal) { if (desk.at !== at.slide) desk.go(at.slide); if (at.item) desk.choose([at.item], at.cell); else desk.choose([]); }
-      const here = hits.flatMap((h) => { const p = places[h.id]; return p?.item && p.slide === desk.at ? [{ ...h, item: p.item, cell: p.cell, of: h }] : []; });
+      if (at && reveal) { if (desk.at !== at.slide) desk.go(at.slide); if (at.whole) desk.choose([at.whole], at.whole === at.item ? at.cell : undefined); else desk.choose([]); }
+      const here = hits.flatMap((h) => { const p = places[h.id]; return p?.item && p.whole && p.slide === desk.at ? [{ ...h, item: p.item, whole: p.whole, cell: p.cell, of: h }] : []; });
       screen.stage.hits = { all: here, now: here.find((h) => h.of === now) };
       screen.render();
     };
-    const replace = (edits: (Hit & { text: string })[]): void => {
+    const replace = (edits: (Hit & { text: string })[]): number => {
       desk.stop();
       // From the last to the first, so that no place moves before it is used.
-      const order = [...edits].sort((a, b) => b.id - a.id || b.from - a.from), notes = new Map<number, string>(), commands: Command[] = [], now = new Map<number, string>();
+      const can = edits.filter((e) => places[e.id] && !places[e.id].twin), order = can.sort((a, b) => b.id - a.id || b.from - a.from), notes = new Map<number, string>(), commands: Command[] = [], now = new Map<number, string>();
       for (const e of order) {
-        const p = places[e.id]; if (!p) continue;
-        const was = now.get(e.id) ?? p.text, text = was.slice(0, e.from) + e.text + was.slice(e.to);
+        const p = places[e.id], was = now.get(e.id) ?? p.text, text = was.slice(0, e.from) + e.text + was.slice(e.to);
         now.set(e.id, text);
         if (!p.item) notes.set(p.slide, text); else commands.push({ type: 'text', slide: p.slide, id: p.item, ...(p.cell ? { cell: p.cell } : {}), text });
       }
       for (const [slide, text] of notes) commands.push({ type: 'notes', slide, text });
-      if (desk.run(commands)) { desk.stale = true; desk.draw(); }
+      if (can.length < edits.length) o.ask.say(tp('Some words were left as they are: their box has the same number in the file as another one.', '有啲字冇改到：佢哋個框喺檔案入面同另一個框用同一個編號。'));
+      if (!desk.run(commands)) return 0;
+      desk.stale = true; desk.draw();
+      return can.length;
     };
-    const begin = (from: number): void => { desk.settle(); if (!deck.count || show) return; desk.stop(); show = new Show(deck, from, (at) => { show = undefined; if (host.isConnected) desk.go(at); }); };
+    /** From this slide, or from the first one that is not left out. */
+    const begin = (from?: number): void => { desk.settle(); if (!deck.count || show) return; desk.stop(); show = new Show(deck, from, (at) => { show = undefined; if (host.isConnected) desk.go(at); }); };
 
     function actions(): DocAction[] {
       const a = (id: string, task: string, group: string, icon: string, label: string, run: (v?: string) => void, more: Partial<DocAction> = {}): DocAction => ({ id, task, group, icon, label, run, ...more });
       const shows = [
         a('show', 'show', 'show', 'slideshow', tp('Start the show', '開始播放'), () => begin(desk.at), { named: true, shortcut: 'Shift+F5', off: deck.count ? undefined : tp('There is no slide.', '冇投影片。') }),
-        a('show-first', 'show', 'show', 'first_page', tp('From the first slide', '由第一張開始'), () => begin(0), { named: true, shortcut: 'F5', off: deck.count ? undefined : tp('There is no slide.', '冇投影片。') }),
+        a('show-first', 'show', 'show', 'first_page', tp('From the first slide', '由第一張開始'), () => begin(), { named: true, shortcut: 'F5', off: deck.count ? undefined : tp('There is no slide.', '冇投影片。') }),
       ];
       if (o.readOnly) return shows;
       const now = desk.look(), run = now.run, n = desk.chosen.length, one = n === 1 ? desk.things[0] : undefined, many = desk.slides.size, here = desk.slide;
@@ -195,7 +201,7 @@ export const slidesEngine: Engine = {
         for (let i = 0; i < deck.count; i++) {
           const s = deck.slide(i), title = titleOf(s), at = `${tp('Slide', '投影片')} ${i + 1}${title ? `: ${title}` : ''}`;
           for (const x of s.extras) add(x === 'transition' ? tp('Transition, not played here', '轉場，喺呢度唔會出') : tp('Animations, not played here', '動畫，喺呢度唔會出'), at, i);
-          for (const item of s.items) if (item.kind === 'unknown') add(partName(item), item.name || at, i, item.id);
+          for (const { item, whole } of everything(s.items)) if (item.kind === 'unknown') add(partName(item), item.name || at, i, whole.id);
         }
         return (kept = [...found.values()]);
       },
@@ -208,13 +214,13 @@ export const slidesEngine: Engine = {
         quick: ['slide-new', 'bold', 'picture', 'props', 'notes'],
         lead: () => { const all = actions(), by = (id: string) => all.filter((x) => x.id === id); return [...by('props').map((x) => ({ ...x, named: false })), ...by('show')]; },
         zoom: (percent) => { desk.zoom = percent; screen.stage.fit(); },
-        get countNote() { return tp('Words in groups, charts and other kept parts are not counted.', '成組嘢、圖表同其他保留部分入面嘅字唔計。'); },
+        get countNote() { return tp('Words in charts and other kept parts are not counted.', '圖表同其他保留部分入面嘅字唔計。'); },
         menu: (e) => { screen.point(e); return desk.typing ? ['clip', 'font', 'look', 'colour', 'align', 'lists', 'rows', 'columns'] : desk.chosen.length ? ['clip', 'order', 'place', 'turn', 'rows', 'columns', 'colour', 'align', 'lists', 'panel'] : ['slides', 'things', 'design', 'show', 'notes', 'panel']; },
         get groups(): Record<string, [string, string]> { return { order: [tp('Front and back', '前後次序'), 'layers'], place: [tp('Size and place', '大細同位置'), 'align_horizontal_center'], turn: [tp('Turn and keep together', '轉同綁埋'), 'rotate_right'], slides: [tp('Slides', '投影片'), 'slideshow'], design: [tp('Design', '設計'), 'palette'] }; },
         keys: () => [['Tab, Shift+Tab', tp('Next thing on the slide, or the one before', '投影片上面下一樣嘢，或者上一樣')], [tp('Arrows', '箭咀'), tp('Move what is chosen; with Ctrl in small steps', '移動揀咗嘅嘢，加 Ctrl 就細步啲')], [tp('Shift + arrows', 'Shift + 箭咀'), tp('Make it larger or smaller', '整大或者整細')], [tp('Alt + arrows', 'Alt + 箭咀'), tp('Turn it', '轉佢')], ['Enter, F2', tp('Write in what is chosen', '喺揀咗嘅嘢寫字')], ['Esc', tp('Stop writing, then choose nothing', '停止寫字，再撳就乜都唔揀')], ['PageUp, PageDown', tp('Slide before, next slide', '上一張，下一張')], ['Tab', tp('While writing in a table: the next cell', '喺表格寫字嗰陣：下一格')], [tp('Alt while moving', '移動嗰陣撳 Alt'), tp('Do not line up by itself', '唔好自動對齊')]],
         rest: () => show?.end(),
         key: (e) => {
-          if (e.key === 'F5' && !e.ctrlKey && !e.altKey && !e.metaKey) { begin(e.shiftKey ? desk.at : 0); return true; }
+          if (e.key === 'F5' && !e.ctrlKey && !e.altKey && !e.metaKey) { begin(e.shiftKey ? desk.at : undefined); return true; }
           return false;
         },
       },

@@ -8,6 +8,10 @@ import { tp } from '../../i18n';
 import { draw, type Deck } from '../slides';
 
 const SVG = 'http://www.w3.org/2000/svg';
+/** Keys the browser and the system keep while the show runs: larger and smaller, copying from the notes, the whole screen, the tools of the browser and closing the window. */
+const theirs = (e: KeyboardEvent): boolean => ((e.ctrlKey || e.metaKey) && !e.altKey && ['+', '-', '=', '0', 'c'].includes(e.key.toLowerCase())) || e.key === 'F11' || e.key === 'F12' || (e.altKey && e.key === 'F4');
+/** Keys that would otherwise load the app again, go to another page or open something over the slides. */
+const leaves = (e: KeyboardEvent): boolean => e.ctrlKey || e.metaKey || e.altKey || /^(F\d+|Browser\w+)$/.test(e.key);
 const clock = (ms: number): string => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), two = (n: number) => String(n).padStart(2, '0'); return `${h ? `${h}:` : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`; };
 type Line = { x: number; y: number }[];
 
@@ -27,11 +31,11 @@ export class Show {
   private shown = '';
   private stop = new AbortController();
 
-  constructor(private deck: Deck, from: number, private ended: (at: number) => void) {
-    // Slides left out are passed over, unless the show starts on one or there is nothing else.
+  constructor(private deck: Deck, from: number | undefined, private ended: (at: number) => void) {
+    // Slides left out are passed over, unless this very one was asked for or there is nothing else.
     const all = Array.from({ length: deck.count }, (_, i) => i), seen = all.filter((i) => i === from || !deck.slide(i).hidden);
     this.order = seen.length ? seen : all;
-    this.i = Math.max(0, this.order.indexOf(from));
+    this.i = Math.max(0, from === undefined ? 0 : this.order.indexOf(from));
     const e = this.el, on = { signal: this.stop.signal };
     e.className = 'deck-show'; e.tabIndex = -1;
     e.setAttribute('role', 'dialog'); e.setAttribute('aria-modal', 'true'); e.setAttribute('aria-label', tp('The show', '播放緊'));
@@ -80,7 +84,9 @@ export class Show {
     const k = e.key.toLowerCase(), take = () => { e.preventDefault(); e.stopPropagation(); };
     const all = stopsIn(this.el), held = all.find((b) => b.contains(e.target as Node)), notes = held?.matches('.deck-show-notes');
     if (e.key === 'Tab') { const at = all.indexOf(document.activeElement as HTMLElement); this.wake(); take(); all[e.shiftKey ? (at > 0 ? at : all.length) - 1 : (at + 1) % all.length]?.focus(); return; }
-    if (e.ctrlKey || e.metaKey || e.altKey) { if (k === 'p' || k === 'f') take(); return; }
+    // None of these is for the app behind. F5 comes from the start button of some presenters, and the show has started.
+    if (theirs(e)) { e.stopPropagation(); return; }
+    if (leaves(e)) { take(); return; }
     // A button in hand is pressed by Space and Enter. Long notes in hand are read on with the keys that go up and down;
     // Page Up and Page Down still turn the slides, as a clicker in the hand of the speaker sends those.
     if (held && !notes && (e.key === ' ' || e.key === 'Enter')) { e.stopPropagation(); return; }
@@ -91,6 +97,7 @@ export class Show {
     else if (e.key === 'Home') { take(); this.to(0); } else if (e.key === 'End') { take(); this.to(this.order.length - 1); }
     else if (k === 'b' || e.key === '.') { take(); this.black = !this.black; this.draw(); }
     else if (k === 'l') { take(); this.light(); } else if (k === 'd') { take(); this.ink(); } else if (k === 's') { take(); this.notes = !this.notes; this.draw(); }
+    else e.stopPropagation();
   }
   private light(): void { this.dot = !this.dot; this.pen = false; this.spot = undefined; this.draw(); }
   private ink(): void { this.pen = !this.pen; this.dot = false; this.spot = undefined; this.draw(); }

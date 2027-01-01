@@ -30,8 +30,8 @@ export interface Finding {
   pieces(): Piece[];
   /** Marks the places, the current one more strongly, and brings it into sight when asked. */
   mark(hits: Hit[], current: number, reveal?: boolean): void;
-  /** One step of undo. */
-  replace(edits: (Hit & { text: string })[]): void;
+  /** One step of undo. Gives how many were replaced when that may be fewer than were asked for; why is then said already. */
+  replace(edits: (Hit & { text: string })[]): number | void;
   /** Where on the screen the current place is, or nothing when there is none. */
   where(): DOMRect | undefined;
   /**

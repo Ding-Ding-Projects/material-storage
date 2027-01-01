@@ -142,8 +142,9 @@ class Painter {
     return f;
   }
 
-  item(item: Item, editable: boolean): Element {
-    const g = node('g', editable ? { 'data-id': item.id } : {});
+  /** A thing of the slide itself can be taken hold of. What is inside a group only tells which it is, and what lies behind tells nothing. */
+  item(item: Item, as?: 'data-id' | 'data-in'): Element {
+    const g = node('g', as ? { [as]: item.id } : {});
     const { x, y, w, h } = item;
     const turn = [item.rot ? `rotate(${item.rot} ${x + w / 2} ${y + h / 2})` : ''].filter(Boolean).join(' ');
     if (turn) g.setAttribute('transform', turn);
@@ -154,7 +155,7 @@ class Painter {
       if (l) e.setAttribute('stroke-width', String(Math.max(0.25, l.width)));
       if (l?.dash) e.setAttribute('stroke-dasharray', `${l.width * 4} ${l.width * 3}`);
     };
-    if (item.kind === 'group') for (const c of item.children ?? []) g.append(this.item(c, false));
+    if (item.kind === 'group') for (const c of item.children ?? []) g.append(this.item(c, as && 'data-in'));
     else if (item.kind === 'line') {
       const line = node('line', { x1: item.flipH ? x + w : x, y1: item.flipV ? y + h : y, x2: item.flipH ? x : x + w, y2: item.flipV ? y : y + h });
       stroke(line);
@@ -188,7 +189,7 @@ class Painter {
       shape.setAttribute('fill', this.paint(item.fill));
       stroke(shape);
       // An empty text box can still be picked up.
-      if (editable) shape.setAttribute('pointer-events', 'all');
+      if (as === 'data-id') shape.setAttribute('pointer-events', 'all');
       if (flip) { const holder = node('g', { transform: flip }); holder.append(shape); g.append(holder); } else g.append(shape);
       if (item.text?.some((p) => p.runs.some((r) => r.text))) g.append(this.area(x, y, w, h, this.words(item.text, item.anchor ?? 'top', item.inset ?? [7, 4, 7, 4], item.wrap !== false)));
     }
@@ -244,15 +245,15 @@ export function draw(deck: Deck, index: number): SVGSVGElement {
   svg.setAttribute('aria-label', `${tp('Slide', '投影片')} ${index + 1}${slide.name ? `: ${slide.name}` : ''}`);
   const paint = new Painter(deck, svg);
   svg.append(node('rect', { x: 0, y: 0, width, height, fill: '#ffffff' }), paint.background(slide.background, width, height));
-  for (const item of slide.behind) svg.append(paint.item(item, false));
-  for (const item of slide.items) svg.append(paint.item(item, true));
+  for (const item of slide.behind) svg.append(paint.item(item));
+  for (const item of slide.items) svg.append(paint.item(item, 'data-id'));
   return svg;
 }
 
 /** One thing as it would look in another place or size, without touching the file. */
 export function drawItem(deck: Deck, item: Item): Element {
   const holder = node('g');
-  const made = new Painter(deck, holder).item(item, true);
+  const made = new Painter(deck, holder).item(item, 'data-id');
   holder.append(made);
   return holder;
 }

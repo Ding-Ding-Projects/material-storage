@@ -13,6 +13,8 @@ type Pull = { how: 'move' } | { how: 'pull'; handle: Handle } | { how: 'turn' } 
 interface Drag { pull: Pull; id: number; x: number; y: number; from: Item[]; was: boolean; on?: string; cell?: Cell; moved: boolean; add: boolean; next: Map<string, Item>; band?: { x: number; y: number; w: number; h: number } }
 const make = (cls: string, style: Record<string, string> = {}): HTMLDivElement => { const d = document.createElement('div'); d.className = cls; for (const [k, v] of Object.entries(style)) d.style.setProperty(k, v); return d; };
 const empty = (i: Item): boolean => !i.text?.some((p) => p.runs.some((r) => r.text));
+/** A place found on this slide: in a thing of its own, or in one inside the group `whole`. */
+export type Mark = Hit & { item: string; whole: string; cell?: Cell };
 let stages = 0;
 
 export class Stage {
@@ -23,7 +25,7 @@ export class Stage {
   private drag?: Drag; private scale = 1; private guides: Guide[] = [];
   private id = `deck-stage-${++stages}`;
   private sized?: ResizeObserver;
-  hits: { now?: Hit & { item: string; cell?: Cell }; all: (Hit & { item: string; cell?: Cell })[] } = { all: [] };
+  hits: { now?: Mark; all: Mark[] } = { all: [] };
 
   constructor(private desk: Desk) {
     const e = this.el;
@@ -141,15 +143,16 @@ export class Stage {
   }
   /** Places found by the search, marked where they are drawn. */
   private found(): void {
-    const marks = (globalThis.CSS as unknown as { highlights?: Map<string, unknown> } | undefined)?.highlights, Mark = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
-    if (!marks || !Mark || !this.marked && !this.hits.all.length) return;
+    const marks = (globalThis.CSS as unknown as { highlights?: Map<string, unknown> } | undefined)?.highlights, Paint = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+    if (!marks || !Paint || !this.marked && !this.hits.all.length) return;
     this.marked = !!this.hits.all.length;
-    const place = (h: Hit & { item: string; cell?: Cell }): Range[] => {
-      const box = this.part(h.item)?.querySelector(h.cell ? `foreignObject[data-cell="${h.cell.join()}"] > div` : 'foreignObject > div');
+    const place = (h: Mark): Range[] => {
+      const whole = this.part(h.whole), part = h.item === h.whole ? whole : Array.from(whole?.querySelectorAll('[data-in]') ?? []).find((e) => e.getAttribute('data-in') === h.item);
+      const box = part?.querySelector(h.cell ? `foreignObject[data-cell="${h.cell.join()}"] > div` : 'foreignObject > div');
       return box ? [rangeOf(box, h.from, h.to)] : [];
     };
     const { now, all } = this.hits;
-    for (const [name, list] of [['dx-find', all.filter((h) => h !== now)], ['dx-find-now', now ? [now] : []]] as const) { const r = list.flatMap(place); if (r.length) marks.set(name, new Mark(...r)); else marks.delete(name); }
+    for (const [name, list] of [['dx-find', all.filter((h) => h !== now)], ['dx-find-now', now ? [now] : []]] as const) { const r = list.flatMap(place); if (r.length) marks.set(name, new Paint(...r)); else marks.delete(name); }
   }
   private marked = false;
 

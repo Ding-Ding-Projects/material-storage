@@ -221,11 +221,11 @@ export class View {
     const doc = this.session.doc, f = this.finder;
     // Only on the places found in the words as they are now.
     if (!doc || !f || this.session.readOnly || this.session.peek || !this.matches.length || this.found !== this.wanted) return;
-    const edits = all ? this.matches : [this.matches[this.at]], n = edits.length, more = this.more;
+    const edits = all ? this.matches : [this.matches[this.at]], more = this.more;
     if (!all) this.resume = { id: edits[0].id, offset: edits[0].from + edits[0].text.length };
-    doc.find.replace(edits);
+    const n = doc.find.replace(edits) ?? edits.length;
     this.reveal = true;
-    if (all) toast(more ? tp(`${n} replaced. There are more: press All again.`, `換咗 ${n} 個。仲有，再撳「全部」。`) : tp(n === 1 ? '1 replaced' : `${n} replaced`, `換咗 ${n} 個`));
+    if (all && n) toast(more ? tp(`${n} replaced. There are more: press All again.`, `換咗 ${n} 個。仲有，再撳「全部」。`) : tp(n === 1 ? '1 replaced' : `${n} replaced`, `換咗 ${n} 個`));
     this.draw();
   }
   private findBox(): unknown {
