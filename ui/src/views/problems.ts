@@ -1,4 +1,5 @@
 // The private problem log: off until the person turns it on.
+import { inBrowser } from '../where';
 import { zh } from '../cantonese';
 import { nothing } from 'lit';
 import { html } from '../words';
@@ -27,7 +28,7 @@ export function problemsView() {
   const s = problems.status;
   const preview = diagnosticsFrom(jobs.all());
   return html`${pageHeader(t('nav.problems'), t('problems.about'))}
-    ${d ? nothing : card(html`<p role="status">${t('problems.web')}</p>`)}
+    ${d ? nothing : card(html`<p role="status">${t(inBrowser() ? 'problems.web' : 'problems.web.drive')}</p>`)}
     <div class="grid">
     ${d && s ? card(html`<h2 class="md-typescale-title-large">${t('problems.account')}</h2>
       <p role="status">${s.signedIn ? tf('problems.signedIn', { login: s.login ?? '' }) : t('problems.signedOut')}</p>
