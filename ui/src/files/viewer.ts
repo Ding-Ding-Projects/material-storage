@@ -14,7 +14,7 @@ import { extOf, iconFor, mimeOf, shows, Shows, toneFor } from './kinds';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { encodeBase64 } from '../tools/bytes';
 import { safeHtml } from './preview/doc';
-import { leftOut, unwrapped } from './preview/limit';
+import { leftOut, notDrawn, Page, unwrapped } from './preview/limit';
 import { draw as drawPreview, Drawing, frame, sheets } from './preview/draw';
 import type { Preview } from './preview/load';
 import { slow } from './preview/slow';
@@ -135,15 +135,15 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     return parsed.view && sheets(parsed.view, drawing());
   }
   // Markdown is set out in a worker: some texts would keep it busy for hours, and those stay as written.
-  let set: { md: string; html?: string; over?: boolean; failed?: boolean } | undefined;
+  let set: { md: string; html?: string; over?: boolean; undrawn?: number; failed?: boolean } | undefined;
   function rich(md: string, note?: string): TemplateResult {
     if (set?.md !== md) {
       const mine: NonNullable<typeof set> = (set = { md });
-      void slow<{ html: string; over: boolean }>({ name: 'markdown', args: [md] }, MARKDOWN_TIME).then((page) => { mine.html = safeHtml(page.html); mine.over = page.over; }, () => { mine.failed = true; }).then(() => { if (host && set === mine) draw(); });
+      void slow<Page>({ name: 'markdown', args: [md] }, MARKDOWN_TIME).then((page) => { mine.html = safeHtml(page.html); mine.over = page.over; mine.undrawn = page.undrawn; }, () => { mine.failed = true; }).then(() => { if (host && set === mine) draw(); });
     }
     if (set.failed) return drawPreview({ as: 'text', text: md, editable: false, note: tp('This text takes too long to set out, so it is shown as written.', '呢篇文字排版要太耐，照原樣顯示。') }, drawing());
     if (set.html === undefined) return html`<div class="f-wait">${progress()}</div>`;
-    const said = [note, set.over ? leftOut() : ''].filter(Boolean).join(' ');
+    const said = [note, set.undrawn ? notDrawn(set.undrawn) : '', set.over ? leftOut() : ''].filter(Boolean).join(' ');
     return html`<div class="pv pv-fill">${said ? html`<p class="pv-note">${said}</p>` : nothing}${frame(x.name, set.html, drawing())}</div>`;
   }
   const none = (why: string) => html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong data-user-text>${x.name}</strong><p>${why}</p>${btn(tp('Download', '下載'), async () => (await import('./actions')).download([x]), { icon: 'download' })}</div>`;

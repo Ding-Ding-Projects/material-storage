@@ -18,26 +18,32 @@ export const TEXT = { lines: 20_000, characters: 1_000_000, width: 5000 };
 /** The box for changing text lays out every line at once, so it is not offered past this many. From `long`
  *  letters on, a text with very long lines is not wrapped in it. */
 export const EDIT = { lines: 50_000, long: 500_000 };
+// A text box and a drawn block end a line at a carriage return too, with or without a line feed after it.
+const ends = () => /\r\n?|\n/g;
 export function manyLines(text: string): boolean {
-  let n = 0;
-  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) if (++n > EDIT.lines) return true;
+  const end = ends();
+  for (let n = 0; end.test(text);) if (++n > EDIT.lines) return true;
   return false;
 }
 export function unwrapped(text: string): boolean {
   if (text.length <= EDIT.long) return false;
-  for (let from = 0; from < text.length;) {
-    let end = text.indexOf('\n', from); if (end < 0) end = text.length;
-    if (end - from > TEXT.width) return true;
-    from = end + 1;
+  const end = ends();
+  for (let from = 0; from < text.length; from = end.lastIndex) {
+    const found = end.exec(text);
+    if ((found ? found.index : text.length) - from > TEXT.width) return true;
+    if (!found) break;
   }
   return false;
 }
 
+export const notDrawn = (n: number) => tp(`Pictures not drawn: ${n}.`, `冇畫出嚟嘅圖：${n} 張。`);
 export const leftOut = () => tp('It is too long to draw all of it here, so the rest is left out. Download the file to see all of it.', '太長喇，呢度畫唔晒，後面嗰啲冇顯示。想睇晒就下載個檔。');
 
 /** Never ends a piece of text in the middle of one letter. */
 const cut = (s: string, at: number) => s.slice(0, at > 0 && (s.charCodeAt(at - 1) & 0xfc00) === 0xd800 ? at - 1 : at);
-const breaks = (s: string) => { let n = 0; for (let i = s.indexOf('\n'); i >= 0; i = s.indexOf('\n', i + 1)) n++; return n; };
+const breaks = (s: string) => { const end = ends(); let n = 0; while (end.test(s)) n++; return n; };
+/** Character references that end a line inside a block of code. */
+const LINE_MARKS = /&(?:#0*1[03](?!\d)|#[xX]0*[aAdD](?![\da-fA-F]));?|&NewLine;/g;
 
 class Room {
   elements = 0; characters = 0; over = false;
@@ -57,6 +63,7 @@ class Room {
 }
 
 export function textWithin(text: string): { text: string; over: boolean } {
+  text = text.replace(/\r\n?/g, '\n');
   const out: string[] = [];
   let lines = 0, from = 0, used = 0, over = false;
   while (from <= text.length) {
@@ -101,13 +108,16 @@ function tagEnd(html: string, from: number): number {
   return -1;
 }
 
-export function htmlWithin(html: string): { html: string; over: boolean } {
+/** A page as it may be drawn. `undrawn` counts its pictures that had no room. */
+export interface Page { html: string; over: boolean; undrawn: number }
+
+export function htmlWithin(html: string): Page {
+  html = html.replace(/\r\n?/g, '\n');
   const room = new Room(), out: string[] = [], open = new Map<string, number>();
-  let block = 0, pre = 0, carried = 0, pictures = 0, at = 0;
-  const words = (s: string) => {
+  let block = 0, pre = 0, carried = 0, pictures = 0, undrawn = 0, at = 0;
+  const piece = (s: string) => {
     if (block > MOST.block) return;
-    if (pre && !room.element(breaks(s))) return;
-    const most = Math.min(MOST.block - block, MOST.characters - room.characters);
+    const most = Math.max(0, Math.min(MOST.block - block, MOST.characters - room.characters));
     if (s.length > most) {
       room.over = true;
       if (most < MOST.block - block) room.full = true;
@@ -115,6 +125,18 @@ export function htmlWithin(html: string): { html: string; over: boolean } {
       block = MOST.block + 1;
     } else block += s.length;
     room.characters += s.length; out.push(s);
+  };
+  // In a block of code every line is a line on the screen, so each counts as a block of its own.
+  const words = (s: string) => {
+    if (!pre) return piece(s);
+    const lines = s.replace(LINE_MARKS, '\n').split('\n', MOST.elements + 2);
+    for (let i = 0; i < lines.length && !room.full; i++) {
+      if (i) {
+        if (!room.element()) return;
+        out.push('\n'); room.characters++; block = 0;
+      }
+      if (lines[i]) piece(lines[i]);
+    }
   };
   while (at < html.length && !room.full) {
     let lt = html.indexOf('<', at); if (lt < 0) lt = html.length;
@@ -143,31 +165,31 @@ export function htmlWithin(html: string): { html: string; over: boolean } {
     // A stray closing paragraph or line break makes an element too.
     if (!closing || name === 'p' || name === 'br') {
       if (name === 'img') {
-        if (pictures + tag.length > MOST.pictures) { room.over = true; continue; }
+        if (pictures + tag.length > MOST.pictures) { undrawn++; continue; }
         pictures += tag.length;
       }
       if (!room.element()) break;
     }
     out.push(tag);
   }
-  return { html: out.join(''), over: room.over };
+  return { html: out.join(''), over: room.over, undrawn };
 }
 
 export function deckWithin(deck: Deck): Deck {
   const room = new Room(), slides: Deck['slides'] = [];
-  let pictures = 0;
+  let pictures = 0, undrawn = deck.undrawn;
   for (const s of deck.slides) {
     // The card, its heading and its list of words.
     if (!room.element(3)) break;
     const slide: Deck['slides'][number] = { ...s, lines: [], pictures: [] };
     slides.push(slide);
-    for (const line of s.lines) { if (!room.element(1 + breaks(line.slice(0, MOST.block)))) break; slide.lines.push(room.words(line)); }
+    for (const line of s.lines) { if (!room.element(1 + breaks(line.slice(0, MOST.block)))) { slide.cut = true; break; } slide.lines.push(room.words(line)); }
     for (const url of s.pictures) {
-      if (pictures + url.length > MOST.pictures || !room.element()) { room.over = true; break; }
+      if (pictures + url.length > MOST.pictures || !room.element()) { undrawn++; slide.hidden = true; continue; }
       pictures += url.length; slide.pictures.push(url);
     }
   }
-  return { ...deck, slides, over: room.over };
+  return { ...deck, slides, undrawn, over: room.over };
 }
 
 export function sheetWithin(sheet: Sheet): Sheet {
@@ -186,7 +208,7 @@ export function mailWithin(mail: Mail): Mail {
   const head = mail.head.map(([k, v]): [string, string] => [k, room.words(v.slice(0, 2000))]);
   const files = mail.files.map((f) => ({ ...f, name: room.words(f.name.slice(0, 300)) }));
   const text = mail.text === undefined ? undefined : textWithin(mail.text), page = mail.html === undefined ? undefined : htmlWithin(mail.html);
-  return { head, files, text: text?.text, html: page?.html, over: room.over || !!text?.over || !!page?.over };
+  return { head, files, text: text?.text, html: page?.html, undrawn: page?.undrawn, over: room.over || !!text?.over || !!page?.over };
 }
 
 export function listWithin(list: Listing): Listing {

@@ -6,27 +6,27 @@ import { all, Node, odfText, paragraphs, words, xml } from './xml';
 import { openZip, Zip } from './zip';
 
 /** `unread` says it holds a chart, diagram or object whose words are not shown. */
-export interface Slide { lines: string[]; pictures: string[]; unread?: boolean }
+export interface Slide { lines: string[]; pictures: string[]; unread?: boolean; /** It holds a picture that is not shown. */ hidden?: boolean; /** Some of its words are left out. */ cut?: boolean }
 export interface Deck { slides: Slide[]; total: number; undrawn: number; /** Part of it is left out of the drawing. */ over?: boolean }
 const SLIDES = 100, PICTURES = 6, PICTURE = 8 << 20, ALL_PICTURES = 40 << 20, PART = 4 << 20, WORDS = 32 << 20, NAME = 1000;
 const KIND: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp', bmp: 'bmp' };
 
+const kindOf = (name: string): string | undefined => KIND[name.split('.').pop()!.toLowerCase()];
 function pictures(z: Zip) {
   let used = 0;
   const names = new Map(z.entries.map((e) => [e.name, e.size]));
   const deck = { undrawn: 0 };
   const add = async (slide: Slide, name: string) => {
-    const kind = KIND[name.split('.').pop()!.toLowerCase()];
-    if (!names.has(name)) return;
+    const kind = kindOf(name), skip = () => { deck.undrawn++; slide.hidden = true; };
     // One the list already calls too large is not unpacked, so it takes nothing from the others.
-    if (!kind || used >= ALL_PICTURES || slide.pictures.length >= PICTURES || names.get(name)! > PICTURE) { deck.undrawn++; return; }
+    if (!names.has(name) || !kind || used >= ALL_PICTURES || slide.pictures.length >= PICTURES || names.get(name)! > PICTURE) return skip();
     // What comes out is counted, never what the archive's list says is there.
     const { bytes, cut } = await z.head(name, Math.min(PICTURE, ALL_PICTURES - used));
     used += bytes.length;
-    if (cut) { deck.undrawn++; return; }
+    if (cut) return skip();
     slide.pictures.push(`data:image/${kind};base64,${encodeBase64(bytes)}`);
   };
-  return { add, deck };
+  return { add, deck, has: (name: string) => names.has(name) && !!kindOf(name) };
 }
 /** A path named from inside another part. */
 function beside(from: string, to: string): string {
@@ -70,7 +70,7 @@ export async function pptx(s: Src): Promise<Deck> {
         if (!named.length) { if (!all(frame, 'a:tbl').length) unread = true; continue; }
         for (const link of named) { const more = await inside(own.get(link) ?? ''); if (more) lines.push(...more); else unread = true; }
       }
-      was = { size: spent - before, lines, pictures: all(doc, 'a:blip').map((b) => own.get(b.at['r:embed']) ?? ''), unread };
+      was = { size: spent - before, lines, pictures: all(doc, 'a:blip').filter((b) => b.at['r:embed'] || b.at['r:link']).map((b) => own.get(b.at['r:embed']) ?? ''), unread };
       done.set(part, was);
     }
     const slide: Slide = { lines: was.lines, pictures: [], unread: was.unread };
@@ -94,7 +94,12 @@ export async function odp(s: Src): Promise<Deck> {
       const b = await z.take(name, PART); if ((spent += b.length) > WORDS) throw tooLarge(WORDS);
       slide.lines.push(...written(xml(b)));
     }
-    for (const f of all(page, 'draw:frame')) { const i = all(f, 'draw:image')[0]; if (i) await p.add(slide, (i.at['xlink:href'] ?? '').replace(/^\.\//, '')); }
+    for (const f of all(page, 'draw:frame')) {
+      // A frame may give one picture in several kinds: the first that can be drawn is taken.
+      const named = all(f, 'draw:image').map((i) => (i.at['xlink:href'] ?? '').replace(/^\.\//, '')), one = named.find(p.has);
+      // A table or object carries a picture of itself, whose words are read or told of above.
+      if (one ?? (named.length && !all(f, 'table:table', 'draw:object', 'draw:object-ole').length)) await p.add(slide, one ?? named[0]);
+    }
     slides.push(slide);
   }
   return { slides, total: pages.length, undrawn: p.deck.undrawn };

@@ -7,7 +7,7 @@ import { slow, TooLong } from './slow';
 import { extOf, mimeOf, Shows } from '../kinds';
 import type { Listing } from './archive';
 import { safeHtml } from './doc';
-import { leftOut, manyLines, textWithin } from './limit';
+import { leftOut, manyLines, notDrawn, Page, textWithin } from './limit';
 import { fontNames } from './font';
 import type { Mail } from './mail';
 import { insideRaw } from './photo';
@@ -66,7 +66,7 @@ async function listed(s: Src): Promise<Preview> {
 async function mailed(s: Src): Promise<Preview> {
   const size = Math.min(s.size, MAIL_PART), mail = await slow<Mail>({ name: 'mail', args: [s.name, size] }, DOC_TIME, undefined, s);
   if (mail.html) mail.html = safeHtml(mail.html);
-  return { as: 'mail', mail, note: joined(s.size > MAIL_PART ? firstPart(MAIL_PART, s.size) : mail.html && !mail.text && tp('Pictures and links from the internet are not loaded.', '網上嘅圖同連結唔會載入。'), mail.over && leftOut()) };
+  return { as: 'mail', mail, note: joined(s.size > MAIL_PART ? firstPart(MAIL_PART, s.size) : mail.html && !mail.text && tp('Pictures and links from the internet are not loaded.', '網上嘅圖同連結唔會載入。'), !!mail.undrawn && notDrawn(mail.undrawn), mail.over && leftOut()) };
 }
 
 // How long each may take.
@@ -97,16 +97,14 @@ async function counted(s: Src): Promise<Uint8Array> {
   return zipSync(files, { level: 0 });
 }
 
-/** A page the worker read and cut. It is cleaned here before it is drawn. */
-type Page = { html: string; over: boolean };
-
 async function document(s: Src): Promise<Preview> {
   const ext = extOf(s.name);
   if (ext === 'rtf') {
     const b = await s.read(0, Math.min(s.size, 4 << 20));
     let raw = ''; for (let i = 0; i < b.length; i += 0x8000) raw += String.fromCharCode(...b.subarray(i, i + 0x8000));
     const page = await slow<Page>({ name: 'rtf', args: [raw] }, DOC_TIME).catch((e) => { throw e instanceof TooLong ? e : damaged(); });
-    return { as: 'doc', html: safeHtml(page.html), note: joined(s.size > b.length && firstPart(b.length, s.size), page.over && leftOut()) };
+    // A page is cut where it was read, and cleaned here before it is drawn.
+    return { as: 'doc', html: safeHtml(page.html), note: joined(s.size > b.length && firstPart(b.length, s.size), page.undrawn > 0 && notDrawn(page.undrawn), page.over && leftOut()) };
   }
   if (s.size > DOC_MOST) throw tooLarge(DOC_MOST);
   const all = await whole(s, DOC_MOST), stored = await counted({ ...s, read: async (a, n) => all.subarray(a, a + n) });
@@ -116,7 +114,7 @@ async function document(s: Src): Promise<Preview> {
     if (/locked by its shop/.test((e as Error).message)) throw new Error(tp('This e-book is locked by its shop, so it cannot be read.', '呢本電子書俾間舖鎖住，讀唔到。'));
     throw e instanceof TooLong ? e : damaged();
   });
-  return { as: 'doc', html: safeHtml(page.html), note: joined(drawings && tp('Words inside charts and diagrams are not shown.', '圖表同圖解入面嘅字冇顯示。'), page.over && leftOut()) };
+  return { as: 'doc', html: safeHtml(page.html), note: joined(drawings && tp('Words inside charts and diagrams are not shown.', '圖表同圖解入面嘅字冇顯示。'), page.undrawn > 0 && notDrawn(page.undrawn), page.over && leftOut()) };
 }
 
 const SLIDE_NOTE = () => tp('The words and pictures of each slide. The layout is not drawn.', '每張簡報嘅文字同圖，版面冇畫出嚟。');
@@ -129,7 +127,7 @@ export async function load(s: Src, how: Shows): Promise<Preview> {
     case 'sheet': return tabled(s, ext);
     case 'slides': {
       const deck = await slow<Deck>({ name: 'slides', args: [ext, s.name, s.size] }, DOC_TIME, undefined, s);
-      const notes = [SLIDE_NOTE(), deck.total > deck.slides.length && tp(`Showing ${deck.slides.length} of ${deck.total} slides.`, `${deck.total} 張入面顯示緊 ${deck.slides.length} 張。`), deck.undrawn > 0 && tp(`Pictures not drawn: ${deck.undrawn}.`, `冇畫出嚟嘅圖：${deck.undrawn} 張。`),
+      const notes = [SLIDE_NOTE(), deck.total > deck.slides.length && tp(`Showing ${deck.slides.length} of ${deck.total} slides.`, `${deck.total} 張入面顯示緊 ${deck.slides.length} 張。`), deck.undrawn > 0 && notDrawn(deck.undrawn),
         deck.slides.some((x) => x.unread) && tp('Some charts or drawings hold words that are not shown.', '有啲圖表或者圖入面啲字冇顯示。'), deck.over && leftOut()];
       return { as: 'slides', deck, note: joined(...notes) };
     }

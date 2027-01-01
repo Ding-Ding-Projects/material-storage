@@ -1,7 +1,7 @@
 // An e-mail saved as a file: who wrote it, when, what it says, and the names of what came with it.
 import { damaged } from './source';
 
-export interface Mail { head: [string, string][]; text?: string; html?: string; files: { name: string; size: number }[]; /** Part of it is left out of the drawing. */ over?: boolean }
+export interface Mail { head: [string, string][]; text?: string; html?: string; files: { name: string; size: number }[]; /** Pictures of its page that had no room. */ undrawn?: number; /** Part of it is left out of the drawing. */ over?: boolean }
 const DEPTH = 8, PARTS = 100, HEADING = 16 << 10, BOUNDARY = 200;
 
 const latin = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return s; };

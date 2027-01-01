@@ -33,8 +33,11 @@ function squared(rows: string[][]): string[][] {
   return Array.from(rows, (r) => Array.from({ length: n }, (_, i) => r?.[i] ?? ''));
 }
 
+/** Up to and with the last line end, whichever kind the file uses. */
+const wholeLines = (t: string) => t.slice(0, Math.max(t.lastIndexOf('\n'), t.lastIndexOf('\r')) + 1);
+
 export function textSheet(text: string, sep: string, cut = false, name = ''): Sheet {
-  let t = cut ? text.slice(0, text.lastIndexOf('\n') + 1) : text;
+  let t = cut ? wholeLines(text) : text;
   let rows: string[][];
   // One row more than is shown says whether there are more.
   try { rows = parseCsv(t, sep, ROWS + 1); }
@@ -42,7 +45,7 @@ export function textSheet(text: string, sep: string, cut = false, name = ''): Sh
     // Cut in the middle of a quoted cell: the last quote and what follows it are left out.
     if (!cut) throw damaged();
     t = t.slice(0, t.lastIndexOf('"'));
-    try { rows = parseCsv(t.slice(0, t.lastIndexOf('\n') + 1), sep, ROWS + 1); } catch { throw damaged(); }
+    try { rows = parseCsv(wholeLines(t), sep, ROWS + 1); } catch { throw damaged(); }
   }
   const more = cut || rows.length > ROWS || rows.some((r) => r.length > COLUMNS);
   return sheetWithin({ name, rows: squared(rows.slice(0, ROWS).map((r) => r.slice(0, COLUMNS).map(short))), more });
