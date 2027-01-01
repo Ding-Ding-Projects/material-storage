@@ -8,6 +8,8 @@ public final class Fetcher: NSObject, @unchecked Sendable {
     public struct Rules {
         /// Only for tests: addresses that begin with http.
         public var plainAddresses = false
+        /// Where objects with the address `here` lie.
+        public var folder: URL?
         public var tries = 4
         /// A longer pause is not waited for.
         public var patience: TimeInterval = 30
@@ -90,8 +92,29 @@ public final class Fetcher: NSObject, @unchecked Sendable {
         throw last
     }
 
+    /// A part of a public file as it is, without anything to unlock. After an error or a stop, nothing is at `place`.
+    public func save(_ bytes: Range<Int>, of url: URL, size: Int, to place: URL) async throws {
+        let stored = try await get(StoredObject(name: "", key: [], size: size, at: [.file(url)]), bytes), out = try Output(place), step = Layout.frame
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: step, alignment: 16)
+        defer { memory.deallocate() }
+        do {
+            for from in stride(from: bytes.lowerBound, to: bytes.upperBound, by: step) {
+                try Task.checkCancellation()
+                let part = from ..< min(bytes.upperBound, from + step)
+                try stored.read(into: memory, part)
+                try out.add(UnsafeRawBufferPointer(start: memory, count: part.count))
+            }
+            try out.finish()
+        } catch { out.abandon(); throw error }
+    }
+
     private func get(_ object: StoredObject, _ bytes: Range<Int>, at address: Address) async throws -> Stored {
         switch address {
+        case .here:
+            guard let folder = rules.folder, object.name.range(of: "^[a-z0-9]{1,60}$", options: .regularExpression) != nil,
+                  let file = try? OpenFile(reading: folder.appendingPathComponent(object.name).path) else { throw Trouble.missing }
+            guard file.size == object.size else { throw Trouble.damaged }
+            return Stored([.init(file: file, bytes: 0 ..< object.size, at: 0)])
         case let .file(url):
             return Stored([try await fetch(url, Want(range: bytes, total: object.size)).part(bytes, object.size)])
         case let .docker(registry, repo, digest):

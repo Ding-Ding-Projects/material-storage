@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, work/files-app]
-    paths: ['phone/ios/FilesKit/**', '!phone/ios/FilesKit/*.md', 'core/src/object.js', 'core/src/bytes.js', 'core/src/keys.js', 'core/src/sodium.js', 'core/src/squeeze.js', 'core/test/reader-vectors*', '.github/workflows/files-engine.yml']
+    paths: ['phone/ios/**', '!phone/ios/**/*.md', 'phone/scripts/try-ios.sh', 'scripts/check-ios-targets.mjs', 'core/src/object.js', 'core/src/bytes.js', 'core/src/keys.js', 'core/src/sodium.js', 'core/src/squeeze.js', 'core/test/reader-vectors*', '.github/workflows/files-engine.yml']
 
 permissions:
   contents: read
@@ -61,3 +61,86 @@ jobs:
             if (a.growth >= 4 * MIB || b.growth >= 4 * MIB) throw new Error("That is too much memory.");
             if (b.second - b.first > MIB / 2) throw new Error("The memory grows with the file.");
           ' "$RUNNER_TEMP/memory.txt"
+
+  # The app for everybody and the one for TestFlight, which has the part for the Files app: both try themselves on a pretend iPhone.
+  apps:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [free, paid]
+    env:
+      # Public names, not secrets, the same as in phone-release.yml.
+      FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+      PROJECT: ${{ matrix.app == 'free' && 'phone/ios/App/App.xcodeproj' || 'phone/ios/TestFlight/TestFlight.xcodeproj' }}
+      SCHEME: ${{ matrix.app == 'free' && 'App' || 'AppTestFlight' }}
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 3
+      - uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: { node-version: 24, cache: npm }
+      - name: Fetch what the build needs
+        timeout-minutes: 5
+        run: |
+          npm ci --no-audit --no-fund
+          (cd phone && npm ci --no-audit --no-fund)
+          node scripts/config.mjs; xcodebuild -version
+      - name: The two projects are the same app
+        timeout-minutes: 1
+        run: node --test core/test/ios-targets.test.mjs core/test/files-example.test.mjs
+      - name: Start a pretend iPhone, which takes a while
+        timeout-minutes: 2
+        run: |
+          id=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.entries(d).filter(([k])=>/iOS/.test(k)).sort().reverse().flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name));console.log(l[0].udid)')
+          echo "PHONE=$id" >> "$GITHUB_ENV"; xcrun simctl boot "$id"
+      - name: Build it for a pretend iPhone
+        timeout-minutes: 12
+        run: |
+          VITE_TRY=1 npm run build --workspace ui
+          (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Debug -sdk iphonesimulator -destination "id=$PHONE" -derivedDataPath "$RUNNER_TEMP/sim" ${{ matrix.app == 'free' && 'build' || 'build-for-testing' }}
+      - name: Build it for a real one, unsigned
+        timeout-minutes: 10
+        run: |
+          xcodebuild -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" MARKETING_VERSION=0.1.7 CURRENT_PROJECT_VERSION=7.1 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          app="$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/App.app"; [ "$(lipo -archs "$app/App")" = arm64 ]
+          node scripts/check-ios-targets.mjs ${{ matrix.app }} "$app"
+          if [ ${{ matrix.app }} = paid ]; then
+            part="$app/PlugIns/Files.appex"; [ "$(lipo -archs "$part/Files")" = arm64 ]; ls -la "$part" "$part/Example"; du -sh "$app" "$part"
+            for k in CFBundleShortVersionString CFBundleVersion; do [ "$(/usr/libexec/PlistBuddy -c "Print :$k" "$app/Info.plist")" = "$(/usr/libexec/PlistBuddy -c "Print :$k" "$part/Info.plist")" ]; done
+            plutil -lint "$app/PrivacyInfo.xcprivacy" "$part/PrivacyInfo.xcprivacy" phone/ios/TestFlight/*/*.entitlements
+          fi
+      - name: The part for the Files app does what the system will ask of it
+        if: matrix.app == 'paid'
+        timeout-minutes: 15
+        run: |
+          xcrun simctl bootstatus "$PHONE" > /dev/null
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -destination "id=$PHONE" -derivedDataPath "$RUNNER_TEMP/sim" test-without-building > "$RUNNER_TEMP/tests.txt" 2>&1 || bad=1
+          grep -E "^(Test (Case|Suite)|MEASURED|JOURNAL|REPORT|\*\*)|error:|Executed|skipped" "$RUNNER_TEMP/tests.txt" | head -150; [ -z "$bad" ] || { tail -60 "$RUNNER_TEMP/tests.txt"; exit 1; }
+      # One developer saw a pretend iPhone refuse this, so it is only reported.
+      - name: Does a pretend iPhone show the location
+        if: matrix.app == 'paid'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          app="$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app"; mkdir -p try; id=dev.dingding.materialstorage
+          codesign -d --entitlements - "$app" 2>&1 | tail -5 || true
+          xcrun simctl install "$PHONE" "$app"
+          SIMCTL_CHILD_FILES_PLACE=add xcrun simctl launch --terminate-running-process --stdout="$PWD/try/place.txt" --stderr="$PWD/try/place.err" "$PHONE" "$id"
+          for i in $(seq 1 90); do grep -qE '^PLACE (DONE|FAILED)' try/place.txt && break; sleep 2; done; grep '^PLACE' try/place.txt || echo 'Nothing was heard.'
+          SIMCTL_CHILD_FILES_PLACE=menu xcrun simctl launch --terminate-running-process "$PHONE" "$id"; sleep 12
+          xcrun simctl io "$PHONE" screenshot try/menu.png; sips -Z 420 -s format jpeg -s formatOptions 45 try/menu.png --out try/menu.jpg > /dev/null; echo "PICTURE menu $(base64 -i try/menu.jpg | tr -d '\n')"
+          xcrun simctl uninstall "$PHONE" "$id"
+      - name: Let the app try itself, signed like a person would sign it
+        timeout-minutes: 20
+        run: |
+          xcrun simctl shutdown "$PHONE"
+          sh phone/scripts/try-ios.sh "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app" try
+      - uses: actions/upload-artifact@v4
+        if: always()
+        timeout-minutes: 3
+        with: { name: 'try-${{ matrix.app }}', path: try, if-no-files-found: ignore, retention-days: 7 }

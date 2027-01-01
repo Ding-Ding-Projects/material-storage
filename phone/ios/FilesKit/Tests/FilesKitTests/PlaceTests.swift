@@ -45,6 +45,36 @@ final class PlaceTests: PlaceCase {
         XCTAssertTrue(all.allSatisfy { $0.method == "GET" && $0.authorization.isEmpty && $0.cookie.isEmpty })
         XCTAssertTrue(far.allSatisfy { $0.range.hasPrefix("bytes=") })
     }
+    func testAnObjectOnThisDevice() async throws {
+        var r = rules()
+        r.folder = folder
+        let f = Fetcher(r), here: (Examples.Stored) -> [Address] = { _ in [.here] }
+        defer { f.close() }
+        await refuses(.missing, with: f, at: here)
+        for o in Self.examples.objects {
+            let (bytes, _) = try await URLSession.shared.data(from: server.place.appendingPathComponent("ok/\(o.name)"))
+            try bytes.write(to: folder.appendingPathComponent(o.name))
+        }
+        try await open(with: f, at: here)
+        try await open("first copy damaged.bin", with: f, at: here)
+        await refuses(.missing, at: here)
+        for o in Self.examples.objects { try Data("short".utf8).write(to: folder.appendingPathComponent(o.name)) }
+        await refuses(.damaged, with: f, at: here)
+    }
+    func testAPartOfAPublicFile() async throws {
+        let o = try XCTUnwrap(examples.objects.first { $0.size > 900_000 }), part = 1234 ..< 800_001
+        let (whole, _) = try await URLSession.shared.data(from: server.place.appendingPathComponent("ok/\(o.name)"))
+        for way in ["ok", "whole", "away", "cut-once"] {
+            try await fetcher.save(part, of: server.place.appendingPathComponent("\(way)/\(o.name)"), size: o.size, to: out)
+            XCTAssertEqual(try Data(contentsOf: out), whole[part], way)
+            try FileManager.default.removeItem(at: out)
+        }
+        for (way, why) in [("none", Trouble.missing), ("short", .damaged), ("cut", .away)] {
+            do { try await fetcher.save(part, of: server.place.appendingPathComponent("\(way)/\(o.name)"), size: o.size, to: out); XCTFail(way) }
+            catch let t as Trouble { XCTAssertEqual(t, why) }
+            nothingLeft()
+        }
+    }
     func testRoundInCircles() async throws { await refuses(.damaged, at: at("round")) }
     func testNoSignInIsEverSent() async throws {
         await refuses(.missing, at: at("sign-in"))

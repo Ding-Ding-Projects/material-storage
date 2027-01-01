@@ -1,0 +1,211 @@
+{
+ "note": "An example for the Files app, made by make-example.mjs. Its keys are public.",
+ "idKey": "FhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhY",
+ "objects": [
+  {
+   "name": "pd4pr6hy7d4pr6hy7d4pr6hy7d4",
+   "key": "lZD2KxzncHJxaeuQTL2q15OF-tYCSfN37drVwvu07oU",
+   "size": 1048664
+  },
+  {
+   "name": "peaqcaibaeaqcaibaeaqcaibaea",
+   "key": "KKJ1YMaiYrsUwHEJ5MUhq8zSDHthMfCpEc5MHftwrz4",
+   "size": 1048664
+  },
+  {
+   "name": "peeqscijbeeqscijbeeqscijbee",
+   "key": "Q-o86s9t0aERpIIqeG_Z2IJs0eYzD4BkJsq60Fh7sdo",
+   "size": 1048664
+  },
+  {
+   "name": "peirceirceirceirceirceircei",
+   "key": "K8CdQGvIolP0pr9g5hel-3KlbwYXulKQF6O1TUzkRsI",
+   "size": 262184
+  }
+ ],
+ "pool": [
+  {
+   "id": "kflO_q3eZD7XMJqeAQh0qA",
+   "plain": 200000,
+   "object": 0,
+   "off": 0,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "wT3Do4DnAlRSUP0GlF6qkQ",
+   "plain": 200000,
+   "object": 0,
+   "off": 200000,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "aGg7n0JjY3jFxlLZjQ6x6A",
+   "plain": 200000,
+   "object": 0,
+   "off": 400000,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "PHJdqk0jPpSO7nCZFcqOKg",
+   "plain": 200000,
+   "object": 0,
+   "off": 600000,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "dftWnskVba1JakaPwfJozg",
+   "plain": 200000,
+   "object": 0,
+   "off": 800000,
+   "len": 126273,
+   "z": 1
+  },
+  {
+   "id": "JUsaD9__ANHelXJ2yaxFIg",
+   "plain": 200000,
+   "object": 1,
+   "off": 0,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "yJwQMSPTIQfa08D0msWbCg",
+   "plain": 200000,
+   "object": 1,
+   "off": 200000,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "3R4cgS--Cu-sveoXY1ktNA",
+   "plain": 200000,
+   "object": 1,
+   "off": 400000,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "lhrLZFL9gLjqFclDo6hQ0g",
+   "plain": 200000,
+   "object": 1,
+   "off": 600000,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "QiIqornIWkTE4Grga79lmg",
+   "plain": 200000,
+   "object": 1,
+   "off": 800000,
+   "len": 126277,
+   "z": 1
+  },
+  {
+   "id": "CRMXbW5dVPT3439oANe5Iw",
+   "plain": 200000,
+   "object": 2,
+   "off": 0,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "dyAqU9i6vpgv4OrFRZ3C9Q",
+   "plain": 200000,
+   "object": 2,
+   "off": 200000,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "jIvwqbXCDlHwjnitfw4iTA",
+   "plain": 200000,
+   "object": 2,
+   "off": 400000,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "lme3G6bU33XSWa2RT99c-w",
+   "plain": 200000,
+   "object": 2,
+   "off": 600000,
+   "len": 200000,
+   "z": 0
+  },
+  {
+   "id": "D52Zsjw2W7NLyFskp9-THQ",
+   "plain": 200000,
+   "object": 2,
+   "off": 800000,
+   "len": 126273,
+   "z": 1
+  }
+ ],
+ "large": [
+  {
+   "name": "big.bin",
+   "size": 1073741824,
+   "repeat": 5368,
+   "end": {
+    "id": "zi50R3N7aoGXU1hCwlIO0Q",
+    "plain": 141824,
+    "object": 3,
+    "off": 197,
+    "len": 141824,
+    "z": 0
+   },
+   "sha256": "85c4494150802a154ba394f6dd3ba1a3feebbbf93cc3545dcb2c872ac355b68f"
+  },
+  {
+   "name": "big-2.bin",
+   "size": 536870912,
+   "repeat": 2684,
+   "end": {
+    "id": "QJBypVtummQjQJteO5LSHA",
+    "plain": 70912,
+    "object": 3,
+    "off": 142021,
+    "len": 70912,
+    "z": 0
+   },
+   "sha256": "53775c1b0d2a21bd212b51e976e3fca25b09907517f383d28878caab72103d69"
+  }
+ ],
+ "hello": {
+  "name": "hello.txt",
+  "piece": {
+   "id": "JIvDAP4iHKaTUYrAOL5RuA",
+   "plain": 153,
+   "object": 3,
+   "off": 0,
+   "len": 153,
+   "z": 0
+  },
+  "sha256": "748781f699cff5d146fd8e5c7f7ac083b582b6a39bfe6f91df3f8a525a763469"
+ },
+ "many": {
+  "name": "5,000 entries",
+  "count": 5000,
+  "piece": {
+   "id": "m8NLLvWmODJBExzAz8Wsyg",
+   "plain": 44,
+   "object": 3,
+   "off": 153,
+   "len": 44,
+   "z": 0
+  },
+  "sha256": "248aa9a90e1f4a93564d0e382b6583e44eed9d023d552b2b48984bc1482a6fde"
+ },
+ "network": {
+  "name": "from-the-internet.bin",
+  "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/desktop-v0.1.138-138-b89aa5003579/Material-Storage-0.1.138-linux-amd64.deb",
+  "whole": 139153812,
+  "from": 33554432,
+  "size": 16777216,
+  "sha256": "1e530d62aab97a9b0dab7cb030aa001b1e76415cc372c2583c32699dab6e77e3"
+ }
+}

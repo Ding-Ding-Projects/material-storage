@@ -9,7 +9,11 @@ id=dev.dingding.materialstorage.ABCDE12345
 personal() { # folder, version
   rm -rf "$1"; mkdir -p "$1"; cp -R "$app" "$1/App.app"
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" -c "Set :CFBundleVersion $2" "$1/App.app/Info.plist"
+  # The version for TestFlight has a part of its own, whose name has to begin with the one of the app.
+  for part in "$1/App.app/PlugIns/"*.appex; do [ -d "$part" ] || continue
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id.files" -c "Set :CFBundleVersion $2" "$part/Info.plist"; done
   find "$1/App.app" \( -name '*.dylib' -o -name '*.framework' \) -exec codesign --force --sign - --timestamp=none {} \;
+  for part in "$1/App.app/PlugIns/"*.appex; do [ ! -d "$part" ] || codesign --force --sign - --timestamp=none "$part"; done
   codesign --force --sign - --timestamp=none "$1/App.app"; codesign --verify --deep --strict "$1/App.app"
 }
 personal "$out/signed-1" 1
