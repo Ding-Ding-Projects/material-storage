@@ -1,0 +1,15 @@
+name: Try the drive's words
+on: { push: { branches: [try/drive-words] } }
+permissions: { contents: read }
+jobs:
+  pages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx vite build -c drive/ui/vite.config.ts --logLevel error
+      - run: timeout 240 node drive/test/words.mjs google-chrome
+      - run: timeout 240 node drive/test/fits.mjs google-chrome
+      - run: timeout 100 node drive/test/parity.mjs google-chrome
