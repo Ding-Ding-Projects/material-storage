@@ -230,6 +230,15 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
     const ref = rel.type === 'table' ? top?.attrs.ref : kid(top, 'location')?.attrs.ref;
     const g = parseRange(ref ?? '');
     if (g) sheet.locked.push(g);
+    if (g && rel.type === 'table') {
+      const header = top.attrs.headerRowCount !== '0', totals = Number(top.attrs.totalsRowCount ?? 0) > 0;
+      const across = Array.from({ length: g.c2 - g.c1 + 1 }, (_, i) => g.c1 + i);
+      sheet.tables.push({
+        name: top.attrs.displayName ?? top.attrs.name ?? '', range: g, header, totals, part: rel.target,
+        titles: across.map((c) => { const v = header ? sheet.cells.get(keyOf(g.r1, c))?.v : undefined; return typeof v === 'string' ? v : undefined; }),
+        sums: across.map((c) => (totals ? sheet.cells.get(keyOf(g.r2, c)) : undefined)),
+      });
+    }
   }
 
   // Comments and links are kept by position, so sorting may not move cells out from under them.

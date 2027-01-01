@@ -69,6 +69,17 @@ export interface Style {
 export interface Range { r1: number; c1: number; r2: number; c2: number }
 export interface Line { size?: number; hidden?: boolean; attrs?: Record<string, string> }
 export interface Filter { range: Range; columns: Map<number, string[]> }
+/** A table of an xlsx file. Its header cells are the names of its columns, here and in formulas. */
+export interface Table {
+  name: string;
+  range: Range;
+  header: boolean;
+  totals: boolean;
+  part: string;
+  /** The header cells' words and the totals row's cells as the file had them, by column. */
+  titles: (string | undefined)[];
+  sums: (Cell | undefined)[];
+}
 
 export interface Sheet {
   readonly id: number;
@@ -82,6 +93,7 @@ export interface Sheet {
   filter?: Filter;
   /** The part of the package (xlsx) or the table number (ods) this sheet came from. */
   part?: string;
+  tables: Table[];
   /** Ranges held by tables or pivot tables: rows and columns may not be moved through them. */
   locked: Range[];
   /** Ranges the file points at from outside the cells that cannot be rewritten here: nothing moves them. */
@@ -147,7 +159,7 @@ export const normal = (g: Range): Range => ({ r1: Math.min(g.r1, g.r2), c1: Math
 export const overlaps = (a: Range, b: Range) => a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2;
 
 export function newSheet(wb: Pick<Workbook, 'nextSheetId'>, name: string): Sheet {
-  return { id: wb.nextSheetId++, name, cells: new Map(), rows: new Map(), cols: new Map(), merges: [], frozen: { rows: 0, cols: 0 }, locked: [], pinned: [], stuck: [], styled: [], shifts: [], dirty: true };
+  return { id: wb.nextSheetId++, name, cells: new Map(), rows: new Map(), cols: new Map(), merges: [], frozen: { rows: 0, cols: 0 }, tables: [], locked: [], pinned: [], stuck: [], styled: [], shifts: [], dirty: true };
 }
 
 export function createWorkbook(format: Format = 'xlsx', names: string[] = ['Sheet1']): Workbook {

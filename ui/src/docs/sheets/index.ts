@@ -55,7 +55,7 @@ export function save(wb: Workbook, format: Format = wb.format, sheet = 0): Uint8
 
 export * from './model';
 export { Editor, parseInput, checkSheetName } from './commands';
-export type { Input, SortKey, StylePatch } from './commands';
+export type { Clip, Input, SortKey, StylePatch } from './commands';
 export { Engine } from './formula/engine';
 export type { Report } from './formula/engine';
 export { FUNCTIONS } from './formula/functions';

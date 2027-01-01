@@ -49,6 +49,9 @@ const EDITS: Edit[] = [
   { name: 'delete a sheet', run: (e) => e.deleteSheet(e.workbook.sheets[1]), addresses: true },
   { name: 'sort', run: (e, s) => e.sort(s, { r1: 9, c1: 0, r2: 11, c2: 1 }, [{ col: 0 }]), touched: (r, c) => r >= 9 && r <= 11 && c <= 1 },
   { name: 'filter and clear it', run: (e, s) => { e.filter(s, { r1: 8, c1: 0, r2: 11, c2: 1 }, 0, ['b']); e.clearFilter(s); } },
+  { name: 'copy and paste', run: (e, s) => void e.paste(e.copy(s, { r1: 0, c1: 0, r2: 1, c2: 3 }), s, { r: 15, c: 0 }), touched: (r) => r === 15 || r === 16 },
+  { name: 'cut and paste', run: (e, s) => void e.paste(e.copy(s, { r1: 9, c1: 0, r2: 11, c2: 1 }, true), s, { r: 15, c: 2 }), move: (r, c) => (r >= 9 && r <= 11 && c <= 1 ? [r + 6, c + 2] : [r, c]) },
+  { name: 'type a long number and money', run: (e, s) => { e.setInput(s, 8, 5, '4891234567890'); e.setInput(s, 8, 6, 'HK$1,200'); }, touched: (r, c) => r === 8 && (c === 5 || c === 6) },
   { name: 'undo', run: (e, s) => { e.setInput(s, 1, 1, '42'); e.undo(); } },
 ];
 
@@ -184,7 +187,7 @@ const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const rels = (list: [string, string, string, string?][]) => `<Relationships xmlns="p">${list.map(([id, type, target, mode]) => `<Relationship Id="${id}" Type="${R}/${type}" Target="${target}"${mode ? ` TargetMode="${mode}"` : ''}/>`).join('')}</Relationships>`;
 
-function xlsxFile() {
+function xlsxFile(withTable = false) {
   const styleBits = [
     '<numFmts count="1"><numFmt numFmtId="164" formatCode="[Red][&lt;0]-0.0;[&gt;=100]0&quot; big&quot;;0.0"/></numFmts>',
     '<font><u val="double"/><strike/><color theme="4"/><sz val="14"/><name val="Serif"/><family val="1"/></font>',
@@ -194,8 +197,8 @@ function xlsxFile() {
     '<cellStyles count="2"><cellStyle name="Normal" xfId="0" builtinId="0"/><cellStyle name="Fancy" xfId="1"/></cellStyles><dxfs count="1"><dxf><font><b/></font></dxf></dxfs>',
   ];
   const styles = `<styleSheet xmlns="${MAIN}">${styleBits[0]}<fonts count="2"><font><sz val="11"/></font>${styleBits[1]}</fonts><fills count="2"><fill><patternFill patternType="none"/></fill>${styleBits[2]}</fills>`
-    + `<borders count="2"><border/>${styleBits[3]}</borders>${styleBits[4]}<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="1" borderId="1" xfId="1"><alignment textRotation="45"/><protection locked="0"/></xf>`
-    + `<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>${styleBits[5]}</styleSheet>`;
+    + `<borders count="2"><border/>${styleBits[3]}</borders>${styleBits[4]}<cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="1" borderId="1" xfId="1"><alignment textRotation="45"/><protection locked="0"/></xf>`
+    + `<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="31" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>${styleBits[5]}</styleSheet>`;
   const fixed = [
     '<sheetPr codeName="One"><tabColor rgb="FF00FF00"/></sheetPr>',
     '<sheetFormatPr defaultRowHeight="15"/>',
@@ -219,7 +222,7 @@ function xlsxFile() {
     `<row r="1" ht="24" customHeight="1">${t('A1', 'Title', ' s="1"')}<c r="B1" t="s"><v>0</v></c>${rich}${t('D1', 'noted')}</row>`,
     `<row r="2">${v('A2', 5, ' s="2"')}${v('B2', 12)}${v('C2', 0.5, ' s="4"')}${v('D2', -7, ' s="2"')}${tabled}</row>`,
     `<row r="3">${v('A3', 46054, ' s="3"')}<c r="B3" t="b"><v>1</v></c><c r="C3" t="e"><v>#N/A</v></c><c r="D3"><f>B2*2</f><v>24</v></c><c r="E3"><f t="array" ref="E3">B2+1</f><v>13</v></c></row>`,
-    `<row r="4">${v('A4', 150, ' s="2"')}</row>`,
+    `<row r="4">${v('A4', 150, ' s="2"')}${v('F4', 46090, ' s="5"')}</row>`,
     `<row r="5">${t('A5', 'merged')}</row>`,
     '<row r="6" s="4" customFormat="1"/>',
     `<row r="7">${t('A7', 'goes')}</row>`,
@@ -254,7 +257,13 @@ function xlsxFile() {
     'xl/worksheets/sheet2.xml': `<worksheet xmlns="${MAIN}"><sheetData><row r="1">${t('A1', 'stays')}${v('B1', 9)}</row></sheetData></worksheet>`,
     'docProps/app.xml': '<Properties/>',
     'customXml/item1.xml': '<made up="yes"/>',
-  };
+  } as Record<string, string>;
+  const column = '<tableColumn id="2" name="FY24" totalsRowFunction="sum" dataDxfId="0"/>';
+  if (withTable) {
+    files['xl/tables/table1.xml'] = `<table xmlns="${MAIN}" id="1" name="Sales" displayName="Sales" ref="A20:B22" totalsRowCount="1"><autoFilter ref="A20:B21"/><tableColumns count="2"><tableColumn id="1" name="Q1" totalsRowLabel="Total"/>${column}</tableColumns><tableStyleInfo name="TableStyleMedium2"/></table>`;
+    files['xl/worksheets/_rels/sheet1.xml.rels'] = files['xl/worksheets/_rels/sheet1.xml.rels'].replace('</Relationships>', `<Relationship Id="rId9" Type="${R}/table" Target="../tables/table1.xml"/></Relationships>`);
+    files['xl/worksheets/sheet1.xml'] = sheet.replace('</sheetData>', `<row r="20">${t('A20', 'Q1')}${t('B20', 'FY24')}</row><row r="21">${v('A21', 1)}${v('B21', 2)}</row><row r="22">${t('A22', 'Total')}<c r="B22"><f>SUBTOTAL(109,Sales[FY24])</f><v>2</v></c></row></sheetData>`).replace('<legacyDrawing r:id="rId2"/>', '<legacyDrawing r:id="rId2"/><tableParts count="1"><tablePart r:id="rId9"/></tableParts>');
+  }
   return {
     bytes: zip(files),
     kept: [...styleBits.slice(1, 4), styleBits[5], '<cellStyle name="Fancy" xfId="1"/>', ...fixed, book[0], book[1], book[2], '<definedName name="Local" localSheetId="', '" hidden="1">', rich.slice(rich.indexOf('<is>')), 'codeName="One"', 'zoomScale="80"', 'outlineLevel="1"', '<protection locked="0"/>', 'textRotation="45"', '<f>SUM(Sales[Q1])+Sales[[#Totals],[FY24]]</f>',
@@ -265,11 +274,43 @@ function xlsxFile() {
 
 describe('every edit leaves the rest of an OpenDocument file as it was', () => {
   const file = odsFile();
-  it.each(EDITS)('$name', (edit) => check(file.bytes, 'a.ods', edit, file.kept, edit.name === 'unmerge' || edit.name === 'column width' ? [] : file.addressed, ['content.xml']));
+  it.each(EDITS)('$name', (edit) => check(file.bytes, 'a.ods', edit, file.kept, edit.name === 'unmerge' || edit.name === 'column width' ? []
+    // A name that points at cells which were cut away follows them.
+    : file.addressed.filter((x) => edit.name !== 'cut and paste' || !x.includes('table:name="Local"')), ['content.xml']));
+});
+
+describe('a name pointing at cells that are cut and pasted', () => {
+  it.each([['a.ods', odsFile, 'content.xml', 'table:name="Local" table:base-cell-address="$Data.$A$1" table:cell-range-address="$Data.$C$16" table:range-usable-as="filter"'], ['a.xlsx', xlsxFile, 'xl/workbook.xml', 'hidden="1">Data!$C$16</definedName>']] as const)('follows them in %s', (name, make, part, expected) => {
+    const wb = open(make().bytes, name);
+    const e = new Editor(wb);
+    e.paste(e.copy(wb.sheets[0], { r1: 9, c1: 0, r2: 11, c2: 1 }, true), wb.sheets[0], { r: 15, c: 2 });
+    expect(parts(save(wb))[part].replace(/'/g, '')).toContain(expected);
+  });
 });
 
 describe('every edit leaves the rest of an xlsx file as it was', () => {
   const file = xlsxFile();
   const rewritten = ['[Content_Types].xml', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/worksheets/sheet1.xml', 'xl/styles.xml', 'xl/sharedStrings.xml', 'xl/comments1.xml', 'xl/drawings/vmlDrawing1.vml'];
   it.each(EDITS)('$name', (edit) => check(file.bytes, 'a.xlsx', edit, edit.name === 'delete a sheet' ? file.kept.filter((x) => x !== 'state="hidden"') : file.kept, edit.name === 'unmerge' || edit.name === 'merge' ? file.addressed.filter((x) => !x.startsWith('<mergeCell ')) : file.addressed, rewritten));
+});
+
+describe('every edit leaves the table of an xlsx file as it was', () => {
+  const file = xlsxFile(true);
+  const table = 'xl/tables/table1.xml';
+  const rewritten = ['[Content_Types].xml', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/worksheets/sheet1.xml', 'xl/styles.xml', 'xl/sharedStrings.xml', 'xl/comments1.xml', 'xl/drawings/vmlDrawing1.vml'];
+  const kept = file.kept.filter((x) => !x.startsWith('<f>SUM(Sales'));
+  // Rows and columns cannot be moved through a table, and sheet edits are covered above.
+  const edits = EDITS.filter((e) => !/rows?$|column$|sheet$/.test(e.name));
+  it.each(edits)('$name', (edit) => check(file.bytes, 'a.xlsx', edit, file.kept, edit.name === 'unmerge' || edit.name === 'merge' ? file.addressed.filter((x) => !x.startsWith('<mergeCell ')) : file.addressed, rewritten));
+
+  it('rename a table column', () => {
+    const edit: Edit = { name: 'rename a table column', run: (e, s) => e.setInput(s, 19, 1, 'FY25'), touched: at(19, 1) };
+    check(file.bytes, 'a.xlsx', edit, kept, file.addressed, [...rewritten, table]);
+    const wb = open(file.bytes, 'a.xlsx');
+    edit.run(new Editor(wb), wb.sheets[0]);
+    const saved = parts(save(wb));
+    expect(saved[table]).toBe(parts(file.bytes)[table].replace('name="FY24"', 'name="FY25"'));
+    expect(saved['xl/worksheets/sheet1.xml']).toContain('SUM(Sales[Q1])+Sales[[#Totals],[FY25]]');
+    expect(saved['xl/worksheets/sheet1.xml']).toContain('SUBTOTAL(109,Sales[FY25])');
+  });
 });

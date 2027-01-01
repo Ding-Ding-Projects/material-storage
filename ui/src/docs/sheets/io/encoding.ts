@@ -11,6 +11,9 @@ const decoder = (encoding: Encoding, fatal: boolean) => new TextDecoder(encoding
 const lead = (b: number) => b >= 0x81 && b <= 0xfe;
 const trail = (b: number) => (b >= 0x40 && b <= 0x7e) || (b >= 0xa1 && b <= 0xfe);
 const letter = (b: number) => (b | 0x20) >= 0x61 && (b | 0x20) <= 0x7a;
+// The bytes that are accented letters in western text. The others there are signs such as "©",
+// which do not sit inside words, so "A座" is not mistaken for one.
+const accented = (b: number) => b >= 0xc0 || [0x8a, 0x8c, 0x8e, 0x9a, 0x9c, 0x9e, 0x9f].includes(b);
 
 /**
  * Whether bytes read as Chinese rather than as western text. Accented letters can pass as Big5
@@ -25,7 +28,7 @@ function looksBig5(bytes: Uint8Array): boolean {
     if (!lead(b) || !trail(bytes[i + 1])) return false;
     pairs++;
     if (bytes[i + 1] >= 0xa1) high++;
-    if (plain && letter(bytes[i - 1])) inWord++;
+    if (plain && letter(bytes[i - 1]) && accented(b)) inWord++;
     plain = false;
     i++;
   }

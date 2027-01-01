@@ -35,6 +35,8 @@ export interface Report {
   circular: string[];
   /** Formulas left with their last value because they use something not supported here. */
   unsupported: string[];
+  /** Formulas (see `nodeId`) whose shown value may be out of date: the ones above and what reads them. */
+  stale: Set<number>;
   /** The work limit was reached and some formulas kept their old values. */
   gaveUp: boolean;
 }
@@ -163,7 +165,7 @@ export class Engine {
 
   /** Brings formulas up to date after the given cells were set, cleared or given a new formula. */
   recalc(cells: [Sheet, number][], edited = true): Report {
-    const report: Report = { changed: 0, circular: [], unsupported: [], gaveUp: false };
+    const report: Report = { changed: 0, circular: [], unsupported: [], stale: new Set(), gaveUp: false };
     this.work = WORK;
     this.extents.clear();
     const start = new Set<number>();
@@ -183,7 +185,15 @@ export class Engine {
       this.run(again, report);
     }
     for (const id of this.circles) report.circular.push(this.label(this.formulas.get(id)!));
-    for (const f of this.formulas.values()) if (!f.tree) report.unsupported.push(this.label(f));
+    for (const f of this.formulas.values()) {
+      if (!f.tree) report.unsupported.push(this.label(f));
+      if (!f.tree || report.gaveUp) report.stale.add(f.id);
+    }
+    // A set that grows while it is walked visits what was added too.
+    for (const id of report.stale) {
+      const f = this.formulas.get(id)!;
+      this.readers(f.sheet.id, f.key, (r) => report.stale.add(r));
+    }
     return report;
   }
 

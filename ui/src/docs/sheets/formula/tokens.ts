@@ -171,3 +171,40 @@ export function renameRefs(formula: string, old: string, next: string | null): s
   const low = old.toLowerCase();
   return mapRefs(formula, (ref) => (ref.sheet?.toLowerCase() !== low ? ref : next === null ? null : { ...ref, sheet: next }));
 }
+
+const ESCAPED = /'(.)/g;
+const columnText = (name: string) => name.replace(/['\[\]#]/g, "'$&");
+
+/** One bracket of a table reference with its column names looked up in `names` (keys in lower case). */
+function renameBracket(bracket: string, names: Map<string, string>): string {
+  const one = (all: string, body: string) => {
+    const at = body.startsWith('@') ? '@' : '';
+    const word = body.slice(at.length);
+    const next = word.startsWith('#') ? undefined : names.get(word.replace(ESCAPED, '$1').toLowerCase());
+    if (next === undefined) return all;
+    // After "@" a name with more than letters and digits goes in brackets of its own.
+    return at && !/^[\p{L}\p{N}_]+$/u.test(next) ? `[@[${columnText(next)}]]` : `[${at}${columnText(next)}]`;
+  };
+  const inside = bracket.slice(1, -1);
+  const items = /\[((?:'.|[^\[\]'])*)\]/g;
+  return items.test(inside) ? `[${inside.replace(items, one)}]` : one(bracket, inside);
+}
+
+/**
+ * A formula after columns of the table `table` were renamed. `within` is set for a formula inside
+ * that table, where a bracket needs no table name before it.
+ */
+export function renameColumns(formula: string, table: string, names: Map<string, string>, within: boolean): string {
+  if (formula.indexOf('[') < 0) return formula;
+  const low = table.toLowerCase();
+  let changed = false, before = '';
+  const out = tokenize(formula).map((tok) => {
+    const named = before;
+    before = tok.t === 'name' ? tok.s.toLowerCase() : '';
+    if (tok.t !== 'other' || tok.s[0] !== '[' || (named ? named !== low : !within)) return tok.s;
+    const next = renameBracket(tok.s, names);
+    changed ||= next !== tok.s;
+    return next;
+  });
+  return changed ? out.join('') : formula;
+}

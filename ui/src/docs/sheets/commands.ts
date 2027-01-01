@@ -1,9 +1,9 @@
 // Every change to a workbook goes through here, so it can be undone, redone and recalculated.
 // A change is a list of swaps: each one holds the value it replaced, and swapping it again puts the
 // new value back, so undo and redo are the same walk in two directions.
-import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Value, Workbook, colOf, extent, keyOf, newSheet, normal, overlaps, rowOf, styleIndex, styleUnder } from './model';
+import { Cell, CellError, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Table, Value, Workbook, colOf, extent, keyOf, newSheet, normal, overlaps, rowOf, styleIndex, styleUnder } from './model';
 import { Engine, Report } from './formula/engine';
-import { renameRefs, shiftRefs, shiftSpan, translate } from './formula/tokens';
+import { Ref, mapRefs, renameColumns, renameRefs, shiftRefs, shiftSpan, translate } from './formula/tokens';
 import { compare } from './formula/values';
 import { formatValue, parseDate } from './format';
 
@@ -12,6 +12,39 @@ type Step = { o: any; k: string; v: any } | { m: Map<number, Cell>; k: number; v
 export interface Input { r: number; c: number; /** As a person types it. */ input?: string; value?: Value; formula?: string }
 export interface SortKey { col: number; descending?: boolean }
 export type StylePatch = Partial<Omit<Style, 'base'>>;
+/** What was copied or cut: the cells themselves, so pasting them keeps numbers, styles and formulas. */
+export interface Clip {
+  sheet: Sheet;
+  area: Range;
+  rows: number[];
+  cols: number[];
+  cells: (Cell | undefined)[][];
+  merges: Range[];
+  cut: boolean;
+}
+
+const inside = (g: Range, a: Range) => g.r1 >= a.r1 && g.r2 <= a.r2 && g.c1 >= a.c1 && g.c2 <= a.c2;
+const headerRow = (t: Table): Range => ({ ...t.range, r2: t.range.r1 });
+const heads = (sheet: Sheet, r: number, c: number) => sheet.tables.some((t) => t.header && r === t.range.r1 && c >= t.range.c1 && c <= t.range.c2);
+
+/** A number as people type it: a sign, "$" or "HK$", separators, a percent sign, or "($5)". */
+const NUMBER = /^(\()?\s*([+-])?\s*(HK\$|\$)?\s*([+-])?\s*((?:(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d*)?)|\.\d+)([eE][+-]?\d+)?\s*(%)?\s*(\))?$/;
+
+function parseNumber(t: string): { v: Value; fmt?: string } | null {
+  const m = NUMBER.exec(t);
+  if (!m) return null;
+  const [, open, before, money, after, digits, exp, percent, close] = m;
+  const grouped = digits.includes(',');
+  if (!!open !== !!close || (open && !money) || [before, after, open].filter(Boolean).length > 1 || (money && percent) || (exp && (money || percent || grouped))) return null;
+  // A long id would be rounded as a number, so it stays text.
+  if (digits.replace(/[.,]/g, '').replace(/^0+/, '').length > 15) return null;
+  const size = Number(digits.replace(/,/g, '') + (exp ?? ''));
+  if (!Number.isFinite(size)) return null;
+  const n = (open || before === '-' || after === '-' ? -size : size) / (percent ? 100 : 1);
+  const places = /\.\d/.test(digits) ? '.00' : '';
+  const fmt = money ? `${money === '$' ? '$' : '"HK$"'}#,##0${places}` : percent ? `0${places}%` : grouped ? `#,##0${places}` : undefined;
+  return { v: n, fmt };
+}
 
 const HISTORY = 200;
 
@@ -27,13 +60,8 @@ export function parseInput(text: string, date1904: boolean): { v: Value; f?: str
   }
   const t = text.trim();
   if (/^(true|false)$/i.test(t)) return { v: t.toUpperCase() === 'TRUE' };
-  if (/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(t)) {
-    const n = Number(t);
-    // A long id would be rounded as a number, so it stays text.
-    return Number.isFinite(n) && t.replace(/[-.]|[eE].*$/g, '').length <= 15 ? { v: n } : { v: text };
-  }
-  if (/^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(t)) return { v: Number(t.replace(/,/g, '')), fmt: t.includes('.') ? '#,##0.00' : '#,##0' };
-  if (/^-?(0|[1-9]\d*)(\.\d+)?%$/.test(t)) return { v: Number(t.slice(0, -1)) / 100, fmt: t.includes('.') ? '0.00%' : '0%' };
+  const number = parseNumber(t);
+  if (number) return number;
   const time = /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d(?:\.\d+)?))?$/.exec(t);
   if (time) return { v: (Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3] ?? 0)) / 86_400, fmt: time[3] === undefined ? 'h:mm' : 'h:mm:ss' };
   const date = parseDate(t, date1904);
@@ -111,6 +139,7 @@ export class Editor {
     this.steps = [];
     try {
       body();
+      this.headers();
     } catch (e) {
       for (let i = this.steps.length - 1; i >= 0; i--) this.swap(this.steps[i]);
       this.steps = [];
@@ -141,6 +170,43 @@ export class Editor {
     for (const listener of this.listeners) listener();
   }
 
+  /**
+   * A table's header cells are the names of its columns: text, filled in and all different. What a
+   * change left otherwise is put right as Excel does it, and formulas follow a renamed column.
+   */
+  private headers() {
+    for (const sheet of this.workbook.sheets) for (const table of sheet.tables) {
+      if (!table.header) continue;
+      const row = table.range.r1;
+      const before = new Map<number, Cell | undefined>();
+      for (const s of this.steps) if ('m' in s && s.sheet === sheet && rowOf(s.k) === row && !before.has(s.k)) before.set(s.k, s.v);
+      const columns = Array.from({ length: table.range.c2 - table.range.c1 + 1 }, (_, i) => keyOf(row, table.range.c1 + i));
+      if (!columns.some((k) => before.has(k))) continue;
+      const taken = new Set(columns.filter((k) => !before.has(k)).map((k) => String(sheet.cells.get(k)?.v ?? '').toLowerCase()));
+      const names = new Map<string, string>();
+      columns.forEach((key, i) => {
+        if (!before.has(key)) return;
+        const cell = sheet.cells.get(key);
+        if (cell?.f !== undefined) throw new SheetError('A table header holds a name, not a formula.', '表格標題係個名，唔可以係公式。');
+        const typed = cell && cell.v !== null ? (typeof cell.v === 'string' ? cell.v : formatValue(cell.v, this.workbook.styles[cell.s]?.numFmt ?? 'General', this.workbook.date1904).text) : '';
+        const base = typed || `Column${i + 1}`;
+        let name = base;
+        for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base}${n}`;
+        taken.add(name.toLowerCase());
+        if (name !== cell?.v) this.putCell(sheet, key, { ...cell, s: cell?.s ?? 0, v: name, raw: undefined, ss: undefined });
+        const old = before.get(key)?.v;
+        if (typeof old === 'string' && old !== name) names.set(old.toLowerCase(), name);
+      });
+      if (!names.size) continue;
+      for (const other of this.workbook.sheets) for (const [key, cell] of other.cells) {
+        if (cell.f === undefined) continue;
+        const f = renameColumns(cell.f, table.name, names, other === sheet && inside({ r1: rowOf(key), r2: rowOf(key), c1: colOf(key), c2: colOf(key) }, table.range));
+        if (f !== cell.f) this.putCell(other, key, { ...cell, f, raw: undefined });
+      }
+      this.names((d) => renameColumns(d.formula, table.name, names, false));
+    }
+  }
+
   // Cells.
   setCells(sheet: Sheet, list: Input[]) {
     this.command(() => {
@@ -150,7 +216,9 @@ export class Editor {
         let s = old?.s ?? styleUnder(sheet.styled, item.r, item.c);
         let v: Value = item.value ?? null, f = item.formula?.replace(/^=/, '');
         if (item.input !== undefined) {
-          if (this.workbook.styles[s].numFmt === '@') v = item.input;
+          // A table header is a name, so "2026" and dates stay the words that were typed.
+          if (heads(sheet, item.r, item.c) && !(item.input.startsWith('=') && item.input.length > 1)) v = item.input.replace(/^'/, '') || null;
+          else if (this.workbook.styles[s].numFmt === '@') v = item.input;
           else {
             const read = parseInput(item.input, this.workbook.date1904);
             ({ v, f } = read);
@@ -169,13 +237,13 @@ export class Editor {
   /** Empties the cells and keeps their formatting. */
   clear(sheet: Sheet, range: Range) {
     this.command(() => {
-      for (const [key, cell] of this.inside(sheet, range)) {
+      for (const [key, cell] of this.within(sheet, range)) {
         if (cell.v !== null || cell.f !== undefined) this.putCell(sheet, key, cell.s || cell.note || cell.orig ? { v: null, s: cell.s, note: cell.note, orig: cell.orig } : undefined);
       }
     });
   }
 
-  private inside(sheet: Sheet, g: Range): [number, Cell][] {
+  private within(sheet: Sheet, g: Range): [number, Cell][] {
     const area = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1);
     const out: [number, Cell][] = [];
     if (area > sheet.cells.size) {
@@ -197,6 +265,94 @@ export class Editor {
     const out = { ...g, r2: Math.max(g.r1, Math.min(g.r2, used.r)), c2: Math.max(g.c1, Math.min(g.c2, used.c)) };
     if ((out.r2 - out.r1 + 1) * (out.c2 - out.c1 + 1) > 1_000_000) throw new SheetError('That selection is too large for one change.', '揀得太大，一次改唔晒。');
     return out;
+  }
+
+  // Copying and moving.
+  /** The cells of a selection, as far as the sheet has content. Rows and columns that `shown` refuses are left out of a copy; a cut moves them all. */
+  copy(sheet: Sheet, range: Range, cut = false, shown: { row?: (r: number) => boolean; col?: (c: number) => boolean } = {}): Clip {
+    const g = normal(range), used = extent(sheet);
+    const merged = sheet.merges.filter((m) => inside(m, g));
+    const area = { r1: g.r1, c1: g.c1, r2: Math.min(g.r2, Math.max(g.r1, used.r, ...merged.map((m) => m.r2))), c2: Math.min(g.c2, Math.max(g.c1, used.c, ...merged.map((m) => m.c2))) };
+    if ((area.r2 - area.r1 + 1) * (area.c2 - area.c1 + 1) > 1_000_000) throw new SheetError('That selection is too large to copy.', '揀得太大，抄唔到。');
+    const line = (from: number, to: number, test?: (i: number) => boolean) => Array.from({ length: to - from + 1 }, (_, i) => from + i).filter((i) => cut || !test || test(i));
+    const rows = line(area.r1, area.r2, shown.row), cols = line(area.c1, area.c2, shown.col);
+    return { sheet, area, rows, cols, cut, merges: merged, cells: rows.map((r) => cols.map((c) => sheet.cells.get(keyOf(r, c)))) };
+  }
+
+  /**
+   * Puts copied or cut cells with their top left at `at`, and says where they went and whether they
+   * were moved. Cut cells that changed since are only copied, so nothing is lost.
+   */
+  paste(clip: Clip, sheet: Sheet, at: { r: number; c: number }): { range: Range; moved: boolean } {
+    const from = clip.sheet, { area, rows, cols } = clip;
+    const height = rows.length, width = cols.length;
+    const to = { r1: at.r, c1: at.c, r2: at.r + height - 1, c2: at.c + width - 1 };
+    if (!height || !width) return { range: to, moved: false };
+    const moved = clip.cut && this.workbook.sheets.includes(from) && rows.every((r, i) => cols.every((c, j) => from.cells.get(keyOf(r, c)) === clip.cells[i][j]));
+    this.command(() => {
+      if (to.r1 < 0 || to.c1 < 0 || to.r2 >= MAX_ROWS || to.c2 >= MAX_COLS) throw new SheetError('There is not enough room there.', '嗰度唔夠位。');
+      if (clip.cells.some((row) => row.some((cell) => cell?.fx))) throw new SheetError('An array formula cannot be moved or copied here.', '陣列公式喺呢度唔可以搬或者抄。');
+      if (moved && from.tables.some((t) => t.header && overlaps(headerRow(t), area))) throw new SheetError('A table header cannot be cut away. Copy it instead.', '表格標題唔可以剪走，請改用複製。');
+      if (moved && [...from.stuck, ...from.pinned].some((g) => overlaps(g, area))) throw new SheetError('A comment, link, chart, rule or shape points at those cells, so they cannot be moved here. Copy them instead.', '有註解、連結、圖表、規則或者圖形指住嗰啲格，所以喺呢度搬唔到，請改用複製。');
+      const kept: Range[] = [];
+      for (const m of sheet.merges) {
+        if (moved && sheet === from && clip.merges.includes(m)) continue;
+        if (!overlaps(m, to) || (height === 1 && width === 1 && m.r1 === to.r1 && m.c1 === to.c1)) kept.push(m);
+        else if (!inside(m, to)) throw new SheetError('Part of a merged cell is there. Unmerge it first.', '嗰度有合併儲存格嘅一部分，請先取消合併。');
+      }
+      const added = clip.merges.flatMap((m) => {
+        const r1 = rows.indexOf(m.r1), r2 = rows.indexOf(m.r2), c1 = cols.indexOf(m.c1), c2 = cols.indexOf(m.c2);
+        return r1 < 0 || r2 < 0 || c1 < 0 || c2 < 0 ? [] : [{ r1: at.r + r1, c1: at.c + c1, r2: at.r + r2, c2: at.c + c2 }];
+      });
+      if (added.length && sheet.locked.some((g) => added.some((m) => overlaps(m, g)))) throw new SheetError('Cells of a table cannot be merged.', '表格入面嘅儲存格唔可以合併。');
+
+      if (moved) for (const r of rows) for (const c of cols) if (from.cells.has(keyOf(r, c))) this.putCell(from, keyOf(r, c), undefined);
+      const landed = new Set<number>();
+      rows.forEach((r, i) => cols.forEach((c, j) => {
+        const source = clip.cells[i][j], key = keyOf(at.r + i, at.c + j);
+        let cell = source;
+        if (!cell) {
+          const s = styleUnder(from.styled, r, c);
+          cell = s || styleUnder(sheet.styled, at.r + i, at.c + j) ? { v: null, s } : undefined;
+        } else if (!moved) {
+          // A drawn shape is one thing in one place, so it is not copied with the cell.
+          if ((cell.orig ?? cell.raw)?.includes('<draw:')) cell = { ...cell, orig: undefined, raw: undefined };
+          if (cell.f !== undefined) {
+            const f = translate(cell.f, at.r + i - r, at.c + j - c);
+            if (f !== cell.f) cell = { ...cell, f, raw: undefined };
+          }
+        }
+        landed.add(key);
+        this.putCell(sheet, key, cell);
+      }));
+      if (moved && from !== sheet) this.put(from, 'merges', from.merges.filter((m) => !clip.merges.includes(m)));
+      if (added.length || kept.length !== sheet.merges.length) this.put(sheet, 'merges', [...kept, ...added]);
+      if (moved) this.follow(from, area, sheet, at.r - area.r1, at.c - area.c1, landed);
+      if (sheet.cells.size > LIMITS.cells) throw new SheetError('This sheet cannot hold more cells.', '呢張工作表放唔落更多儲存格。');
+    });
+    return { range: to, moved };
+  }
+
+  /** Every reference into cells that were moved goes with them. */
+  private follow(from: Sheet, area: Range, to: Sheet, dr: number, dc: number, landed: Set<number>) {
+    const within = (p: { r?: number; c?: number }) => p.r !== undefined && p.c !== undefined && p.r >= area.r1 && p.r <= area.r2 && p.c >= area.c1 && p.c <= area.c2;
+    const moved = (formula: string, was: string, now: string) => mapRefs(formula, (ref: Ref) => {
+      const target = ref.sheet ?? was;
+      if (target.toLowerCase() === from.name.toLowerCase() && within(ref.a) && (!ref.b || within(ref.b))) {
+        if (from === to && !dr && !dc) return ref;
+        const shift = (p: { r?: number; c?: number }) => ({ ...p, r: p.r! + dr, c: p.c! + dc });
+        return { ...ref, a: shift(ref.a), b: ref.b && shift(ref.b), sheet: ref.sheet !== undefined || to.name !== now ? to.name : undefined };
+      }
+      // A formula that went to another sheet still means the cells of the one it came from.
+      return ref.sheet === undefined && was !== now ? { ...ref, sheet: was } : ref;
+    });
+    for (const sheet of this.workbook.sheets) for (const [key, cell] of sheet.cells) {
+      if (cell.f === undefined) continue;
+      const came = sheet === to && landed.has(key);
+      const f = moved(cell.f, came ? from.name : sheet.name, sheet.name);
+      if (f !== cell.f) this.putCell(sheet, key, { ...cell, f, raw: undefined });
+    }
+    this.names((d) => moved(d.formula, '', ''));
   }
 
   // Formatting.
@@ -246,7 +402,7 @@ export class Editor {
       if (sheet.merges.some((m) => overlaps(m, g))) throw new SheetError('Those cells are already partly merged.', '嗰啲格有部分已經合併咗。');
       if (sheet.locked.some((m) => overlaps(m, g))) throw new SheetError('Cells of a table cannot be merged.', '表格入面嘅儲存格唔可以合併。');
       // As in other spreadsheets, only the first cell keeps its content.
-      for (const [key, cell] of this.inside(sheet, g)) {
+      for (const [key, cell] of this.within(sheet, g)) {
         if (key !== keyOf(g.r1, g.c1) && (cell.v !== null || cell.f !== undefined)) this.putCell(sheet, key, cell.s || cell.orig ? { v: null, s: cell.s, orig: cell.orig } : undefined);
       }
       this.put(sheet, 'merges', [...sheet.merges, g]);
@@ -426,6 +582,7 @@ export class Editor {
       if (bottom <= top || right < g.c1) return;
       const area = { r1: top, c1: g.c1, r2: bottom, c2: right };
       if (sheet.merges.some((m) => overlaps(m, area))) throw new SheetError('Merged cells cannot be sorted. Unmerge them first.', '合併咗嘅儲存格唔可以排序，請先取消合併。');
+      if (sheet.tables.some((t) => t.header && overlaps(headerRow(t), area))) throw new SheetError('A table header names its columns, so it cannot be sorted into the rows.', '表格標題係欄名，唔可以排序排入啲行度。');
       if (sheet.stuck.some((m) => overlaps(m, area))) throw new SheetError('A comment, link or anchored shape there stays where it is, so these rows cannot be sorted here.', '嗰度有註解、連結或者固定咗嘅圖形，佢哋唔會跟住行，所以喺呢度排唔到序。');
       if ((bottom - top + 1) * (right - g.c1 + 1) > 2_000_000) throw new SheetError('That selection is too large to sort.', '揀得太大，排唔到序。');
       const value = (r: number, c: number) => sheet.cells.get(keyOf(r, c))?.v ?? null;

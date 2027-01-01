@@ -11,6 +11,23 @@ export const BUILTIN: Record<number, string> = {
   45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0', 48: '##0.0E+0', 49: '@',
 };
 
+/**
+ * The ids Excel uses without writing their codes. What each shows depends on the language of the
+ * program (money, East Asian and Thai dates), so they are only read, never given to a new style.
+ * Some are a month and day in one language and a time of day in another, so those are told apart
+ * by the value.
+ */
+const DATE = 'yyyy-mm-dd', EITHER = '[<1]h:mm;yyyy-mm-dd';
+const BY_LANGUAGE: Record<number, string> = {
+  5: '$#,##0_);($#,##0)', 6: '$#,##0_);[Red]($#,##0)', 7: '$#,##0.00_);($#,##0.00)', 8: '$#,##0.00_);[Red]($#,##0.00)',
+  41: '_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)', 42: '_($* #,##0_);_($* (#,##0);_($* "-"_);_(@_)',
+  43: '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)', 44: '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)',
+  59: '0', 60: '0.00', 61: '#,##0', 62: '#,##0.00', 67: '0%', 68: '0.00%', 69: '# ?/?', 70: '# ??/??',
+  71: DATE, 72: DATE, 73: DATE, 74: DATE, 75: 'h:mm', 76: 'h:mm:ss', 77: 'yyyy-mm-dd h:mm', 78: 'mm:ss', 79: '[h]:mm:ss', 80: 'mm:ss.0', 81: DATE,
+  27: DATE, 28: DATE, 29: DATE, 30: DATE, 31: DATE, 32: 'h:mm', 33: 'h:mm:ss', 34: EITHER, 35: EITHER, 36: DATE,
+  50: DATE, 51: DATE, 52: EITHER, 53: EITHER, 54: DATE, 55: EITHER, 56: EITHER, 57: DATE, 58: DATE,
+};
+
 /** The colours of the file's theme, in the order cells count them. */
 export function themeColours(xml: XNode | null): string[] {
   if (!xml) return [];
@@ -69,7 +86,7 @@ export function readStyles(root: XNode | null, theme: string[]): Style[] {
   const out = c.xfs.map((xf, i): Style => {
     const style: Style = { numFmt: 'General', base: i };
     const fmt = Number(xf.attrs.numFmtId ?? 0);
-    style.numFmt = c.numFmts.get(fmt) ?? BUILTIN[fmt] ?? 'General';
+    style.numFmt = c.numFmts.get(fmt) ?? BUILTIN[fmt] ?? BY_LANGUAGE[fmt] ?? 'General';
     const font = c.fonts[Number(xf.attrs.fontId ?? 0)];
     if (on(first(font, 'b'))) style.bold = true;
     if (on(first(font, 'i'))) style.italic = true;

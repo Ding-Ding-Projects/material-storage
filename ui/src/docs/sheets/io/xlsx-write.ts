@@ -1,8 +1,8 @@
 // Saving xlsx. The package that was opened is the starting point: a part is rewritten only when
 // something in it changed, and inside a sheet only the pieces the editor owns are replaced.
-import { Cell, CellError, Sheet, Workbook, colOf, extent, rangeName, refName, rowOf } from '../model';
-import { XNode, Splice, append, attrs, escapeXml, kid, kids, parseXml, retag, setChild, splice } from '../xml';
-import { tokenize } from '../formula/tokens';
+import { Cell, CellError, Sheet, Workbook, colOf, extent, keyOf, rangeName, refName, rowOf } from '../model';
+import { XNode, Splice, append, attrs, escapeXml, find, kid, kids, parseXml, retag, setChild, splice, textOf } from '../xml';
+import { renameColumns, tokenize } from '../formula/tokens';
 import { moveReferences } from './xlsx-refs';
 import { Entries, folderOf, part, relations, relsOf, utf8, writePackage } from './package';
 import { SKELETON_STYLES, extendStyles } from './styles';
@@ -75,6 +75,7 @@ export function writeXlsxPackage(wb: Workbook, opened: XlsxMeta | undefined): Ui
   }
 
   if (own) moveReferences(files, wb, meta);
+  if (own) nameColumns(files, wb);
   writeStrings(files, meta, fresh);
   if (meta.styles) {
     const styles = part(files, meta.styles);
@@ -82,6 +83,52 @@ export function writeXlsxPackage(wb: Workbook, opened: XlsxMeta | undefined): Ui
   }
   writeBook(files, wb, meta, parts, added, own, rewritten);
   return writePackage(files);
+}
+
+/** A column name as its attribute holds it. */
+const columnName = (s: string) => s.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replace(/[\x00-\x1f]/g, (c) => `_x${c.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase()}_`);
+
+/** The table parts follow their header and totals cells, which Excel requires to agree with them. */
+function nameColumns(files: Entries, wb: Workbook) {
+  const renamed: { table: string; names: Map<string, string> }[] = [];
+  const tables = wb.sheets.flatMap((sheet) => sheet.tables.map((table) => ({ sheet, table })));
+  for (const { sheet, table } of tables) {
+    const doc = part(files, table.part);
+    if (!doc) continue;
+    const columns = kids(kid(kids(doc.root)[0], 'tableColumns'), 'tableColumn');
+    const names = new Map<string, string>(), edits: Splice[] = [];
+    columns.forEach((node, i) => {
+      const change: Record<string, string | undefined> = {};
+      const title = sheet.cells.get(keyOf(table.range.r1, table.range.c1 + i))?.v;
+      if (table.header && typeof title === 'string' && title !== table.titles[i]) {
+        change.name = columnName(title);
+        if (table.titles[i] !== undefined) names.set(table.titles[i]!.toLowerCase(), title);
+      }
+      const total = table.totals ? sheet.cells.get(keyOf(table.range.r2, table.range.c1 + i)) : undefined;
+      if (table.totals && total !== table.sums[i] && total?.f === undefined) {
+        if (node.attrs.totalsRowFunction !== undefined) change.totalsRowFunction = undefined;
+        if (node.attrs.totalsRowLabel !== undefined) change.totalsRowLabel = typeof total?.v === 'string' ? total.v : undefined;
+        const formula = kid(node, 'totalsRowFormula');
+        if (formula) edits.push([formula.start, formula.end, '']);
+      }
+      if (Object.keys(change).length) edits.push([node.start, node.inner, retag(node, change, node.close === node.end)]);
+    });
+    if (names.size) renamed.push({ table: table.name, names });
+    if (edits.length) files[table.part] = utf8(splice(doc.text, edits));
+  }
+  // Column formulas kept in the table parts name columns too.
+  if (!renamed.length) return;
+  for (const { table } of tables) {
+    const doc = part(files, table.part);
+    if (!doc) continue;
+    const edits: Splice[] = [];
+    for (const local of ['calculatedColumnFormula', 'totalsRowFormula']) for (const node of find(doc.root, local)) {
+      let formula = textOf(node);
+      for (const r of renamed) formula = renameColumns(formula, r.table, r.names, r.table === table.name);
+      if (formula !== textOf(node)) edits.push([node.inner, node.close, escapeXml(formula)]);
+    }
+    if (edits.length) files[table.part] = utf8(splice(doc.text, edits));
+  }
 }
 
 function sheetXml(text: string, root: XNode, wb: Workbook, sheet: Sheet, meta: XlsxMeta, shared: (cell: Cell) => number): string {

@@ -2,7 +2,8 @@
 // scrolls like a short one. Everything from the file is put on screen as text, never as markup, and
 // no link is followed.
 import { tp } from '../../i18n';
-import { Editor } from './commands';
+import { Clip, Editor, parseInput } from './commands';
+import { nodeId } from './formula/engine';
 import { CellError, MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, colName, extent, keyOf, normal, refName } from './model';
 import { formatValue, fromSerial, isDateFormat, parseDate } from './format';
 
@@ -23,6 +24,23 @@ export interface GridHandle {
 const ROW = 22, COL = 96, HEAD_W = 56, HEAD_H = 22;
 /** The most rows and columns beyond the content that can be scrolled to. */
 const SPARE_ROWS = 100, SPARE_COLS = 10;
+
+/** Clipboard text as rows of cells. A cell that holds a line break or a tab is written in quotes. */
+export function parseTsv(text: string): string[][] {
+  const quoted = /"((?:[^"]|"")*)"(?=\t|\n|$)/y, plain = /[^\t\n]*/y;
+  const all = text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+  const rows: string[][] = [[]];
+  for (let at = 0; ; at++) {
+    quoted.lastIndex = plain.lastIndex = at;
+    const q = all[at] === '"' ? quoted.exec(all) : null;
+    rows[rows.length - 1].push(q ? q[1].replace(/""/g, '"') : plain.exec(all)![0]);
+    at = q ? quoted.lastIndex : plain.lastIndex;
+    if (at >= all.length) return rows;
+    if (all[at] === '\n') rows.push([]);
+  }
+}
+const tsvCell = (s: string) => (/[\t\r\n]/.test(s) || s.startsWith('"') ? `"${s.replace(/"/g, '""')}"` : s);
+const lineEnds = (s: string) => s.replace(/\r\n?/g, '\n').replace(/\n$/, '');
 
 /** Positions along one side: everything is the default size except the few lines listed. */
 export class Axis {
@@ -62,6 +80,8 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
   let input: HTMLInputElement | null = null;
   let editing = { r: 0, c: 0 };
   let reach = { r: 0, c: 0 };
+  // What was last copied or cut here, and the text it left on the clipboard.
+  let held: { text: string; clip: Clip } | null = null;
 
   const el = (name: string, css: string) => {
     const node = doc.createElement(name);
@@ -129,6 +149,18 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     for (const side of ['top', 'right', 'bottom', 'left'] as const) {
       const e = style.border?.[side];
       if (e) node.style.setProperty(`border-${side}`, `${e.style === 'medium' ? 2 : e.style === 'thick' ? 3 : 1}px ${/dash/i.test(e.style) ? 'dashed' : e.style === 'dotted' ? 'dotted' : 'solid'} ${e.color ?? 'CanvasText'}`);
+    }
+    if (cell?.f !== undefined && editor.report.stale.has(nodeId(sheet.id, keyOf(top, left)))) {
+      const why = tp('Not worked out here: this is the value saved in the file and it may be out of date.', '呢度計唔到：呢個係檔案儲低嘅值，可能過咗時。');
+      node.classList.add('sheet-stale');
+      node.title = why;
+      node.setAttribute('aria-description', why);
+      node.style.backgroundImage = 'linear-gradient(225deg, #d97706 0 6px, transparent 6px)';
+    }
+    const cut = held?.clip;
+    if (cut?.cut && cut.sheet === sheet && top >= cut.area.r1 && top <= cut.area.r2 && left >= cut.area.c1 && left <= cut.area.c2) {
+      node.classList.add('sheet-cut');
+      node.style.outline = '1px dashed CanvasText';
     }
     if (inside) node.style.boxShadow = top === focus.r && left === focus.c ? 'inset 0 0 0 2px Highlight' : 'inset 0 0 0 100px rgba(60,120,220,.18)';
     return node;
@@ -241,23 +273,30 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     if (!cell) return '';
     if (cell.f !== undefined) return `=${cell.f}`;
     const fmt = wb.styles[cell.s]?.numFmt ?? 'General';
-    if (typeof cell.v === 'string') return /^['=]/.test(cell.v) || (fmt !== '@' && /^\s*(true|false|[-\d.,%]+|\d{4}-\d\d?-\d\d?.*|\d\d?:\d\d(:\d\d(\.\d+)?)?)\s*$/i.test(cell.v)) ? `'${cell.v}` : cell.v;
+    // Text that would be read as something else when typed back gets the apostrophe that keeps it text.
+    if (typeof cell.v === 'string') return /^['=]/.test(cell.v) || (fmt !== '@' && (/^\s*(true|false|[-\d.,%]+|\d{4}-\d\d?-\d\d?.*|\d\d?:\d\d(:\d\d(\.\d+)?)?)\s*$/i.test(cell.v) || parseInput(cell.v, wb.date1904).v !== cell.v)) ? `'${cell.v}` : cell.v;
     if (typeof cell.v === 'number' && isDateFormat(fmt)) {
       // A value under one day is a time of day. Anything typing could not read back stays a number.
       const p = fromSerial(cell.v, wb.date1904);
-      if (p && cell.v < 1) return formatValue(cell.v, 'hh:mm:ss', wb.date1904).text;
-      const text = p && formatValue(cell.v, cell.v % 1 ? 'yyyy-mm-dd h:mm:ss' : 'yyyy-mm-dd', wb.date1904).text;
+      const ms = Math.round(cell.v * 86_400_000) % 1000;
+      const fraction = ms ? `.${String(ms).padStart(3, '0')}` : '';
+      if (p && cell.v < 1) return formatValue(cell.v, 'hh:mm:ss', wb.date1904).text + fraction;
+      const text = p && formatValue(cell.v, cell.v % 1 ? 'yyyy-mm-dd h:mm:ss' : 'yyyy-mm-dd', wb.date1904).text + fraction;
       if (text && parseDate(text, wb.date1904)) return text;
     }
-    return formatValue(cell.v, 'General', wb.date1904).text;
+    if (typeof cell.v !== 'number') return formatValue(cell.v, 'General', wb.date1904).text;
+    // The stored number to the 15 digits a spreadsheet keeps, not as the cell rounds it.
+    const full = Number(cell.v.toPrecision(15));
+    return /^-?\d{16}/.test(String(full)) ? full.toExponential() : String(full);
   };
 
   const edit = (start?: string) => {
     if (options.readOnly || input) return;
     const merge = sheet.merges.find((m) => focus.r >= m.r1 && focus.r <= m.r2 && focus.c >= m.c1 && focus.c <= m.c2);
     const r = merge?.r1 ?? focus.r, c = merge?.c1 ?? focus.c;
-    const field = el('input', `position:absolute;width:${Math.max(COL, cols.size(c))}px;height:${Math.max(ROW, rows.size(r))}px;z-index:10;box-sizing:border-box;font:inherit;`) as HTMLInputElement;
     const before = editable(r, c);
+    // A one-line field would drop the line breaks, so a cell of several lines gets a larger one.
+    const field = el(before.includes('\n') ? 'textarea' : 'input', `position:absolute;width:${Math.max(COL, cols.size(c))}px;height:${Math.max(ROW, rows.size(r))}px;z-index:10;box-sizing:border-box;font:inherit;`) as HTMLInputElement;
     field.value = start ?? before;
     field.setAttribute('aria-label', `${tp('Edit cell', '編輯儲存格')} ${refName(r, c)}`);
     input = field;
@@ -275,6 +314,7 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
       e.stopPropagation();
       // Enter also ends the composing of Chinese and Japanese text.
       if (e.isComposing) return;
+      if (e.key === 'Enter' && e.altKey && field.tagName === 'TEXTAREA') { e.preventDefault(); field.setRangeText('\n', field.selectionStart!, field.selectionEnd!, 'end'); return; }
       if (e.key === 'Escape') { finish(false); scroller.focus(); }
       else if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
@@ -301,10 +341,25 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     for (let r = g.r1; r <= Math.min(g.r2, Math.max(g.r1, used.r)); r++) {
       if (!rows.size(r)) continue;
       const line: string[] = [];
-      for (let c = g.c1; c <= Math.min(g.c2, Math.max(g.c1, used.c)); c++) if (cols.size(c)) line.push(editor.text(sheet, r, c).replace(/[\t\r\n]+/g, ' '));
+      for (let c = g.c1; c <= Math.min(g.c2, Math.max(g.c1, used.c)); c++) if (cols.size(c)) {
+        // A number shown in the plain format goes out in full, not as the cell rounds it.
+        const cell = sheet.cells.get(keyOf(r, c));
+        const plain = typeof cell?.v === 'number' && (wb.styles[cell.s]?.numFmt ?? 'General') === 'General';
+        line.push(tsvCell(plain ? String(Number((cell!.v as number).toPrecision(15))) : editor.text(sheet, r, c)));
+      }
       lines.push(line.join('\t'));
     }
     return lines.join('\n');
+  };
+
+  /** Puts the selection on the clipboard and remembers its cells. A cut moves them only when pasted. */
+  const take = (e: ClipboardEvent, cut: boolean) => {
+    const text = tsv();
+    e.clipboardData!.setData('text/plain', text);
+    e.preventDefault();
+    held = null;
+    attempt(() => { held = { text, clip: editor.copy(sheet, selection(), cut, { row: (r) => rows.size(r) > 0, col: (c) => cols.size(c) > 0 }) }; });
+    draw();
   };
 
   const listeners: [EventTarget, string, (e: any) => void][] = [
@@ -338,6 +393,8 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
       const page = Math.max(1, Math.floor((scroller.clientHeight || 600) / ROW) - 2);
       const arrows: Record<string, [number, number]> = { arrowup: [-1, 0], arrowdown: [1, 0], arrowleft: [0, -1], arrowright: [0, 1], pageup: [-page, 0], pagedown: [page, 0], enter: [e.shiftKey ? -1 : 1, 0], tab: [0, e.shiftKey ? -1 : 1] };
       const used = () => extent(sheet);
+      // Escape drops a waiting cut.
+      if (key === 'escape' && held?.clip.cut) { held = null; draw(); e.preventDefault(); return; }
       if (command && key === 'z' && !options.readOnly) attempt(() => (e.shiftKey ? editor.redo() : editor.undo()));
       else if (command && key === 'y' && !options.readOnly) attempt(() => editor.redo());
       else if (command && key === 'a') { anchor = { r: 0, c: 0 }; const u = used(); focus = { r: Math.max(0, u.r), c: Math.max(0, u.c) }; draw(); }
@@ -360,14 +417,11 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
     }],
     [scroller, 'copy', (e: ClipboardEvent) => {
       if (input || !e.clipboardData) return;
-      e.clipboardData.setData('text/plain', tsv());
-      e.preventDefault();
+      take(e, false);
     }],
     [scroller, 'cut', (e: ClipboardEvent) => {
       if (input || !e.clipboardData || options.readOnly) return;
-      e.clipboardData.setData('text/plain', tsv());
-      e.preventDefault();
-      attempt(() => editor.clear(sheet, selection()));
+      take(e, true);
     }],
     [scroller, 'paste', (e: ClipboardEvent) => {
       if (input || options.readOnly) return;
@@ -376,8 +430,19 @@ export function mount(host: HTMLElement, workbook: Workbook | Editor, options: G
       if (!text) return;
       e.preventDefault();
       const g = selection();
-      const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map((l) => l.split('\t'));
-      attempt(() => editor.setCells(sheet, lines.flatMap((line, i) => line.map((value, j) => ({ r: g.r1 + i, c: g.c1 + j, input: value })))));
+      // What was copied here comes back as the cells themselves, not as the words they showed.
+      if (held && lineEnds(text) === lineEnds(held.text)) {
+        const { clip, text: words } = held;
+        attempt(() => {
+          const done = editor.paste(clip, sheet, { r: g.r1, c: g.c1 });
+          if (done.moved) held = { text: words, clip: editor.copy(sheet, done.range) };
+        });
+        draw();
+        return;
+      }
+      held = null;
+      attempt(() => editor.setCells(sheet, parseTsv(text).flatMap((line, i) => line.map((value, j) => ({ r: g.r1 + i, c: g.c1 + j, input: value })))));
+      draw();
     }],
   ];
   for (const [target, type, listener] of listeners) target.addEventListener(type, listener);

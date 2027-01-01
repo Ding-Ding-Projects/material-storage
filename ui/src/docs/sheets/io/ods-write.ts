@@ -85,6 +85,8 @@ interface Writer {
   /** False when writing a workbook that was opened from another kind of file. */
   own: boolean;
   styleName: (i: number) => string | undefined;
+  /** A style that says nothing, for a plain cell where its row or column would give it another. */
+  plain: () => string;
   fmt: (i: number) => string;
   fmtOfName: (name: string | undefined) => string;
 }
@@ -105,17 +107,20 @@ function cellXml(w: Writer, spot: Spot, under: number): string {
     if (!cell) return element(tag, own, inner(w.text, base));
     for (const k of VALUE_ATTRS) own[k] = undefined;
     if (cell.s) own['table:style-name'] = w.styleName(cell.s);
+    else if (under && !base.attrs['table:style-name']) own['table:style-name'] = w.plain();
     own['table:formula'] = formulaOf(cell);
     Object.assign(own, valueAttrs(cell, w.fmt(cell.s), w.date1904));
     const rest = kids(base).filter((k) => k.local !== 'p').map((k) => w.text.slice(k.start, k.end)).join('');
     return element(tag, own, rest + shown(cell, w.fmt(cell.s), w.date1904));
   }
   if (!cell) return element(tag, spans, '');
+  // A cell that names no style takes that of its row or column, which after a move may not be its own.
+  const style = w.styleName(cell.s) ?? (under ? w.plain() : undefined);
   if (cell.raw !== undefined) {
     const node = kids(parseXml(cell.raw))[0];
-    return element(tag, { ...node.attrs, ...NONE, ...spans }, inner(cell.raw, node));
+    const moved = !node.attrs['table:style-name'] && cell.s !== under ? { 'table:style-name': style } : {};
+    return element(tag, { ...node.attrs, ...NONE, ...moved, ...spans }, inner(cell.raw, node));
   }
-  const style = w.styleName(cell.s);
   if (cell.orig !== undefined) return keptXml(cell, tag, { ...spans, 'table:style-name': style }, w.fmt(cell.s), w.date1904, fmtOfCell(w, kids(parseXml(cell.orig))[0], under));
   const own = { 'table:style-name': style, 'table:formula': formulaOf(cell), ...spans, ...valueAttrs(cell, w.fmt(cell.s), w.date1904) };
   // A value and format that are as the element here had them keep the words it showed them with.
@@ -467,6 +472,15 @@ export function writeOds(wb: Workbook): Uint8Array {
     }
     return name;
   };
+  let bare: string | undefined;
+  const plain = (): string => {
+    if (bare !== undefined) return bare;
+    if (shared.some((n) => n.local === 'style' && n.attrs['style:name'] === 'Default' && n.attrs['style:family'] === 'table-cell')) return (bare = 'Default');
+    let n = 0;
+    while (taken.has(`msp${n}`)) n++;
+    added.push(`<style:style style:name="msp${n}" style:family="table-cell"/>`);
+    return (bare = `msp${n}`);
+  };
   /** A style for a column width or a row height: a copy of the old one with that one property changed. */
   const sized = (prefix: string, family: string, property: string) => {
     const names = new Map<string, string>();
@@ -497,6 +511,7 @@ export function writeOds(wb: Workbook): Uint8Array {
     date1904: wb.date1904,
     own,
     styleName,
+    plain,
     fmt: (i) => wb.styles[i]?.numFmt ?? 'General',
     fmtOfName: (name) => (name && formats.get(name)) || 'General',
   };
