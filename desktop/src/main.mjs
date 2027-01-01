@@ -1,6 +1,6 @@
 // Material Storage desktop: a frameless Material 3 window. Everything that needs the disk
 // or another program happens here or in the helper process; the page only asks for it.
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, screen, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, safeStorage, screen, session, shell, Tray } from 'electron';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -116,6 +116,8 @@ async function start() {
     vault: { vault: createVault({ file: join(profile, 'vault.json'), safeStorage }), dataDir: profile, shell },
   });
   const go = (href) => { const w = main(); back(); if (href && w) w.webContents.send('told:go', href); };
+  // The computer was locked or goes to sleep: the private vault closes, when the person wants that.
+  for (const e of ['lock-screen', 'suspend']) powerMonitor.on(e, () => main()?.webContents.send('told:away'));
   handoff = createHandoff({ BrowserWindow, ipcMain, screen, engine: () => engine, here, page: main, go, said });
   const lasting = app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE && !process.env.MS_PROFILE;
   // Only a real installation answers the browser by itself. A portable copy does once the person asks for it.

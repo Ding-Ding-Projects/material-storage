@@ -8,7 +8,7 @@ import { newId, WrongPassword } from './keys.js';
 import { openWithRecovery, publicCopy, readData } from './record.js';
 import { openVault } from './vault.js';
 import { ROOT } from './tree.js';
-import { createNook, NOOK, TITLE } from './nook.js';
+import { createNook, NOOK } from './nook.js';
 import { createWork, Stopped } from './work.js';
 import { safely } from './accounts/safely.js';
 import { AccountError, changePassword, createAccount, deviceHost, firebaseHost, googleOps, hostAddress, moveAccount, ownHost, recover, saveData, signIn } from './accounts/index.js';
@@ -240,11 +240,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   let lately = 0; const show2 = () => { const t = now(); if (t - lately > 700) { lately = t; changed(); } };
   function takeIn(parent, entries, { title, total, items, clash = 'version', look, skip = 0, tell = () => {} } = {}) {
     // Work for the private vault has no names in it, because lists of work are seen by everybody.
-    const own = nook.owns(parent), vault = of(parent), named = (t) => (own ? TITLE : t); parent = node(parent); title = named(title);
+    const own = nook.owns(parent), vault = of(parent), named = (t) => (own ? nook.title : t); parent = node(parent); title = named(title);
     const started = work.start('in', title ?? 'Files', async (w) => {
       if (look) { await w.step({ detail: 'look' }); const l = await look; w.signal.throwIfAborted(); ({ entries, title, bytes: total, files: items } = l); title = named(title); await w.step({ detail: undefined, title, total, items: { done: 0, total: items } }); tell({ title, files: items }); }
       let done = 0, n = 0, same = 0, wrote = now(); const folders = new Map([['', parent]]), made = [], bad = []; w.title = title;
-      const facts = () => ({ more: { ...(own ? { way: NOOK } : { parent }), ...(same ? { same } : {}), ...(bad.length ? { bad: bad.length, ...(own ? {} : { names: bad.slice(0, 20) }) } : {}) } });
+      const facts = () => ({ more: { ...(own ? nook.more : { parent }), ...(same ? { same } : {}), ...(bad.length ? { bad: bad.length, ...(own ? {} : { names: bad.slice(0, 20) }) } : {}) } });
       const dir = async (names) => { const k = names.join('/'); if (!folders.has(k)) folders.set(k, await vault.folders(parent, names)); return folders.get(k); };
       try {
         for await (const e of entries) try {
@@ -269,7 +269,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       } finally { await vault.done(); }
       if (bad.length && !made.length && !same) throw new PlaceError(own ? 'None of these files could be read.' : bad.length === 1 ? `${bad[0].name} could not be read.` : 'None of these files could be read.');
       return { items: made, same, bad };
-    }, { total: total ?? 0, items: { done: 0, total: items }, more: own ? { way: NOOK } : { parent } }); if (own) nook.taking(started, () => items); return started;
+    }, { total: total ?? 0, items: { done: 0, total: items }, more: own ? nook.more : { parent } }); if (own) nook.taking(started, () => items); return started;
   }
   /** Files and folders below these ids, as { path, id, size, mtime, read }. */
   function* tree(ids) {
@@ -467,7 +467,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'bring.seen': () => { cut = []; tellState(); return {}; },
     async send({ ids, to, format = 'plain', password, name, level }) {
       need(); const list = [...tree(ids)], total = list.reduce((n, e) => n + (e.size ?? 0), 0), one = list.length === 1 && list[0].kind === 'file', own = ids.some((id) => nook.owns(id)), title = name ?? of(ids[0]).item(ids[0])?.name ?? 'Files';
-      const w = work.start('out', own ? TITLE : title, async (h) => { const out = await platform.target(to, { name: title, format, one }); try { const r = await exportAs(format, list, out, { password, level, total, step: (o) => h.step(own ? { ...o, title: TITLE, item: undefined } : o), signal: h.signal, load: platform.load }); return (await out.done(r)) ?? {}; } catch (e) { await out.abort?.(); throw e; } }, { total, more: { format } });
+      const w = work.start('out', own ? nook.title : title, async (h) => { const out = await platform.target(to, { name: title, format, one }); try { const r = await exportAs(format, list, out, { password, level, total, step: (o) => h.step(own ? { ...o, title: nook.title, item: undefined } : o), signal: h.signal, load: platform.load }); return (await out.done(r)) ?? {}; } catch (e) { await out.abort?.(); throw e; } }, { total, more: { format } });
       if (own) nook.hold(w.ended); w.ended.then((r) => emit('sent', { work: w.id, ...r, ...(own ? { own } : {}) }), () => {}); return { work: w.id };
     },
     work: () => work.list(),
@@ -503,7 +503,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     check: ({ deep = true } = {}) => { need(); const w = work.start('check', 'Checking every part', async (h) => { let last = Promise.resolve(); const bad = await vault.verify({ deep, onPart: ({ done, total }) => { last = h.step({ done, total, unit: 'parts' }); return last; } }); await last; emit('checked', { bad: bad.length }); if (bad.length) soon(50); return { bad: bad.length }; }, { unit: 'parts' }); w.ended.catch(() => {}); return { work: w.id }; },
     makeRoom: async ({ keep = 0 } = {}) => { need(); return { freed: await vault.makeRoom(keep) }; },
     /** Keeps files on this device, so they open without a connection. */
-    keepHere: ({ ids }) => { need(); const own = nook.owns(ids[0]), vault = of(ids[0]), list = [...tree(ids)].filter((e) => e.kind === 'file'), names = new Set(list.flatMap((e) => (vault.tree.version(e.id)?.c ?? []).map((c) => vault.tree.where(c)[0]?.[0]).filter(Boolean))); const w = work.start('keep', own ? TITLE : list.length === 1 ? list[0].path.at(-1) : 'Files for this device', async (h) => { let n = 0; for (const p of names) { await h.step({ done: n++, total: names.size, unit: 'parts' }); await vault.hold(p); } tellState(); changed(); }, { unit: 'parts', total: names.size }); if (own) nook.hold(w.ended); w.ended.catch(() => {}); return { work: w.id }; },
+    keepHere: ({ ids }) => { need(); const own = nook.owns(ids[0]), vault = of(ids[0]), list = [...tree(ids)].filter((e) => e.kind === 'file'), names = new Set(list.flatMap((e) => (vault.tree.version(e.id)?.c ?? []).map((c) => vault.tree.where(c)[0]?.[0]).filter(Boolean))); const w = work.start('keep', own ? nook.title : list.length === 1 ? list[0].path.at(-1) : 'Files for this device', async (h) => { let n = 0; for (const p of names) { await h.step({ done: n++, total: names.size, unit: 'parts' }); await vault.hold(p); } tellState(); changed(); }, { unit: 'parts', total: names.size }); if (own) nook.hold(w.ended); w.ended.catch(() => {}); return { work: w.id }; },
 
     // ---- Chats ----
     ...draftOps,

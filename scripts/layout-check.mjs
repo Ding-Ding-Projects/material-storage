@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const clear = async (dir) => { for (let i = 0; i < 20; i++) { try { return rmSync(dir, { recursive: true, force: true }); } catch { await wait(300); } } console.log(`${dir} could not be cleared.`); };
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), SETTINGS = 'material-storage.settings.v1';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const list = ['home', 'files', 'files/FOLDER', 'drives', 'photos', 'shared', 'recent', 'starred', 'bin', 'search', 'places', 'downloads', 'vpn', 'host', 'account', 'activity', 'notifications', 'tools', 'resets', 'locks', 'confusion', 'changelog', 'problems', 'data-folder'];
+const list = ['home', 'files', 'files/FOLDER', 'drives', 'photos', 'shared', 'recent', 'starred', 'bin', 'search', 'places', 'vault:new', 'vault:limits', 'vault:door', 'vault:in', 'vault:settings', 'vault:bin', 'downloads', 'vpn', 'host', 'account', 'activity', 'notifications', 'tools', 'resets', 'locks', 'confusion', 'changelog', 'problems', 'data-folder'];
 const more = ['settings', 'help/faq', 'help', 'updates', 'history', 'tickets', 'draw', 'extensions', 'appearance', 'authenticator', 'tools', 'tools/converter', 'tools/base64', 'tools/types', 'tools/json', 'tools/api', 'tools/writer', 'tools/regex', 'tools/colour', 'tools/machines', 'tools/machines/disks', 'tools/machines/vms', 'tools/servers', 'tools/models/find', 'tools/models/chat', 'tools/models/settings', 'help/articles.vpn'];
 // The third word is part of an address, or 1/3, 2/3 and so on for a share of all pages.
 const only = process.argv[3], share = /^(\d+)\/(\d+)$/.exec(only ?? ''), pages = [...new Set([...list, ...more])].filter((a, i) => (share ? i % share[2] === share[1] - 1 : !only || a.includes(only)));
@@ -73,7 +73,7 @@ async function walk([look, o], at) {
     const send = (method, params = {}) => new Promise((r) => { const id = ++n; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
     const js = async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description); return r.result.result.value; };
     await wait(1200);
-    await js(`localStorage.setItem('${SETTINGS}', JSON.stringify({ ...JSON.parse(localStorage.getItem('${SETTINGS}') || '{}'), onboarded: true, tourDone: true, reducedMotion: 'on', ...${JSON.stringify(o)} })); ${ownWords ? `localStorage.setItem('material-storage.vocabulary.v1', ${JSON.stringify(JSON.stringify({ entries: OWN }))});` : ''} setTimeout(() => location.reload(), 0)`);
+    await js(`localStorage.setItem('${SETTINGS}', JSON.stringify({ ...JSON.parse(localStorage.getItem('${SETTINGS}') || '{}'), onboarded: true, tourDone: true, reducedMotion: 'on', ...${JSON.stringify(o)} })); ${ownWords ? `localStorage.setItem('material-storage.vocabulary.v1', ${JSON.stringify(JSON.stringify({ entries: OWN }))});` : ''} localStorage.setItem('material-storage.vault.try', 'on'); setTimeout(() => location.reload(), 0)`);
     await wait(2500);
     // A throwaway account with a folder, files of several kinds and long names.
     const call = async (op, o = {}) => { const r = JSON.parse(await js(`materialStorage.storage.call(${JSON.stringify(op)}, ${JSON.stringify(o)}).then((r) => JSON.stringify(r))`)); if (r.failed) throw new Error(`${op}: ${r.failed.message}`); return r.value; };
@@ -85,7 +85,14 @@ async function walk([look, o], at) {
     for (let i = 0; i < pages.length; i++) pages[i] = pages[i].replace('FOLDER', folder);
     // Anything the page policy stops is a part of the app that silently does not work.
     await js(`window.__stopped = []; addEventListener('securitypolicyviolation', (e) => window.__stopped.push(e.effectiveDirective + ' ' + e.blockedURI.slice(0, 80)))`);
-    for (const address of pages) {
+    /** The private vault looks different before it is made, at its closed door, and open. */
+    const vault = async (what) => {
+      if (what === 'new' || what === 'limits') return; const now = async () => (await call('state')).nook;
+      if (!(await now()).made) { const { sheet } = await call('nook.plan', { kind: 'pin', code: '482915' }); await call('nook.make', { last: sheet.slice(-4) }); for (const n of ['A very long file name that never seems to end, second draft, final.docx', 'photo.jpg']) await call('write', { parent: 'nook', name: n, text: 'hello there' }); await call('folder', { parent: 'nook', name: 'Papers' }); await call('trash', { ids: [(await call('write', { parent: 'nook', name: 'old.txt', text: 'x' })).id] }); }
+      if (what === 'door') await call('nook.shut'); else if (!(await now()).open) await call('nook.open', { code: '482915' }); await wait(400);
+    };
+    for (let address of pages) {
+      if (address.startsWith('vault:')) { const what = address.slice(6); await vault(what); address = ['limits', 'settings', 'bin'].includes(what) ? `vault/${what}` : 'vault'; }
       await js(`location.hash = '#/${address}'`);
       await wait(address.startsWith('tools/') ? 450 : 260);
       for (const width of WIDTHS) {

@@ -58,6 +58,8 @@ export function createNook(h) {
   let draft = null, shown = false, row = null, rowOf = '', line = Promise.resolve(), ticker, noting = Promise.resolve();
   const inLine = (f) => { const r = line.then(f); line = r.catch(() => {}); return r; };
   const field = () => h.me()?.data?.nook, isOpen = () => !!n && !n.closing;
+  /** A hidden one is not named in the list of work either. */
+  const shy = () => !!field()?.hidden, title = () => (shy() ? 'Files' : TITLE), more = () => (shy() ? {} : { way: NOOK });
   const needOpen = () => { h.need(); if (!isOpen()) throw new AccountError('nook', 'The private vault is closed.'); return n; };
 
   // ---- What this device keeps for it ----
@@ -79,8 +81,9 @@ export function createNook(h) {
     if (field()?.id !== f.id) return; n = one; await keep((r) => ({ id: f.id, ...(r.taking ? { taking: undefined, cut: r.taking.files } : {}) })); usePlaces(); clearInterval(ticker); ticker = setInterval(tick, 2000); ticker.unref?.(); told(); h.changed(); h.soon(100);
   }
   const told = () => h.tell();
-  const minutes = () => (MINUTES.includes(row?.minutes) ? row.minutes : h.small() ? 3 : 20), leaves = () => row?.leave ?? h.small();
-  const tick = () => { if (isOpen() && now() - n.last > minutes() * 60_000) void shut(); };
+  const minutes = () => (MINUTES.includes(row?.minutes) ? row.minutes : h.small() ? 3 : 20), leaves = () => row?.leave ?? true;
+  /** The screens hear of it a little before, so that what is being written can be kept. */
+  const tick = () => { if (!isOpen()) return; const left = minutes() * 60_000 - (now() - n.last); if (left < 0) void shut(); else if (left < 12_000 && n.soon !== n.last) { n.soon = n.last; h.emit('nook', { open: true, soon: true }); } };
   /** The door closes at once. The key goes when the work that needs it has ended. */
   async function shut() {
     if (!n || n.closing) return; const one = n; one.closing = true; shown = false; clearInterval(ticker); told(); h.changed(); h.emit('nook', { open: false });
@@ -188,14 +191,14 @@ export function createNook(h) {
   const tops = (v, ids) => ids.filter((id) => v.item(id) && !ids.some((o) => o !== id && v.tree.under(o).includes(id)));
   function cross(dir, ids, parent, keepBoth) {
     const one = needOpen(), main = h.vault(), from = dir === 'in' ? main : one.vault, to = dir === 'in' ? one.vault : main, list = tops(from, ids), total = weigh(from, list), where = dir === 'in' ? 'moves' : 'outs';
-    const w = work.start(NOOK, TITLE, async (j) => {
+    const w = work.start(shy() ? 'check' : NOOK, title(), async (j) => {
       let base = 0; const made = [], step = { signal: j.signal, at: (x) => { void j.step({ done: base + x }).catch(() => {}); }, past: (x) => { base += x; } };
       for (const id of list) {
         await j.step({ done: base }); const print = printOf(from, id), fresh = await copyOver(from, to, id, parent, step); made.push(fresh); if (keepBoth) continue;
         const parts = partsOf(to, [fresh]).map((x) => (dir === 'in' ? one.names.out(x) : x)); await keep((r) => ({ [where]: [...(r[where] ?? []).filter((m) => m.from !== id), { from: id, print, parts }] }));
       }
       await note(); told(); if (!firm().length) await endMoves(); h.soon(50); return { items: made };
-    }, { total, more: { way: dir } });
+    }, { total, more: shy() ? {} : { way: dir } });
     hold(w.ended); w.ended.catch(() => {}); return { work: w.id, count: list.length };
   }
 
@@ -219,7 +222,7 @@ export function createNook(h) {
     /** The app was left. `busy` while a picker or the camera of the phone lies over it. */
     'nook.left': ({ busy } = {}) => { if (isOpen() && leaves() && !busy) void shut(); return {}; },
     /** The word of their own, typed in the search. Says no in the same way whether there is a vault or not. */
-    'nook.knock': ({ word, held } = {}) => { h.need(); const f = field(), yes = !!f && (held || (!!f.word && f.word === wordOf(word))); if (yes) { shown = true; told(); } return { yes }; },
+    'nook.knock': ({ word, held, away } = {}) => { h.need(); if (away) { if (shown && !isOpen()) { shown = false; told(); } return {}; } const f = field(), yes = !!f && (held || (!!f.word && f.word === wordOf(word))); if (yes) { shown = true; told(); } return { yes }; },
     'nook.hide': async ({ on, word }) => { needOpen(); const w = word === undefined ? undefined : String(word).trim(); if (w && [...w].length < 4) throw new Error('The word needs at least 4 letters.'); await write((x) => { const y = { ...x, hidden: on === undefined ? x.hidden : !!on }; if (w !== undefined) { if (w) y.word = wordOf(w); else delete y.word; } return y; }); shown = true; return {}; },
     'nook.set': async ({ minutes: m, leave, seen }) => { needOpen(); if (m !== undefined && !MINUTES.includes(m)) throw new Error('Choose one of the times.'); await keep((r) => ({ minutes: m ?? r.minutes, leave: leave ?? r.leave, ...(seen ? { cut: undefined } : {}) })); told(); return {}; },
     'nook.code': async ({ kind, code, ...o }) => { const one = needOpen(); await proof(o); checkCode(kind, code); await setCode(one.nk, kind, String(code)); told(); return {}; },
@@ -242,7 +245,7 @@ export function createNook(h) {
 
   return {
     ops, usePlaces, drop, shut, cross, hold, taking, endMoves, look,
-    get vault() { return n?.vault; }, get key() { return needOpen().nk; }, get id() { return n?.id ?? field()?.id; }, get open() { return isOpen(); },
+    get vault() { return n?.vault; }, get key() { return needOpen().nk; }, get id() { return n?.id ?? field()?.id; }, get open() { return isOpen(); }, get title() { return title(); }, get more() { return more(); },
     /** Does this id belong to the private vault? Only while it is open. */
     owns: (id) => isOpen() && (id === NOOK || (id !== ROOT && !!id && !!n.vault.item(id))),
     refuse: (ids) => { if (ids.some((id) => isOpen() && (id === NOOK || n.vault.item(id)))) throw new AccountError('nook', MOVED); },
