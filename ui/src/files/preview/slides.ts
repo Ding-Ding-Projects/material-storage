@@ -2,7 +2,7 @@
 // real slide is not drawn.
 import { encodeBase64 } from '../../tools/bytes';
 import { damaged, Src, tooLarge } from './source';
-import { all, Node, words, xml } from './xml';
+import { all, Node, odfText, paragraphs, words, xml } from './xml';
 import { openZip, Zip } from './zip';
 
 export interface Slide { lines: string[]; pictures: string[] }
@@ -57,9 +57,8 @@ export async function pptx(s: Src): Promise<Deck> {
 export async function odp(s: Src): Promise<Deck> {
   const z = await openZip(s); if (!z.has('content.xml')) throw damaged();
   const pages = all(xml(await z.take('content.xml', 16 << 20)), 'draw:page'), p = pictures(z), slides: Slide[] = [];
-  const text = (n: Node): string => n.text + n.kids.map((k) => (k.tag === 'text:s' ? ' ' : k.tag === 'text:line-break' ? '\n' : text(k))).join('');
   for (const page of pages.slice(0, SLIDES)) {
-    const slide: Slide = { lines: all(page, 'text:p', 'text:h').map(text).filter((l) => l.trim()), pictures: [] };
+    const slide: Slide = { lines: paragraphs(page, true).map(odfText).filter((l) => l.trim()), pictures: [] };
     for (const f of all(page, 'draw:frame')) { const i = all(f, 'draw:image')[0]; if (i) await p.add(slide, (i.at['xlink:href'] ?? '').replace(/^\.\//, '')); }
     slides.push(slide);
   }

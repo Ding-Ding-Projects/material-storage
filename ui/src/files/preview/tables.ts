@@ -7,7 +7,7 @@ import { tp } from '../../i18n';
 import { unpack } from '../../kit/unpack';
 import { parseCsv } from '../../tools/convert/data';
 import { damaged, Src, tooLarge } from './source';
-import { all, Node, words, xml } from './xml';
+import { all, bare, Node, odfText, paragraphs, words, xml } from './xml';
 import { openZip, Zip } from './zip';
 
 export interface Sheet { name: string; rows: string[][]; more: boolean }
@@ -15,12 +15,14 @@ export const ROWS = 200, COLUMNS = 50, SHEETS = 20;
 const CELL = 500, PART = 8 << 20, SHEET_PART = 2 << 20;
 const short = (s: string) => (s.length > CELL ? `${s.slice(0, CELL)}…` : s);
 
-/** The start of a large XML part, ending after its last whole element of that name. */
-async function prefix(z: Zip, name: string, most: number, end: string, close: string): Promise<{ text: string; cut: boolean }> {
+/** The start of a large XML part, ending after its last whole element of that name. `close` is given the
+ *  namespace prefix that element was written with, and gives what closes the part. */
+async function prefix(z: Zip, name: string, most: number, element: string, close: (p: string) => string): Promise<{ text: string; cut: boolean }> {
   const r = await z.head(name, most), text = new TextDecoder().decode(r.bytes);
   if (!r.cut) return { text, cut: false };
-  const at = text.lastIndexOf(end);
-  return { text: at < 0 ? '' : text.slice(0, at + end.length) + close, cut: true };
+  let last: RegExpMatchArray | undefined;
+  for (const m of text.matchAll(new RegExp(`</((?:[\\w.-]+:)?)${element}>`, 'g'))) last = m;
+  return { text: last ? text.slice(0, last.index! + last[0].length) + close(last[1]) : '', cut: true };
 }
 const width = (rows: string[][]) => rows.reduce((n, r) => Math.max(n, r.length), 0);
 /** Every row as wide as the widest, and no empty rows at the end. */
@@ -45,30 +47,67 @@ export function textSheet(text: string, sep: string, cut = false, name = ''): Sh
 }
 
 const column = (ref: string) => [...(/^[A-Z]{1,3}/.exec(ref)?.[0] ?? '')].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
-const BUILT_IN_DATES = new Set([14, 15, 16, 17, 22]);
+
+// The number formats Excel does not write into the file: dates, times of day and durations. 27 to 58 are the
+// ones of East Asian systems, and only those that mean the same on all of them are listed.
+const BUILT_IN: Record<number, string> = { 14: 'd', 15: 'd', 16: 'd', 17: 'd', 18: 'h:mm', 19: 'h:mm:ss', 20: 'h:mm', 21: 'h:mm:ss', 22: 'd h', 32: 'h:mm', 33: 'h:mm:ss', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0' };
+for (const id of [27, 28, 29, 30, 31, 36, 50, 51, 52, 53, 54, 57, 58]) BUILT_IN[id] = 'd';
+
+/** What a number shown with this format is, and how it is to be written. Nothing for a plain number. */
+function formatted(code: string, from1904: boolean): ((v: number) => string) | undefined {
+  // Words in quotes, escaped letters and padding say nothing about the kind; only the first section counts.
+  const first = code.slice(0, 300).replace(/"[^"]*"|\\.|[_*]./g, '').split(';')[0].replace(/am\/pm|a\/p/gi, '');
+  const span = /\[(h+|m+|s+)\]/i.exec(first)?.[1][0].toLowerCase(), f = first.replace(/\[[^\]]*\]/g, '');
+  const dated = !span && (/[yd]/i.test(f) || (/m/i.test(f) && !/[hs]/i.test(f)));
+  if (!dated && !span && !/[hs]/i.test(f)) return undefined;
+  if (dated) return (v) => { const d = new Date(Math.round((v - (from1904 ? 24107 : 25569)) * 86400) * 1000); return Number.isNaN(d.getTime()) ? String(v) : d.toISOString().replace('.000Z', '').replace('T00:00:00', '').replace('T', ' '); };
+  const places = Math.min(3, /s\.(0+)/i.exec(f)?.[1].length ?? 0), unit = 10 ** places, seconds = /s/i.test(first);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return (v) => {
+    let n = Math.round(Math.abs(v) * 86400 * unit);
+    if (!Number.isSafeInteger(n)) return String(v);
+    const sign = span && v < 0 && n ? '-' : '';
+    // A time of day is what is left of the day; a duration goes on past it.
+    if (!span) n %= 86400 * unit;
+    const part = places ? `.${String(n % unit).padStart(places, '0')}` : '', all = Math.floor(n / unit);
+    const h = Math.floor(all / 3600), m = Math.floor(all / 60), s = all % 60;
+    if (span === 's') return `${sign}${all}${part}`;
+    if (span === 'm') return `${sign}${m}:${two(s)}${part}`;
+    return `${sign}${span ? h : two(h)}:${two(m % 60)}${seconds || s || places ? `:${two(s)}${part}` : ''}`;
+  };
+}
 
 export async function xlsxSheets(s: Src): Promise<Sheet[]> {
-  const z = await openZip(s), book = xml(await z.take('xl/workbook.xml', PART));
-  const listed = all(book, 'sheet'); if (!listed.length) throw damaged();
-  const links = new Map(all(xml(await z.take('xl/_rels/workbook.xml.rels', PART)), 'Relationship').map((r) => [r.at.Id, r.at.Target]));
-  const sst = await prefix(z, 'xl/sharedStrings.xml', PART, '</si>', '</sst>'), shared = all(xml(sst.text), 'si').map((x) => all(x, 't').map(words).join(''));
-  const styles = xml(await z.take('xl/styles.xml', PART));
-  const own = new Set(all(styles, 'numFmt').filter((f) => /[ymdh]/i.test((f.at.formatCode ?? '').slice(0, 300).replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''))).map((f) => Number(f.at.numFmtId)));
-  const dates = all(styles, 'cellXfs').flatMap((x) => x.kids.filter((k) => k.tag === 'xf')).map((x) => BUILT_IN_DATES.has(Number(x.at.numFmtId)) || own.has(Number(x.at.numFmtId)));
+  // Some programs write every element with a namespace prefix, so names are compared without it.
+  const z = await openZip(s), part = (b: Uint8Array | string) => bare(xml(b)), book = part(await z.take('xl/workbook.xml', PART));
+  const listed = all(book, 'sheets').flatMap((x) => all(x, 'sheet')); if (!listed.length) throw damaged();
+  const links = new Map(all(part(await z.take('xl/_rels/workbook.xml.rels', PART)), 'Relationship').map((r) => [r.at.Id, r.at.Target]));
+  const sst = await prefix(z, 'xl/sharedStrings.xml', PART, 'si', (p) => `</${p}sst>`);
+  // The reading guide written over East Asian words (rPh) is not part of them.
+  const written = (n: Node): string => n.kids.map((k) => (k.tag === 't' ? words(k) : k.tag === 'rPh' ? '' : written(k))).join('');
+  const shared = all(part(sst.text), 'si').map(written);
+  const styles = part(await z.take('xl/styles.xml', PART));
   const from1904 = /^(1|true)$/.test(all(book, 'workbookPr')[0]?.at.date1904 ?? '');
-  const day = (v: number) => { const d = new Date(Math.round((v - (from1904 ? 24107 : 25569)) * 86400) * 1000); return Number.isNaN(d.getTime()) ? String(v) : d.toISOString().replace('.000Z', '').replace('T00:00:00', '').replace('T', ' '); };
+  const codes = new Map(all(styles, 'numFmts').flatMap((x) => all(x, 'numFmt')).map((f) => [Number(f.at.numFmtId), f.at.formatCode ?? '']));
+  const known = new Map<number, ReturnType<typeof formatted>>();
+  const styled = (id: number) => { if (!known.has(id)) known.set(id, formatted(codes.get(id) ?? BUILT_IN[id] ?? '', from1904)); return known.get(id); };
+  const shows = all(styles, 'cellXfs').flatMap((x) => x.kids.filter((k) => k.tag === 'xf')).map((x) => styled(Number(x.at.numFmtId)));
   const cell = (c: Node): string => {
     const v = c.kids.find((k) => k.tag === 'v'), raw = v ? words(v) : '', t = c.at.t;
     if (t === 's') return shared[Number(raw)] ?? '…';
-    if (t === 'inlineStr') return all(c, 't').map(words).join('');
+    if (t === 'inlineStr') return written(c);
     if (t === 'b') return raw === '1' ? 'TRUE' : 'FALSE';
-    return raw && t !== 'str' && t !== 'e' && dates[Number(c.at.s ?? -1)] ? day(Number(raw)) : raw;
+    const show = raw && t !== 'str' && t !== 'e' ? shows[Number(c.at.s ?? -1)] : undefined;
+    return show ? show(Number(raw)) : raw;
   };
   const out: Sheet[] = [];
   for (const entry of listed.slice(0, SHEETS)) {
-    const target = links.get(entry.at['r:id']) ?? '', part = await prefix(z, target.startsWith('/') ? target.slice(1) : `xl/${target}`, SHEET_PART, '</row>', '</sheetData></worksheet>');
-    const rows: string[][] = []; let more = part.cut, next = 0;
-    for (const r of all(xml(part.text), 'row')) {
+    // The relationship prefix is usually r, but any name may be bound to it.
+    const id = Object.entries(entry.at).find(([k]) => k.endsWith(':id'))?.[1], target = links.get(id ?? '') ?? '';
+    const sheet = await prefix(z, target.startsWith('/') ? target.slice(1) : `xl/${target}`, SHEET_PART, 'row', (p) => `</${p}sheetData></${p}worksheet>`);
+    const rows: string[][] = []; let more = sheet.cut, next = 0;
+    // Only the rows of the sheet itself: a drawing's anchor has elements named row too.
+    for (const r of all(part(sheet.text), 'sheetData').flatMap((d) => d.kids.filter((k) => k.tag === 'row'))) {
       const y = r.at.r ? Number(r.at.r) - 1 : next; next = y + 1;
       if (!(y >= 0 && y < ROWS)) { more = true; continue; }
       const row: string[] = (rows[y] = []); let after = 0;
@@ -84,14 +123,14 @@ export async function xlsxSheets(s: Src): Promise<Sheet[]> {
 
 export async function odsSheets(s: Src): Promise<Sheet[]> {
   const z = await openZip(s); if (!z.has('content.xml')) throw damaged();
-  const part = await prefix(z, 'content.xml', PART, '</table:table-row>', '</table:table></office:spreadsheet></office:body></office:document-content>');
+  const part = await prefix(z, 'content.xml', PART, 'table:table-row', () => '</table:table></office:spreadsheet></office:body></office:document-content>');
   const tables = all(xml(part.text), 'table:table'); if (!tables.length) throw damaged();
   return tables.slice(0, SHEETS).map((t, index) => {
     const rows: string[][] = []; let more = part.cut && index === tables.length - 1, empty = 0;
     for (const r of all(t, 'table:table-row')) {
       const row: string[] = []; let x = 0;
       for (const c of r.kids.filter((k) => k.tag === 'table:table-cell' || k.tag === 'table:covered-table-cell')) {
-        const times = Number(c.at['table:number-columns-repeated'] ?? 1) || 1, text = all(c, 'text:p').map(words).join('\n') || c.at['office:value'] || '';
+        const times = Number(c.at['table:number-columns-repeated'] ?? 1) || 1, text = paragraphs(c, false).map(odfText).join('\n') || c.at['office:value'] || '';
         if (text) { for (let i = 0; i < Math.min(times, COLUMNS); i++) if (x + i < COLUMNS) row[x + i] = short(text); else more = true; if (x >= COLUMNS) more = true; }
         x += times;
       }

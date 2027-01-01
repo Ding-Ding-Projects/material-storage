@@ -146,34 +146,77 @@ export function epubToHtml(bytes: Uint8Array): string {
 }
 
 const CP1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+// Code pages, by the character set a font in rich text names (\fcharset) and by the names the browser knows.
+const CHARSET: Record<number, number> = { 0: 1252, 128: 932, 129: 949, 134: 936, 136: 950, 161: 1253, 162: 1254, 163: 1258, 177: 1255, 178: 1256, 186: 1257, 204: 1251, 222: 874, 238: 1250 };
+const PAGES: Record<number, string> = { 874: 'windows-874', 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 1250: 'windows-1250', 1251: 'windows-1251', 1253: 'windows-1253', 1254: 'windows-1254', 1255: 'windows-1255', 1256: 'windows-1256', 1257: 'windows-1257', 1258: 'windows-1258', 10000: 'macintosh', 65001: 'utf-8' };
+/** The code pages where one letter may take two bytes. */
+const DOUBLE = new Set([932, 936, 949, 950]);
+function fromCodePage(bytes: number[], page: number): string {
+  if (PAGES[page]) return new TextDecoder(PAGES[page]).decode(new Uint8Array(bytes));
+  // Western, and every page not known here. Written out: some runtimes read windows-1252 as Latin-1.
+  return bytes.map((c) => (c >= 128 && c < 160 ? CP1252[c - 128] : String.fromCharCode(c))).join('');
+}
+/** Whether the last of these bytes is the first half of a letter. */
+function halfway(bytes: number[], page: number): boolean {
+  if (!DOUBLE.has(page)) return false;
+  let i = 0;
+  while (i < bytes.length) { const c = bytes[i]; i += c >= 0x81 && c <= 0xfe && !(page === 932 && c >= 0xa0 && c <= 0xdf) ? 2 : 1; }
+  return i > bytes.length;
+}
+
+/** `text` holds the file byte for byte, one letter of it for each byte. */
 export function rtfToHtml(text: string): string {
   if (!text.startsWith('{\\rtf')) throw new Error('This is not a rich text file.');
-  interface S { b: boolean; i: boolean; skip: boolean; uc: number }
-  let s: S = { b: false, i: false, skip: false, uc: 1 }; const stack: S[] = [];
+  interface S { b: boolean; i: boolean; skip: boolean; uc: number; f: number; fonts: boolean }
+  let s: S = { b: false, i: false, skip: false, uc: 1, f: -1, fonts: false }; const stack: S[] = [];
   let out = '', line = '', drop = 0;
+  // Bytes wait until the next thing that is not a byte, since two of them may be one letter.
+  let ansi = 1252, usual = -1, listing = 0, bytes: number[] = [];
+  const pages = new Map<number, number>(), page = () => pages.get(s.f) ?? ansi;
   const say = (t: string) => { if (drop > 0) { drop--; return; } if (s.skip) return; let h = esc(t); if (t.trim()) { if (s.i) h = `<em>${h}</em>`; if (s.b) h = `<strong>${h}</strong>`; } line += h; };
+  const flush = () => { if (!bytes.length) return; const t = fromCodePage(bytes, page()); bytes = []; say(t); };
+  const plainly = (t: string) => {
+    if (s.skip) return;
+    if (!/[\x80-\xff]/.test(t) && !halfway(bytes, page())) { flush(); say(t); return; }
+    // Bytes written as they are, and a second half written as an ordinary letter.
+    let run = '';
+    for (let i = 0; i < t.length; i++) {
+      const c = t.charCodeAt(i);
+      if (c < 256 && (c >= 128 || (!run && halfway(bytes, page())))) { if (run) { say(run); run = ''; } bytes.push(c); }
+      else { if (!run) flush(); run += t[i]; }
+    }
+    if (run) say(run);
+  };
   const end = () => { const l = line.replace(/<\/strong><strong>|<\/em><em>/g, ''); if (l.trim()) out += `<p>${l}</p>\n`; line = ''; };
   const re = /\\([a-z]{1,32})(-?\d{1,10})? ?|\\'([0-9a-f]{2})|\\([^a-z])|([{}])|[\r\n]+|([^\\{}\r\n]+)/gi;
   const SKIP = new Set('fonttbl colortbl stylesheet info pict object themedata datastore latentstyles listtable listoverridetable generator header footer headerl headerr footerl footerr xmlnstbl rsidtbl fldinst'.split(' '));
   for (let m = re.exec(text); m; m = re.exec(text)) {
     const [, word, n, hex, sign, brace, plain] = m;
+    // A brace or a backslash may be the second half of a letter.
+    if (sign && '\\{}'.includes(sign) && !drop && halfway(bytes, page())) { bytes.push(sign.charCodeAt(0)); continue; }
+    if (brace || word || sign) flush();
     if (brace === '{') stack.push({ ...s });
     else if (brace === '}') s = stack.pop() ?? s;
-    else if (plain) { if (drop && plain.length > drop) { const rest = plain.slice(drop); drop = 0; say(rest); } else if (drop) drop -= plain.length; else say(plain); }
-    else if (hex) { const c = parseInt(hex, 16); say(c >= 128 && c < 160 ? CP1252[c - 128] : String.fromCharCode(c)); }
+    else if (plain) { if (drop && plain.length > drop) { const rest = plain.slice(drop); drop = 0; plainly(rest); } else if (drop) drop -= plain.length; else plainly(plain); }
+    else if (hex) { if (drop) drop--; else if (!s.skip) bytes.push(parseInt(hex, 16)); }
     else if (sign) { if (sign === '*') s.skip = true; else if ('\\{}'.includes(sign)) say(sign); else if (sign === '~') say('\u00a0'); else if (sign === '_') say('-'); }
     else if (word) {
       const v = n === undefined ? 1 : Number(n);
-      if (SKIP.has(word)) s.skip = true;
+      if (word === 'fonttbl') s.skip = s.fonts = true;
+      else if (s.fonts && (word === 'f' || word === 'fcharset' || word === 'cpg')) { if (word === 'f') listing = v; else { const p = word === 'cpg' ? v : CHARSET[v]; if (p) pages.set(listing, p); } }
+      else if (word === 'f') s.f = v; else if (word === 'deff') s.f = usual = v;
+      else if (word === 'ansicpg') ansi = v; else if (word === 'mac') ansi = 10000;
+      else if (SKIP.has(word)) s.skip = true;
       else if (word === 'par' || word === 'sect' || word === 'page' || word === 'row') { if (!s.skip) end(); }
       else if (word === 'line') line += '<br/>'; else if (word === 'tab' || word === 'cell') say('\t');
-      else if (word === 'b') s.b = v !== 0; else if (word === 'i') s.i = v !== 0; else if (word === 'plain') { s.b = false; s.i = false; }
+      else if (word === 'b') s.b = v !== 0; else if (word === 'i') s.i = v !== 0; else if (word === 'plain') { s.b = false; s.i = false; s.f = usual; }
       else if (word === 'uc') s.uc = v; else if (word === 'u') { drop = 0; say(String.fromCharCode(v < 0 ? v + 65536 : v)); drop = s.uc; }
       else if (word === 'emdash') say('—'); else if (word === 'endash') say('–'); else if (word === 'bullet') say('•');
       else if (word === 'lquote') say('‘'); else if (word === 'rquote') say('’'); else if (word === 'ldblquote') say('“'); else if (word === 'rdblquote') say('”');
       else if (word === 'bin') re.lastIndex += v;
     }
   }
+  flush();
   end();
   return out;
 }
