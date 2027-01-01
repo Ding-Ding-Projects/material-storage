@@ -11,10 +11,15 @@ export const around = (): Item[] => shown;
 export const items = (): Item[] => shown.filter((x) => picked.has(x.id));
 export const lead = (): string => last;
 /** The screen says what it shows, in the order it shows it. What is gone is no longer picked. */
-export function show(list: Item[], key: string): void { shown = list; if (key !== where) { where = key; picked = new Set(); anchor = last = ''; return; } const there = new Set(list.map((x) => x.id)); for (const id of [...picked]) if (!there.has(id)) picked.delete(id); }
-let where = '';
+export function show(list: Item[], key: string): void { shown = list; if (key !== where) { where = key; choose = false; picked = new Set(); anchor = last = ''; return; } const there = new Set(list.map((x) => x.id)); for (const id of [...picked]) if (!there.has(id)) picked.delete(id); }
+let where = '', choose = false;
+/** "Select" was pressed: every press picks, until the person is done. */
+export const choosing = (): boolean => choose;
+export function begin(): void { choose = true; redraw(); }
 export function set(list: string[]): void { picked = new Set(list); last = anchor = list.at(-1) ?? ''; redraw(); }
 export function clear(): void { if (!picked.size) return; picked = new Set(); redraw(); }
+/** Picks nothing any more and ends "Select". */
+export function done(): void { if (!picked.size && !choose) return; choose = false; picked = new Set(); redraw(); }
 export const all = (): void => { picked = new Set(shown.map((x) => x.id)); redraw(); };
 export function tap(id: string, o: { ctrl?: boolean; shift?: boolean } = {}): void {
   if (o.shift && anchor) { const a = shown.findIndex((x) => x.id === anchor), b = shown.findIndex((x) => x.id === id); if (a >= 0 && b >= 0) { const range = shown.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.id); picked = new Set(o.ctrl ? [...picked, ...range] : range); last = id; redraw(); return; } }

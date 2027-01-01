@@ -1,4 +1,5 @@
 // How a document is reached and how it is left: its tab, a new one, and saving before anything that would end it.
+import { askFiles } from '../files/picker';
 import { TemplateResult } from 'lit';
 import { html } from '../words';
 import { tp } from '../i18n';
@@ -20,11 +21,7 @@ const all = () => [...views.values()].filter(mine);
 
 const ask: Asks = {
   text: askLine,
-  picture: () => new Promise((ok) => {
-    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/png,image/jpeg,image/gif,image/bmp,image/webp';
-    i.onchange = () => { const f = i.files?.[0]; void (f ? f.arrayBuffer().then((b) => new Uint8Array(b)) : Promise.resolve(null)).then(ok); };
-    i.oncancel = () => ok(null); i.click();
-  }),
+  picture: async () => { const [f] = await askFiles({ accept: 'image/png,image/jpeg,image/gif,image/bmp,image/webp' }); return f ? new Uint8Array(await f.arrayBuffer()) : null; },
   say: (message) => toast(message, { tone: 'error' }),
 };
 

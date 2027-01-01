@@ -2626,5 +2626,10 @@
   "That is not the code.": "個碼唔啱。",
   "Type the number with the country, such as +1 555 0100.": "連埋國家號碼打，例如 +1 555 0100。",
   "Nothing is waiting for that.": "冇嘢等緊呢樣。",
-  "Telegram: registering the app": "Telegram：登記呢個程式"
+  "Telegram: registering the app": "Telegram：登記呢個程式",
+  "It is not there any more.": "已經唔喺度。",
+  "This computer does not let the app read it.": "呢部電腦唔俾程式讀佢。",
+  "This file could not be read.": "讀唔到呢個檔案。",
+  "None of these files could be read.": "呢啲檔案全部都讀唔到。",
+  "{} could not be read.": "讀唔到 {}。"
 }

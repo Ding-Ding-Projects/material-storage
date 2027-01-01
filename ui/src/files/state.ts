@@ -20,6 +20,11 @@ export const places = (): Place[] => now.places ?? [];
 /** Places that only ever take an extra copy. None of them counts as one of the copies. Radicle only takes starred files. */
 export const EXTRA = ['radicle', 'huggingface', 'telegram'];
 export const copyPlaces = (): Place[] => places().filter((p) => !p.off && !p.away && !EXTRA.includes(p.kind));
+/** How the copies stand, said the same everywhere. Nothing counts as copied before a place has said that it is there. */
+export function copyState(): 'none' | 'busy' | 'trouble' | 'check' | 'open' | 'done' {
+  const y = now.sync; if (!copyPlaces().length) return 'none';
+  return y?.state === 'working' && y.total ? 'busy' : y?.state === 'trouble' ? 'trouble' : y?.told === false ? 'check' : y?.open ? 'open' : 'done';
+}
 export const stampNow = (): number => stamp;
 const watchers = new Set<() => void>();
 /** Told whenever the account, the lock or the files may have changed. */
@@ -77,12 +82,27 @@ function takeSettings(s: any): void {
   synced = JSON.stringify({ ...travelling(), ...Object.fromEntries([...mine].map((k) => [k, s[k]])) }); if (mine.size) sendSettings();
 }
 
+/** What became of files that were added: how many are in, how many were here already, and which could not be read. */
+function came(w: Job): void {
+  const same = Number(w.more?.same ?? 0), bad = Number(w.more?.bad ?? 0), names = (w.more?.names ?? []) as { name: string; why: string }[], n = Math.max(0, (w.items?.done ?? 1) - same - bad);
+  const words = [n === 1 && !same && !bad && (w.items?.total ?? 1) === 1 ? tp(`${w.title} is in your storage.`, `${w.title} 放咗入去。`) : n ? tp(n === 1 ? '1 file is in your storage.' : `${n} files are in your storage.`, `${n} 個檔案放咗入去。`) : '',
+    same ? tp(same === 1 ? '1 was here already.' : `${same} were here already.`, `${same} 個本身已經喺度。`) : '', bad ? tp(bad === 1 ? `${names[0]?.name ?? '1 file'} could not be read.` : `${bad} could not be read.`, `${bad} 個讀唔到。`) : ''].filter(Boolean).join(' ');
+  toast(words, bad ? { tone: 'error', timeout: 15_000, ...(names.length ? { action: tp('See which', '睇下邊啲'), onAction: () => void import('./dialogs').then((d) => d.showUnread(names, bad)) } : {}) } : {});
+}
+let told = false;
+/** Once: what a closed app cut short and only the person can pick again. */
+function cutShort(): void {
+  if (!now.cut?.length) { told = false; return; } if (told) return; told = true;
+  const files = now.cut.reduce((n, c) => n + c.files, 0), done = now.cut.reduce((n, c) => n + c.done, 0); void call('bring.seen').catch(() => {});
+  toast(tp(`The app was closed while ${files} files were being added. At least ${done} are in. Pick the same ones again: what is here already is left out.`, `加緊 ${files} 個檔案嗰陣程式閂咗，最少 ${done} 個已經入咗。再揀過同一批就得，已經喺度嗰啲會跳過。`), { timeout: 30_000 });
+}
+
 export function start(): void {
-  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) slots.clear(); workChanged(); both(); });
+  on('state', (s) => { const was = now; now = s; known = true; cutShort(); if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) slots.clear(); workChanged(); both(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);
   on('work', (l) => {
-    for (const w of l) { const old = work.find((x) => x.id === w.id); if (w.state === 'failed' && old?.state !== 'failed') { sound('error'); toast(`${w.title}: ${zh(w.error) ?? ''}`, { tone: 'error', timeout: 9000 }); } if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') toast(w.items?.total === 1 ? tp(`${w.title} is in your storage.`, `${w.title} 放咗入去。`) : tp(`${w.items?.done ?? ''} files are in your storage.`, `${w.items?.done ?? ''} 個檔案放咗入去。`)); }
+    for (const w of l) { const old = work.find((x) => x.id === w.id); if (w.state === 'failed' && old?.state !== 'failed') { sound('error'); toast(`${w.title}: ${zh(w.error) ?? ''}`, { tone: 'error', timeout: 9000 }); } if (w.state === 'done' && old && old.state !== 'done' && w.kind === 'in') came(w); }
     work = l; workChanged();
   });
   on('place', (r) => { if (r.ok) { sound('tada'); toast(tp('Connected. Your files are on their way.', '接駁好，啲檔案送緊去。')); } else { sound('error'); toast(zh(r.error?.message) ?? '', { tone: 'error', timeout: 9000 }); } });

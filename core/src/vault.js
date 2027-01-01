@@ -184,8 +184,10 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
 
     folder: (parent, name) => inLine(async () => { const id = newNode(folder(parent), named(name), 'folder'); await commit(); return id; }),
     /** Makes a chain of folders and gives the last one. Folders that are there are used. */
-    folders: (parent, names) => inLine(async () => { let at = parent; for (const n of names) { const have = tree.list(at).find((x) => x.kind === 'folder' && x.name.toLowerCase() === n.normalize('NFC').toLowerCase()); at = have ? have.id : newNode(at, named(n), 'folder'); } await commit(); return at; }),
+    folders: (parent, names) => inLine(async () => { let at = parent; for (const n of names) { const it = tree.named(at, n), have = it?.kind === 'folder' && !it.trash ? it : tree.list(at).find((x) => x.kind === 'folder' && x.name.toLowerCase() === n.normalize('NFC').toLowerCase()); at = have ? have.id : newNode(at, named(n), 'folder'); } await commit(); return at; }),
     add: async (parent, name, source, o = {}) => { folder(parent); const n = named(name), { cs, c, size } = await store1(source, o); return inLine(async () => { const p = folder(parent), id = newId(), v = newId(), put = () => { newNode(p, n, 'file', id); op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); }; if (o.more) put(); else await record([id], put); return id; }); },
+    /** Whether a file holds just these bytes already, so taking it in again would only make a second one of it. */
+    async same(id, source) { const v = tree.version(id); if (!v || v.size !== source.size) return false; for (let i = 0, a = 0; a < v.size; i++, a += v.cs) if (b64(hash(16, keys.id, await source.read(a, Math.min(v.size, a + v.cs)))) !== v.c[i]) return false; return true; },
     /** After several add(…, { more: true }): writes them down together. */
     done: () => inLine(commit),
     write: async (id, source, o = {}) => { must(id); const { cs, c, size } = await store1(source, o); return inLine(async () => { must(id); const v = newId(), put = () => { op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); }; if (o.more) put(); else await record([id], put); return v; }); },
@@ -243,6 +245,10 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     },
     /** Where the parts of a file are: { place id: how many of its packs }, and how many there are. */
     whereIs(id) { const ps = new Set((tree.version(id)?.c ?? []).map((c) => tree.where(c)[0]?.[0]).filter(Boolean)), out = {}; for (const p of places) out[p.id] = [...ps].filter((x) => at.get(p.id).has(x)).length; return { packs: ps.size, places: out, here: [...ps].filter((x) => here.has(x)).length }; },
+    /** How many parts are at no storage place that counts, as far as the places have said. */
+    alone: () => { const firm = places.filter((p) => !p.extra); return tree.packs().filter((n) => !firm.some((p) => at.get(p.id).has(n))).length; },
+    /** Whether any storage place has said what it holds since this was opened. */
+    told: () => places.some((p) => asked.get(p.id) === true),
     /** Learns what another window wrote, before something is opened. Nothing to do where no other window shares the store. */
     fresh: async () => { if (local.alone) await inLine(() => alone(catchUp)); },
     /** Fetches what others changed and sends what is only here. One place that fails does not stop the rest. */

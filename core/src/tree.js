@@ -1,14 +1,14 @@
 // Section 5: files and folders, worked out from lists of changes. The same lists give the same
 // tree in whatever order they arrive.
 export const ROOT = 'root';
-const FIELDS = new Set(['parent', 'name', 'kind', 'trash', 'star', 'color', 'note', 'tags', 'cur']);
+const FIELDS = new Set(['parent', 'name', 'kind', 'trash', 'star', 'color', 'note', 'tags', 'cur']), SHAPE = new Set(['parent', 'name', 'kind']);
 export const later = (a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0);
 const goodTime = (t) => Array.isArray(t) && t.length === 3 && Number.isSafeInteger(t[0]) && Number.isSafeInteger(t[1]) && typeof t[2] === 'string';
 
 export function createTree(dev, now = Date.now) {
   const nodes = new Map(); // id -> { f: { field: [value, time] }, vers: Map }
   const packs = new Map(), chunks = new Map(), gone = new Map(), idle = new Map(), dead = new Map();
-  let clock = [0, 0, dev], stamp = 0, view = null;
+  let clock = [0, 0, dev], stamp = 0, view = null; const moved = new Set(); // whose place or name changed since the view was made
   const see = (t) => { if (later(t, clock) > 0) clock = [t[0], t[1], dev]; };
   /** A time later than every time seen so far, also when this computer's clock is behind. */
   const tick = () => { const n = now(); clock = n > clock[0] ? [n, 0, dev] : [clock[0], clock[1] + 1, dev]; return [...clock]; };
@@ -18,22 +18,35 @@ export function createTree(dev, now = Date.now) {
   function apply(op) {
     if (op.t) { if (!goodTime(op.t)) return; see(op.t); }
     switch (op.o) {
-      case 'set': { if (!FIELDS.has(op.f) || !op.t || op.n === ROOT) return; const n = node(op.n), old = n.f[op.f]; if (!old || later(op.t, old[1]) > 0) n.f[op.f] = [op.x, op.t]; break; }
+      case 'set': { if (!FIELDS.has(op.f) || !op.t || op.n === ROOT) return; const n = node(op.n), old = n.f[op.f]; if (!old || later(op.t, old[1]) > 0) { n.f[op.f] = [op.x, op.t]; if (SHAPE.has(op.f)) moved.add(op.n); } break; }
       case 'ver': if (op.t && Array.isArray(op.c)) node(op.n).vers.set(op.id, { id: op.id, size: op.size, mtime: op.mtime, cs: op.cs, c: op.c, t: op.t }); break;
       case 'pack': if (!packs.has(op.p) && Array.isArray(op.c)) { packs.set(op.p, op.c); for (const c of op.c) { const at = chunks.get(c[0]); if (at) at.push([op.p, ...c.slice(1)]); else chunks.set(c[0], [[op.p, ...c.slice(1)]]); } } break;
       case 'idle': idle.set(op.p, op.t); break;
       case 'drop': gone.set(op.p, op.t); break;
-      case 'forget': dead.set(op.n, op.t); break;
+      case 'forget': dead.set(op.n, op.t); view = null; break;
       default: return; // from a newer version: kept in the list, not understood here
     }
-    stamp++; view = null;
+    stamp++;
+  }
+
+  /** One new item goes into the view as it is. Working everything out anew for each of thousands of files would take ever longer. */
+  function slip(id) {
+    const { kids, parent, names, by, wanted } = view, n = nodes.get(id);
+    if (names.has(id) || dead.has(id)) return dead.has(id) && !names.has(id);
+    if (!get(id, 'kind') || typeof get(id, 'name') !== 'string') return true; // not whole yet, so nobody sees it
+    const p = get(id, 'parent') ?? ROOT, name = get(id, 'name'), low = name.toLowerCase();
+    if (wanted.has(id) || p === id || (p !== ROOT && !(names.has(p) && get(p, 'kind') === 'folder'))) return false;
+    if (!kids.has(p)) kids.set(p, []); if (!by.has(p)) by.set(p, new Map()); const list = kids.get(p), last = list.at(-1);
+    if (by.get(p).has(low) || (last && !(later(n.f.name[1], nodes.get(last).f.name[1]) > 0))) return false;
+    list.push(id); parent.set(id, p); names.set(id, name); by.get(p).set(low, id); return true;
   }
 
   /** Folders with their items, names made different and loops opened. */
   function see2() {
-    if (view) return view;
-    const kids = new Map([[ROOT, []]]), ids = [...nodes.keys()].filter((id) => !dead.has(id) && get(id, 'kind') && typeof get(id, 'name') === 'string').sort(), alive = new Set(ids), parent = new Map();
-    for (const id of ids) { const p = get(id, 'parent'); parent.set(id, p !== id && alive.has(p) && get(p, 'kind') === 'folder' ? p : ROOT); }
+    if (view) { let fits = true; for (const id of moved) if (!(fits = slip(id))) break; moved.clear(); if (fits) return view; }
+    moved.clear();
+    const kids = new Map([[ROOT, []]]), ids = [...nodes.keys()].filter((id) => !dead.has(id) && get(id, 'kind') && typeof get(id, 'name') === 'string').sort(), alive = new Set(ids), parent = new Map(), wanted = new Set(), by = new Map();
+    for (const id of ids) { const p = get(id, 'parent'); if (p && p !== ROOT && !alive.has(p)) wanted.add(p); parent.set(id, p !== id && alive.has(p) && get(p, 'kind') === 'folder' ? p : ROOT); }
     for (const id of ids) { // smallest id first, so every device opens a loop at the same place
       const path = new Set(); let at = id;
       while (at !== ROOT && !path.has(at)) { path.add(at); at = parent.get(at); }
@@ -41,16 +54,17 @@ export function createTree(dev, now = Date.now) {
     }
     for (const id of ids) { const p = parent.get(id); if (!kids.has(p)) kids.set(p, []); kids.get(p).push(id); }
     const names = new Map();
-    for (const list of kids.values()) {
+    for (const [at, list] of kids) {
+      const mine = new Map(); by.set(at, mine);
       list.sort((a, b) => later(nodes.get(a).f.name[1], nodes.get(b).f.name[1]) || (a < b ? -1 : 1));
       const used = new Set(list.map((id) => get(id, 'name').toLowerCase())), taken = new Set();
       for (const id of list) {
         let n = get(id, 'name'); const low = n.toLowerCase();
         if (taken.has(low)) { const dot = get(id, 'kind') === 'file' ? n.lastIndexOf('.') : -1, a = dot > 0 ? n.slice(0, dot) : n, b = dot > 0 ? n.slice(dot) : ''; let i = 2; while (used.has(`${a} (${i})${b}`.toLowerCase())) i++; n = `${a} (${i})${b}`; used.add(n.toLowerCase()); }
-        taken.add(n.toLowerCase()); names.set(id, n);
+        taken.add(n.toLowerCase()); names.set(id, n); mine.set(n.toLowerCase(), id);
       }
     }
-    return (view = { kids, parent, names });
+    return (view = { kids, parent, names, by, wanted });
   }
   function item(id) {
     if (id === ROOT) return { id, kind: 'folder', name: '', parent: null, trash: false, star: false, tags: [] };
@@ -70,6 +84,8 @@ export function createTree(dev, now = Date.now) {
     get stamp() { return stamp; },
     clock: () => [...clock],
     list: (id = ROOT, { trash = false } = {}) => (see2().kids.get(id) ?? []).map(item).filter((x) => x.trash === trash),
+    /** The one item with this name in a folder, whatever the case of its letters. */
+    named: (at, name) => { const id = see2().by.get(at)?.get(String(name).normalize('NFC').toLowerCase()); return id ? item(id) : null; },
     all: () => [...see2().names.keys()].map(item),
     parentOf: (id) => see2().parent.get(id) ?? null,
     under(id) { const out = [], go = (x) => { for (const k of see2().kids.get(x) ?? []) { out.push(k); go(k); } }; go(id); return out; },
