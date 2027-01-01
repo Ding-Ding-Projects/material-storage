@@ -24,8 +24,8 @@ class StorageViewController: CAPBridgeViewController {
         #if FILES_PLACE
         bridge?.registerPluginInstance(FilesPlacePlugin())
         #endif
-        // The file for a signing tool is put together without the part for the lock screen.
-        if LivePlugin.there { bridge?.registerPluginInstance(LivePlugin()) }
+        // The file for a signing tool is put together without the part for the lock screen. It comes with the new look.
+        if LivePlugin.there, LookPlugin.on { bridge?.registerPluginInstance(LivePlugin()) }
     }
 
     override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {

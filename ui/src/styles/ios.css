@@ -19,6 +19,7 @@
 
 /* Groups of lines, as in the lists that Swift draws */
 :root[data-shell="ios"][data-style] :is(.card, .t-panel, .settings-panel, .f-card, .f-links > li) { border: 0; border-radius: 26px; background: var(--s1); box-shadow: none; }
+[data-shell="ios"] .t-panel > p { margin: 0; padding: 0 16px 16px; }
 :root[data-shell="ios"][data-style] .settings-panel { padding: 0; background: none; } [data-shell="ios"] .settings-panel > header { padding: 0 4px; } [data-shell="ios"] .settings-page { max-width: none; } [data-shell="ios"] .settings-layout { display: block; } [data-shell="ios"] :is(.settings-nav, .spick) { display: none !important; }
 :root[data-shell="ios"][data-style] .setting-item { border: 0; margin: 0 0 3px; border-radius: 8px; background: var(--s1); } :root[data-shell="ios"][data-style] .setting-item:first-of-type { border-radius: 26px 26px 8px 8px; } :root[data-shell="ios"][data-style] .setting-item:last-of-type { border-radius: 8px 8px 26px 26px; } :root[data-shell="ios"][data-style] .setting-item:only-of-type { border-radius: 26px; }
 [data-shell="ios"] .setting-row { min-height: 64px; padding: 12px 8px 12px 16px; } [data-shell="ios"] .setting-text .label { font-size: 1rem; font-weight: 540; } [data-shell="ios"] .setting-text .help { font-size: .86rem; } [data-shell="ios"] .row-icon { width: 46px; height: 46px; }
