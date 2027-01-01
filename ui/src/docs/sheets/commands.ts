@@ -7,13 +7,14 @@ import { Ref, mapRefs, renameColumns, renameRefs, shiftRefs, translate } from '.
 import { Shift, among, covered, goneFrom, inSight, lower, near, nextSeen, partSeen, seenLines, span, takingOut } from './lines';
 import { compare } from './formula/values';
 import { broken } from './formula/parse';
-import { DECIMALS, checkFormula, isFormula, lasting, parseInput } from './typed';
+import { checkFormula, isFormula, parseInput } from './typed';
+import { inFull, isText, typedLook } from './written';
 import { renameOdf } from './io/ods-formula';
 import { formatValue, isDateFormat, isPercentFormat } from './format';
 
 type Step = { o: any; k: string; v: any } | { m: Map<number, Cell>; k: number; v: Cell | undefined; sheet: Sheet };
 
-export interface Input { r: number; c: number; /** As a person types it. */ input?: string; value?: Value; formula?: string }
+export interface Input { r: number; c: number; /** As a person types it. */ input?: string; value?: Value; formula?: string; /** How a value is written, for a text file. */ look?: string }
 export interface SortKey { col: number; descending?: boolean }
 export type StylePatch = Partial<Omit<Style, 'base'>>;
 /** What was copied or cut: the cells themselves, so pasting them keeps numbers, styles and formulas. */
@@ -224,14 +225,15 @@ export class Editor {
     // Under a joined cell nothing would be seen of it, and sums would count it all the same.
     const says = (x: Input) => !!(x.input || x.formula !== undefined || (x.value !== undefined && x.value !== null && x.value !== ''));
     if (sheet.merges.length && covered(sheet, list.filter(says).map((x) => keyOf(x.r, x.c)).sort((a, b) => a - b)).size) throw new SheetError('That is under a joined cell, where nobody would see it. Split the cell first.', '嗰度喺合併咗嘅格仔下面，冇人會見到，請先拆開。');
-    const text = this.workbook.format === 'csv' || this.workbook.format === 'tsv';
+    const text = isText(this.workbook);
     for (const item of list) {
       if (!(item.r >= 0 && item.r < MAX_ROWS && item.c >= 0 && item.c < MAX_COLS)) throw new SheetError('That cell is outside the sheet.', '嗰格喺工作表外面。');
       const key = keyOf(item.r, item.c), old = sheet.cells.get(key);
       let s = old?.s ?? styleUnder(sheet.styled, item.r, item.c);
       let v: Value = item.value ?? null, f = item.formula?.replace(/^=/, '');
-      // A text file holds no looks. The decimals of what was there before say nothing about what comes now.
-      if (text && DECIMALS.test(this.workbook.styles[s].numFmt)) s = this.restyle(s, { numFmt: 'General' });
+      // A text file holds no looks: how the number before was written says nothing about what comes now.
+      const first = (typeof v === 'number' && item.look) || 'General';
+      if (text && this.workbook.styles[s].numFmt !== first) s = this.restyle(s, { numFmt: first });
       if (item.input !== undefined) {
         // A table header is a name, so "2026" and dates stay the words that were typed.
         if (heads(sheet, item.r, item.c) && !isFormula(item.input)) v = item.input.replace(/^'/, '') || null;
@@ -243,7 +245,9 @@ export class Editor {
           if (f !== undefined && broken(f)) { v = item.input; f = undefined; }
           // In a cell of percents a number is so many percent, with or without the sign.
           if (read.bare && isPercentFormat(this.workbook.styles[s].numFmt)) v = (v as number) / 100;
-          const look = (text && typeof v === 'number' && lasting(item.input)) || read.fmt;
+          const look = text && typeof v === 'number' ? typedLook(item.input, v, read.fmt, this.workbook.date1904) : read.fmt;
+          // No look shows all that was typed, so the words are kept as they are.
+          if (text && typeof v === 'number' && !look) v = item.input;
           if (look && this.workbook.styles[s].numFmt === 'General') s = this.restyle(s, { numFmt: look });
         }
       } else if (f !== undefined) v = new CellError('#NAME?');
@@ -269,13 +273,14 @@ export class Editor {
     checkFormula(input);
     this.setCells(sheet, [{ r, c, input }]);
   }
-  /** Empties the cells that are in sight and keeps their formatting. */
+  /** Empties the cells that are in sight and keeps their formatting, of which a text file has none. */
   clear(sheet: Sheet, range: Range) {
     const seen = this.sight(sheet, [range]);
     this.command(() => {
       for (const [key, cell] of this.within(sheet, range)) {
         if (!seen(rowOf(key), colOf(key))) continue;
-        if (cell.v !== null || cell.f !== undefined) this.putCell(sheet, key, cell.s || cell.note || cell.orig ? { v: null, s: cell.s, note: cell.note, orig: cell.orig } : undefined);
+        const s = isText(this.workbook) ? this.restyle(cell.s, { numFmt: 'General' }) : cell.s;
+        if (cell.v !== null || cell.f !== undefined) this.putCell(sheet, key, s || cell.note || cell.orig ? { v: null, s, note: cell.note, orig: cell.orig } : undefined);
       }
     });
   }
@@ -445,9 +450,12 @@ export class Editor {
         for (let i = 0; i < places.length; i++) {
           if (i >= first && i < first + size) continue;
           const n = i - first, k = ((n % size) + size) % size, like = source[k], [r, c] = place(i), [r0, c0] = place(first + k), old = sheet.cells.get(keyOf(r, c));
-          const s = like?.s ?? styleUnder(sheet.styled, r0, c0), keep = { note: old?.note, orig: undefined };
+          let s = like?.s ?? styleUnder(sheet.styled, r0, c0);
+          const keep = { note: old?.note, orig: undefined };
           const f = like?.f === undefined ? undefined : translate(like.f, r - r0, c - c0);
           const v: Value = f !== undefined ? new CellError('#NAME?') : next ? next(n) : like?.v ?? null;
+          // What comes next may need more decimals than what it was counted on from.
+          if (isText(this.workbook) && typeof v === 'number') s = this.restyle(s, { numFmt: inFull(v, this.workbook.styles[s].numFmt, this.workbook.date1904) });
           this.putCell(sheet, keyOf(r, c), v === null && !s && !old?.note ? undefined : { v, f, s, ...keep });
         }
       }

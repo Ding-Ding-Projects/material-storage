@@ -58,6 +58,8 @@ export interface Desk {
   zoom: { least: number; most: number; set(percent: number): void };
   /** Grows whenever the facts may differ though nothing was changed, as when other cells are chosen. */
   looked(): number;
+  /** The facts about what is chosen, for a screen with no room for the others. Empty when there is nothing to add up. */
+  brief(): string[];
 }
 export interface Editing {
   desk?: Desk;

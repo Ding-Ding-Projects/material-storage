@@ -514,7 +514,7 @@ export class View {
     const said = tp('1', '2');
     const looked = doc.desk?.looked();
     if (this.facts?.at !== s.edits || this.facts.looked !== looked || this.facts.said !== said || s.peek) this.facts = { at: s.peek ? -1 : s.edits, looked, said, facts: doc.facts(), outline: doc.outline(), kept: doc.kept() };
-    const { facts, outline, kept } = this.facts;
+    const { facts, outline, kept } = this.facts, brief = (small && doc.desk?.brief()) || [];
     this.askVersions();
     this.look(doc);
     const white = this.white ?? doc.coloured;
@@ -527,10 +527,10 @@ export class View {
           <div class="dx-paper" role="region" aria-label=${tp('Page', '版面')} style="zoom:${this.zoom / 100}">${s.sheet}${s.peek?.sheet ?? nothing}</div></div></div>`}
         ${this.only ? nothing : this.beside(kept, outline)}
       </div>
-      ${this.only && !small ? html`<footer class="dx-foot"><span class="dx-gap"></span>${btn(tp('Show everything again', '顯示返全部'), () => { this.only = false; this.draw(); }, { kind: 'text' })}</footer>` : html`<footer class="dx-foot">${facts.map((f) => html`<span>${f}</span>`)}<span class="dx-gap"></span>
+      ${small ? nothing : this.only ? html`<footer class="dx-foot"><span class="dx-gap"></span>${btn(tp('Show everything again', '顯示返全部'), () => { this.only = false; this.draw(); }, { kind: 'text' })}</footer>` : html`<footer class="dx-foot">${facts.map((f) => html`<span>${f}</span>`)}<span class="dx-gap"></span>
         ${dark() && !doc.desk ? toggle(tp('White paper', '白紙'), white, (on) => { this.white = on; this.draw(); }) : nothing}
         <span class="dx-zoom">${iconBtn('remove', tp('Zoom out', '縮細'), () => this.zoomBy(-10), this.zoom <= this.reach().least)}<b>${this.zoom}%</b>${iconBtn('add', tp('Zoom in', '放大'), () => this.zoomBy(10), this.zoom >= this.reach().most)}</span></footer>`}
-      ${small ? this.dock() : nothing}
+      ${small ? html`${brief.length ? html`<footer class="dx-foot">${brief.map((f) => html`<span>${f}</span>`)}</footer>` : nothing}${this.dock()}` : nothing}
     </div>`;
   }
 }

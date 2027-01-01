@@ -45,18 +45,21 @@ function parseNumber(t: string): Typed | null {
   return { v: n, fmt, bare: !money && !percent };
 }
 
-/** A number format that only says how many decimals are shown. */
-export const DECIMALS = /^[0#]\.0+$/;
+/** The number format with the signs, thousands and decimals a number is typed with; nothing when the plain one does. */
+export function lookOf(text: string): string | undefined {
+  const t = narrow(text).trim(), read = t.length > TYPED ? null : parseNumber(t);
+  if (!read || String(read.v) === t || /e/i.test(t)) return undefined;
+  const places = /\.(\d+)/.exec(t)?.[1].length ?? 0;
+  const fmt = `${t.includes('HK$') ? '"HK$"' : t.includes('$') ? '$' : ''}${/(^|\D)\./.test(t) ? '#' : t.includes(',') ? '#,##0' : '0'}${places ? `.${'0'.repeat(places)}` : ''}${t.endsWith('%') ? '%' : ''}`;
+  return fmt === '0' ? undefined : fmt;
+}
 /**
- * The number format that shows a number the way it is written, as 0.00 does for 12.50; nothing when it needs none or
- * there is none. So a text file can hold numbers that count, and every digit of them comes back.
+ * The number format that shows a number to the letter the way it is written, as 0.00 does for 12.50; nothing when it
+ * needs none or there is none. So a text file can hold numbers that count, and every digit of them comes back.
  */
 export function lasting(text: string): string | undefined {
-  const read = text.length > TYPED ? null : parseNumber(text);
-  if (!read || String(read.v) === text) return undefined;
-  const places = /\.(\d+)/.exec(text)?.[1].length ?? 0;
-  const fmt = `${text.includes('HK$') ? '"HK$"' : text.includes('$') ? '$' : ''}${/(^|\D)\./.test(text) ? '#' : text.includes(',') ? '#,##0' : '0'}${places ? `.${'0'.repeat(places)}` : ''}${text.endsWith('%') ? '%' : ''}`;
-  return formatValue(read.v, fmt, false).text === text ? fmt : undefined;
+  const fmt = lookOf(text), v = fmt && parseNumber(text)?.v;
+  return typeof v === 'number' && formatValue(v, fmt!, false).text === text ? fmt : undefined;
 }
 /** Whether words look like a number, as "007", " 12" and "12,50" do, though they are not one and do not count. */
 export const numberlike = (text: string) => text.length <= TYPED && /^[\s($+-]*(?:HK\$)?[\d.,\s]*[%)\s]*$/.test(text) && /\d/.test(text);

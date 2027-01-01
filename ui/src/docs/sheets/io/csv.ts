@@ -7,6 +7,7 @@ import { Written, decode, encode } from './encoding';
 import { goneFrom, near } from '../lines';
 import { Steps } from '../steps';
 import { lasting, parseInput } from '../typed';
+import { saysAll } from '../written';
 
 /** The width of every row as it was, so trailing empty cells come back. */
 const WIDTHS = new WeakMap<Workbook, number[]>();
@@ -86,11 +87,8 @@ function movedWidths(widths: number[], shifts: Sheet['shifts']): number[] {
 function written(v: number, worked: boolean, fmt: string, date1904: boolean): string {
   const full = worked ? plainNumber(v) : String(v);
   if (fmt === 'General') return full;
-  const shown = formatValue(v, fmt, date1904).text;
-  if (isDateFormat(fmt)) return shown;
   // Money, percentages and thousands are kept when typing them again would give the same number.
-  const back = Number.isNaN(Number(shown)) ? parseInput(shown, date1904).v : Number(shown);
-  return typeof back === 'number' && (back === v || (worked && plainNumber(back) === full)) ? shown : full;
+  return isDateFormat(fmt) || saysAll(v, fmt, date1904) ? formatValue(v, fmt, date1904).text : full;
 }
 
 /** One sheet as text; formulas are written as their values. */

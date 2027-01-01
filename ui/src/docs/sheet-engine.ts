@@ -12,7 +12,8 @@ import { general } from './sheets/format';
 import { areaOf } from './sheets/io/chart-xml';
 import { replaced } from './sheets/cell-text';
 import { covered, nextSeen, seenLines } from './sheets/lines';
-import { DECIMALS, numberlike } from './sheets/typed';
+import { numberlike } from './sheets/typed';
+import { isText, madeOf } from './sheets/written';
 import { keptParts } from './sheets/io/kept';
 import { Grid } from './sheets/screen/grid';
 import { block, joined, untotalled } from './sheets/screen/place';
@@ -48,7 +49,7 @@ const READ = new WeakMap<Uint8Array, Workbook>();
 export const sheetEngine: Engine = {
   async ready(bytes, name) { READ.set(bytes, await openBeside(bytes, name)); },
   open(bytes, name, host, o): Editing {
-    const wb: Workbook = READ.get(bytes) ?? open(bytes, name), csv = wb.format === 'csv' || wb.format === 'tsv', ods = wb.format === 'ods', doc = host.ownerDocument;
+    const wb: Workbook = READ.get(bytes) ?? open(bytes, name), csv = isText(wb), ods = wb.format === 'ods', doc = host.ownerDocument;
     READ.delete(bytes);
     if (!doc.getElementById('sheets-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'sheets-css', textContent: css }));
     const editor = new Editor(wb);
@@ -57,8 +58,8 @@ export const sheetEngine: Engine = {
     const look = () => { looked++; o.onLook?.(); };
     const grid = new Grid(host, editor, {
       readOnly: o.readOnly,
-      changed: () => { facts = undefined; looked++; tabs(); o.onChange(); },
-      looked: () => { facts = undefined; tabs(); look(); },
+      changed: () => { facts = added = undefined; looked++; tabs(); o.onChange(); },
+      looked: () => { facts = added = undefined; tabs(); look(); },
       say,
       funnel: (col) => openSort(col),
       chart: (id) => { if (id !== undefined) { side = 'chart'; } else if (side === 'chart') side = ''; look(); },
@@ -320,21 +321,28 @@ export const sheetEngine: Engine = {
     }
 
     // ---- Facts below ----
-    let facts: string[] | undefined;
-    function said(): string[] {
-      const out: string[] = [], { sheet } = grid, g = grid.filled, one = g.r1 === g.r2 && g.c1 === g.c2, f = sheet.filter?.range ?? (side === 'sort' ? sorts?.range : undefined);
-      if (f) { const [seen, all] = rowsSeen(grid, f); out.push(tp(`${seen} of ${all} rows shown`, `${all} 列入面顯示緊 ${seen} 列`)); }
-      if (!one) {
-        let sum = 0, numbers = 0, full = 0, like = 0, fmt = 'General';
-        const take = (r: number, c: number) => { const cell = sheet.cells.get(keyOf(r, c)); if (!cell || cell.v === null || cell.v === '' || sheet.rows.get(r)?.hidden || sheet.cols.get(c)?.hidden) return; full++; if (typeof cell.v === 'number') { if (!numbers) fmt = wb.styles[cell.s]?.numFmt ?? 'General'; numbers++; sum += cell.v; } else if (typeof cell.v === 'string' && numberlike(cell.v)) like++; };
-        if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > sheet.cells.size) { for (const key of sheet.cells.keys()) { const r = Math.floor(key / MAX_COLS), c = key % MAX_COLS; if (r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) take(r, c); } }
-        else for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) take(r, c);
-        // In a text file the decimals are those of one number as it is written, and may be too few for the others.
-        const write = (n: number) => formatValue(Number(n.toPrecision(15)), isDateFormat(fmt) || (csv && DECIMALS.test(fmt)) ? 'General' : fmt, wb.date1904).text;
-        if (numbers) out.push(`${tp('Sum', '總和')}: ${write(sum)}`, `${tp('Average', '平均')}: ${write(sum / numbers)}`);
-        if (full) out.push(`${tp('Count', '數量')}: ${full.toLocaleString('en-CA')}`);
-        if (like) out.push(tp(like === 1 ? '1 cell looks like a number but holds words, so it is not added up' : `${like.toLocaleString('en-CA')} cells look like numbers but hold words, so they are not added up`, `有 ${like.toLocaleString('en-CA')} 格似數字但係當文字，所以冇計落去`));
+    let facts: string[] | undefined, added: string[] | undefined;
+    /** The sum, average and count of what is chosen. Nothing for one cell. */
+    function sums(): string[] {
+      const out: string[] = [], { sheet } = grid, g = grid.filled, looks = new Set<string>();
+      if (g.r1 === g.r2 && g.c1 === g.c2) return out;
+      let sum = 0, numbers = 0, full = 0, like = 0;
+      const take = (r: number, c: number) => { const cell = sheet.cells.get(keyOf(r, c)); if (!cell || cell.v === null || cell.v === '' || sheet.rows.get(r)?.hidden || sheet.cols.get(c)?.hidden) return; full++; if (typeof cell.v === 'number') { looks.add(wb.styles[cell.s]?.numFmt ?? 'General'); numbers++; sum += cell.v; } else if (typeof cell.v === 'string' && numberlike(cell.v)) like++; };
+      if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > sheet.cells.size) { for (const key of sheet.cells.keys()) { const r = Math.floor(key / MAX_COLS), c = key % MAX_COLS; if (r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) take(r, c); } }
+      else for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) take(r, c);
+      if (numbers) {
+        // An average may go on for ever; eleven digits of it are as many as a plain cell shows.
+        const exact = Number((sum / numbers).toPrecision(15)), average = String(exact).replace(/\D/g, '').length > 13 ? Number(exact.toPrecision(11)) : exact;
+        out.push(`${tp('Sum', '總和')}: ${madeOf(Number(sum.toPrecision(15)), looks, csv)}`, `${tp('Average', '平均')}: ${madeOf(average, looks, csv)}`);
       }
+      if (full) out.push(`${tp('Count', '數量')}: ${full.toLocaleString('en-CA')}`);
+      if (like) out.push(tp(like === 1 ? '1 cell looks like a number but holds words, so it is not added up' : `${like.toLocaleString('en-CA')} cells look like numbers but hold words, so they are not added up`, `有 ${like.toLocaleString('en-CA')} 格似數字但係當文字，所以冇計落去`));
+      return out;
+    }
+    function said(): string[] {
+      const out: string[] = [], { sheet } = grid, f = sheet.filter?.range ?? (side === 'sort' ? sorts?.range : undefined);
+      if (f) { const [seen, all] = rowsSeen(grid, f); out.push(tp(`${seen} of ${all} rows shown`, `${all} 列入面顯示緊 ${seen} 列`)); }
+      out.push(...(added ??= sums()));
       const stale = staleCells(wb, wb.sheets.indexOf(sheet)).length;
       if (stale) out.push(tp(stale === 1 ? '1 value may be out of date' : `${stale} values may be out of date`, `有 ${stale} 個數值可能過咗時`));
       if (ods && sheet.filter) out.push(tp('An OpenDocument file keeps which rows are hidden, not the filter', 'OpenDocument 檔案會記住邊啲列收埋咗，但唔會記住個篩選'));
@@ -372,6 +380,7 @@ export const sheetEngine: Engine = {
         },
         zoom: { least: 60, most: 160, set: (p) => { grid.place.zoom = p / 100; grid.again(); } },
         looked: () => looked,
+        brief: () => (added ??= sums()),
       },
       // Words that are typed but not finished are in every copy of the file, so there is nothing to take in first.
       settle: () => {},

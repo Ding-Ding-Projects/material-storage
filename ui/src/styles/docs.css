@@ -88,7 +88,7 @@
 .dx.phone .dx-page { border-radius: 0; box-shadow: none; padding: 24px 20px 40px; min-height: 100%; }
 .dx.phone .dx-page .doc-text { min-height: 300px; }
 .dx.phone .dx-side { width: auto; max-height: 55%; border-radius: 28px 28px 0 0; }
-.dx.phone .dx-foot { display: none; }
+.dx.phone .dx-foot { min-height: 32px; padding: 4px 16px; gap: 2px 16px; }
 .dx-dock { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 8px calc(8px + var(--dx-keyboard, 0px)); border-radius: 24px 24px 0 0; background: var(--md-sys-color-surface-container); }
 .dx.phone .dx-dock { flex-wrap: wrap; }
 /* Two languages make a long name: it stands under its picture and wraps, and never lies over the button before it. */

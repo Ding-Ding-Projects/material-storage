@@ -1,7 +1,8 @@
 // What cells say in words: as a person types them, as they go to the clipboard and come back; and where rows and columns
 // lie on the screen. The grid is built on these.
 import type { Editor } from './commands';
-import { DECIMALS, parseInput } from './typed';
+import { parseInput } from './typed';
+import { isText, saysAll } from './written';
 import { CellError, Range, Sheet, Workbook, extent, keyOf } from './model';
 import { formatValue, fromSerial, isDateFormat, isPercentFormat, parseDate } from './format';
 
@@ -66,6 +67,8 @@ export const editable = (wb: Workbook, sheet: Sheet, r: number, c: number): stri
   if (!cell) return '';
   if (cell.f !== undefined) return `=${cell.f}`;
   const fmt = wb.styles[cell.s]?.numFmt ?? 'General';
+  // In a text file the signs and decimals belong to what is written, so they are there to be edited.
+  if (isText(wb) && typeof cell.v === 'number' && fmt !== 'General' && saysAll(cell.v, fmt, wb.date1904)) return formatValue(cell.v, fmt, wb.date1904).text;
   // Text that would be read as something else when typed back gets the apostrophe that keeps it text.
   if (typeof cell.v === 'string') return /^['=\uff1d]/.test(cell.v) || (fmt !== '@' && readAsOther(cell.v, wb.date1904)) ? `'${cell.v}` : cell.v;
   if (typeof cell.v === 'number' && isDateFormat(fmt)) {
@@ -78,8 +81,6 @@ export const editable = (wb: Workbook, sheet: Sheet, r: number, c: number): stri
     if (text && parseDate(text, wb.date1904)) return text;
   }
   if (typeof cell.v !== 'number') return formatValue(cell.v, 'General', wb.date1904).text;
-  // In a text file the decimals belong to what is written, so they are there to be edited.
-  if ((wb.format === 'csv' || wb.format === 'tsv') && DECIMALS.test(fmt)) { const text = formatValue(cell.v, fmt, wb.date1904).text; if (Number(text) === cell.v) return text; }
   // The stored number to the 15 digits a spreadsheet keeps, not as the cell rounds it.
   const percent = isPercentFormat(fmt), full = Number((percent ? cell.v * 100 : cell.v).toPrecision(15));
   // Percents are typed as percents, so they are shown that way too.

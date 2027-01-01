@@ -591,7 +591,7 @@ export class Grid {
       } else {
         if (!text && !own) return;
         if ((text?.length ?? 0) > PASTE) throw new SheetError('Too much text to paste here at once.', '一次過貼嘅文字太多喇。');
-        const values: (string | { value: Value })[][] = own ? own.clip.cells.map((x) => x.map((cell) => ({ value: cell?.v ?? null }))) : parseTsv(text!);
+        const values: (string | { value: Value; look?: string })[][] = own ? own.clip.cells.map((x) => x.map((cell) => ({ value: cell?.v ?? null, look: this.editor.workbook.styles[cell?.s ?? 0]?.numFmt }))) : parseTsv(text!);
         if (!own) this.held = undefined;
         const width = Math.max(...values.map((x) => x.length)), n = times(values.length, high(g)), m = values.every((x) => x.length === width) ? times(width, across(g)) : 1;
         to = this.editor.write(this.sheet, at, again(values, n).map((line) => again(line, m).map((x) => (typeof x === 'string' ? { input: x } : x))));
