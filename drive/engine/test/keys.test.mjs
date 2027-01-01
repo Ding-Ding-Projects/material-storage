@@ -19,14 +19,29 @@ async function until(what, f) { let e; for (let i = 0; i < 200; i++) { try { if 
 async function desk(t, dir, port, config = {}) {
   let away = false; const open = new Set(), gate = createServer((a) => { if (away) { a.destroy(); return; } const b = connect(port, '127.0.0.1'); for (const x of [a, b]) { open.add(x); x.on('error', () => {}); x.on('close', () => { open.delete(x); a.destroy(); b.destroy(); }); } a.pipe(b); b.pipe(a); }); await new Promise((ok) => gate.listen(0, '127.0.0.1', ok));
   const home = join(dir, 'desk'); mkdirSync(home, { recursive: true }); const c = spawn(process.env.DRIVE_TEST, [], { env: { ...process.env, TALK: home, CONFIG: JSON.stringify(config) }, stdio: ['pipe', 'pipe', 'inherit'] }), asked = new Map(); let n = 0;
-  createInterface({ input: c.stdout }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { return; } const q = asked.get(m.n); asked.delete(m.n); if (m.error) q?.no(Object.assign(new Error(m.error), { code: m.code })); else q?.ok(m.ok); }); t.after(() => { c.kill(); gate.close(); for (const x of open) x.destroy(); });
+  createInterface({ input: c.stdout }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { return; } const q = asked.get(m.n); asked.delete(m.n); if (m.error) q?.no(Object.assign(new Error(m.error), { code: m.code })); else q?.ok(m.ok); });
+  c.once('exit', (code) => {
+    for (const q of asked.values()) q.no(new Error('Drive exited with ' + code));
+    asked.clear();
+  });
+  t.after(async () => {
+    gate.close();
+    for (const x of open) x.destroy();
+    if (c.exitCode === null && c.signalCode === null) {
+      const exited = new Promise(resolve => c.once('exit', resolve));
+      c.kill();
+      await exited;
+    }
+  });
   const say = (op, o = {}) => new Promise((ok, no) => { asked.set(++n, { ok, no }); c.stdin.write(`${JSON.stringify({ n, op, o })}\n`); });
   return { say, base: `http://127.0.0.1:${gate.address().port}`, home, away: (on) => { away = on; if (on) for (const x of open) x.destroy(); } };
 }
 /** An account with the drive House on this computer, its files in a folder, and another device that can change the account. */
 async function begin(t, config) {
-  const dir = mkdtempSync(join(tmpdir(), 'ms-')), host = await createHost({ dir: join(dir, 'host'), open: true }), { port } = await host.listen(0, '127.0.0.1'); t.after(async () => { await host.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 200 }); });
-  const d = await desk(t, dir, port, config), cloud = join(dir, 'cloud'), record = () => JSON.parse(readFileSync(join(cloud, 'record.json'), 'utf8')), { sheet } = await d.say('create', { email, password, host: { kind: 'own', base: d.base }, invite: '' });
+  const dir = mkdtempSync(join(tmpdir(), 'ms-')), host = await createHost({ dir: join(dir, 'host'), open: true }), { port } = await host.listen(0, '127.0.0.1');
+  const d = await desk(t, dir, port, config);
+  t.after(async () => { await host.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 200 }); });
+  const cloud = join(dir, 'cloud'), record = () => JSON.parse(readFileSync(join(cloud, 'record.json'), 'utf8')), { sheet } = await d.say('create', { email, password, host: { kind: 'own', base: d.base }, invite: '' });
   await d.say('place.folder', { dir: cloud }); const own = (await d.say('state')).places.find((p) => p.kind === 'host').id; await d.say('place.off', { id: own });
   const other = await signIn(ownHost({ base: `http://127.0.0.1:${port}` }), { email, password, cost }), h = ownHost({ base: `http://127.0.0.1:${port}` });
   /** What another device does: it changes the account, and brings the newest record to the place. */
