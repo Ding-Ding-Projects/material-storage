@@ -102,7 +102,7 @@ private struct CodexFace: View {
             if let o = e.own {
                 head(o.name); Spacer(minLength: 0); until(o.ends, 33).lineLimit(1).minimumScaleFactor(0.6)
                 Text(LiveResets.time(o.ends)).font(Ink.face(12.5)).foregroundStyle(Ink.on2).lineLimit(2); Wave(share: 1 - min(1, max(0, o.ends.timeIntervalSince(e.date) / 604_800)), colour: Ink.amber, height: 10)
-            } else { head(s.say("codex")); Spacer(minLength: 0); Text(e.mine != nil ? s.say("full") : e.book.last.map { s.say("last", ["t": LiveResets.time($0)]) } ?? s.say("none")).font(Ink.face(17, 600)).lineLimit(4) }
+            } else { head(s.say("codex")); Spacer(minLength: 0); Text(e.mine != nil ? s.say("full") : e.book.last.map { s.say("last", ["t": LiveResets.time($0)]) } ?? s.say("set")).font(Ink.face(17, 600)).lineLimit(4) }
         }
     }
     private var guess: some View {

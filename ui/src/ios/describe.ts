@@ -50,7 +50,9 @@ export function show(p: Page, how: 'screen' | 'sheet' = 'screen', o: Record<stri
   if (was?.json !== json) say(how, { ...o, json });
 }
 /** The phone closed it, or it is to be sent again from the start. */
-export const forget = (id?: string): void => { if (id === undefined) kept.clear(); else kept.delete(id); };
+export const forget = (id?: string): void => { if (id === undefined) { kept.clear(); closed.clear(); return; } const k = kept.get(id); if (k) closed.set(id, k.does); kept.delete(id); };
+/** What a sheet did. A press in it closes it first and is told after that. */
+const closed = new Map<string, Map<string, () => unknown>>();
 export const pageOf = (id: string): Page | undefined => kept.get(id)?.page;
 /** Does what was pressed. False when that is not there any more. */
-export function pressed(screen: string, part: string, id: string, act = ''): boolean { const f = kept.get(screen)?.does.get(`${part}\n${id}\n${act}`); if (!f) return false; void f(); return true; }
+export function pressed(screen: string, part: string, id: string, act = ''): boolean { const f = (kept.get(screen)?.does ?? closed.get(screen))?.get(`${part}\n${id}\n${act}`); if (!f) return false; void f(); return true; }

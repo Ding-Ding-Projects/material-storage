@@ -22,7 +22,7 @@ struct Dot: View {
     @ObservedObject private var tones = Tones.shared
     let state: String; let label: String?; let share: Double?
     var size: CGFloat = 16
-    static let green = Color(red: 0.1, green: 0.56, blue: 0.27), amber = Color(red: 0.95, green: 0.61, blue: 0.07), red = Color(red: 0.84, green: 0.19, blue: 0.17), grey = Color(red: 0.45, green: 0.48, blue: 0.56)
+    static let green = Color(red: 0.1, green: 0.56, blue: 0.27), gold = Color(red: 1, green: 0.8, blue: 0.28), amber = Color(red: 0.95, green: 0.61, blue: 0.07), red = Color(red: 0.84, green: 0.19, blue: 0.17), grey = Color(red: 0.45, green: 0.48, blue: 0.56)
     var body: some View {
         Group {
             if state == "go" {
@@ -164,7 +164,7 @@ struct Photo: View {
             .clipShape(RoundedRectangle(cornerRadius: on ? 18 : 5, style: .continuous)).padding(on ? 9 : 0)
             .background(tones[on ? "pc" : "bg"])
             .overlay(alignment: .topLeading) { if picking { Mark(on: on).padding(7) } }
-            .overlay(alignment: .topTrailing) { if item.star == true { Symbol("star", 18, fill: true).foregroundStyle(tones["t"]).shadow(radius: 2).padding(6) } }
+            .overlay(alignment: .topTrailing) { if item.star == true { Symbol("star", 18, fill: true).foregroundStyle(Dot.gold).shadow(radius: 2).padding(6) } }
             .overlay(alignment: .bottomTrailing) { HStack(spacing: 4) { if let b = item.badge { Symbol(b, 20, fill: true).foregroundStyle(.white).shadow(color: .black.opacity(0.6), radius: 3) }; if let d = item.dot, d != "done" { Dot(state: d, label: item.dotLabel, share: nil, size: 15).padding(3).background(.black.opacity(0.45), in: Capsule()) } }.padding(6) }
             .clipShape(RoundedRectangle(cornerRadius: tones.plain ? 0 : 6, style: .continuous))
             .accessibilityElement().accessibilityLabel(item.title).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -230,7 +230,8 @@ struct BigTile: View {
         VStack(alignment: item.big == true ? .leading : .center, spacing: 8) {
             if let i = item.icon { Group { if Tones.has(i) { Symbol(i, 30, fill: true) } else { Text(verbatim: i).font(.system(size: 28)) } } }
             if item.big == true { Spacer(minLength: 2) }
-            Text(verbatim: item.title).font(tones.font(15, 590)).multilineTextAlignment(item.big == true ? .leading : .center).lineLimit(2).minimumScaleFactor(0.8)
+            // A name that is only a picture is as large as the signs beside it.
+            Text(verbatim: item.title).font(item.icon == nil && item.title.count == 1 ? .system(size: 38) : tones.font(15, 590)).multilineTextAlignment(item.big == true ? .leading : .center).lineLimit(2).minimumScaleFactor(0.8)
             if let s = item.sub { Text(verbatim: s).font(tones.font(13)).opacity(0.85).lineLimit(3).multilineTextAlignment(item.big == true ? .leading : .center) }
         }
         .padding(item.big == true ? 16 : 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: item.big == true ? .topLeading : .center)

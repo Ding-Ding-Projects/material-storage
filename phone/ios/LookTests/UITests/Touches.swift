@@ -54,6 +54,21 @@ final class Touches: XCTestCase {
         print("TOUCH DONE \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
     }
 
+    /// Colours with a finger, the sheet about a file, the bin and the way out of it, squares instead of lines, and the dark look.
+    func testMore() {
+        app.launchArguments = ["-newLook", "YES", "-lookTalks", "YES"]; app.launch(); if !any("tab-files").waitForExistence(timeout: 420) { picture("40-nothing"); XCTFail("The app did not open."); return }; rest(8)
+        let size = app.frame.size
+        step("about a file"); tap("tab-files"); rest(); let y = any("Budget 2027.xlsx").frame.midY; app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More for Budget'")).firstMatch.tap(); rest(1.2); app.swipeUp(); rest(); tap("Details"); rest(1.6); picture("40-about"); at(size.width / 2, 140).press(forDuration: 0.05, thenDragTo: at(size.width / 2, size.height - 10), withVelocity: .fast, thenHoldForDuration: 0); rest(1.2)
+        step("a long swipe into the bin"); at(size.width - 40, y).press(forDuration: 0.05, thenDragTo: at(6, y), withVelocity: .fast, thenHoldForDuration: 0); rest(1.5); picture("41-binned"); if any("Budget 2027.xlsx").exists { wrong.append("the long swipe did not put the file into the bin") }; tap("Undo"); rest(1.5); picture("42-undone"); if !any("Budget 2027.xlsx").exists { wrong.append("Undo did not bring the file back") }
+        step("squares"); tap("Grid"); rest(1.2); picture("43-grid"); tap("List"); rest()
+        step("picking photos"); tap("tab-photos"); rest(1.2); tap("Select"); let p = size.height * 0.56; at(60, p).press(forDuration: 0.05, thenDragTo: at(size.width - 60, p), withVelocity: .slow, thenHoldForDuration: 0.2); rest(); picture("44-photos-picked"); tap("Pick nothing"); rest()
+        step("colours"); tap("tab-more"); rest(); tap("Colours"); rest(1.4); picture("45-colours"); tap("Any other colour"); rest(2); picture("46-picker"); at(size.width / 2, 50).tap(); rest(1.2); if !any("Any other colour").exists { tap("tab-more"); tap("Colours"); rest(1.2) }
+        tap("Dark"); rest(1.4); picture("47-dark"); at(size.width / 2, 40).tap(); rest(1.2); tap("tab-home"); rest(); picture("48-dark-home"); tap("tab-files"); rest(); any("Lake at dawn.jpg").press(forDuration: 1); rest(); picture("49-dark-hold"); at(size.width / 2, 60).tap(); rest()
+        step("the pages"); tap("tab-more"); rest(); tap("Tools"); rest(2); picture("50-tools"); at(3, size.height / 2).press(forDuration: 0.05, thenDragTo: at(size.width - 30, size.height / 2), withVelocity: .fast, thenHoldForDuration: 0); rest(1.2)
+        tap("Account:"); rest(1.2); tap("Settings"); rest(1.4); picture("51-settings"); app.swipeUp(); rest(); tap("Appearance"); rest(2); picture("52-settings-page")
+        for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE more, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
+    }
+
     /// The live activities and the widgets, as the system itself draws them.
     func testTheLockScreen() {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard"), lock = NSSelectorFromString("pressLockButton")

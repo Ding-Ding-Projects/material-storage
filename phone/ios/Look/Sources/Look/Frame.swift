@@ -173,7 +173,7 @@ import WebKit
         if let there = n.viewControllers.last(where: { ($0 as? Routed)?.route == route }) {
             if there !== n.topViewController { let t = (there as? Routed)?.route; goingBack = true; n.popToViewController(there, animated: was === n && !Tones.shared.still); _ = t }
         } else if root { n.setViewControllers([made(route, native: native, title: title, up: nil, focus: focus)], animated: false) }
-        else { let up = (n.topViewController as? Routed)?.name ?? ""; n.pushViewController(made(route, native: native, title: title, up: up, focus: focus), animated: was === n && !Tones.shared.still) }
+        else { let tabs = bar?.tabs.first { $0.id == (n.topViewController as? Routed)?.route }?.title, up = tabs ?? (n.topViewController as? Routed)?.name ?? ""; n.pushViewController(made(route, native: native, title: title, up: up, focus: focus), animated: was === n && !Tones.shared.still) }
         settle(); hide()
     }
     private func show(_ n: UINavigationController, tab: String) {

@@ -123,7 +123,10 @@ struct ViewerHead: View {
             round("keyboard_arrow_down", over.close, "close")
             VStack(spacing: 2) { Text(verbatim: over.item?.title ?? "").font(tones.font(16, 600)).lineLimit(1).truncationMode(.middle); Text(verbatim: [over.count, over.item?.sub ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")).font(tones.font(13)).opacity(0.8).lineLimit(1) }.frame(maxWidth: .infinity)
             round("more_horiz", over.more, "more")
-        }.padding(.horizontal, 12).padding(.top, 4).foregroundStyle(.white).opacity(over.hidden ? 0 : 1).offset(y: over.hidden ? -30 : 0)
+        }.padding(.horizontal, 12).padding(.top, 4).foregroundStyle(.white)
+            // Over a light picture the name has to stay readable.
+            .background(alignment: .top) { LinearGradient(colors: [.black.opacity(0.62), .black.opacity(0.34), .clear], startPoint: .top, endPoint: .bottom).padding(.top, -90).padding(.bottom, -44).allowsHitTesting(false) }
+            .opacity(over.hidden ? 0 : 1).offset(y: over.hidden ? -30 : 0)
     }
     private func round(_ icon: String, _ label: String, _ id: String) -> some View {
         Button { tones.knock(.light); over.press(id) } label: { Symbol(icon, 26).frame(width: 46, height: 46).background { Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) } }.buttonStyle(Press()).accessibilityLabel(label)
@@ -135,7 +138,7 @@ struct ViewerFoot: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(over.bar, id: \.id) { i in
-                Button { tones.tick(); over.press(i.id) } label: { VStack(spacing: 2) { Symbol(i.icon ?? "info", 25, fill: i.picked == true || i.id == "bin"); Text(verbatim: i.title).font(tones.font(11, 560)).lineLimit(1).minimumScaleFactor(0.7) }.frame(maxWidth: .infinity).frame(height: 56).foregroundStyle(i.picked == true ? tones["t"] : .white).contentShape(Rectangle()) }.buttonStyle(Press())
+                Button { tones.tick(); over.press(i.id) } label: { VStack(spacing: 2) { Symbol(i.icon ?? "info", 25, fill: i.picked == true || i.id == "bin"); Text(verbatim: i.title).font(tones.font(11, 560)).lineLimit(1).minimumScaleFactor(0.7) }.frame(maxWidth: .infinity).frame(height: 56).foregroundStyle(i.picked == true ? Dot.gold : .white).contentShape(Rectangle()) }.buttonStyle(Press())
             }
         }.padding(5).background { RoundedRectangle(cornerRadius: 33, style: .continuous).fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }.padding(.horizontal, 12).padding(.bottom, 4)
             .foregroundStyle(.white).opacity(over.hidden ? 0 : 1).offset(y: over.hidden ? 40 : 0).dynamicTypeSize(...DynamicTypeSize.xLarge)

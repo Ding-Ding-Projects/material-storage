@@ -25,6 +25,6 @@ struct LiveShelf: Codable {
     private static let first: [String: (String, String)] = [
         "estimate": ("A reset for everyone?", "全部人重設？"), "chance": ("Chance in 24 hours, read {t}", "24 個鐘內嘅機會，{t} 讀"), "was": ("Codex was reset", "Codex 重設咗"),
         "said": ("Announced {t}, codex-reset.com", "{t} 公佈，codex-reset.com"), "old": ("Last known, read {t}", "最後知道，{t} 讀"), "again": ("Read again", "再讀過"), "none": ("No estimate right now", "而家冇估計"),
-        "last": ("Last reset {t}", "上次重設：{t}"), "codex": ("Codex resets", "Codex 重設"), "open": ("Open the app once to begin.", "打開一次程式就開始。"), "mine": ("My own reset", "我自己嘅重設"), "full": ("Should be full again", "應該又滿返"), "guess": ("Estimate", "估計"), "about": ("The chance that Codex limits reset for everyone, from the community tracker codex-reset.com, and a time of your own.", "全部人嘅 Codex 上限幾大機會重設，資料嚟自社群網站 codex-reset.com，仲有你自己嘅時間。")
+        "last": ("Last reset {t}", "上次重設：{t}"), "codex": ("Codex resets", "Codex 重設"), "open": ("Open the app once to begin.", "打開一次程式就開始。"), "set": ("Hold the widget to put in a time of your own.", "撳住個小工具，寫低你自己嘅時間。"), "mine": ("My own reset", "我自己嘅重設"), "full": ("Should be full again", "應該又滿返"), "guess": ("Estimate", "估計"), "about": ("The chance that Codex limits reset for everyone, from the community tracker codex-reset.com, and a time of your own.", "全部人嘅 Codex 上限幾大機會重設，資料嚟自社群網站 codex-reset.com，仲有你自己嘅時間。")
     ]
 }

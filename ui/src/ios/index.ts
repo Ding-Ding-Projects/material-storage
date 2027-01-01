@@ -66,7 +66,7 @@ function foot(): void {
 /** At most one drawing for each picture of the screen. */
 function later(): void { soon ??= setTimeout(() => { soon = undefined; if (covered) return; foot(); const l = parse(); if (l.name === 'home') show(home()); drawSheets(); }, 120); }
 
-let wantsKeys = false;
+let wantsKeys = false, heading = '', headed = 0;
 function drawn(l: Location, over: boolean): void {
   colours();
   if (over !== covered) { covered = over; if (over) { told = bar = ''; forget(); things.clear(); } say('gate', { on: over }); }
@@ -74,6 +74,8 @@ function drawn(l: Location, over: boolean): void {
   foot();
   const route = routeOf(l), native = own(l), page = native ? OWN[l.name](l) : undefined;
   if (page) show({ ...page, id: route });
+  // The phone is there already and the address follows: what is drawn in between must not lead it back.
+  if (heading) { if (route === heading || Date.now() - headed > 1500) heading = ''; else { drawSheets(); return; } }
   if (route !== told) {
     told = route;
     say('at', { route, native, title: named(page?.title ?? titleOf(l), page?.theirs), tab: TABS.includes(route) ? route : undefined, focus: wantsKeys || undefined }); wantsKeys = false;
@@ -132,7 +134,7 @@ function did(what: string, o: any): void {
     case 'pickFrom': pageOf(o.screen)?.onPickFrom?.(); break;
     case 'search': if (!searchSheet(o.screen, o.text, o.regex)) pageOf(o.screen)?.search?.onType?.(o.text, o.regex); break;
     case 'refresh': pageOf(o.screen)?.onRefresh?.(); break;
-    case 'went': { told = o.route; const to = `#/${o.route}`; if (location.hash !== to) location.hash = to; else redraw(); break; }
+    case 'went': { told = heading = o.route; headed = Date.now(); const to = `#/${o.route}`; if (location.hash !== to) location.hash = to; else redraw(); break; }
     // A tab that was not open yet: where it leads is said back, and the phone goes there then.
     case 'tab': location.hash = `#/${o.tab}`; break;
     case 'top': document.querySelector<HTMLElement>('#content .dock-page:not([hidden])')?.scrollTo({ top: 0, behavior: 'smooth' }); break;
