@@ -4,7 +4,7 @@ name: Shared page
 on:
   push:
     branches: [main]
-    paths: ['share/**', 'scripts/parity.mjs', 'docs/design-parity.json', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'core/src/vhdx.js', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', '.github/workflows/share.yml']
+    paths: ['share/**', 'scripts/parity.mjs', 'docs/design-parity.json', 'core/src/share.js', 'core/src/object.js', 'core/src/export.js', 'core/src/vhdx.js', 'core/src/lasting.js', 'core/src/places/github-page.js', 'core/src/places/dockerhub.js', 'core/src/places/restaurant-image.js', 'core/src/places/telegram*.js', 'core/test/try-telegram.mjs', 'design/icons.json', 'desktop/src/local/far.mjs', 'desktop/src/live.mjs', 'desktop/src/local/github-cli.mjs', 'desktop/test/try-github-cli.mjs', '.github/workflows/share.yml']
   workflow_dispatch:
     inputs:
       big: { description: 'Only save one large share, with a file of this many GB (0: the everyday checks)', default: '5.5' }
@@ -23,6 +23,11 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test -w share
+      - name: Telegram answers, without any account
+        run: node core/test/try-telegram.mjs
+      - name: GitHub's own program shows its code
+        env: { TRY_TOKEN: '${{ github.token }}' }
+        run: node desktop/test/try-github-cli.mjs
       - name: Many visitors, a script and a flood
         run: node share/test/load.mjs 300
   visitor:
@@ -39,6 +44,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.66.1
       - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node share/test/lasting.mjs ${{ matrix.browser }}
       - run: node share/test/browsers.mjs ${{ matrix.browser }}
       - if: always()
         uses: actions/upload-artifact@v4
@@ -82,12 +88,40 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node share/test/box/try.mjs
+      - name: The restaurant that comes with every image
+        run: |
+          docker run -d -p 5000:5000 registry:2
+          npm i --no-save --no-audit --no-fund playwright@1 > /dev/null; npx playwright install --with-deps chromium > /dev/null
+          node share/test/box/restaurant.mjs chromium
       - name: A computer that SSH reaches (this one)
         run: |
           sudo apt-get install -y -q openssh-server > /dev/null; sudo systemctl start ssh
           mkdir -p ~/.ssh; ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519; cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys; chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys
           ssh-keyscan localhost >> ~/.ssh/known_hosts 2> /dev/null
           node share/test/box/try.mjs "$USER@localhost"
+          node share/test/box/watch.mjs; node share/test/box/watch.mjs "$USER@localhost"
           (cd desktop && TRY_BOX=here node --test --test-name-pattern=container test/live.test.mjs && TRY_BOX="$USER@localhost" node --test --test-name-pattern=container test/live.test.mjs)
           SHARE_TRY='{"network":"host","env":{"SHARE_TUNNEL":"none","SHARE_DOOR":"8081","SHARE_BACK":"8091"},"reach":true}' npm run -s shops -- --on "$USER@localhost" --only banquet --big 0.3
           export SHARE_TRY='{"env":{"SHARE_BACK":"8091"}}'; npm run -s shops -- --on "$USER@localhost" --status; docker stats --no-stream; npm run -s shops -- --on "$USER@localhost" --stop
+  arm:
+    name: The restaurant on a small computer (ARM)
+    if: ${{ !inputs.big || inputs.big == '0' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: docker run -d -p 5000:5000 registry:2 && node share/test/box/restaurant.mjs
+  quay:
+    name: Against Quay itself
+    if: ${{ !inputs.big || inputs.big == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node share/test/box/quay.mjs

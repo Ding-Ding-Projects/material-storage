@@ -10,7 +10,7 @@ import { pass } from './pass.js';
 
 const MOST = 80 * 1024 * 1024, JSON_MOST = 512 * 1024;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
-const POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data: https:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data: https:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https: wss://*.web.telegram.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** `proxies`: how many programs of your own stand in front and add X-Forwarded-For. */
 export async function createHost({ dir, web, open, proxies = 0, version = process.env.STORAGE_VERSION ?? '0.1.0', now, far }) {

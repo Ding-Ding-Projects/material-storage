@@ -1,7 +1,7 @@
 # Material Storage
 
 Your own files, locked with your password on your own device, then kept at places that cost nothing within
-their own limits: GitHub, Docker Hub, Radicle, or a machine of yours.
+their own limits: GitHub, Docker Hub, Quay.io, Hugging Face, Radicle, or a machine of yours.
 
 > **Early.** Every app can be [downloaded](https://github.com/Ding-Ding-Projects/material-storage/releases/latest) from one release.
 > The web version [runs in Docker](docs/OWN-HOST.md). The phone apps are there too, tried on pretend phones only; the one for iPhone still has to be signed with an Apple account. [ROADMAP.md](ROADMAP.md) says what is done and what was
@@ -70,7 +70,7 @@ Type an email and a password, or let the app make one. Keep the recovery key it 
 
 <details><summary>Is it really free?</summary>
 
-The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Radicle takes a few starred files, sent from the Linux app. The places can change their rules, so keep two copies.
+The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Quay.io is free for public repositories. Hugging Face gives 100 GB for an extra copy, but it is made for AI work and could take files away. Radicle takes a few starred files, sent from the Linux app. The places can change their rules, so keep two copies.
 
 </details>
 

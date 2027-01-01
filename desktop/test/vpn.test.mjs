@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,7 +27,10 @@ createInterface({ input: process.stdin }).on('line', (l) => { const o = JSON.par
   let args; const said = [], run = createVpnRunner({ dirs: [dir], exists: () => true, start: (p, a, o) => { args = [p, ...a]; return spawn(process.execPath, [fake], o); } }), v = run({ kind: 'openvpn', text: 'made up', user: 'me', password: 'a-made-up-word' }, (s) => said.push(s));
   await until(() => said.some((s) => s.state === 'connected')); assert.ok(!args.join(' ').includes('a-made-up-word')); assert.equal(args.length, 1);
   assert.equal(await (await v.fetch(`http://files.made-up.test:${web.address().port}/x`, { method: 'POST', body: new Uint8Array(70_000) })).text(), 'POST 70000'); assert.match(readFileSync(log, 'utf8'), /^yes files\.made-up\.test/);
-  await until(() => said.some((s) => s.down === 6)); v.close(); await wait(200); await assert.rejects(v.fetch('http://files.made-up.test/x')); assert.ok(!said.some((s) => s.state === 'failed'));
+  // A connection that stays open takes the same way, and never one beside it.
+  web.on('upgrade', (r, c) => { const k = createHash('sha1').update(`${r.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64'); c.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${k}\r\nSec-WebSocket-Protocol: binary\r\n\r\n`); c.write(Buffer.from([0x82, 2, 104, 105])); c.on('error', () => {}); });
+  const w = new v.socket(`ws://stay.made-up.test:${web.address().port}/`, 'binary'); w.binaryType = 'arraybuffer'; assert.equal(Buffer.from(await new Promise((ok, no) => { w.onmessage = (e) => ok(e.data); w.onerror = () => no(new Error('no connection')); })).toString(), 'hi'); assert.match(readFileSync(log, 'utf8'), /yes stay\.made-up\.test/); w.close();
+  await until(() => said.some((s) => s.down === 6)); v.close(); assert.throws(() => new v.socket('ws://stay.made-up.test/')); await wait(200); await assert.rejects(v.fetch('http://files.made-up.test/x')); assert.ok(!said.some((s) => s.state === 'failed'));
   const none = createVpnRunner({ dirs: [dir], exists: () => false }); assert.throws(() => none({ kind: 'openvpn' }, () => {}), /without the program/);
 });
 

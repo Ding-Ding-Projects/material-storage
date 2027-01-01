@@ -1,49 +1,49 @@
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "files": {
     "linux-arm64": {
-      "sha256": "1757f2528f51b26edecb09002096e53f5fcf47d35b59e32a70ae5ad0b218df91",
+      "sha256": "79d171251d29a9f86211c87676a33e73ce4652ed08572c92ace32374e7019f2d",
       "name": "material-storage-vpn-linux-arm64",
-      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.0/material-storage-vpn-linux-arm64",
+      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.1/material-storage-vpn-linux-arm64",
       "size": 7425208
     },
     "linux-x64": {
-      "sha256": "ed11c892c34156b35bd9b387b7beeb0283c804a81f3a72d940ae72141b9e01b7",
+      "sha256": "42186fd38e851b185d6d84e2e4b872581cad21244539a7a8d1de5ef6a731fe67",
       "name": "material-storage-vpn-linux-x64",
-      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.0/material-storage-vpn-linux-x64",
+      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.1/material-storage-vpn-linux-x64",
       "size": 8602280
     },
     "win32-x64": {
-      "sha256": "7378ee5bf941f8c3004ce2fca054ddc4c47765ca2601f600542ea5faf814854e",
+      "sha256": "8312705e767c584952b73dafb7d0fbe6b1ac7a0e53a2390b0f8b6b8ccf95daa4",
       "name": "material-storage-vpn-win32-x64.exe",
-      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.0/material-storage-vpn-win32-x64.exe",
+      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.1/material-storage-vpn-win32-x64.exe",
       "size": 7683072
     }
   },
   "wireguard": {
     "linux-arm64": {
-      "sha256": "8a1f2210a57af5683ecdccef1336dbf39ead315791170ac82a84b882951a371b",
+      "sha256": "d2b135306d13701a7b02a182b950789fe70207dc2d8929be8b09449d837c1756",
       "name": "material-storage-wireguard-linux-arm64",
-      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.0/material-storage-wireguard-linux-arm64",
-      "size": 8650936
+      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.1/material-storage-wireguard-linux-arm64",
+      "size": 8585400
     },
     "linux-x64": {
-      "sha256": "c48c7d0278ace03b0f81176c52d62767c8f8fb54d6ba858097efb40f45b8f9c4",
+      "sha256": "8faf69327440c374cd6f3e6975dd29122705c0fdb496cabe07e25606a91b1577",
       "name": "material-storage-wireguard-linux-x64",
-      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.0/material-storage-wireguard-linux-x64",
-      "size": 9191608
+      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.1/material-storage-wireguard-linux-x64",
+      "size": 9117880
     },
     "win32-x64": {
-      "sha256": "60739efe7a03d0a3988c4cb47219a7ab40788f4b063125f719c2085f94988f12",
+      "sha256": "4d6fb1963427a942709801c11e8826d0dd79f02c22a271b6d2823e003046851e",
       "name": "material-storage-wireguard-win32-x64.exe",
-      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.0/material-storage-wireguard-win32-x64.exe",
-      "size": 9409536
+      "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.1/material-storage-wireguard-win32-x64.exe",
+      "size": 9353728
     }
   },
   "licences": {
     "sha256": "bc7433f9f84204b399188b8938322e465e4fdf820432654fa1126a4fd0fa8d03",
     "name": "material-storage-vpn-licences.txt",
-    "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.0/material-storage-vpn-licences.txt",
+    "url": "https://github.com/Ding-Ding-Projects/material-storage/releases/download/vpn-v0.2.1/material-storage-vpn-licences.txt",
     "size": 63597
   }
 }

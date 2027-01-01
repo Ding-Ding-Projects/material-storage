@@ -2,7 +2,7 @@
 // computer that SSH reaches. A free Cloudflare tunnel gives the page its address. It only starts when the person asks
 // for it, and it leads to the locked parts of that share and to nothing else on the computer.
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,12 @@ const VERSION = '2026.10.4', PROGRAMS = {
 };
 const PROGRAM = PROGRAMS[`${process.platform}-${process.arch}`] ?? (process.platform === 'win32' ? PROGRAMS['win32-x64'] : null);
 
+/** A new SSH key: `open` for GitHub, `shut` for the one container that uses it. Written the way OpenSSH keeps them. */
+export function sshKey() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519'), pub = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url'), seed = Buffer.from(privateKey.export({ format: 'jwk' }).d, 'base64url');
+  const s = (b) => { const x = Buffer.from(b), n = Buffer.alloc(4); n.writeUInt32BE(x.length); return Buffer.concat([n, x]); }, one = Buffer.from([0, 0, 0, 1]), line = Buffer.concat([s('ssh-ed25519'), s(pub)]), check = randomBytes(4); let inner = Buffer.concat([check, check, line, s(Buffer.concat([seed, pub])), s('watcher')]); for (let i = 1; inner.length % 8; i++) inner = Buffer.concat([inner, Buffer.from([i])]);
+  const all = Buffer.concat([Buffer.from('openssh-key-v1\0'), s('none'), s('none'), s(''), one, s(line), s(inner)]).toString('base64'); return { open: `ssh-ed25519 ${line.toString('base64')}`, shut: `-----BEGIN OPENSSH PRIVATE KEY-----\n${all.match(/.{1,70}/g).join('\n')}\n-----END OPENSSH PRIVATE KEY-----\n` };
+}
 /** `part` is a share of the whole computer. One part is locked by one core, and that core is never kept busy more than three quarters of the time. */
 export const ofOneCore = (part, cores = availableParallelism()) => Math.min(0.75, part * cores);
 export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThis.fetch, tunnel = process.env.MS_TUNNEL, boxEnv = process.env.MS_BOX ? JSON.parse(process.env.MS_BOX) : {}, now = Date.now, wait = 4000 }) {
@@ -57,7 +63,9 @@ export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThi
     /** From the app itself. Each part is locked at the moment someone asks for it. */
     async start({ id, part, size, until, signal, step }) {
       const k = await need('app'), { page } = await stuff(), r = { url: undefined }; r.server = createShareServer({ page, list: id, until, whole: true, have: size, read: async (n, a, b) => (await part(n)).subarray(a, b), cores: ofOneCore(k.part), speed: k.speed, onEnd: () => { r.line?.stop(); running.delete(id); tell(); } });
-      const port = await r.server.listen(), begin = async () => { r.line = await lead(port, step, signal, () => { r.url = undefined; r.trouble = 'The tunnel closed, so the link no longer works. Share again for a new one.'; tell(); }); r.url = r.line.url; };
+      const port = await r.server.listen(), begin = async (say = step, stop = signal) => { r.line = await lead(port, say, stop, () => { r.url = undefined; r.trouble = 'The tunnel closed. A new address is being asked for.'; tell(); void again(); }); r.url = r.line.url; r.trouble = undefined; };
+      // A tunnel that broke gets a new one, and with it a new address. A lasting link follows by itself.
+      const again = async () => { for (let i = 0; running.get(id) === r; i++) { await new Promise((ok) => setTimeout(ok, Math.min(60_000, 2000 * 2 ** i))); if (running.get(id) !== r) return; try { await begin(() => {}, undefined); await reach(r.url, () => {}); tell(); return; } catch { /* again in a while */ } } };
       try { await begin(); r.answers = await reach(r.url, step, signal); running.set(id, r); tell(); return { url: r.url, name: '', stop: () => r.server.stop() }; } catch (e) { r.line?.stop(); await r.server.stop(); throw e; }
     },
     /** A container of its own. It gets the locked parts as they are made; the key stays here. */
@@ -68,6 +76,9 @@ export function createLive({ dir, kv, assets, tell = () => {}, fetch = globalThi
       return { put: (n, b) => (failed ? Promise.reject(failed) : new Promise((go, no) => { line.push({ part: [n, b], go, no }); wake(); })), async start(id) { list = id; over = true; wake(); const r = await whole; await reach(r.url, step, signal); return { url: r.url, name: r.name, until: r.until }; }, async stop() { failed ??= new Error('Stopped.'); wake(); await whole.catch(() => {}); if (name) await box.stop(name); } };
     },
     runs: (id) => running.has(id),
+    /** The page for a person's lasting links. */
+    page: async () => (await stuff()).lasting,
+    sshKey: () => sshKey(), watch: async (s, o) => (await at(s)).watch(s.live.name, o),
     async look(s) {
       if (s.live.run === 'app') { const r = running.get(s.id); return r ? dress({ ...r.server.status(), url: r.url, trouble: r.trouble }) : { on: false }; }
       try { return dress(await (await at(s)).status(s.live.name)); } catch (e) { return missing(e) ? { on: false } : { on: null, trouble: e.message }; }

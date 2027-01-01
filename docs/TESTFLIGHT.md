@@ -33,7 +33,7 @@ In the repository: **Settings**, **Environments**, **app-store**, **Add environm
 
 **Actions**, **TestFlight**, **Run workflow**. Apple works on a build for some minutes after it arrived. Then, in App Store Connect under **TestFlight**:
 
-1. Apple asks about encryption. The app locks files with its own use of AES, so the owner has to answer that, truthfully.
+1. Apple does not ask about encryption any more. The workflow answers for each build that no papers are needed (`ITSAppUsesNonExemptEncryption` is `NO`). That does not mean the app has no encryption: it locks files with standard, published algorithms, and [Apple asks for the French form](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption) for those only when an app is offered in France. The owner decided on 2027-01-01 to offer it in Canada only. Decide this again before choosing another country, and read [Apple's rules](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations), which also mention a yearly report to the US government for some. Builds from before that day still have to be answered by hand.
 2. Make a group under **Internal Testing** and add yourself. Apple's review is meant for testers from outside.
 3. Install **TestFlight** on the iPhone and accept the invitation.
 
