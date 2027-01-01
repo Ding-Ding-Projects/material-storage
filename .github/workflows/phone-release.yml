@@ -104,7 +104,11 @@ jobs:
         run: |
           npm run build --workspace ui
           (cd phone && npm run sync -- ios)
-          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" MARKETING_VERSION="0.1.$BUILD_NUMBER" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          # The pretend iPhone is switched off first: beside it this build hung for good now and then. One that hangs all the same is stopped and begun once more.
+          xcrun simctl shutdown all || true; killall Simulator 2>/dev/null || true
+          limit() { perl -e 'my $s = shift; my $p = fork; if (!$p) { setpgrp(0, 0); exec @ARGV } $SIG{ALRM} = sub { print "It hangs, so it is stopped.\n"; kill(-9, $p) }; alarm $s; waitpid($p, 0); exit($? ? 1 : 0)' "$@"; }
+          build() { limit 900 xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" MARKETING_VERSION="0.1.$BUILD_NUMBER" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build; }
+          build || { killall -9 xcodebuild XCBBuildService SWBBuildService 2>/dev/null || true; build; }
           mkdir -p "$RUNNER_TEMP/ipa/Payload" out; cp -R "$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/"*.app "$RUNNER_TEMP/ipa/Payload/"
           # What a signing tool will do with it: one program for a real iPhone, nothing inside that a personal account may not sign.
           one="$(ls -d "$RUNNER_TEMP/ipa/Payload/"*.app)"; if [ -e "$one/PlugIns" ] || [ -e "$one/embedded.mobileprovision" ]; then echo "Something inside needs a signature of its own."; exit 1; fi; [ "$(lipo -archs "$one/App")" = arm64 ]
