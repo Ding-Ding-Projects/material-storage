@@ -40,9 +40,35 @@ export interface GridHost {
   chart(id: number | undefined): void;
 }
 interface Layer { el: HTMLElement; rows: Map<number, { sig: string; el: HTMLElement }>; area: HTMLElement; now: HTMLElement }
-/** What is being typed, and where. `free`: the arrows move in the words, not to the next cell. */
-interface Typing { sheet: Sheet; r: number; c: number; before: string; free: boolean; /** The place last put into a formula by pointing. */ point?: { from: number; to: number; a: At; b: At } }
-type Drag = { kind: 'cells' | 'rows' | 'cols' | 'fill' | 'reach' | 'point'; x: number; y: number; timer?: ReturnType<typeof setInterval>; to?: Range } | { kind: 'size'; axis: 'rows' | 'cols'; at: number; from: number; size: number; now: number };
+/** A place put into a formula by pointing: where it stands in the words, the cells it names, and the words as it left them. */
+interface Pointed { from: number; to: number; a: At; b: At; text: string; /** Whole rows or columns, pointed at by their numbers or letters. */ whole?: 'rows' | 'cols' }
+/** What is being typed, and where. `free`: the arrows move in the words, not to the next cell. `begun`: nothing but what an input method is still working on. */
+interface Typing { sheet: Sheet; r: number; c: number; before: string; free: boolean; begun?: boolean; point?: Pointed }
+/**
+ * How far the typing is, which alone decides what a press on a cell, an arrow and a letter mean. The focus is always in
+ * the field that is typed in, the one in the cell or the one above the sheet: a press on the sheet never takes it away.
+ *
+ *            nothing typed        words                       waits for a place      a place just pointed at
+ *   press    chooses the cell;    puts the words in, then     puts the place in      puts the new place in
+ *            a second press by    chooses the cell            at the caret           instead of that one
+ *            finger opens it
+ *   arrow    moves                the same and moves, or      points from the cell   moves that place, and with
+ *                                 moves the caret (`free`)    that is typed in       Shift makes it larger
+ *   letter   starts over what     goes in at the caret        goes in at the caret   goes in behind it, and the
+ *            is there                                                                place is settled for good
+ *
+ * The number of a row and the letters of a column are places as well: a formula takes them as the whole row or column.
+ * So whatever is typed behind a place makes the formula wait again, or makes it words. The caret put elsewhere does too.
+ */
+export type Stage = 'nothing' | 'words' | 'waits' | 'pointed';
+/** Whether a formula has room for a place at the caret: behind a sign that needs one, with nothing there yet. */
+export function waits(text: string, at: number): boolean {
+  if (!/^[=\uff1d]/.test(text)) return false;
+  // What stands in quotes is words, whatever signs are in it.
+  const before = text.slice(0, at).replace(/"[^"]*"|\uff02[^\uff02]*\uff02|'[^']*'/g, '.');
+  return !/["\uff02']/.test(before) && /[=(,;+\-*/^&<>:\uff1d\uff08\uff0c\uff1b\uff0b\uff0d\uff0a\uff0f\uff1c\uff1e\uff1a]\s*$/.test(before) && /^\s*(?:$|[),;+\-*/^&<>=%\uff09\uff0c\uff1b\uff0b\uff0d\uff0a\uff0f\uff1c\uff1e\uff1d\uff05])/.test(text.slice(at));
+}
+type Drag = { kind: 'cells' | 'rows' | 'cols' | 'fill' | 'reach' | 'point'; x: number; y: number; timer?: ReturnType<typeof setInterval>; to?: Range; /** Puts back what was there before the press. */ back?: () => void } | { kind: 'size'; axis: 'rows' | 'cols'; at: number; from: number; size: number; now: number };
 
 /** The most characters one cell holds. */
 const LONGEST = 32_767;
@@ -216,7 +242,7 @@ export class Grid {
     this.fill(this.corner, heldR, heldC, true, true); this.fill(this.top, heldR, bodyC, true, false); this.fill(this.left, bodyR, heldC, false, true); this.fill(this.body, bodyR, bodyC, false, false);
     this.top.el.classList.toggle('held', hold.r > 0); this.left.el.classList.toggle('held', hold.c > 0); this.corner.el.classList.toggle('held', hold.r + hold.c > 0);
     const g = this.range, a = joined(this.sheet, this.active.r, this.active.c) ?? { r1: this.active.r, c1: this.active.c, r2: this.active.r, c2: this.active.c };
-    const fill = this.drag?.kind === 'fill' ? this.drag.to : undefined, area = fill ?? g, many = area.r1 !== a.r1 || area.c1 !== a.c1 || area.r2 !== a.r2 || area.c2 !== a.c2;
+    const p = this.typing?.sheet === this.sheet ? this.typing.point : undefined, fill = this.drag?.kind === 'fill' ? this.drag.to : p && normal({ r1: p.a.r, c1: p.a.c, r2: p.b.r, c2: p.b.c }), area = fill ?? g, many = area.r1 !== a.r1 || area.c1 !== a.c1 || area.r2 !== a.r2 || area.c2 !== a.c2;
     for (const l of [this.body, this.top, this.left, this.corner]) {
       const up = l === this.top || l === this.corner, side = l === this.left || l === this.corner;
       const box = (e: HTMLElement, x: Range, on: boolean) => {
@@ -357,7 +383,7 @@ export class Grid {
   edit(free: boolean, start?: string): boolean {
     if (this.o.readOnly || this.typing) return !!this.typing;
     const m = joined(this.sheet, this.active.r, this.active.c), r = m?.r1 ?? this.active.r, c = m?.c1 ?? this.active.c, before = this.raw(r, c);
-    if (this.place.touch && this.pen.inputMode === 'none') { this.pen.inputMode = 'text'; if (document.activeElement === this.pen && start === undefined) { this.pen.blur(); this.pen.focus({ preventScroll: true }); } }
+    if (this.place.touch && this.pen.inputMode === 'none') { this.pen.inputMode = 'text'; if (document.activeElement === this.pen && !this.composing && (start === undefined || start !== this.pen.value)) { this.pen.blur(); this.pen.focus({ preventScroll: true }); } }
     this.typing = { sheet: this.sheet, r, c, before, free };
     if (start !== undefined || free) { const text = start ?? before; this.pen.value = text; this.pen.setSelectionRange(text.length, text.length); }
     this.bar.value = this.pen.value;
@@ -367,13 +393,15 @@ export class Grid {
   }
   /** The words typed so far, wherever they are typed. */
   get text(): string { return (document.activeElement === this.bar ? this.bar : this.pen).value; }
-  private typed(field: HTMLTextAreaElement): void {
+  private typed(field: HTMLTextAreaElement, point?: Pointed): void {
     if (!this.typing) this.edit(field === this.bar, field === this.bar ? undefined : this.composing ? undefined : field.value);
     if (!this.typing) return;
     const other = field === this.pen ? this.bar : this.pen;
     if (other.value !== field.value) other.value = field.value;
-    if (!this.typing.point || field.value.slice(this.typing.point.from, this.typing.point.to) !== this.pointed(this.typing.point)) this.typing.point = undefined;
-    this.reveal(this.typing);
+    // Only pointing leaves a place that can still be changed for another. Anything typed settles it.
+    if (this.typing.point || point) { this.typing.point = point; this.later(); }
+    // A formula that wants a place leaves the sheet where the person has brought it to find one.
+    if (!point && this.stage !== 'waits') this.reveal(this.typing);
     this.fit(this.bar); this.putPen(); this.o.changed();
   }
   private end(): void {
@@ -383,6 +411,7 @@ export class Grid {
   }
   /** Puts what was typed into its cell. False: it was refused, the reason was said, and the typing goes on. */
   commit(): boolean {
+    this.settle();
     const t = this.typing;
     if (!t) return true;
     const text = this.text;
@@ -417,25 +446,39 @@ export class Grid {
 
   // ---- Pointing at cells while a formula is typed ----
   private field(): HTMLTextAreaElement { return document.activeElement === this.bar ? this.bar : this.pen; }
-  private pointed(p: { a: At; b: At }): string { return rangeName(normal({ r1: p.a.r, c1: p.a.c, r2: p.b.r, c2: p.b.c })); }
-  private canPoint(): boolean {
-    const t = this.typing, f = this.field();
-    if (!t || t.sheet !== this.sheet || !/^[=\uff1d]/.test(f.value)) return false;
-    const at = f.selectionStart;
-    return at === f.selectionEnd && (t.point?.to === at || /[=(,;+\-*/^&<>:\uff1d\uff08\uff0c\uff1b\uff0b\uff0d\uff0a\uff0f\uff1c\uff1e\uff1a]\s*$/.test(f.value.slice(0, at)));
+  get stage(): Stage {
+    const t = this.typing, f = this.field(), at = f.selectionStart;
+    if (!t) return 'nothing';
+    if (t.sheet !== this.sheet || at !== f.selectionEnd) return 'words';
+    return t.point?.text === f.value && t.point.to === at ? 'pointed' : waits(f.value, at) ? 'waits' : 'words';
   }
-  private point(a: At, b: At): void {
-    const t = this.typing!, f = this.field(), from = t.point?.from ?? f.selectionStart, to = t.point?.to ?? from, text = this.pointed({ a, b });
-    f.setRangeText(text, from, to, 'end');
-    t.point = { from, to: from + text.length, a, b };
-    this.typed(f);
+  /** Puts the cells from `a` to `b` into the formula: at the caret, or instead of the place that was just pointed at. */
+  private point(a: At, b: At, whole?: 'rows' | 'cols'): void {
+    const f = this.field(), was = this.stage === 'pointed' ? this.typing!.point : undefined, from = was?.from ?? f.selectionStart;
+    // What a joined cell says stands in its first one.
+    const first = (x: At): At => { const m = joined(this.sheet, x.r, x.c); return m ? { r: m.r1, c: m.c1 } : x; };
+    const p = whole === 'rows' ? { r: a.r, c: 0 } : whole ? { r: 0, c: a.c } : first(a), q = whole === 'rows' ? { r: b.r, c: MAX_COLS - 1 } : whole ? { r: MAX_ROWS - 1, c: b.c } : first(b), g = normal({ r1: p.r, c1: p.c, r2: q.r, c2: q.c });
+    const text = whole === 'rows' ? `${g.r1 + 1}:${g.r2 + 1}` : whole ? `${colName(g.c1)}:${colName(g.c2)}` : rangeName(g);
+    f.setRangeText(text, from, was?.to ?? from, 'end');
+    this.typed(f, { from, to: from + text.length, a: p, b: q, text: f.value, whole });
+  }
+  /** Has an input method put down what it is still working on, before a press or a command uses what is typed. */
+  private settle(): void {
+    if (!this.composing) return;
+    const back = this.hold();
+    this.field().blur(); back();
+    this.composing = false;
+    if (this.typing?.begun && !this.pen.value) this.cancel();
   }
 
   // ---- Keys ----
+  /** The cell an arrow leads to from another, over what is out of sight; with Ctrl the end of what is filled. */
+  private beside(start: At, dr: number, dc: number, far: boolean, whole = true): At {
+    const { rows, cols } = this.place, m = whole ? joined(this.sheet, start.r, start.c) : undefined, at = m ? { r: dr > 0 ? m.r2 : m.r1, c: dc > 0 ? m.c2 : m.c1 } : start;
+    return far ? leap(this.sheet, at, dr, dc) : { r: dr ? next(rows, Math.min(at.r, rows.count - 1), dr) : at.r, c: dc ? next(cols, Math.min(at.c, cols.count - 1), dc) : at.c };
+  }
   private go(e: KeyboardEvent, dr: number, dc: number): void {
-    const far = e.ctrlKey || e.metaKey, { rows, cols } = this.place, start = e.shiftKey ? this.to : this.active, m = e.shiftKey ? undefined : joined(this.sheet, start.r, start.c);
-    const at = m ? { r: dr > 0 ? m.r2 : m.r1, c: dc > 0 ? m.c2 : m.c1 } : start;
-    let to = far ? leap(this.sheet, at, dr, dc) : { r: dr ? next(rows, Math.min(at.r, rows.count - 1), dr) : at.r, c: dc ? next(cols, Math.min(at.c, cols.count - 1), dc) : at.c };
+    let to = this.beside(e.shiftKey ? this.to : this.active, dr, dc, e.ctrlKey || e.metaKey, !e.shiftKey);
     if (e.shiftKey) this.select(this.from, to, this.active); else { const j = joined(this.sheet, to.r, to.c); if (j) to = { r: j.r1, c: j.c1 }; this.select(to); }
   }
   /** Enter and Tab: to the next cell, or round inside what is chosen. */
@@ -460,10 +503,12 @@ export class Grid {
       else if (k === 'F2') { done(); t.free = !t.free; }
       else if (k === 'F4') { done(); this.hold4(); }
       else if (arrow && !t.free && !e.altKey) {
-        if (this.canPoint()) {
+        const stage = this.stage;
+        if (stage === 'waits' || stage === 'pointed') {
           done();
-          const was = t.point ?? { a: { r: t.r, c: t.c }, b: { r: t.r, c: t.c } }, b = { r: Math.max(0, was.b.r + arrow[0]), c: Math.max(0, was.b.c + arrow[1]) };
-          this.point(e.shiftKey && t.point ? was.a : b, b);
+          const was = stage === 'pointed' ? t.point : undefined, from = was?.b ?? { r: t.r, c: t.c }, b = this.beside(from, ...arrow, c);
+          // At the edge there is nothing to go to, and a cell never points at itself by that.
+          if (b.r !== from.r || b.c !== from.c) { this.point(e.shiftKey && was ? was.a : b, b); this.reveal(b); }
         } else if (this.field() === this.pen && !e.shiftKey) { done(); if (this.commit()) this.go(e, ...arrow); }
       }
       return;
@@ -605,18 +650,29 @@ export class Grid {
     const s = this.scroll, { pen, bar, name } = this;
     s.addEventListener('scroll', () => { if (this.cards.chosen === undefined || !this.cards.moving) this.later(); this.putPen(); }, { passive: true });
     s.addEventListener('pointerdown', (e) => this.down(e));
+    // After a tap the browser sends a mouse press too, which would give the focus to the sheet and so end the typing.
+    s.addEventListener('mousedown', (e) => { if (e.button !== 1) e.preventDefault(); });
+    s.addEventListener('focus', (e) => { if (e.target === s) (e.relatedTarget === bar ? bar : pen).focus({ preventScroll: true }); });
     s.addEventListener('dblclick', (e) => this.double(e));
     s.addEventListener('click', (e) => { const f = (e.target as Element).closest<HTMLElement>('.sx-funnel'); if (f) { this.o.funnel(Number(f.dataset.funnel)); e.stopPropagation(); } });
     desk.addEventListener('contextmenu', (e) => this.beforeMenu(e));
+    pen.addEventListener('pointerdown', () => { this.opened = false; }); pen.addEventListener('mousedown', (e) => { if (this.opened) e.preventDefault(); this.opened = false; });
     for (const f of [pen, bar]) {
       f.addEventListener('keydown', (e) => this.key(e));
-      f.addEventListener('compositionstart', () => { this.composing = true; if (!this.typing) this.edit(f === bar); });
-      f.addEventListener('compositionend', () => { this.composing = false; this.typed(f); const w = this.waiting; this.waiting = undefined; w?.(); });
+      // The caret put by hand: the arrows stay in the words from then on, and a place pointed at is settled.
+      f.addEventListener('pointerdown', () => { if (this.typing) { this.typing.free = true; this.typing.point = undefined; } });
+      f.addEventListener('compositionstart', () => { this.composing = true; if (!this.typing && this.edit(f === bar) && f === pen) this.typing!.begun = true; });
+      f.addEventListener('compositionend', () => {
+        this.composing = false;
+        // Typing that has ended in the meantime took the words along. And what was given up before it was a word leaves the cell alone.
+        if (this.typing?.begun && !f.value) this.cancel(); else if (this.typing) { this.typing.begun = false; this.typed(f); }
+        const w = this.waiting; this.waiting = undefined; w?.();
+      });
       f.addEventListener('input', () => this.typed(f));
       f.addEventListener('blur', () => { queueMicrotask(() => { if (this.moving || !this.typing || this.composing) return; const to = document.activeElement; if (to === pen || to === bar || !to || to === document.body && !document.hasFocus()) return; if (!this.commit()) f.focus(); }); });
     }
     pen.addEventListener('focus', () => this.el.classList.add('in')); pen.addEventListener('blur', () => this.el.classList.remove('in'));
-    bar.addEventListener('focus', () => { if (!this.typing && !this.o.readOnly) { const at = bar.selectionStart; this.edit(true); bar.setSelectionRange(at, at); } });
+    bar.addEventListener('focus', () => { if (this.typing) this.typing.free = true; else if (!this.o.readOnly) { const at = bar.selectionStart; this.edit(true); bar.setSelectionRange(at, at); } });
     bar.addEventListener('contextmenu', (e) => e.stopPropagation()); name.addEventListener('contextmenu', (e) => e.stopPropagation());
     this.el.addEventListener('copy', (e) => this.take(e, false)); this.el.addEventListener('cut', (e) => this.take(e, true)); this.el.addEventListener('paste', (e) => this.put(e));
     name.addEventListener('focus', () => name.select());
@@ -650,13 +706,15 @@ export class Grid {
   private down(e: PointerEvent): void {
     const target = e.target as Element;
     if (e.button || target.closest('.sx-funnel')) return;
+    // The bars that scroll the sheet are no cells.
+    if (target === this.scroll) { const o = this.scroll.getBoundingClientRect(), { clientWidth: w, clientHeight: h } = this.scroll; if (w && h && (e.clientX - o.left >= w || e.clientY - o.top >= h)) return; }
     const finger = e.pointerType === 'touch', grip = target.closest('.sx-grip'), square = target === this.handle;
     if (target.closest('.sx-chart')) { if (this.commit()) this.cards.down(e); return; }
     if (grip) { e.preventDefault(); const h = grip.parentElement!, axis = h.dataset.col ? 'cols' : 'rows', at = Number(h.dataset.col ?? h.dataset.row); if (!this.commit()) return; this.start(e, { kind: 'size', axis, at, from: axis === 'cols' ? e.clientX : e.clientY, size: this.place[axis].size(at), now: this.place[axis].size(at) }); return; }
     // A finger on the cells scrolls them; only when it is lifted in the same place was it a tap.
     if (finger && !square) {
       this.press = { x: e.clientX, y: e.clientY, id: e.pointerId };
-      const end = (x: PointerEvent) => { off(); const p = this.press; this.press = undefined; if (x.type === 'pointerup' && p && Math.hypot(x.clientX - p.x, x.clientY - p.y) < 10) this.tap(x); };
+      const end = (x: PointerEvent) => { if (x.pointerId !== e.pointerId) return; off(); if (this.press?.id !== x.pointerId) return; const p = this.press; this.press = undefined; if (x.type === 'pointerup' && p && Math.hypot(x.clientX - p.x, x.clientY - p.y) < 10) this.tap(x); };
       const off = () => { removeEventListener('pointerup', end); removeEventListener('pointercancel', end); };
       addEventListener('pointerup', end); addEventListener('pointercancel', end);
       return;
@@ -665,14 +723,25 @@ export class Grid {
     if (square) { if (this.commit()) this.start(e, { kind: finger ? 'reach' : 'fill', x: e.clientX, y: e.clientY }); return; }
     this.pressed(e, true);
   }
+  /** A tap has just opened the cell: the mouse press the browser sends after it lands in the words, and is not a hand putting the caret there. */
+  private opened = false;
   private tap(e: PointerEvent): void {
     const at = this.under(e.clientX, e.clientY), same = !at.edge && !this.typing && this.cards.chosen === undefined && at.r === this.active.r && at.c === this.active.c && document.activeElement === this.pen;
-    if (same) { this.edit(true); return; }
+    if (same) { this.opened = this.edit(true); return; }
     this.pressed(e, false);
   }
   private pressed(e: PointerEvent, pull: boolean): void {
-    const at = this.under(e.clientX, e.clientY), cell = { r: at.r, c: at.c };
-    if (!at.edge && this.canPoint()) { const p = this.typing!.point; this.point(e.shiftKey && p ? p.a : cell, cell); if (pull) this.start(e, { kind: 'point', x: e.clientX, y: e.clientY }); return; }
+    this.settle();
+    const at = this.under(e.clientX, e.clientY), cell = { r: at.r, c: at.c }, stage = this.stage;
+    if (stage === 'waits' || stage === 'pointed') {
+      // The corner, which is every cell there is, is nothing that a formula in one of them could take.
+      if (at.edge === 'all') return;
+      const f = this.field(), was = stage === 'pointed' ? this.typing!.point : undefined, { value, selectionStart: caret } = f;
+      this.point(e.shiftKey && was ? was.a : cell, cell, at.edge);
+      // A pen that turns out to scroll the sheet has not pointed at anything.
+      if (pull) this.start(e, { kind: 'point', x: e.clientX, y: e.clientY, back: () => { if (this.stage !== 'pointed') return; f.value = value; f.setSelectionRange(caret, caret); this.typed(f, was); } });
+      return;
+    }
     if (!this.commit()) return;
     this.focus();
     const on = e.shiftKey;
@@ -690,7 +759,7 @@ export class Grid {
     // Held at the edge, the sheet goes on moving.
     if (drag.kind !== 'size') drag.timer = setInterval(() => {
       const o = this.scroll.getBoundingClientRect(), by = (x: number, lo: number, hi: number) => (x < lo ? Math.max(-60, x - lo) : x > hi ? Math.min(60, x - hi) : 0), hold = this.holding;
-      const dy = drag.kind === 'cols' ? 0 : by(drag.y, o.top + this.place.top + hold.h, o.bottom - 16), dx = drag.kind === 'rows' ? 0 : by(drag.x, o.left + this.place.head + hold.w, o.right - 16);
+      const along = drag.kind === 'point' ? this.typing?.point?.whole : drag.kind, dy = along === 'cols' ? 0 : by(drag.y, o.top + this.place.top + hold.h, o.bottom - 16), dx = along === 'rows' ? 0 : by(drag.x, o.left + this.place.head + hold.w, o.right - 16);
       if (!o.width || (!dx && !dy)) return;
       // Toward held lines it moves only when there is something behind them.
       this.scroll.scrollTop += dy; this.scroll.scrollLeft += dx; this.pullTo(drag.x, drag.y);
@@ -703,7 +772,7 @@ export class Grid {
     if (d.kind === 'size') { d.now = Math.max(d.axis === 'cols' ? 24 : 16, d.size + (d.axis === 'cols' ? x : y) - d.from); this.guide(d); return; }
     d.x = x; d.y = y;
     const at = this.under(x, y), cell = { r: at.r, c: at.c };
-    if (d.kind === 'point') this.point(this.typing?.point?.a ?? cell, cell);
+    if (d.kind === 'point') { if (this.stage === 'pointed') this.point(this.typing!.point!.a, cell, this.typing!.point!.whole); else this.endDrag(); }
     else if (d.kind === 'rows') this.select(this.from, { r: at.r, c: MAX_COLS - 1 }, this.active, false);
     else if (d.kind === 'cols') this.select(this.from, { r: MAX_ROWS - 1, c: at.c }, this.active, false);
     else if (d.kind === 'fill') {
@@ -712,10 +781,12 @@ export class Grid {
       this.later();
     } else this.select(this.from, cell, this.active, false);
   }
-  private up = (): void => {
+  private up = (e: PointerEvent): void => {
     const d = this.drag;
     this.endDrag();
     if (!d) return;
+    // Taken over by the browser, such as to scroll: nothing is changed by it.
+    if (e.type === 'pointercancel') { if (d.kind === 'point') d.back?.(); this.draw(); return; }
     if (d.kind === 'size') { if (Math.abs(d.now - d.size) > 1) this.resize(d.axis, d.at, this.place.inFile(d.now)); }
     else if (d.kind === 'fill') { const to = d.to, g = this.range; if (to && this.attempt(() => this.editor.fill(this.sheet, g, to))) this.choose(to); else this.draw(); }
     else if (d.kind !== 'point') this.painted();

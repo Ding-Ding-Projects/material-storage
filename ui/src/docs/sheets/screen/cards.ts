@@ -78,7 +78,7 @@ export class Cards {
     if (!c || c.fixed || this.grid.o.readOnly || (e.pointerType === 'touch' && !(e.target as Element).closest('.sx-size'))) return;
     this.pull = { chart: c, x: e.clientX, y: e.clientY, dx: 0, dy: 0, size: !!(e.target as Element).closest('.sx-size'), was: this.box(c) };
     const move = (x: PointerEvent) => { const p = this.pull!; p.dx = x.clientX - p.x; p.dy = x.clientY - p.y; this.grid.draw(); };
-    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); const p = this.pull!; this.pull = undefined; if (Math.hypot(p.dx, p.dy) > 3) this.put(p); else { this.show(); this.grid.draw(); } };
+    const up = (x: PointerEvent) => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); const p = this.pull!; this.pull = undefined; if (x.type === 'pointerup' && Math.hypot(p.dx, p.dy) > 3) this.put(p); else { this.show(); this.grid.draw(); } };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   }
   private put(p: Pull): void {

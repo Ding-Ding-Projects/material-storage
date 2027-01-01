@@ -5,7 +5,8 @@ import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser';
 import { unsafeNumber } from '../bytes';
 
 /** CSV by the book: quoted fields, doubled quotes, line breaks inside quotes. Every cell stays text. */
-export function parseCsv(text: string, sep = ',', most = Infinity): string[][] {
+/** `each`, if given, is told where every row ends and where the next one begins. */
+export function parseCsv(text: string, sep = ',', most = Infinity, each?: (end: number, next: number) => void): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = '', quoted = false;
   for (let i = 0; i < text.length; i++) {
@@ -17,13 +18,15 @@ export function parseCsv(text: string, sep = ',', most = Infinity): string[][] {
     } else if (c === '"' && cell === '') quoted = true;
     else if (c === sep) { row.push(cell); cell = ''; }
     else if (c === '\n' || c === '\r') {
+      const end = i;
       if (c === '\r' && text[i + 1] === '\n') i++;
+      each?.(end, i + 1);
       row.push(cell); rows.push(row); row = []; cell = '';
       if (rows.length >= most) return rows;
     } else cell += c;
   }
   if (quoted) throw new Error('A quoted cell never ends.');
-  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); each?.(text.length, text.length); }
   return rows;
 }
 
