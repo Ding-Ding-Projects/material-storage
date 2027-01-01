@@ -127,6 +127,7 @@ No account, vault, real key or moved file is involved. A hidden switch adds "Mat
 - **Proof on GitHub's Mac:** lock, sign-out, a stop between any two calls, a second start, a wrong run id, and 50,000 items with time and memory printed. The normal app behaves as before when the plugin is missing.
 
 ### Step 8. Real files in the extension
+- First: when iOS ends the extension while a file is opening, cancel the running work too, not only the connection, and let the downloader refuse once it is closed. Today its next piece would end the whole process, and half a file would stay until the next start. With a test.
 - **Files:** `phone/ios/TestFlight/Files/`, `FilesKit`.
 - **Behaviour:**
   - Listing in pages of at most 200. The change number is the sync anchor, and a foreign or too old anchor gives `syncAnchorExpired`.

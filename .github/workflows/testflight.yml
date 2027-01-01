@@ -124,6 +124,12 @@ jobs:
       version: ${{ steps.number.outputs.version }}
       build: ${{ steps.number.outputs.build }}
     steps:
+      # Only main may send, so a start from another branch stops at once and says why.
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Start this from the branch main. Nothing was built or sent."
+          exit 1
       # The version of the newest release, with a build number above it. So the next release goes over the trial by itself.
       - name: Which version it is
         id: number
