@@ -91,7 +91,12 @@ export function dockerPlace({ user, repo = DOCKER_REPO, token, fetch = (...a) =>
   async function hubPass(signal) { const s = await t.ask(`${hub}/v2/auth/token`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: user, secret: token }) }); return (await s.json()).access_token; }
   /** At Docker Hub deleting goes through the site's own address, and needs a token that may delete. */
   async function forget(tag, signal) {
-    if (quay) { const r = await call(`manifests/${tag}`, { method: 'DELETE', write: true, signal, ok: [403, 404] }); await r.body?.cancel?.(); if (r.status !== 403) mine.set(tag, { at: now(), there: false }); return r.status !== 403; }
+    if (quay) {
+      // Some versions of Quay only take away what is named by its digest. No other tag ever leads to the same one.
+      const drop = async (x) => { const y = await call(`manifests/${x}`, { method: 'DELETE', write: true, signal, ok: [403, 404, 405] }); await y.body?.cancel?.(); return y; }; let r = await drop(tag);
+      if (r.status === 405) { const h = await here(`manifests/${tag}`, signal, { accept: `${INDEX}, ${MANIFEST}` }), d = h?.headers.get('docker-content-digest'); if (h && !/^sha256:[0-9a-f]{64}$/.test(d ?? '')) return false; if (h) r = await drop(d); else r = { status: 404 }; if (r.status === 405) return false; }
+      if (r.status !== 403) mine.set(tag, { at: now(), there: false }); return r.status !== 403;
+    }
     const a = await hubPass(signal), r = await t.ask(`${hub}/v2/repositories/${name}/tags/${tag}/`, { method: 'DELETE', signal, ok: [403, 404], headers: { authorization: `Bearer ${a}` } }); await r.body?.cancel?.(); return r.status !== 403;
   }
   return {
