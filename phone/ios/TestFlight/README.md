@@ -15,3 +15,6 @@ Holding three fingers on the app for two seconds opens the menu of the example. 
 
 A new source file or setting of the app belongs in both projects. `node scripts/check-ios-targets.mjs` says what is
 missing, and the workflow [Files engine](../../../.github/workflows/files-engine.yml) builds and tries both.
+
+`phone/scripts/testflight-files.sh` puts this version together for Apple and looks at the finished file. How it gets to an
+iPhone is in [docs/TESTFLIGHT.md](../../../docs/TESTFLIGHT.md).

@@ -1,6 +1,6 @@
 # Material Storage in the Files app: the plan
 
-Nothing was built or run when this plan was written. Steps 1 to 3 and the example of step 5 are built since then, and what they proved wrong is corrected here. No real iPhone has run any of it yet. Paths are relative to the checkout. "Proposed" marks names and numbers chosen here.
+Nothing was built or run when this plan was written. Steps 1 to 4 and the example of step 5 are built since then, and what they proved wrong is corrected here. No real iPhone has run any of it yet, and nothing was signed by Apple or sent. Paths are relative to the checkout. "Proposed" marks names and numbers chosen here.
 
 ## 1. The decision
 
@@ -90,11 +90,11 @@ Each step can be merged by itself. Steps 1 to 6 change nothing a user can see.
 - **Proof on GitHub's Mac:** both apps build. `phone/scripts/try-ios.sh` passes on both, so its personal re-signing is also tried on the new app. In the simulator, tests call the extension's classes directly. Adding the location in the simulator is tried and reported but does not decide the result, because one developer saw it refused there (https://developer.apple.com/forums/thread/710116).
 
 ### Step 4. Signing and sending
-- **Files:** `.github/workflows/testflight.yml`, `docs/TESTFLIGHT.md` (line 10 now says to leave the capabilities alone).
-- **New choice when starting it:** `release` (default, exactly today's path) or `files-test` (builds `AppTestFlight` from main). This is needed because the workflow otherwise builds only the newest release tag (`testflight.yml:31-36`).
-- **Archive job, no secrets:** check that the extension is there, is arm64 and has the same version numbers. Then sign ad hoc with the entitlements, extension first, app second. Other projects report that the group is otherwise lost silently (https://github.com/Nicolapps/let-it-go/pull/5, not an Apple source).
-- **Send job:** export once to a file. Read the entitlements and the profile of the app and the extension. Stop if the group is missing. Upload that same file with `altool`, which Apple lists as an upload tool (https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/). The key options for `altool` come from its manual page, not that page, so the first run has to confirm them.
-- **Proof on GitHub's Mac:** the ad hoc signing and the "group missing" stop run in `files-engine.yml` on every change. Real signing is proved only by the first `files-test` run.
+- **Files:** `.github/workflows/testflight.yml`, `docs/TESTFLIGHT.md`, `phone/scripts/testflight-files.sh` (builds, signs ad hoc, looks at the finished file) and `phone/scripts/try-testflight-files.sh` (tries that look).
+- **New choice when starting it:** `release` (default, exactly today's path) or `files-test` (builds `AppTestFlight` from main). This is needed because the workflow otherwise builds only the newest release tag. `files-test` has two jobs of its own, `archive-files` and `send-files`, so the jobs of a release stay as they were, apart from the line that leaves them out of a trial. The trial has the version of the newest release and a build number above it, so the next release goes over it.
+- **Archive job, no secrets of Apple:** check that the extension is there, is arm64 and has the same version numbers. Then sign ad hoc: the frameworks first, because a signature holds the ones inside it, then the extension and last the app, both with their entitlements. The answer about encryption goes into the app before that. Other projects report that the group is otherwise lost silently (https://github.com/Nicolapps/let-it-go/pull/5, not an Apple source).
+- **Send job:** export once to a file. Read the entitlements and the profile of the app and the extension, in a step that gets no secret. Stop if the group is missing. Compare the checksum and upload that same file with `altool`, which Apple lists as an upload tool (https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/). The key options are the ones that `altool` of Xcode 26.6 names itself: `--api-key`, `--api-issuer` and `--p8-file-path`. `files-engine.yml` asks it again on every change. Whether Apple takes the file this way, only the first run shows.
+- **Proof on GitHub's Mac:** the ad hoc signing and the "group missing" stop run in `files-engine.yml` on every change, with the same script. One right file passes and twelve wrong ones are each stopped for their own reason; Apple's profile is a stand-in there. In run 53136000992 Xcode, asked to export without an account, noted the group for both parts and then stopped for want of profiles. So it does take the group from the ad hoc signature. Real signing is proved only by the first `files-test` run.
 
 ### Step 5. First proof on the iPhone: a gate
 No account, vault, real key or moved file is involved. A hidden switch adds "Material Storage (example)" with:
@@ -180,9 +180,9 @@ Use the browser on the phone. Apple does not say these pages are made for phones
 
 Old signing profiles become invalid. The workflow is expected to make new ones; the first run shows whether it does. Nothing new is needed in App Store Connect or in GitHub's secrets.
 
-**D. Send and try the test version** (after step 4 is merged)
+**D. Send and try the test version** (after step 4 is on main, because GitHub shows the choice only from there; `docs/TESTFLIGHT.md` has all of this too)
 1. GitHub, **Actions**, **TestFlight**, **Run workflow**, choose `files-test`.
-2. In App Store Connect, **TestFlight**, answer the encryption question if it is asked.
+2. Wait for the build. Apple does not ask about encryption, because the workflow answers that in each build. A group without automatic distribution has to be given the build in App Store Connect, **TestFlight**.
 3. Install it, hold three fingers on the app for two seconds, tap **Add it**, and look in **Files**, **Browse**. If it is missing, look for a switch for it in the list of locations.
 4. Open `hello.txt`, the large folder, `from-the-internet.bin`, and `big.bin` and `big-2.bin` right after each other. Then hold three fingers again, tap **Take its key away**, and try a file that was not opened yet. At last tap **Send the report**, and **Remove it**.
 

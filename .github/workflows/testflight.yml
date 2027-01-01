@@ -2,9 +2,11 @@ name: TestFlight
 
 # Sends the iPhone and iPad app of a release to TestFlight, from where its owner lets people install it.
 # Run it by hand. It builds the source of the newest release, so the phone gets the version everyone else has.
+# The choice "files-test" builds what is on main instead, with the part for the Files app. Its two jobs are of their own, so a
+# release is made exactly as before.
 #
-# The first job needs nothing secret. The second one signs and uploads. It builds nothing and runs no code of
-# this repository. Its four secrets live in the environment "app-store", which only the main branch may use:
+# The first job needs nothing of Apple's. The second one signs and uploads. It builds nothing and runs no code of
+# this repository, except for one look at the finished file in "files-test", which gets no secret. Its four secrets live in the environment "app-store", which only the main branch may use:
 #   APPLE_KEY_P8      the whole text of the AuthKey file from App Store Connect (a team key with the role Admin)
 #   APPLE_KEY_ID      the ID of that key
 #   APPLE_ISSUER_ID   the issuer ID shown above the keys
@@ -12,11 +14,18 @@ name: TestFlight
 # docs/TESTFLIGHT.md has the steps.
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: 'What to send: the newest release, or the trial of the Files app · 送乜嘢去：最新版本，定係「檔案」App 嘅試驗版'
+        type: choice
+        options: [release, files-test]
+        default: release
 permissions:
   contents: read
 concurrency: { group: testflight, cancel-in-progress: false }
 jobs:
   archive:
+    if: inputs.what != 'files-test'
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -98,3 +107,117 @@ jobs:
           plutil -lint "$RUNNER_TEMP/export.plist"
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportPath "$RUNNER_TEMP/sent" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -allowProvisioningUpdates -authenticationKeyPath "$p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
           echo "Sent. Apple works on it for some minutes, then it is in TestFlight." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The app with the part for the Files app, from main. phone/scripts/testflight-files.sh does the work, and files-engine.yml tries
+  # that script on every change.
+  archive-files:
+    if: inputs.what == 'files-test'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+    outputs:
+      version: ${{ steps.number.outputs.version }}
+      build: ${{ steps.number.outputs.build }}
+    steps:
+      # The version of the newest release, with a build number above it. So the next release goes over the trial by itself.
+      - name: Which version it is
+        id: number
+        timeout-minutes: 2
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          n="$(printf '%s' "$tag" | sed -nE 's/^desktop-v0\.1\.([0-9]+)-.*$/\1/p')"
+          [ -n "$n" ] || { echo "::error::The newest release has a name that is not known here: $tag"; exit 1; }
+          echo "version=0.1.$n" >> "$GITHUB_OUTPUT"; echo "build=$n.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "Trial of the Files app, version 0.1.$n ($n.$GITHUB_RUN_NUMBER), from ${GITHUB_SHA::8}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v4
+        timeout-minutes: 3
+      - uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: { node-version: 24, cache: npm }
+      - name: Fetch what the build needs
+        timeout-minutes: 5
+        run: |
+          npm ci --no-audit --no-fund
+          (cd phone && npm ci --no-audit --no-fund)
+          node scripts/config.mjs
+          xcodebuild -version
+      - name: Put the app together and mark it with the group
+        timeout-minutes: 25
+        env: { VERSION: '${{ steps.number.outputs.version }}', BUILD: '${{ steps.number.outputs.build }}' }
+        run: |
+          npm run build --workspace ui
+          (cd phone && npm run sync -- ios)
+          bash phone/scripts/testflight-files.sh archive "$VERSION" "$BUILD" "$RUNNER_TEMP/App.xcarchive"
+          tar -czf archive.tgz -C "$RUNNER_TEMP" App.xcarchive
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 5
+        with: { name: archive-files, path: archive.tgz, if-no-files-found: error, retention-days: 3 }
+
+  send-files:
+    needs: archive-files
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    environment: app-store
+    steps:
+      # Only for the look at the file, from the same commit as this workflow.
+      - uses: actions/checkout@v4
+        timeout-minutes: 3
+        with: { sparse-checkout: phone/scripts, persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 5
+        with: { name: archive-files }
+      # Nothing is sent here. Xcode asks Apple for the certificate and the profiles, and writes one file.
+      - name: Sign it into a file
+        timeout-minutes: 15
+        env:
+          KEY: ${{ secrets.APPLE_KEY_P8 }}
+          KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for n in KEY KEY_ID ISSUER TEAM; do [ -n "${!n}" ] || { echo "::error::$n is not set in the environment app-store yet. docs/TESTFLIGHT.md says how."; bad=1; }; done; [ -z "$bad" ]
+          umask 077; p8="$RUNNER_TEMP/key.p8"; trap 'rm -f "$p8"' EXIT; printf '%s\n' "$KEY" > "$p8"; unset KEY
+          openssl pkey -in "$p8" -noout 2>/dev/null || { echo "::error::APPLE_KEY_P8 is not a whole key. Paste the whole file, with its first and last line."; exit 1; }
+          tar -xzf archive.tgz -C "$RUNNER_TEMP"
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          plutil -lint "$RUNNER_TEMP/export.plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportPath "$RUNNER_TEMP/signed" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -allowProvisioningUpdates -authenticationKeyPath "$p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          set -- "$RUNNER_TEMP"/signed/*.ipa; [ $# = 1 ] && [ -f "$1" ] || { echo "::error::Xcode did not write exactly one app."; exit 1; }
+          mv "$1" "$RUNNER_TEMP/App.ipa"
+      - name: Stop if the group is missing
+        id: look
+        timeout-minutes: 5
+        env: { VERSION: '${{ needs.archive-files.outputs.version }}', BUILD: '${{ needs.archive-files.outputs.build }}' }
+        run: |
+          bash phone/scripts/testflight-files.sh check "$RUNNER_TEMP/App.ipa" "$VERSION" "$BUILD"
+          sum="$(shasum -a 256 "$RUNNER_TEMP/App.ipa")"; echo "sum=${sum%% *}" >> "$GITHUB_OUTPUT"
+      - name: Send that same file
+        timeout-minutes: 20
+        env:
+          KEY: ${{ secrets.APPLE_KEY_P8 }}
+          KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_ISSUER_ID }}
+          SUM: ${{ steps.look.outputs.sum }}
+        run: |
+          echo "$SUM  $RUNNER_TEMP/App.ipa" | shasum -a 256 -c
+          umask 077; p8="$RUNNER_TEMP/key.p8"; trap 'rm -f "$p8"' EXIT; printf '%s\n' "$KEY" > "$p8"; unset KEY
+          xcrun altool --upload-package "$RUNNER_TEMP/App.ipa" --api-key "$KEY_ID" --api-issuer "$ISSUER" --p8-file-path "$p8"
+          echo "Sent. Apple works on it for some minutes, then the trial of the Files app is in TestFlight." | tee -a "$GITHUB_STEP_SUMMARY"

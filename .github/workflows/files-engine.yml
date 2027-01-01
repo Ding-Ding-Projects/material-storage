@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, work/files-app]
-    paths: ['phone/ios/**', '!phone/ios/**/*.md', 'phone/scripts/try-ios.sh', 'phone/scripts/*testflight-files.sh', 'scripts/check-ios-targets.mjs', 'core/src/object.js', 'core/src/bytes.js', 'core/src/keys.js', 'core/src/sodium.js', 'core/src/squeeze.js', 'core/test/reader-vectors*', '.github/workflows/files-engine.yml']
+    paths: ['phone/ios/**', '!phone/ios/**/*.md', 'phone/scripts/try-ios.sh', 'phone/scripts/*testflight-files.sh', 'scripts/check-ios-targets.mjs', 'core/src/object.js', 'core/src/bytes.js', 'core/src/keys.js', 'core/src/sodium.js', 'core/src/squeeze.js', 'core/test/reader-vectors*', '.github/workflows/files-engine.yml', '.github/workflows/testflight.yml']
 
 permissions:
   contents: read
@@ -91,14 +91,28 @@ jobs:
       - name: A file without the group is never sent
         timeout-minutes: 6
         run: bash phone/scripts/try-testflight-files.sh "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app" 0.1.7 7.1
-      - name: TRIAL
-        if: always()
+      # Only asked what it knows. Nothing is sent from here.
+      - name: The upload tool of this Xcode knows the words that testflight.yml uses
+        timeout-minutes: 2
+        run: |
+          xcrun altool --help > "$RUNNER_TEMP/altool.txt" 2>&1 || true; grep Version "$RUNNER_TEMP/altool.txt"
+          for w in $(grep -o 'altool --upload.*' .github/workflows/testflight.yml | grep -oE -- '--[a-z0-9-]+'); do grep -qE -- "(^| )$w( |$)" "$RUNNER_TEMP/altool.txt" && echo "$w" || { echo "::error::altool does not know $w."; exit 1; }; done
+      # Xcode stops for want of a profile, as it should without an account. Before that it writes down what it wants to ask Apple for.
+      # Those notes are for Apple's own people and may change, so this is only reported.
+      - name: Does Xcode take the group over from the archive
+        continue-on-error: true
         timeout-minutes: 5
         run: |
-          xcrun altool --help 2>&1 | head -150 || true
-          printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>export</string><key>signingStyle</key><string>automatic</string><key>teamID</key><string>ABCDE12345</string><key>manageAppVersionAndBuildNumber</key><false/><key>uploadSymbols</key><true/></dict></plist>' > "$RUNNER_TEMP/e.plist"
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportPath "$RUNNER_TEMP/out" -exportOptionsPlist "$RUNNER_TEMP/e.plist" 2>&1 | tail -20 || true
-          for d in "$TMPDIR"/*.xcdistributionlogs; do ls "$d"; grep -rniE 'application-groups|entitlement|profile' "$d" | cut -c1-400 | head -60; done || true
+          plutil -create xml1 "$RUNNER_TEMP/export.plist"; for v in 'method string app-store-connect' 'destination string export' 'signingStyle string automatic' 'teamID string ABCDE12345'; do /usr/libexec/PlistBuddy -c "Add :$v" "$RUNNER_TEMP/export.plist"; done
+          wants() { # which archive
+            rm -rf "$RUNNER_TEMP/notes"; mkdir "$RUNNER_TEMP/notes"
+            TMPDIR="$RUNNER_TEMP/notes/" xcodebuild -exportArchive -archivePath "$1" -exportPath "$RUNNER_TEMP/none" -exportOptionsPlist "$RUNNER_TEMP/export.plist" 2>&1 | grep -E '^error' || true
+            cat "$RUNNER_TEMP"/notes/*.xcdistributionlogs/IDEDistribution.verbose.log "${TMPDIR:-/tmp}"/*.xcdistributionlogs/IDEDistribution.verbose.log 2> /dev/null > "$RUNNER_TEMP/notes.txt" || true; rm -rf "${TMPDIR:-/tmp}"/*.xcdistributionlogs
+            node -e 'const t=require("fs").readFileSync(process.argv[1],"utf8").split("Evaluating <IDEDistributionItemProvisionable").slice(1);for(const n of ["dev.dingding.materialstorage","dev.dingding.materialstorage.files"]){const b=t.find((x)=>x.includes(`identifier=\x27${n}\x27`));console.log(n+": "+(!b?"not in the notes":b.slice(0,b.indexOf("identifier=\x27")).includes("group.dev.dingding.materialstorage")?"asks for the group":"does not ask for the group"))}' "$RUNNER_TEMP/notes.txt"
+          }
+          echo 'As it is sent:'; wants "$RUNNER_TEMP/App.xcarchive"
+          cp -R "$RUNNER_TEMP/App.xcarchive" "$RUNNER_TEMP/plain.xcarchive"; app="$RUNNER_TEMP/plain.xcarchive/Products/Applications/App.app"; codesign --remove-signature "$app/PlugIns/Files.appex"; codesign --remove-signature "$app"
+          echo 'Without the signature for nobody:'; wants "$RUNNER_TEMP/plain.xcarchive"
 
   # The app for everybody and the one for TestFlight, which has the part for the Files app: both try themselves on a pretend iPhone.
   apps:
