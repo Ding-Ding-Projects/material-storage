@@ -21,12 +21,12 @@ function android() {
   }
   /** Goes through the settings of Android until it says that the finger is there. */
   async function enroll(n) {
-    await unlock(); sh('am', 'start', '-W', '-a', 'android.settings.FINGERPRINT_ENROLL');
+    await unlock(); sh('am', 'start', '-W', '-a', n > 1 ? 'android.settings.FINGERPRINT_SETTINGS' : 'android.settings.FINGERPRINT_ENROLL');
     for (let i = 0; i < 45; i++) {
       await wait(1500); const l = nodes(), all = l.map((x) => x.text).join(' | '); if (i % 6 === 0) told(`settings: ${all.replace(/( \| )+/g, ' | ').slice(0, 200)}`);
-      if (/fingerprint added|Add another/i.test(all)) { picture(`finger-${n}`); const d = l.find((x) => /^Done$/i.test(x.text)); if (d) press(d); sh('input', 'keyevent', 'KEYCODE_HOME'); return true; }
+      if (/fingerprint added/i.test(all)) { picture(`finger-${n}`); const d = l.find((x) => /^Done$/i.test(x.text)); if (d) press(d); sh('input', 'keyevent', 'KEYCODE_HOME'); return true; }
       if (/re-enter|enter your (device )?pin|confirm your pin|use your device pin/i.test(all)) { sh('input', 'text', '1111'); sh('input', 'keyevent', '66'); continue; }
-      const go = l.find((x) => /^(I agree|Agree|More|Next|Continue|Start|Got it|OK)$/i.test(x.text)); if (go && !/lift|touch the sensor|keep going/i.test(all)) { press(go); continue; }
+      const go = l.find((x) => /^(I agree|Agree|Add fingerprint|More|Next|Continue|Start|Got it|OK)$/i.test(x.text)); if (go && !/lift|touch the sensor|keep going/i.test(all)) { press(go); continue; }
       finger(n); await wait(300); finger(n);
     }
     picture(`finger-${n}-failed`); return false;
