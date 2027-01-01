@@ -38,8 +38,8 @@ export async function canLeave(o, fresh) {
   const host = remote && !!(await who.host.load(who.session).catch(() => null)); o.need();
   for (const p of doors) if (!o.copied(p)) await o.copyRecord(p).catch(() => {});
   const open = doors.filter(o.copied), byKey = !!key && open.length > 0;
-  if (!host && !byKey && (good.length || remote)) {
-    if (remote) why.push({ code: 'host' }); else { if (!doors.length) why.push({ code: 'door' }); else if (!open.length) why.push({ code: 'record', places: ids(doors) }); if (!key) why.push({ code: 'key' }); }
+  if (!host && !byKey) {
+    if (remote) why.push({ code: 'host' }); else { if (!good.length) { /* said above */ } else if (!doors.length) why.push({ code: 'door' }); else if (!open.length) why.push({ code: 'record', places: ids(doors) }); if (!key) why.push({ code: 'key' }); }
   }
   const whole = vault.without(ids(good)).whole, first = host ? [] : whole.filter((id) => open.some((p) => p.id === id)).slice(0, 1);
   return {

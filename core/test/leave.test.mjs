@@ -65,7 +65,7 @@ test('many picked ones together: each file once, sizes, kinds, dates and how man
 
 test('can the app go? No, and exactly what is missing, until nothing is', async () => {
   const d = await docker(), a = await begin({ config: d.config }); await a.call('write', { name: 'a.txt', text: 'hello' });
-  assert.deepEqual(await a.why(), ['place']); await a.call('place.folder', { dir: tmp() }); await a.call('sync'); assert.deepEqual(await a.why(), ['inside'], 'a folder on this device goes with it');
+  assert.deepEqual(await a.why(), ['place', 'key']); await a.call('place.folder', { dir: tmp() }); await a.call('sync'); assert.deepEqual(await a.why(), ['inside', 'key'], 'a folder on this device goes with it');
   await a.call('copies', { n: 1 }); await a.call('place.docker', d.place); for (const p of (await a.call('state')).places) if (p.kind === 'folder') await a.call('place.remove', { id: p.id, now: true }); await a.call('sync'); assert.deepEqual(await a.why(), ['key'], 'nobody knows whether the key is still there');
   await a.call('key.have', { yes: true }); let r = await a.call('leave'); assert.equal(r.yes, true); assert.deepEqual([r.way.by, r.way.sign, r.key.how, r.files], ['key', r.places, 'said', 1]);
   await a.call('key.have', { yes: false }); assert.deepEqual(await a.why(), ['key']);
