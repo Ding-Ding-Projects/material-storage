@@ -2,6 +2,7 @@
 // one place and keep every other character as it was. It reads no DTD and knows only the five
 // built-in entities and character numbers, so nothing outside the file is ever asked for.
 import { SheetError } from './model';
+import { Steps, finish } from './steps';
 
 export interface XNode {
   /** The name as written, with its prefix. */
@@ -53,7 +54,9 @@ const NAME = /[^\s/>=<"']+/y;
 const ATTR = /\s*([^\s/>=<"']+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/y;
 const TAIL = /\s*(\/?)>/y;
 
-export function parseXml(text: string, leave?: string): XNode {
+export const parseXml = (text: string, leave?: string): XNode => finish(parsing(text, leave));
+
+export function* parsing(text: string, leave?: string): Steps<XNode> {
   const root: XNode = { name: '', local: '', attrs: {}, kids: [], start: 0, inner: 0, close: text.length, end: text.length };
   const stack = [root];
   let at = 0, nodes = 0;
@@ -101,6 +104,7 @@ export function parseXml(text: string, leave?: string): XNode {
       const node: XNode = { name, local: name.slice(name.indexOf(':') + 1), attrs: own, kids: [], start: open, inner: at, close: at, end: at };
       stack[stack.length - 1].kids.push(node);
       if (++nodes > MAX_NODES) throw new SheetError('This file has more parts than can be opened.', '呢個檔案嘅部件太多，開唔到。');
+      if (nodes % 1024 === 0) yield;
       if (!tail[1]) {
         if (stack.length >= MAX_DEPTH) throw new SheetError('The XML in this file is nested too deeply.', '呢個檔案嘅 XML 疊得太深。');
         stack.push(node);

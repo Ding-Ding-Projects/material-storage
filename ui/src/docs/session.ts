@@ -91,6 +91,8 @@ export class Session {
         const copy = new Uint8Array(kept.bytes);
         // Saved after all, just before the app stopped.
         if (bytes && same(copy, bytes)) { await call('draft.drop', { key: d.key }); continue; }
+        await this.engine.ready?.(copy, this.name);
+        if (this.stopped) return;
         this.mountOn(copy);
         this.base = kept.base ?? ''; this.edits = 1; this.recovered = { at: kept.at, older: !item || item.trash || kept.base !== item.version };
         // Kept under a key of this window before the old copy goes, so there is never a moment without one.
@@ -98,7 +100,11 @@ export class Session {
         await this.keep();
         break;
       }
-      if (!this.doc) this.mountOn(bytes!);
+      if (!this.doc) {
+        await this.engine.ready?.(bytes!, this.name);
+        if (this.stopped) return;
+        this.mountOn(bytes!);
+      }
       this.steps.read = true; this.phase = 'ready';
     } catch (e) {
       if (this.stopped) return;
@@ -249,7 +255,9 @@ export class Session {
   async show(v: Version): Promise<void> {
     await this.save();
     const sheet = document.createElement('div'); sheet.className = 'dx-page';
-    const doc = this.engine!.open(await this.readVersion(v), this.name, sheet, { readOnly: true, onChange: () => {}, ask: this.hooks.ask });
+    const bytes = await this.readVersion(v);
+    await this.engine!.ready?.(bytes, this.name);
+    const doc = this.engine!.open(bytes, this.name, sheet, { readOnly: true, onChange: () => {}, ask: this.hooks.ask });
     this.back(); this.peek = { version: v, doc, sheet }; this.sheet.hidden = true; this.draw();
   }
   back(): void { this.peek?.doc.destroy(); this.peek = undefined; this.sheet.hidden = false; this.draw(); }

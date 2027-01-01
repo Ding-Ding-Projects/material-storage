@@ -31,15 +31,15 @@ describe('the column names of a table are not cells', () => {
 
   it('stay as they are when rows, columns and sheets move or a formula is copied', () => {
     for (const f of structured.slice(0, 5)) {
-      expect(shiftRefs(f, 'S', 'S', 'r', 0, 1)).toBe(f);
-      expect(shiftRefs(f, 'S', 'S', 'c', 0, 1)).toBe(f);
+      expect(shiftRefs(f, 'S', 'S', { axis: 'r', at: 0, n: 1 })).toBe(f);
+      expect(shiftRefs(f, 'S', 'S', { axis: 'c', at: 0, n: 1 })).toBe(f);
       expect(translate(f, 3, 3)).toBe(f);
       expect(renameRefs(f, 'S', 'T')).toBe(f);
     }
     // A cell beside the brackets still moves, and an escaped bracket does not end the name.
     expect(translate("T[a']b Q1]+A1", 1, 0)).toBe("T[a']b Q1]+A2");
     expect(translate('[1]Sheet1!A1+Sales[Q1]+B2', 1, 0)).toBe('[1]Sheet1!A1+Sales[Q1]+B3');
-    expect(shiftRefs('Sales[Q1]+S!Sales[Q1]+B2', 'S', 'S', 'r', 0, 1)).toBe('Sales[Q1]+S!Sales[Q1]+B3');
+    expect(shiftRefs('Sales[Q1]+S!Sales[Q1]+B2', 'S', 'S', { axis: 'r', at: 0, n: 1 })).toBe('Sales[Q1]+S!Sales[Q1]+B3');
   });
 
   it('are saved unchanged after rows and columns are inserted, shared formulas included', () => {

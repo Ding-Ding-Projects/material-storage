@@ -3,6 +3,7 @@
 // a repeated one is split only where an edit or a cut falls into it.
 import { Sheet } from '../model';
 import { XNode } from '../xml';
+import { cutsOf, lower, near } from '../lines';
 
 /** A run of the file's positions that now sits, unbroken, at another place. */
 interface Segment { from: number; to: number; len: number }
@@ -13,15 +14,19 @@ export function segments(shifts: Sheet['shifts'], axis: 'r' | 'c', max: number):
   let segs: Segment[] = [{ from: 0, to: 0, len: max }];
   for (const s of shifts) {
     if (s.axis !== axis) continue;
-    const next: Segment[] = [];
+    const next: Segment[] = [], cuts = cutsOf(s);
     for (const g of segs) {
       const end = g.to + g.len;
       if (end <= s.at) { next.push(g); continue; }
-      if (g.to < s.at) next.push({ from: g.from, to: g.to, len: s.at - g.to });
-      // What is at or past the cut moves; deleted positions are gone.
-      const start = Math.max(g.to, s.n > 0 ? s.at : s.at - s.n);
-      const len = Math.min(end - start, max - (start + s.n));
-      if (len > 0) next.push({ from: g.from + (start - g.to), to: start + s.n, len });
+      const keep = (from: number, to: number) => {
+        const at = near(s, from), len = Math.min(to - from, max - at);
+        if (len > 0) next.push({ from: g.from + (from - g.to), to: at, len });
+      };
+      if (s.n > 0) { keep(g.to, s.at); keep(Math.max(g.to, s.at), end); continue; }
+      // What lies between the cuts moves; deleted positions are gone.
+      let from = g.to;
+      for (let i = lower(cuts, g.to + 1, (x) => x.at + x.n); i < cuts.length && cuts[i].at < end; i++) { keep(from, cuts[i].at); from = cuts[i].at + cuts[i].n; }
+      keep(from, end);
     }
     segs = next;
   }
@@ -45,16 +50,6 @@ export function pieces(segs: Segment[], o: number, n: number): Piece[] {
     if (last > first) out.push({ a: g.to + first - g.from, b: g.to + last - g.from, orig: first });
   }
   return out;
-}
-
-/** The first index of a sorted list that is not below `value`. */
-export function lower(list: number[], value: number): number {
-  let low = 0, high = list.length;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if (list[mid] < value) low = mid + 1; else high = mid;
-  }
-  return low;
 }
 
 export const repeatOf = (n: XNode, name: string | null) => (name ? Math.max(1, Number(n.attrs[name] ?? 1) || 1) : 1);

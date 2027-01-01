@@ -495,7 +495,9 @@ export class View {
     for (const v of (await s.versions().catch(() => [])).filter((v) => !v.now).slice(0, 5)) {
       try {
         const host = document.createElement('div');
-        s.engine!.open(new Uint8Array(await call<Uint8Array>('read', { id: s.id, version: v.id })), s.name, host, { readOnly: true, onChange: () => {}, ask: { text: async () => null, picture: async () => null, say: () => {} } }).destroy();
+        const bytes = new Uint8Array(await call<Uint8Array>('read', { id: s.id, version: v.id }));
+        await s.engine!.ready?.(bytes, s.name);
+        s.engine!.open(bytes, s.name, host, { readOnly: true, onChange: () => {}, ask: { text: async () => null, picture: async () => null, say: () => {} } }).destroy();
         this.lastGood = v; this.draw(); return;
       } catch { /* try the one before */ }
     }

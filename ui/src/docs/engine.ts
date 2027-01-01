@@ -101,6 +101,8 @@ export interface Asks {
   say(message: string): void;
 }
 export interface Engine {
+  /** Reads a file that is opened next without holding up the page. For engines whose files can be large. */
+  ready?(bytes: Uint8Array, name: string): Promise<void>;
   open(bytes: Uint8Array, name: string, host: HTMLElement, o: { readOnly: boolean; onChange: () => void; onLook?: () => void; ask: Asks }): Editing;
 }
 

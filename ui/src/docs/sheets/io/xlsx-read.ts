@@ -3,7 +3,8 @@ import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Value, 
 import { XNode, attr, find, kid, kids, textOf } from '../xml';
 import { translate, tokenize } from '../formula/tokens';
 import { parseDate } from '../format';
-import { Entries, part, relations } from './package';
+import { Entries, part, reading, relations } from './package';
+import { Steps } from '../steps';
 import { readStyles, themeColours } from './styles';
 import { NEWER } from './common';
 import { readCharts } from './xlsx-charts';
@@ -55,7 +56,7 @@ export function plainFormula(f: string): string {
   }).join('');
 }
 
-export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
+export function* readXlsxPackage(files: Entries, wb: Workbook): Steps<XlsxMeta> {
   const main = relations(files, '').find((r) => r.type === 'officeDocument')?.target ?? 'xl/workbook.xml';
   const book = part(files, main);
   const root = book && kids(book.root)[0];
@@ -70,8 +71,8 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
   wb.styles = readStyles(meta.styles ? (part(files, meta.styles)?.root ?? null) : null, theme);
   if (wb.styles.length > LIMITS.styles) throw new SheetError('This workbook has too many different cell styles.', '呢本活頁簿嘅儲存格樣式太多喇。');
   meta.styleCount = wb.styles.length;
-  const strings = meta.strings ? part(files, meta.strings) : null;
-  if (strings) meta.sst = kids(kids(strings.root)[0], 'si').map(richText);
+  const strings = meta.strings ? yield* reading(files, meta.strings) : null;
+  if (strings) for (const si of kids(kids(strings.root)[0], 'si')) if (meta.sst.push(richText(si)) % 1024 === 0) yield;
 
   const listed = kids(kid(root, 'sheets'), 'sheet');
   if (!listed.length) throw new SheetError('This workbook has no sheets.', '呢本活頁簿冇工作表。');
@@ -89,7 +90,7 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
     if (sheet.part) once(spent, sheet.part);
     wb.sheets.push(sheet);
     // Chart sheets and macro sheets are listed but have no cells to read.
-    if (rel?.type === 'worksheet' && sheet.part) total += readSheet(files, sheet, wb, meta.sst, total, spent);
+    if (rel?.type === 'worksheet' && sheet.part) total += yield* readSheet(files, sheet, wb, meta.sst, total, spent);
     meta.sheets.set(sheet.id, { name: sheet.name, part: sheet.part, frozen: sheet.frozen, filter: sheet.filter });
   }
 
@@ -104,8 +105,8 @@ export function readXlsxPackage(files: Entries, wb: Workbook): XlsxMeta {
   return meta;
 }
 
-function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], before: number, spent: Spent): number {
-  const doc = part(files, sheet.part!);
+function* readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], before: number, spent: Spent): Steps<number> {
+  const doc = yield* reading(files, sheet.part!);
   if (!doc) return 0;
   const { text } = doc;
   const root = kids(doc.root)[0];
@@ -208,6 +209,7 @@ function readSheet(files: Entries, sheet: Sheet, wb: Workbook, sst: string[], be
       const raw = node.attrs.r && fNode?.attrs.t !== 'shared' ? text.slice(node.start, node.end) : undefined;
       const cell: Cell = { v, f, s, raw, ss, fx };
       sheet.cells.set(keyOf(at.r, at.c), cell);
+      if (count % 512 === 0) yield;
       if (++count + before > LIMITS.cells) throw new SheetError('This workbook has more cells than can be opened.', '呢本活頁簿嘅儲存格太多，開唔到。');
     }
   }

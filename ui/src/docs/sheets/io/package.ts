@@ -3,7 +3,8 @@
 import { zipSync, unzipSync, Zippable } from 'fflate';
 import { readZip, Entries } from '../../../tools/convert/archive';
 import { LIMITS, SheetError } from '../model';
-import { decodeXml, parseXml, XNode } from '../xml';
+import { decodeXml, parsing, XNode } from '../xml';
+import { Steps, finish } from '../steps';
 
 export function readPackage(bytes: Uint8Array): Entries {
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new SheetError('This file is locked with a password, or is in the old .xls format. Neither can be opened.', '呢個檔案用密碼鎖住咗，或者係舊版 .xls 格式，兩樣都開唔到。');
@@ -33,13 +34,16 @@ export function writePackage(files: Entries): Uint8Array {
 export const utf8 = (text: string) => new TextEncoder().encode(text);
 
 /** A part's text and tree, or null when the package has no such part. What is inside the element `leave` is not looked at. */
-export function part(files: Entries, name: string, leave?: string): { text: string; root: XNode } | null {
+export const part = (files: Entries, name: string, leave?: string) => finish(reading(files, name, leave));
+
+export function* reading(files: Entries, name: string, leave?: string): Steps<{ text: string; root: XNode } | null> {
   if (!Object.prototype.hasOwnProperty.call(files, name)) return null;
   // A part written back is UTF-8, so its declaration must not say otherwise.
   const whole = decodeXml(files[name]);
   // Only the declaration, which is short, is looked through.
   const text = whole.slice(0, 200).replace(/^(<\?xml[^>]*encoding=)(["'])UTF-16[^"']*\2/i, '$1"UTF-8"') + whole.slice(200);
-  return { text, root: parseXml(text, leave) };
+  yield;
+  return { text, root: yield* parsing(text, leave) };
 }
 
 export interface Rel { id: string; type: string; target: string; external: boolean }

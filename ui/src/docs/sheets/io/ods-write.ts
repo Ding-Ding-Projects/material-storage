@@ -9,7 +9,8 @@ import { styleXml } from './ods-style';
 import { Entries, part, utf8 } from './package';
 import { fromOdf, toOdf } from './ods-formula';
 import { cellValue, isCell, lines, META, OdsMeta, RowRecord, saysMore, spanOf, TableRecord } from './ods';
-import { lower, pieces, repeated, repeatOf, segments, unmoved, walker } from './ods-axis';
+import { lower } from '../lines';
+import { pieces, repeated, repeatOf, segments, unmoved, walker } from './ods-axis';
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n';
 const NS = ['office', 'table', 'text', 'style', 'fo', 'of', 'number', 'svg', 'xlink']

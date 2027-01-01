@@ -1,6 +1,7 @@
 // Formulas cut into pieces. References are found here, so they can be moved when rows, columns or
 // sheets move, even inside a formula whose functions this engine does not know.
 import { colIndex, colName, MAX_COLS, MAX_ROWS } from '../model';
+import { Shift, span } from '../lines';
 
 export interface Point { r?: number; c?: number; absR?: boolean; absC?: boolean }
 export interface Ref { sheet?: string; a: Point; b?: Point; /** Points into another workbook. Never followed. */ external?: boolean }
@@ -137,30 +138,21 @@ export function translate(formula: string, dr: number, dc: number): string {
   });
 }
 
-/** `n` rows or columns put in before `at`, or (negative) taken out from `at` on. Null: gone. */
-export function shiftSpan(from: number, to: number, at: number, n: number): [number, number] | null {
-  if (n >= 0) return [from >= at ? from + n : from, to >= at ? to + n : to];
-  const gone = -n;
-  const a = from < at ? from : Math.max(at, from - gone);
-  const b = to < at ? to : to < at + gone ? at - 1 : to - gone;
-  return b < a ? null : [a, b];
-}
-
 /** A formula after rows or columns moved on the sheet `target`; `here` is the formula's own sheet. */
-export function shiftRefs(formula: string, here: string, target: string, axis: 'r' | 'c', at: number, n: number): string {
+export function shiftRefs(formula: string, here: string, target: string, by: Shift): string {
   const low = target.toLowerCase();
-  return mapRefs(formula, (ref) => ((ref.sheet ?? here).toLowerCase() !== low ? ref : shiftRef(ref, axis, at, n)));
+  return mapRefs(formula, (ref) => ((ref.sheet ?? here).toLowerCase() !== low ? ref : shiftRef(ref, by)));
 }
 
 /** One reference after rows or columns moved on its sheet. Null: what it pointed at is gone. */
-export function shiftRef(ref: Ref, axis: 'r' | 'c', at: number, n: number): Ref | null {
-  const from = ref.a[axis];
+export function shiftRef(ref: Ref, by: Shift): Ref | null {
+  const { axis } = by, from = ref.a[axis];
   if (from === undefined) return ref;
   const to = ref.b?.[axis] ?? from;
-  const span = shiftSpan(Math.min(from, to), Math.max(from, to), at, n);
+  const now = span(by, Math.min(from, to), Math.max(from, to));
   const max = axis === 'r' ? MAX_ROWS : MAX_COLS;
-  if (!span || span[0] >= max) return null;
-  const [x, y] = [span[0], Math.min(span[1], max - 1)];
+  if (!now || now[0] >= max) return null;
+  const [x, y] = [now[0], Math.min(now[1], max - 1)];
   if (x === Math.min(from, to) && y === Math.max(from, to)) return ref;
   const swap = from > to;
   return { ...ref, a: { ...ref.a, [axis]: swap ? y : x }, b: ref.b && { ...ref.b, [axis]: swap ? x : y } };

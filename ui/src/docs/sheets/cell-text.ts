@@ -1,7 +1,7 @@
 // What cells say in words: as a person types them, as they go to the clipboard and come back; and where rows and columns
 // lie on the screen. The grid is built on these.
 import type { Editor } from './commands';
-import { parseInput } from './typed';
+import { DECIMALS, parseInput } from './typed';
 import { CellError, Range, Sheet, Workbook, extent, keyOf } from './model';
 import { formatValue, fromSerial, isDateFormat, isPercentFormat, parseDate } from './format';
 
@@ -78,6 +78,8 @@ export const editable = (wb: Workbook, sheet: Sheet, r: number, c: number): stri
     if (text && parseDate(text, wb.date1904)) return text;
   }
   if (typeof cell.v !== 'number') return formatValue(cell.v, 'General', wb.date1904).text;
+  // In a text file the decimals belong to what is written, so they are there to be edited.
+  if ((wb.format === 'csv' || wb.format === 'tsv') && DECIMALS.test(fmt)) { const text = formatValue(cell.v, fmt, wb.date1904).text; if (Number(text) === cell.v) return text; }
   // The stored number to the 15 digits a spreadsheet keeps, not as the cell rounds it.
   const percent = isPercentFormat(fmt), full = Number((percent ? cell.v * 100 : cell.v).toPrecision(15));
   // Percents are typed as percents, so they are shown that way too.

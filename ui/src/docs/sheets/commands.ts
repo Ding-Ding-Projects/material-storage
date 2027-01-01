@@ -3,10 +3,11 @@
 // new value back, so undo and redo are the same walk in two directions.
 import { Cell, CellError, Chart, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Style, Table, Value, Workbook, colOf, extent, keyOf, newSheet, normal, overlaps, rangeName, rowOf, styleIndex, styleUnder } from './model';
 import { Engine, Report } from './formula/engine';
-import { Ref, mapRefs, renameColumns, renameRefs, shiftRefs, shiftSpan, translate } from './formula/tokens';
+import { Ref, mapRefs, renameColumns, renameRefs, shiftRefs, translate } from './formula/tokens';
+import { Shift, among, covered, goneFrom, inSight, lower, near, nextSeen, partSeen, seenLines, span, takingOut } from './lines';
 import { compare } from './formula/values';
 import { broken } from './formula/parse';
-import { checkFormula, isFormula, parseInput } from './typed';
+import { DECIMALS, checkFormula, isFormula, lasting, parseInput } from './typed';
 import { renameOdf } from './io/ods-formula';
 import { formatValue, isDateFormat, isPercentFormat } from './format';
 
@@ -31,6 +32,7 @@ const headerRow = (t: Table): Range => ({ ...t.range, r2: t.range.r1 });
 const heads = (sheet: Sheet, r: number, c: number) => sheet.tables.some((t) => t.header && r === t.range.r1 && c >= t.range.c1 && c <= t.range.c2);
 
 const HISTORY = 200;
+const unseen = () => new SheetError('Everything chosen is out of sight, so nothing was changed.', '揀咗嘅全部收埋咗，所以乜都冇改。');
 
 export function checkSheetName(wb: Workbook, name: string, self?: Sheet) {
   if (!name || name.length > 31 || /[\[\]:*?\/\\]/.test(name) || /^'|'$/.test(name)) throw new SheetError('A sheet name is 1 to 31 characters, without [ ] : * ? / \\ and not starting or ending with an apostrophe.', '工作表名要 1 至 31 個字元，唔可以有 [ ] : * ? / \\，開頭同結尾亦唔可以係撇號。');
@@ -216,42 +218,89 @@ export class Editor {
   setCells(sheet: Sheet, list: Input[]) { this.setCellsIn([[sheet, list]]); }
   /** Cells of several sheets as one change. */
   setCellsIn(sheets: [Sheet, Input[]][]) {
-    this.command(() => { for (const [sheet, list] of sheets) {
-      for (const item of list) {
-        if (!(item.r >= 0 && item.r < MAX_ROWS && item.c >= 0 && item.c < MAX_COLS)) throw new SheetError('That cell is outside the sheet.', '嗰格喺工作表外面。');
-        const key = keyOf(item.r, item.c), old = sheet.cells.get(key);
-        let s = old?.s ?? styleUnder(sheet.styled, item.r, item.c);
-        let v: Value = item.value ?? null, f = item.formula?.replace(/^=/, '');
-        if (item.input !== undefined) {
-          // A table header is a name, so "2026" and dates stay the words that were typed.
-          if (heads(sheet, item.r, item.c) && !isFormula(item.input)) v = item.input.replace(/^'/, '') || null;
-          else if (this.workbook.styles[s].numFmt === '@') v = item.input;
-          else {
-            const read = parseInput(item.input, this.workbook.date1904);
-            ({ v, f } = read);
-            // A formula that is not finished stays the words it is.
-            if (f !== undefined && broken(f)) { v = item.input; f = undefined; }
-            // In a cell of percents a number is so many percent, with or without the sign.
-            if (read.bare && isPercentFormat(this.workbook.styles[s].numFmt)) v = (v as number) / 100;
-            if (read.fmt && this.workbook.styles[s].numFmt === 'General') s = this.restyle(s, { numFmt: read.fmt });
-          }
-        } else if (f !== undefined) v = new CellError('#NAME?');
-        const note = old?.note, orig = old?.orig;
-        this.putCell(sheet, key, v === null && f === undefined && (!old || (!s && !note && !orig)) ? undefined : { v, f, s, note, orig });
-      }
-      if (sheet.cells.size > LIMITS.cells) throw new SheetError('This sheet cannot hold more cells.', '呢張工作表放唔落更多儲存格。');
-    } });
+    this.command(() => { for (const [sheet, list] of sheets) this.fillCells(sheet, list); });
+  }
+  private fillCells(sheet: Sheet, list: Input[]) {
+    // Under a joined cell nothing would be seen of it, and sums would count it all the same.
+    const says = (x: Input) => !!(x.input || x.formula !== undefined || (x.value !== undefined && x.value !== null && x.value !== ''));
+    if (sheet.merges.length && covered(sheet, list.filter(says).map((x) => keyOf(x.r, x.c)).sort((a, b) => a - b)).size) throw new SheetError('That is under a joined cell, where nobody would see it. Split the cell first.', '嗰度喺合併咗嘅格仔下面，冇人會見到，請先拆開。');
+    const text = this.workbook.format === 'csv' || this.workbook.format === 'tsv';
+    for (const item of list) {
+      if (!(item.r >= 0 && item.r < MAX_ROWS && item.c >= 0 && item.c < MAX_COLS)) throw new SheetError('That cell is outside the sheet.', '嗰格喺工作表外面。');
+      const key = keyOf(item.r, item.c), old = sheet.cells.get(key);
+      let s = old?.s ?? styleUnder(sheet.styled, item.r, item.c);
+      let v: Value = item.value ?? null, f = item.formula?.replace(/^=/, '');
+      // A text file holds no looks. The decimals of what was there before say nothing about what comes now.
+      if (text && DECIMALS.test(this.workbook.styles[s].numFmt)) s = this.restyle(s, { numFmt: 'General' });
+      if (item.input !== undefined) {
+        // A table header is a name, so "2026" and dates stay the words that were typed.
+        if (heads(sheet, item.r, item.c) && !isFormula(item.input)) v = item.input.replace(/^'/, '') || null;
+        else if (this.workbook.styles[s].numFmt === '@') v = item.input;
+        else {
+          const read = parseInput(item.input, this.workbook.date1904);
+          ({ v, f } = read);
+          // A formula that is not finished stays the words it is.
+          if (f !== undefined && broken(f)) { v = item.input; f = undefined; }
+          // In a cell of percents a number is so many percent, with or without the sign.
+          if (read.bare && isPercentFormat(this.workbook.styles[s].numFmt)) v = (v as number) / 100;
+          const look = (text && typeof v === 'number' && lasting(item.input)) || read.fmt;
+          if (look && this.workbook.styles[s].numFmt === 'General') s = this.restyle(s, { numFmt: look });
+        }
+      } else if (f !== undefined) v = new CellError('#NAME?');
+      const note = old?.note, orig = old?.orig;
+      this.putCell(sheet, key, v === null && f === undefined && (!old || (!s && !note && !orig)) ? undefined : { v, f, s, note, orig });
+    }
+    if (sheet.cells.size > LIMITS.cells) throw new SheetError('This sheet cannot hold more cells.', '呢張工作表放唔落更多儲存格。');
+  }
+  /**
+   * Puts lines of words or values with their top left at `at`, on the lines that are in sight, and says where they
+   * went. Joined cells that lie wholly under them are split, as when cells are pasted.
+   */
+  write(sheet: Sheet, at: { r: number; c: number }, lines: Omit<Input, 'r' | 'c'>[][]): Range {
+    const to = this.landing(sheet, at, lines.length, Math.max(0, ...lines.map((x) => x.length)));
+    this.command(() => {
+      const kept = this.makeRoom(sheet, sheet.merges, to.rows, to.cols);
+      if (kept.length !== sheet.merges.length) this.put(sheet, 'merges', kept);
+      this.fillCells(sheet, lines.flatMap((line, i) => line.map((x, j) => ({ ...x, r: to.rows[i], c: to.cols[j] }))));
+    });
+    return to.range;
   }
   setInput(sheet: Sheet, r: number, c: number, input: string) {
     checkFormula(input);
     this.setCells(sheet, [{ r, c, input }]);
   }
-  /** Empties the cells and keeps their formatting. */
+  /** Empties the cells that are in sight and keeps their formatting. */
   clear(sheet: Sheet, range: Range) {
+    const seen = this.sight(sheet, [range]);
     this.command(() => {
       for (const [key, cell] of this.within(sheet, range)) {
+        if (!seen(rowOf(key), colOf(key))) continue;
         if (cell.v !== null || cell.f !== undefined) this.putCell(sheet, key, cell.s || cell.note || cell.orig ? { v: null, s: cell.s, note: cell.note, orig: cell.orig } : undefined);
       }
+    });
+  }
+
+  /**
+   * Which cells a change of these areas may touch. Everything that changes what is chosen asks here or goes over
+   * `seenLines`, so that what a filter or a hand hid is never changed unseen.
+   */
+  private sight(sheet: Sheet, areas: Range[]): (r: number, c: number) => boolean {
+    if (!areas.some((g) => partSeen(sheet, normal(g)))) throw unseen();
+    return inSight(sheet);
+  }
+  /** The lines in sight, from `at` on, that take in something of this size. */
+  private landing(sheet: Sheet, at: { r: number; c: number }, height: number, width: number): { rows: number[]; cols: number[]; range: Range } {
+    const rows = at.r < 0 ? [] : nextSeen(sheet.rows, at.r, height, MAX_ROWS), cols = at.c < 0 ? [] : nextSeen(sheet.cols, at.c, width, MAX_COLS);
+    if (rows.length < height || cols.length < width) throw new SheetError('There is not enough room there.', '嗰度唔夠位。');
+    return { rows, cols, range: { r1: rows[0] ?? at.r, c1: cols[0] ?? at.c, r2: rows[height - 1] ?? at.r - 1, c2: cols[width - 1] ?? at.c - 1 } };
+  }
+  /** The joined cells that stay when something is put on these lines. One that is only partly under it stops it. */
+  private makeRoom(sheet: Sheet, merges: Range[], rows: number[], cols: number[]): Range[] {
+    return merges.filter((m) => {
+      const high = among(rows, m.r1, m.r2), wide = among(cols, m.c1, m.c2);
+      if (!high || !wide || (rows.length === 1 && cols.length === 1 && m.r1 === rows[0] && m.c1 === cols[0])) return true;
+      if (high < m.r2 - m.r1 + 1 || wide < m.c2 - m.c1 + 1) throw new SheetError('Part of a merged cell is there. Unmerge it first.', '嗰度有合併儲存格嘅一部分，請先取消合併。');
+      return false;
     });
   }
 
@@ -280,57 +329,53 @@ export class Editor {
   }
 
   // Copying and moving.
-  /** The cells of a selection, as far as the sheet has content. Rows and columns that `shown` refuses are left out of a copy; a cut moves them all. */
-  copy(sheet: Sheet, range: Range, cut = false, shown: { row?: (r: number) => boolean; col?: (c: number) => boolean } = {}): Clip {
+  /** The cells of a selection that are in sight, as far as the sheet has content. What is hidden is neither copied nor cut. */
+  copy(sheet: Sheet, range: Range, cut = false): Clip {
     const g = normal(range), used = extent(sheet);
+    if (!partSeen(sheet, g)) throw unseen();
     const merged = sheet.merges.filter((m) => inside(m, g));
     const area = { r1: g.r1, c1: g.c1, r2: Math.min(g.r2, Math.max(g.r1, used.r, ...merged.map((m) => m.r2))), c2: Math.min(g.c2, Math.max(g.c1, used.c, ...merged.map((m) => m.c2))) };
     if ((area.r2 - area.r1 + 1) * (area.c2 - area.c1 + 1) > 1_000_000) throw new SheetError('That selection is too large to copy.', '揀得太大，抄唔到。');
-    const line = (from: number, to: number, test?: (i: number) => boolean) => Array.from({ length: to - from + 1 }, (_, i) => from + i).filter((i) => cut || !test || test(i));
-    const rows = line(area.r1, area.r2, shown.row), cols = line(area.c1, area.c2, shown.col);
-    return { sheet, area, rows, cols, cut, merges: merged, cells: rows.map((r) => cols.map((c) => sheet.cells.get(keyOf(r, c)))) };
+    const rows = seenLines(sheet.rows, area.r1, area.r2), cols = seenLines(sheet.cols, area.c1, area.c2);
+    // A joined cell goes along when its corners do.
+    const whole = new Set(rows), wide = new Set(cols), merges = merged.filter((m) => whole.has(m.r1) && whole.has(m.r2) && wide.has(m.c1) && wide.has(m.c2));
+    return { sheet, area, rows, cols, cut, merges, cells: rows.map((r) => cols.map((c) => sheet.cells.get(keyOf(r, c)))) };
   }
 
   /**
-   * Puts copied or cut cells with their top left at `at`, and says where they went and whether they
-   * were moved. Cut cells that changed since are only copied, so nothing is lost.
+   * Puts copied or cut cells with their top left at `at`, on the lines that are in sight, and says where they went and
+   * whether they were moved. Cut cells that changed since are only copied, so nothing is lost.
    */
   paste(clip: Clip, sheet: Sheet, at: { r: number; c: number }): { range: Range; moved: boolean } {
     const from = clip.sheet, { area, rows, cols } = clip;
     const height = rows.length, width = cols.length;
-    const to = { r1: at.r, c1: at.c, r2: at.r + height - 1, c2: at.c + width - 1 };
-    if (!height || !width) return { range: to, moved: false };
+    if (!height || !width) return { range: { r1: at.r, c1: at.c, r2: at.r + height - 1, c2: at.c + width - 1 }, moved: false };
+    const { rows: down, cols: along, range: to } = this.landing(sheet, at, height, width);
     const moved = clip.cut && this.workbook.sheets.includes(from) && rows.every((r, i) => cols.every((c, j) => from.cells.get(keyOf(r, c)) === clip.cells[i][j]));
     this.command(() => {
-      if (to.r1 < 0 || to.c1 < 0 || to.r2 >= MAX_ROWS || to.c2 >= MAX_COLS) throw new SheetError('There is not enough room there.', '嗰度唔夠位。');
       if (clip.cells.some((row) => row.some((cell) => cell?.fx))) throw new SheetError('An array formula cannot be moved or copied here.', '陣列公式喺呢度唔可以搬或者抄。');
       if (moved && from.tables.some((t) => t.header && overlaps(headerRow(t), area))) throw new SheetError('A table header cannot be cut away. Copy it instead.', '表格標題唔可以剪走，請改用複製。');
       if (moved && [...from.stuck, ...from.pinned].some((g) => overlaps(g, area))) throw new SheetError('A comment, link, chart, rule or shape points at those cells, so they cannot be moved here. Copy them instead.', '有註解、連結、圖表、規則或者圖形指住嗰啲格，所以喺呢度搬唔到，請改用複製。');
-      const kept: Range[] = [];
-      for (const m of sheet.merges) {
-        if (moved && sheet === from && clip.merges.includes(m)) continue;
-        if (!overlaps(m, to) || (height === 1 && width === 1 && m.r1 === to.r1 && m.c1 === to.c1)) kept.push(m);
-        else if (!inside(m, to)) throw new SheetError('Part of a merged cell is there. Unmerge it first.', '嗰度有合併儲存格嘅一部分，請先取消合併。');
-      }
+      const kept = this.makeRoom(sheet, moved && sheet === from ? sheet.merges.filter((m) => !clip.merges.includes(m)) : sheet.merges, down, along);
       const added = clip.merges.flatMap((m) => {
         const r1 = rows.indexOf(m.r1), r2 = rows.indexOf(m.r2), c1 = cols.indexOf(m.c1), c2 = cols.indexOf(m.c2);
-        return r1 < 0 || r2 < 0 || c1 < 0 || c2 < 0 ? [] : [{ r1: at.r + r1, c1: at.c + c1, r2: at.r + r2, c2: at.c + c2 }];
+        return r1 < 0 || r2 < 0 || c1 < 0 || c2 < 0 ? [] : [{ r1: down[r1], c1: along[c1], r2: down[r2], c2: along[c2] }];
       });
       if (added.length && sheet.locked.some((g) => added.some((m) => overlaps(m, g)))) throw new SheetError('Cells of a table cannot be merged.', '表格入面嘅儲存格唔可以合併。');
 
       if (moved) for (const r of rows) for (const c of cols) if (from.cells.has(keyOf(r, c))) this.putCell(from, keyOf(r, c), undefined);
       const landed = new Set<number>();
       rows.forEach((r, i) => cols.forEach((c, j) => {
-        const source = clip.cells[i][j], key = keyOf(at.r + i, at.c + j);
+        const source = clip.cells[i][j], key = keyOf(down[i], along[j]);
         let cell = source;
         if (!cell) {
           const s = styleUnder(from.styled, r, c);
-          cell = s || styleUnder(sheet.styled, at.r + i, at.c + j) ? { v: null, s } : undefined;
+          cell = s || styleUnder(sheet.styled, down[i], along[j]) ? { v: null, s } : undefined;
         } else if (!moved) {
           // A drawn shape is one thing in one place, so it is not copied with the cell.
           if ((cell.orig ?? cell.raw)?.includes('<draw:')) cell = { ...cell, orig: undefined, raw: undefined };
           if (cell.f !== undefined) {
-            const f = translate(cell.f, at.r + i - r, at.c + j - c);
+            const f = translate(cell.f, down[i] - r, along[j] - c);
             if (f !== cell.f) cell = { ...cell, f, raw: undefined };
           }
         }
@@ -339,20 +384,31 @@ export class Editor {
       }));
       if (moved && from !== sheet) this.put(from, 'merges', from.merges.filter((m) => !clip.merges.includes(m)));
       if (added.length || kept.length !== sheet.merges.length) this.put(sheet, 'merges', [...kept, ...added]);
-      if (moved) this.follow(from, area, sheet, at.r - area.r1, at.c - area.c1, landed);
+      if (moved) this.follow(from, sheet, new Map(rows.map((r, i) => [r, down[i]])), new Map(cols.map((c, j) => [c, along[j]])), landed);
       if (sheet.cells.size > LIMITS.cells) throw new SheetError('This sheet cannot hold more cells.', '呢張工作表放唔落更多儲存格。');
     });
     return { range: to, moved };
   }
 
-  /** Every reference into cells that were moved goes with them. */
-  private follow(from: Sheet, area: Range, to: Sheet, dr: number, dc: number, landed: Set<number>) {
-    const within = (p: { r?: number; c?: number }) => p.r !== undefined && p.c !== undefined && p.r >= area.r1 && p.r <= area.r2 && p.c >= area.c1 && p.c <= area.c2;
+  /**
+   * Every reference into cells that were moved goes with them. `rows` and `cols` say where each line went. A block of
+   * which some stayed where it was, out of sight, is still read where it was.
+   */
+  private follow(from: Sheet, to: Sheet, rows: Map<number, number>, cols: Map<number, number>, landed: Set<number>) {
+    const within = (p: { r?: number; c?: number }) => p.r !== undefined && p.c !== undefined && rows.has(p.r) && cols.has(p.c);
+    const still = from === to && [...rows, ...cols].every(([a, b]) => a === b);
+    /** Whether all the lines between two went, and lie together again. */
+    const whole = (lines: Map<number, number>, a = 0, b = a) => {
+      const [low, high] = [Math.min(a, b), Math.max(a, b)];
+      for (let i = low; i <= high; i++) if (!lines.has(i)) return false;
+      if (lines.get(high)! - lines.get(low)! !== high - low) throw new SheetError('A formula, name or chart reads those cells as one block, and where they would go some lines are out of sight. Show every row and column there first.', '有公式、名稱或者圖表將嗰啲格當做一整塊嚟讀，但係要放嘅地方有啲行或者欄收埋咗。請先顯示返嗰度所有行同欄。');
+      return true;
+    };
     const moved = (formula: string, was: string, now: string) => mapRefs(formula, (ref: Ref) => {
       const target = ref.sheet ?? was;
-      if (target.toLowerCase() === from.name.toLowerCase() && within(ref.a) && (!ref.b || within(ref.b))) {
-        if (from === to && !dr && !dc) return ref;
-        const shift = (p: { r?: number; c?: number }) => ({ ...p, r: p.r! + dr, c: p.c! + dc });
+      if (target.toLowerCase() === from.name.toLowerCase() && within(ref.a) && (!ref.b || (within(ref.b) && (still || (whole(rows, ref.a.r, ref.b.r) && whole(cols, ref.a.c, ref.b.c)))))) {
+        if (still) return ref;
+        const shift = (p: { r?: number; c?: number }) => ({ ...p, r: rows.get(p.r!)!, c: cols.get(p.c!)! });
         return { ...ref, a: shift(ref.a), b: ref.b && shift(ref.b), sheet: ref.sheet !== undefined || to.name !== now ? to.name : undefined };
       }
       // A formula that went to another sheet still means the cells of the one it came from.
@@ -371,22 +427,23 @@ export class Editor {
   /**
    * Goes on with `from` over the rest of `to`, which is longer than it in one direction: evenly spaced numbers and
    * dates and words that end in a number count on, everything else is repeated, and formulas are copied as by hand.
+   * Lines that are out of sight are passed over.
    */
   fill(sheet: Sheet, from: Range, to: Range) {
     const g = normal(from), t = normal(to), down = t.r1 < g.r1 || t.r2 > g.r2;
     if ((t.r2 - t.r1 + 1) * (t.c2 - t.c1 + 1) > 1_000_000) throw new SheetError('That selection is too large for one change.', '揀得太大，一次改唔晒。');
     this.command(() => {
-      const [first, last, start, end] = down ? [g.r1, g.r2, t.r1, t.r2] : [g.c1, g.c2, t.c1, t.c2];
-      const size = last - first + 1;
-      const rest: Range[] = down ? [{ ...g, r1: start, r2: first - 1 }, { ...g, r1: last + 1, r2: end }] : [{ ...g, c1: start, c2: first - 1 }, { ...g, c1: last + 1, c2: end }];
-      if (sheet.merges.some((m) => overlaps(m, g) || rest.some((x) => x.r1 <= x.r2 && x.c1 <= x.c2 && overlaps(m, x)))) throw new SheetError('Joined cells are in the way. Split them first.', '有合併咗嘅格仔擋住，請先拆開。');
-      for (let line = down ? g.c1 : g.r1; line <= (down ? g.c2 : g.r2); line++) {
-        const place = (i: number): [number, number] => (down ? [i, line] : [line, i]);
+      const rows = seenLines(sheet.rows, down ? t.r1 : g.r1, down ? t.r2 : g.r2), cols = seenLines(sheet.cols, down ? g.c1 : t.c1, down ? g.c2 : t.c2);
+      const places = down ? rows : cols, first = lower(places, down ? g.r1 : g.c1), size = lower(places, (down ? g.r2 : g.c2) + 1) - first;
+      if (!size || !rows.length || !cols.length) throw unseen();
+      if (sheet.merges.some((m) => among(rows, m.r1, m.r2) && among(cols, m.c1, m.c2))) throw new SheetError('Joined cells are in the way. Split them first.', '有合併咗嘅格仔擋住，請先拆開。');
+      for (const line of down ? cols : rows) {
+        const place = (i: number): [number, number] => (down ? [places[i], line] : [line, places[i]]);
         const source = Array.from({ length: size }, (_, i) => { const [r, c] = place(first + i); return sheet.cells.get(keyOf(r, c)); });
         if (source.some((x) => x?.fx)) throw new SheetError('An array formula cannot be moved or copied here.', '陣列公式喺呢度唔可以搬或者抄。');
         const next = this.series(source);
-        for (let i = start; i <= end; i++) {
-          if (i >= first && i <= last) continue;
+        for (let i = 0; i < places.length; i++) {
+          if (i >= first && i < first + size) continue;
           const n = i - first, k = ((n % size) + size) % size, like = source[k], [r, c] = place(i), [r0, c0] = place(first + k), old = sheet.cells.get(keyOf(r, c));
           const s = like?.s ?? styleUnder(sheet.styled, r0, c0), keep = { note: old?.note, orig: undefined };
           const f = like?.f === undefined ? undefined : translate(like.f, r - r0, c - c0);
@@ -460,6 +517,7 @@ export class Editor {
   setStyle(sheet: Sheet, range: Range, patch: StylePatch) { this.setStyles(sheet, [[range, patch]]); }
   /** Several looks as one change, such as a line round a block. */
   setStyles(sheet: Sheet, parts: [Range, StylePatch][]) {
+    const seen = this.sight(sheet, parts.map(([range]) => range));
     this.command(() => { for (const [range, patch] of parts) {
       const g = this.bounded(sheet, range), made = new Map<number, number>();
       const styled = sheet.styled.filter((a) => overlaps(a, g));
@@ -471,6 +529,7 @@ export class Editor {
         return `${open}${s ? ` s="${s}"` : ''}${raw.slice(raw[end - 1] === '/' ? end - 1 : end)}`;
       };
       for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) {
+        if (!seen(r, c)) continue;
         const key = keyOf(r, c), cell = sheet.cells.get(key), was = cell?.s ?? styleUnder(styled, r, c);
         let s = made.get(was);
         if (s === undefined) made.set(was, (s = this.restyle(was, patch)));
@@ -537,28 +596,36 @@ export class Editor {
   }
 
   // Rows and columns.
-  insertRows(sheet: Sheet, at: number, count = 1) { this.shift(sheet, 'r', at, count); }
-  deleteRows(sheet: Sheet, at: number, count = 1) { this.shift(sheet, 'r', at, -count); }
-  insertColumns(sheet: Sheet, at: number, count = 1) { this.shift(sheet, 'c', at, count); }
-  deleteColumns(sheet: Sheet, at: number, count = 1) { this.shift(sheet, 'c', at, -count); }
+  insertRows(sheet: Sheet, at: number, count = 1) { this.shift(sheet, { axis: 'r', at, n: count }); }
+  /** Takes rows out. Those among them that are out of sight stay. */
+  deleteRows(sheet: Sheet, at: number, count = 1) { this.takeOut(sheet, 'r', at, count); }
+  insertColumns(sheet: Sheet, at: number, count = 1) { this.shift(sheet, { axis: 'c', at, n: count }); }
+  deleteColumns(sheet: Sheet, at: number, count = 1) { this.takeOut(sheet, 'c', at, count); }
 
-  private shift(sheet: Sheet, axis: 'r' | 'c', at: number, n: number) {
-    const max = axis === 'r' ? MAX_ROWS : MAX_COLS;
+  private takeOut(sheet: Sheet, axis: 'r' | 'c', at: number, count: number) {
+    const max = axis === 'r' ? MAX_ROWS : MAX_COLS, fits = count > 0 && count <= max && Number.isInteger(count) && Number.isInteger(at) && at >= 0 && at < max;
+    const lines = fits ? seenLines(axis === 'r' ? sheet.rows : sheet.cols, at, Math.min(max, at + count) - 1) : [];
+    if (fits && !lines.length) throw unseen();
+    this.shift(sheet, fits ? takingOut(axis, lines) : { axis, at, n: -count });
+  }
+
+  private shift(sheet: Sheet, by: Shift) {
+    const { axis, at, n } = by, max = axis === 'r' ? MAX_ROWS : MAX_COLS;
     if (!n || !Number.isInteger(n) || !Number.isInteger(at) || at < 0 || at >= max || Math.abs(n) > max) throw new SheetError('Rows and columns cannot be moved like that.', '行同欄唔可以咁樣移。');
     const end = axis === 'r' ? 'r2' : 'c2';
     if (sheet.pinned.some((g) => g[end] >= at)) throw new SheetError('A chart, rule, filter, shape or control in this file points at cells there and cannot be moved here, so nothing was changed.', '檔案入面有圖表、規則、篩選、圖形或者控制項指住嗰邊嘅儲存格，喺呢度移唔到，所以乜都冇改。');
     if (sheet.locked.some((g) => g[end] >= at)) throw new SheetError('A table or pivot table is in the way. Rows and columns cannot be moved through it here.', '有表格或者樞紐分析表擋住，喺呢度唔可以移行或者欄穿過佢。');
     const moveRange = <T extends Range>(g: T): T | null => {
       const [a, b] = axis === 'r' ? [g.r1, g.r2] : [g.c1, g.c2];
-      const span = shiftSpan(a, b, at, n);
-      if (!span || span[0] >= max) return null;
-      const [x, y] = [span[0], Math.min(span[1], max - 1)];
+      const now = span(by, a, b);
+      if (!now || now[0] >= max) return null;
+      const [x, y] = [now[0], Math.min(now[1], max - 1)];
       return axis === 'r' ? { ...g, r1: x, r2: y } : { ...g, c1: x, c2: y };
     };
     const moveIndex = (i: number): number | null => {
-      if (i < at) return i;
-      if (n < 0 && i < at - n) return null;
-      return i + n < max ? i + n : null;
+      if (goneFrom(by, i)) return null;
+      const to = near(by, i);
+      return to < max ? to : null;
     };
     this.command(() => {
       for (const other of this.workbook.sheets) {
@@ -566,9 +633,9 @@ export class Editor {
         const rewrite = (cell: Cell): Cell => {
           if (cell.f === undefined) return cell;
           let f = done.get(cell.f);
-          if (f === undefined) done.set(cell.f, (f = shiftRefs(cell.f, other.name, sheet.name, axis, at, n)));
+          if (f === undefined) done.set(cell.f, (f = shiftRefs(cell.f, other.name, sheet.name, by)));
           let fx = cell.fx;
-          if (other === sheet && fx?.ref) fx = { ...fx, ref: shiftRefs(fx.ref, other.name, sheet.name, axis, at, n) };
+          if (other === sheet && fx?.ref) fx = { ...fx, ref: shiftRefs(fx.ref, other.name, sheet.name, by) };
           return f === cell.f && fx === cell.fx ? cell : { ...cell, f, fx, raw: undefined };
         };
         if (other === sheet) {
@@ -613,18 +680,18 @@ export class Editor {
       }
       const frozen = axis === 'r' ? sheet.frozen.rows : sheet.frozen.cols;
       if (at < frozen) {
-        const next = Math.max(0, n > 0 ? frozen + n : frozen - Math.min(-n, frozen - at));
+        const next = near(by, frozen);
         this.put(sheet, 'frozen', axis === 'r' ? { ...sheet.frozen, rows: next } : { ...sheet.frozen, cols: next });
       }
       this.put(sheet, 'stuck', sheet.stuck.flatMap((g) => moveRange(g) ?? []));
       // Inserted lines take no style from the file, so an area they fall into is cut in two.
       const start = axis === 'r' ? 'r1' : 'c1';
       this.put(sheet, 'styled', sheet.styled.flatMap((g) => (n > 0 && g[start] < at && g[end] >= at ? [{ ...g, [end]: at - 1 }, { ...g, [start]: at }] : [g])).flatMap((g) => moveRange(g) ?? []));
-      this.put(sheet, 'shifts', [...sheet.shifts, { axis, at, n }]);
-      this.names((d) => shiftRefs(d.formula, '', sheet.name, axis, at, n));
-      const near = (i: number) => Math.min(max - 1, i < at ? i : n > 0 ? i + n : Math.max(at, i + n));
-      const corner = (s: Chart['at']) => ({ ...s, [axis]: near(s[axis]) });
-      this.charts((f) => shiftRefs(f, '', sheet.name, axis, at, n), (chart) => (chart.sheet === sheet.id && (near(chart.at[axis]) !== chart.at[axis] || (chart.to && near(chart.to[axis]) !== chart.to[axis])) ? { at: corner(chart.at), to: chart.to && corner(chart.to) } : undefined) as Partial<Chart>);
+      this.put(sheet, 'shifts', [...sheet.shifts, by]);
+      this.names((d) => shiftRefs(d.formula, '', sheet.name, by));
+      const place = (i: number) => Math.min(max - 1, near(by, i));
+      const corner = (s: Chart['at']) => ({ ...s, [axis]: place(s[axis]) });
+      this.charts((f) => shiftRefs(f, '', sheet.name, by), (chart) => (chart.sheet === sheet.id && (place(chart.at[axis]) !== chart.at[axis] || (chart.to && place(chart.to[axis]) !== chart.to[axis])) ? { at: corner(chart.at), to: chart.to && corner(chart.to) } : undefined) as Partial<Chart>);
     });
   }
 

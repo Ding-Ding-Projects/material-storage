@@ -1,8 +1,9 @@
 // The sheet editor's engine: open a file, change it through the editor, save it again, and mount a
 // plain grid on it.
 import { Format, SheetError, Workbook, createWorkbook, LIMITS } from './model';
-import { Entries, readPackage, writePackage } from './io/package';
+import { readPackage, writePackage } from './io/package';
 import { pack, slowly } from './io/slowly';
+import { Steps, bit, finish } from './steps';
 import { sameCharts } from './io/xlsx-charts';
 import { readDelimited, writeDelimited } from './io/csv';
 import { readOds } from './io/ods';
@@ -26,21 +27,26 @@ export function formatOf(bytes: Uint8Array, name: string): Format {
   return new TextDecoder('latin1').decode(bytes.subarray(0, 100)).includes('opendocument.spreadsheet') ? 'ods' : 'xlsx';
 }
 
-export function open(bytes: Uint8Array, name: string): Workbook {
+export const open = (bytes: Uint8Array, name: string): Workbook => finish(opening(bytes, name));
+/** The same, read without holding up the page. */
+export const openBeside = (bytes: Uint8Array, name: string): Promise<Workbook> => bit(opening(bytes, name));
+
+function* opening(bytes: Uint8Array, name: string): Steps<Workbook> {
   if (bytes.length > LIMITS.fileBytes) throw new SheetError('This file is too large to open here.', '呢個檔案太大，喺呢度開唔到。');
   const format = formatOf(bytes, name);
   if (format === 'csv' || format === 'tsv') {
-    const wb = readDelimited(bytes, format, name);
+    const wb = yield* readDelimited(bytes, format, name);
     wb.source = { bytes: bytes.slice(), files: {} };
     return wb;
   }
   const source = bytes.slice();
   const files = readPackage(source);
-  if (format === 'ods') return readOds(files, source);
+  yield;
+  if (format === 'ods') return yield* readOds(files, source);
   const wb = createWorkbook('xlsx', []);
   wb.dirty = false;
   wb.source = { bytes: source, files };
-  XLSX.set(wb, readXlsxPackage(files, wb));
+  XLSX.set(wb, yield* readXlsxPackage(files, wb));
   return wb;
 }
 
@@ -52,10 +58,7 @@ export function save(wb: Workbook, format: Format = wb.format, sheet = 0): Uint8
   if (format === wb.format && !wb.dirty && wb.source) return wb.source.bytes.slice();
   if (format === 'csv' || format === 'tsv') return writeDelimited(wb, format, sheet);
   if (format === 'ods') return writePackage(odsParts(wb));
-  const work = xlsxParts(wb, XLSX.get(wb));
-  let step: IteratorResult<void, Entries>;
-  do step = work.next(); while (!step.done);
-  return writePackage(step.value);
+  return writePackage(finish(xlsxParts(wb, XLSX.get(wb))));
 }
 
 /** The same file, written beside the work on the page. It is the workbook as it is now, whatever is changed meanwhile. */

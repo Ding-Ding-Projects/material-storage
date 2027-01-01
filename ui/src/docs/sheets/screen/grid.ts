@@ -6,6 +6,7 @@ import { Clip, Editor } from '../commands';
 import { checkFormula, isFormula } from '../typed';
 import { PASTE, editable, lineEnds, parseTsv, tsvCell, words } from '../cell-text';
 import { CellError, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Value, colName, extent, keyOf, normal, parseRange, rangeName, refName, styleUnder } from '../model';
+import { inSight, seenLines } from '../lines';
 import { nodeId } from '../formula/stale';
 import { formatValue } from '../format';
 import { escapeXml } from '../xml';
@@ -521,7 +522,9 @@ export class Grid {
   private everywhere(): void {
     const t = this.typing!, text = this.text, g = this.aim, list: At[] = [];
     if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 1_000_000) { this.o.say(tp('That selection is too large for one change.', '揀得太大，一次改唔晒。')); return; }
-    for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) { const m = joined(this.sheet, r, c); if (!m || (m.r1 === r && m.c1 === c)) list.push({ r, c }); }
+    // What is out of sight is left as it is, but for the very cell that is typed in.
+    const seen = inSight(this.sheet);
+    for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) { const m = joined(this.sheet, r, c); if ((!m || (m.r1 === r && m.c1 === c)) && (seen(r, c) || (r === t.r && c === t.c))) list.push({ r, c }); }
     const was = this.typing; this.typing = undefined;
     try { checkFormula(text); this.editor.setCells(t.sheet, list.map((x) => ({ ...x, input: text }))); } catch (e) { this.typing = was; this.o.say((e as Error).message); return; }
     this.end(); this.focus();
@@ -538,13 +541,12 @@ export class Grid {
   private back(): void { const was = this.editor.changed; if (!was) return; if (was.sheet !== this.sheet) this.show(was.sheet); this.choose(was.range); }
   /** Copies the first row down, or the first column to the right, over what is chosen. */
   copyOn(down: boolean): void {
-    const g = this.aim, alone = down ? g.r1 === g.r2 : g.c1 === g.c2;
-    // With one line chosen, it is the line before that is copied.
-    const from = down ? { ...g, r1: alone ? g.r1 - 1 : g.r1, r2: alone ? g.r1 - 1 : g.r1 } : { ...g, c1: alone ? g.c1 - 1 : g.c1, c2: alone ? g.c1 - 1 : g.c1 };
-    if (from.r1 < 0 || from.c1 < 0) return;
+    const g = this.aim, axis = down ? this.sheet.rows : this.sheet.cols, lines = down ? seenLines(axis, g.r1, g.r2) : seenLines(axis, g.c1, g.c2);
+    // With one line chosen, it is the line before it that is copied. Lines out of sight are neither copied nor changed.
+    if (lines.length === 1) { let i = lines[0] - 1; while (i >= 0 && axis.get(i)?.hidden) i--; if (i < 0) return; lines.unshift(i); }
     this.attempt(() => {
-      const clip = this.editor.copy(this.sheet, from), n = down ? g.r2 - from.r1 : g.c2 - from.c1;
-      this.editor.paste(down ? { ...clip, merges: [], rows: Array(n).fill(from.r1), cells: Array(n).fill(clip.cells[0]) } : { ...clip, merges: [], cols: Array(n).fill(from.c1), cells: clip.cells.map((x) => Array(n).fill(x[0])) }, this.sheet, down ? { r: from.r1 + 1, c: g.c1 } : { r: g.r1, c: from.c1 + 1 });
+      const from = lines[0] ?? (down ? g.r1 : g.c1), clip = this.editor.copy(this.sheet, down ? { ...g, r1: from, r2: from } : { ...g, c1: from, c2: from }), n = lines.length - 1;
+      this.editor.paste(down ? { ...clip, merges: [], rows: Array(n).fill(from), cells: Array(n).fill(clip.cells[0]) } : { ...clip, merges: [], cols: Array(n).fill(from), cells: clip.cells.map((x) => Array(n).fill(x[0])) }, this.sheet, down ? { r: lines[1], c: g.c1 } : { r: g.r1, c: lines[1] });
     });
   }
 
@@ -555,7 +557,7 @@ export class Grid {
     const { rows, cols } = this.place, seen = { row: (r: number) => r >= rows.count || rows.size(r) > 0, col: (c: number) => c >= cols.count || cols.size(c) > 0 };
     try {
       // One empty cell is a line with nothing in it. No words at all would say that nothing was copied.
-      const clip = this.editor.copy(this.sheet, this.range, cut, seen), lines = words(this.editor, this.sheet, this.range, seen.row, seen.col), text = lines.map((l) => l.map(tsvCell).join('\t')).join('\n') || '\n';
+      const clip = this.editor.copy(this.sheet, this.range, cut), lines = words(this.editor, this.sheet, this.range, seen.row, seen.col), text = lines.map((l) => l.map(tsvCell).join('\t')).join('\n') || '\n';
       e.clipboardData.setData('text/plain', text);
       e.clipboardData.setData('text/html', `<table>${lines.map((l) => `<tr>${l.map((x) => `<td>${escapeXml(x).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</table>`);
       this.held = { text, clip };
@@ -572,12 +574,15 @@ export class Grid {
   /** Puts words, or the cells they came from, at what is chosen. What is larger than they are is filled with them. */
   paste(text: string | undefined, plain = false): void {
     const g = this.aim, full = this.range, at = { r: g.r1, c: g.c1 }, own = this.held && (text === undefined || lineEnds(text) === lineEnds(this.held.text)) ? this.held : undefined;
+    // One joined cell is one place, however many it covers; of other cells only those in sight are filled.
+    const place = joined(this.sheet, g.r1, g.c1), single = place && rangeName(place) === rangeName(full);
+    const high = (x: Range) => (single ? 1 : seenLines(this.sheet.rows, x.r1, x.r2).length), across = (x: Range) => (single ? 1 : seenLines(this.sheet.cols, x.c1, x.c2).length);
     const times = (have: number, want: number) => (want > have && want % have === 0 ? want / have : 1);
     const again = <T>(list: T[], n: number): T[] => Array.from({ length: n }, () => list).flat();
     this.attempt(() => {
       let to: Range;
       if (own && !plain) {
-        const { clip } = own, n = clip.merges.length || clip.cut ? 1 : times(clip.rows.length, full.r2 - full.r1 + 1 > 1_000_000 ? 1 : full.r2 - full.r1 + 1), m = clip.merges.length || clip.cut ? 1 : times(clip.cols.length, full.c2 - full.c1 + 1 > 16_000 ? 1 : full.c2 - full.c1 + 1);
+        const { clip } = own, n = clip.merges.length || clip.cut ? 1 : times(clip.rows.length, full.r2 - full.r1 >= 1_000_000 ? 1 : high(full)), m = clip.merges.length || clip.cut ? 1 : times(clip.cols.length, full.c2 - full.c1 >= 16_000 ? 1 : across(full));
         if (n * m * clip.rows.length * clip.cols.length > 1_000_000) throw new SheetError('That selection is too large for one change.', '揀得太大，一次改唔晒。');
         const done = this.editor.paste({ ...clip, rows: again(clip.rows, n), cols: again(clip.cols, m), cells: again(clip.cells.map((x) => again(x, m)), n) }, this.sheet, at);
         // What was cut is in its new place now, so pasting once more copies it from there.
@@ -588,9 +593,8 @@ export class Grid {
         if ((text?.length ?? 0) > PASTE) throw new SheetError('Too much text to paste here at once.', '一次過貼嘅文字太多喇。');
         const values: (string | { value: Value })[][] = own ? own.clip.cells.map((x) => x.map((cell) => ({ value: cell?.v ?? null }))) : parseTsv(text!);
         if (!own) this.held = undefined;
-        const width = Math.max(...values.map((x) => x.length)), n = times(values.length, g.r2 - g.r1 + 1), m = values.every((x) => x.length === width) ? times(width, g.c2 - g.c1 + 1) : 1;
-        this.editor.setCells(this.sheet, again(values, n).flatMap((line, i) => again(line, m).map((x, j) => ({ r: at.r + i, c: at.c + j, ...(typeof x === 'string' ? { input: x } : x) }))));
-        to = { r1: at.r, c1: at.c, r2: at.r + values.length * n - 1, c2: at.c + width * m - 1 };
+        const width = Math.max(...values.map((x) => x.length)), n = times(values.length, high(g)), m = values.every((x) => x.length === width) ? times(width, across(g)) : 1;
+        to = this.editor.write(this.sheet, at, again(values, n).map((line) => again(line, m).map((x) => (typeof x === 'string' ? { input: x } : x))));
       }
       this.choose(to);
     });

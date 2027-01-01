@@ -3,7 +3,8 @@
 // were put in or taken out, and sheets that were renamed or deleted.
 import { MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, parseRange, rangeName } from '../model';
 import { XNode, Splice, escapeXml, find, kid, kids, parseXml, retag, splice, textOf } from '../xml';
-import { Ref, mapRefs, shiftRef, shiftSpan, translate } from '../formula/tokens';
+import { Ref, mapRefs, shiftRef, translate } from '../formula/tokens';
+import { goneFrom, near, span } from '../lines';
 import { Entries, part, relations, utf8 } from './package';
 import { CELLS } from './common';
 import type { XlsxMeta } from './xlsx-read';
@@ -17,13 +18,13 @@ function moveArea(area: Range, shifts: Shifts): { area: Range; dr: number; dc: n
   let { r1, c1, r2, c2 } = area;
   const skipped = { r: 0, c: 0 };
   // Where the first surviving cell is now, to count the rows or columns deleted from the start.
-  for (const { axis, at, n } of shifts) {
-    const from = axis === 'r' ? r1 : c1;
-    const span = shiftSpan(from, axis === 'r' ? r2 : c2, at, n);
-    if (!span || span[0] >= (axis === 'r' ? MAX_ROWS : MAX_COLS)) return null;
-    const end = Math.min(span[1], (axis === 'r' ? MAX_ROWS : MAX_COLS) - 1);
-    if (n < 0 && from >= at && from < at - n) skipped[axis] += at - n - from;
-    if (axis === 'r') [r1, r2] = [span[0], end]; else [c1, c2] = [span[0], end];
+  for (const s of shifts) {
+    const { axis } = s, max = axis === 'r' ? MAX_ROWS : MAX_COLS, from = axis === 'r' ? r1 : c1;
+    const now = span(s, from, axis === 'r' ? r2 : c2);
+    if (!now || now[0] >= max) return null;
+    const end = Math.min(now[1], max - 1);
+    skipped[axis] += goneFrom(s, from);
+    if (axis === 'r') [r1, r2] = [now[0], end]; else [c1, c2] = [now[0], end];
   }
   return { area: { r1, c1, r2, c2 }, dr: skipped.r, dc: skipped.c };
 }
@@ -104,7 +105,7 @@ function sheetNode(edits: Splice[], node: XNode, shifts: Shifts, here: string, r
       // A break between columns runs down every row.
       const axis = Number(node.attrs.max) === MAX_ROWS - 1 ? 'c' : 'r';
       let id = Number(node.attrs.id);
-      for (const s of shifts) if (s.axis === axis && id >= s.at) id = s.n > 0 ? id + s.n : Math.max(s.at, id + s.n);
+      for (const s of shifts) if (s.axis === axis) id = near(s, id);
       if (id !== Number(node.attrs.id)) edits.push([node.start, node.inner, retag(node, { id: String(id) }, node.close === node.end)]);
       return true;
     }
@@ -147,11 +148,7 @@ function anchors(edits: Splice[], root: XNode, shifts: Shifts) {
       const where = kid(node, at_);
       if (!where) continue;
       let i = Number(textOf(where)), lost = false;
-      for (const s of shifts) if (s.axis === axis && i >= s.at) {
-        if (s.n > 0) i += s.n;
-        else if (i >= s.at - s.n) i += s.n;
-        else { i = s.at; lost = true; }
-      }
+      for (const s of shifts) if (s.axis === axis) { lost ||= goneFrom(s, i) > 0; i = near(s, i); }
       words(edits, where, String(Math.min(i, (axis === 'r' ? MAX_ROWS : MAX_COLS) - 1)));
       const offset = kid(node, off);
       if (lost && offset) words(edits, offset, '0');
@@ -165,16 +162,10 @@ function legacy(files: Entries, name: string, shifts: Shifts) {
   if (!files[name]) return;
   const text = new TextDecoder().decode(files[name]);
   const place = (axis: 'r' | 'c', i: number): number | null => {
-    for (const s of shifts) if (s.axis === axis && i >= s.at) {
-      if (s.n < 0 && i < s.at - s.n) return null;
-      i += s.n;
-    }
+    for (const s of shifts) if (s.axis === axis) { if (goneFrom(s, i)) return null; i = near(s, i); }
     return i;
   };
-  const near = (axis: 'r' | 'c', i: number) => {
-    for (const s of shifts) if (s.axis === axis && i >= s.at) i = s.n > 0 ? i + s.n : Math.max(s.at, i + s.n);
-    return i;
-  };
+  const beside = (axis: 'r' | 'c', i: number) => shifts.reduce((at, s) => (s.axis === axis ? near(s, at) : at), i);
   const moveShape = (shape: string) => {
     let gone = false;
     let out = shape;
@@ -188,7 +179,7 @@ function legacy(files: Entries, name: string, shifts: Shifts) {
     out = out.replace(/(<x:Anchor>)([^<]*)(<\/x:Anchor>)/, (all, a: string, list: string, z: string) => {
       const n = list.split(',').map((x) => Number(x.trim()));
       if (n.length !== 8 || n.some((x) => !Number.isFinite(x))) return all;
-      n[0] = near('c', n[0]); n[4] = near('c', n[4]); n[2] = near('r', n[2]); n[6] = near('r', n[6]);
+      n[0] = beside('c', n[0]); n[4] = beside('c', n[4]); n[2] = beside('r', n[2]); n[6] = beside('r', n[6]);
       return `${a}${n.join(', ')}${z}`;
     });
     return gone ? '' : out;
@@ -225,7 +216,7 @@ export function moveReferences(files: Entries, wb: Workbook, meta: XlsxMeta) {
     if (!entry) return ref;
     if (!entry.now) return ref.sheet === undefined ? ref : null;
     let next: Ref | null = ref;
-    for (const { axis, at, n } of entry.now.shifts) next = next && shiftRef(next, axis, at, n);
+    for (const s of entry.now.shifts) next = next && shiftRef(next, s);
     if (next && next.sheet !== undefined && entry.now.name !== entry.name) next = { ...next, sheet: entry.now.name };
     return next;
   });

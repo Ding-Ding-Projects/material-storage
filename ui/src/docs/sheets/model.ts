@@ -2,6 +2,7 @@
 // place: a change puts a new object in the map, so undo can keep the old ones.
 
 import { tp } from '../../i18n';
+import type { Shift } from './lines';
 
 export const MAX_ROWS = 1_048_576;
 export const MAX_COLS = 16_384;
@@ -144,7 +145,7 @@ export interface Sheet {
   /** Where the file styles positions that hold no cell (long runs, rows, columns); the first match counts. */
   styled: (Range & { s: number })[];
   /** Insertions and deletions since the file was opened, for ranges kept outside the cells. */
-  shifts: { axis: 'r' | 'c'; at: number; n: number }[];
+  shifts: Shift[];
   dirty: boolean;
 }
 

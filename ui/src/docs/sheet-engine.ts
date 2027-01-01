@@ -7,10 +7,12 @@ import { zh } from '../cantonese';
 import { confirm, contextMenu, MenuItem } from '../ui';
 import css from '../styles/sheets.css?inline';
 import type { DocAction, Editing, Engine, Hit, Judged, Kept, Piece } from './engine';
-import { Borders, CellError, Chart, Edge, Editor, FUNCTIONS, MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, colName, checkSheetName, createWorkbook, extent, formatValue, isDateFormat, keyOf, open, rangeName, save, saveBeside, staleCells } from './sheets';
+import { Borders, CellError, Chart, Edge, Editor, FUNCTIONS, MAX_COLS, MAX_ROWS, Range, Sheet, Workbook, colName, checkSheetName, createWorkbook, extent, formatValue, isDateFormat, keyOf, open, openBeside, rangeName, save, saveBeside, staleCells } from './sheets';
 import { general } from './sheets/format';
 import { areaOf } from './sheets/io/chart-xml';
 import { replaced } from './sheets/cell-text';
+import { covered, nextSeen, seenLines } from './sheets/lines';
+import { DECIMALS, numberlike } from './sheets/typed';
 import { keptParts } from './sheets/io/kept';
 import { Grid } from './sheets/screen/grid';
 import { block, joined, untotalled } from './sheets/screen/place';
@@ -40,9 +42,14 @@ export function decimals(fmt: string, by: number, sample: unknown): string | und
 }
 const kindOf = (fmt: string): string => (fmt === 'General' ? 'plain' : isDateFormat(fmt) ? 'date' : /%/.test(fmt) ? 'percent' : MONEY.some(([, sign]) => fmt.includes(sign)) || /\[\$/.test(fmt) ? 'money' : 'number');
 
+/** Workbooks that were read before they are shown, by the bytes they were read from. Each is shown once. */
+const READ = new WeakMap<Uint8Array, Workbook>();
+
 export const sheetEngine: Engine = {
+  async ready(bytes, name) { READ.set(bytes, await openBeside(bytes, name)); },
   open(bytes, name, host, o): Editing {
-    const wb: Workbook = open(bytes, name), csv = wb.format === 'csv' || wb.format === 'tsv', ods = wb.format === 'ods', doc = host.ownerDocument;
+    const wb: Workbook = READ.get(bytes) ?? open(bytes, name), csv = wb.format === 'csv' || wb.format === 'tsv', ods = wb.format === 'ods', doc = host.ownerDocument;
+    READ.delete(bytes);
     if (!doc.getElementById('sheets-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'sheets-css', textContent: css }));
     const editor = new Editor(wb);
     let looked = 0, side: '' | 'sort' | 'chart' = '', sorts: Sorting | undefined, currency = MONEY.find(([, sign]) => wb.styles.some((s) => s.numFmt.includes(sign)))?.[0] ?? 'HKD';
@@ -124,7 +131,8 @@ export const sheetEngine: Engine = {
     const styleNow = () => { const { r, c } = grid.active, m = joined(grid.sheet, r, c), cell = grid.sheet.cells.get(keyOf(m?.r1 ?? r, m?.c1 ?? c)); return { style: wb.styles[cell?.s ?? 0] ?? wb.styles[0], cell }; };
     const give = (patch: Parameters<Editor['setStyle']>[2]) => { grid.attempt(() => editor.setStyle(grid.sheet, grid.range, patch)); };
     function lines(which: string): void {
-      const g = grid.filled, e: Edge = { style: 'thin', color: '#5F6368' }, parts: [Range, { border: Borders | undefined }][] = [];
+      // The outermost lines are those that are in sight.
+      const f = grid.filled, rs = seenLines(grid.sheet.rows, f.r1, f.r2), cs = seenLines(grid.sheet.cols, f.c1, f.c2), g = { r1: rs[0] ?? f.r1, r2: rs[rs.length - 1] ?? f.r2, c1: cs[0] ?? f.c1, c2: cs[cs.length - 1] ?? f.c2 }, e: Edge = { style: 'thin', color: '#5F6368' }, parts: [Range, { border: Borders | undefined }][] = [];
       if (which === 'none') parts.push([g, { border: undefined }]);
       else if (which === 'all') parts.push([g, { border: { top: e, right: e, bottom: e, left: e } }]);
       else if (which === 'bottom') parts.push([{ ...g, r1: g.r2 }, { border: { bottom: e } }]);
@@ -140,7 +148,7 @@ export const sheetEngine: Engine = {
     function remove(rows: boolean): void {
       const g = grid.range, w = grid.whole;
       if (rows ? w.cols : w.rows) { say(rows ? tp('Choose fewer rows first.', '先揀少啲列。') : tp('Choose fewer columns first.', '先揀少啲欄。')); return; }
-      if (grid.attempt(() => (rows ? editor.deleteRows(grid.sheet, g.r1, g.r2 - g.r1 + 1) : editor.deleteColumns(grid.sheet, g.c1, g.c2 - g.c1 + 1)))) grid.select({ r: g.r1, c: g.c1 });
+      if (grid.attempt(() => (rows ? editor.deleteRows(grid.sheet, g.r1, g.r2 - g.r1 + 1) : editor.deleteColumns(grid.sheet, g.c1, g.c2 - g.c1 + 1)))) grid.select({ r: nextSeen(grid.sheet.rows, g.r1, 1, MAX_ROWS)[0] ?? g.r1, c: nextSeen(grid.sheet.cols, g.c1, 1, MAX_COLS)[0] ?? g.c1 });
     }
     function hide(rows: boolean, hidden: boolean): void {
       const g = grid.range, w = grid.whole, used = extent(grid.sheet), last = rows ? w.cols : w.rows;
@@ -161,7 +169,7 @@ export const sheetEngine: Engine = {
       if (!grid.commit()) return;
       if (g.r1 !== g.r2) {
         // Under each column of numbers.
-        const r = g.r2 + 1, cols = Array.from({ length: g.c2 - g.c1 + 1 }, (_, i) => g.c1 + i).filter((c) => { for (let x = g.r1; x <= g.r2; x++) if (number(x, c)) return true; return false; });
+        const r = nextSeen(sheet.rows, g.r2 + 1, 1, MAX_ROWS)[0] ?? MAX_ROWS, cols = Array.from({ length: g.c2 - g.c1 + 1 }, (_, i) => g.c1 + i).filter((c) => { for (let x = g.r1; x <= g.r2; x++) if (number(x, c)) return true; return false; });
         if (!cols.length || r >= MAX_ROWS) { say(tp('There are no numbers in those cells.', '嗰啲格仔入面冇數字。')); return; }
         if (cols.some((c) => (sheet.cells.get(keyOf(r, c))?.v ?? null) !== null)) { say(tp('The cell below is not empty. Choose an empty cell for it.', '下面嗰格唔係空，請揀個空格。')); return; }
         if (grid.attempt(() => editor.setCells(sheet, cols.map((c) => ({ r, c, input: `=${name}(${rangeName({ r1: g.r1, c1: c, r2: g.r2, c2: c })})` }))))) grid.select({ r, c: cols[0] }, { r, c: cols[cols.length - 1] });
@@ -269,7 +277,8 @@ export const sheetEngine: Engine = {
           const keys: number[] = [];
           for (const [key, cell] of sheet.cells) if (cell.v !== null && cell.v !== '' && !sheet.rows.get(Math.floor(key / MAX_COLS))?.hidden && !sheet.cols.get(key % MAX_COLS)?.hidden) keys.push(key);
           keys.sort((x, y) => x - y);
-          for (const key of keys) { const cell = sheet.cells.get(key)!; list.push({ id: sheet.id * 2 ** 35 + key, text: formatValue(cell.v, wb.styles[cell.s]?.numFmt ?? 'General', wb.date1904).text }); }
+          const hidden = covered(sheet, keys);
+          for (const key of keys) { if (hidden.has(key)) continue; const cell = sheet.cells.get(key)!; list.push({ id: sheet.id * 2 ** 35 + key, text: formatValue(cell.v, wb.styles[cell.s]?.numFmt ?? 'General', wb.date1904).text }); }
         }
         pieces = { at, list };
       }
@@ -316,13 +325,15 @@ export const sheetEngine: Engine = {
       const out: string[] = [], { sheet } = grid, g = grid.filled, one = g.r1 === g.r2 && g.c1 === g.c2, f = sheet.filter?.range ?? (side === 'sort' ? sorts?.range : undefined);
       if (f) { const [seen, all] = rowsSeen(grid, f); out.push(tp(`${seen} of ${all} rows shown`, `${all} 列入面顯示緊 ${seen} 列`)); }
       if (!one) {
-        let sum = 0, numbers = 0, full = 0, fmt = 'General';
-        const take = (r: number, c: number) => { const cell = sheet.cells.get(keyOf(r, c)); if (!cell || cell.v === null || cell.v === '' || sheet.rows.get(r)?.hidden || sheet.cols.get(c)?.hidden) return; full++; if (typeof cell.v === 'number') { if (!numbers) fmt = wb.styles[cell.s]?.numFmt ?? 'General'; numbers++; sum += cell.v; } };
+        let sum = 0, numbers = 0, full = 0, like = 0, fmt = 'General';
+        const take = (r: number, c: number) => { const cell = sheet.cells.get(keyOf(r, c)); if (!cell || cell.v === null || cell.v === '' || sheet.rows.get(r)?.hidden || sheet.cols.get(c)?.hidden) return; full++; if (typeof cell.v === 'number') { if (!numbers) fmt = wb.styles[cell.s]?.numFmt ?? 'General'; numbers++; sum += cell.v; } else if (typeof cell.v === 'string' && numberlike(cell.v)) like++; };
         if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > sheet.cells.size) { for (const key of sheet.cells.keys()) { const r = Math.floor(key / MAX_COLS), c = key % MAX_COLS; if (r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2) take(r, c); } }
         else for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) take(r, c);
-        const write = (n: number) => formatValue(Number(n.toPrecision(15)), isDateFormat(fmt) ? 'General' : fmt, wb.date1904).text;
+        // In a text file the decimals are those of one number as it is written, and may be too few for the others.
+        const write = (n: number) => formatValue(Number(n.toPrecision(15)), isDateFormat(fmt) || (csv && DECIMALS.test(fmt)) ? 'General' : fmt, wb.date1904).text;
         if (numbers) out.push(`${tp('Sum', '總和')}: ${write(sum)}`, `${tp('Average', '平均')}: ${write(sum / numbers)}`);
         if (full) out.push(`${tp('Count', '數量')}: ${full.toLocaleString('en-CA')}`);
+        if (like) out.push(tp(like === 1 ? '1 cell looks like a number but holds words, so it is not added up' : `${like.toLocaleString('en-CA')} cells look like numbers but hold words, so they are not added up`, `有 ${like.toLocaleString('en-CA')} 格似數字但係當文字，所以冇計落去`));
       }
       const stale = staleCells(wb, wb.sheets.indexOf(sheet)).length;
       if (stale) out.push(tp(stale === 1 ? '1 value may be out of date' : `${stale} values may be out of date`, `有 ${stale} 個數值可能過咗時`));

@@ -162,7 +162,8 @@ describe('commands', () => {
     editor.setStyle(sheet, { r1: 0, c1: 0, r2: 0, c2: 1 }, { bold: true, color: '#ff0000', fill: '#eeeeee', border: { bottom: { style: 'thin' } } });
     editor.setStyle(sheet, { r1: 1, c1: 1, r2: 3, c2: 1 }, { numFmt: '0.00' });
     expect(editor.workbook.styles[at(sheet, 'A1')!.s]).toMatchObject({ bold: true, color: '#ff0000' });
-    expect(editor.text(sheet, 1, 1)).toBe('3.00');
+    // Only the row that is in sight gets the look; the two that the filter hides stay as they were.
+    expect([editor.text(sheet, 1, 1), editor.text(sheet, 2, 1), editor.text(sheet, 3, 1)]).toEqual(['3', '2.00', '1']);
     editor.setColumnWidth(sheet, 0, 150);
     editor.freeze(sheet, 1, 0);
     editor.merge(sheet, { r1: 6, c1: 0, r2: 6, c2: 2 });

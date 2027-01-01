@@ -1,30 +1,11 @@
 // A large workbook takes seconds to write. Here it is written a little at a time, so that the page can take in typing in
 // between, and the package is packed in a worker. What is written has to be a picture of the workbook that no longer changes.
 import { Entries, writePackage } from './package';
+import { Steps, bit, hurry } from '../steps';
 
-/** How long the page is kept at once, in milliseconds. */
-const STRETCH = 12;
 /** A package of fewer bytes than this is packed sooner than a worker starts. */
 const SMALL = 400_000;
-/** A page that is out of sight may be closed at any time, so there nothing is put off. */
-const hurry = () => typeof document === 'undefined' || document.hidden;
-
-/** Lets everything that waits have its turn. A timer would be held back by the browser. */
-const pause = () => new Promise<void>((go) => {
-  const { port1, port2 } = new MessageChannel();
-  port1.onmessage = () => { port1.close(); go(); };
-  port2.postMessage(0);
-});
-
-export async function slowly(work: Generator<void, Entries>): Promise<Uint8Array> {
-  for (let from = performance.now(); ;) {
-    const step = work.next();
-    if (step.done) return pack(step.value);
-    if (performance.now() - from < STRETCH || hurry()) continue;
-    await pause();
-    from = performance.now();
-  }
-}
+export const slowly = async (work: Steps<Entries>): Promise<Uint8Array> => pack(await bit(work));
 
 export function pack(files: Entries): Promise<Uint8Array> | Uint8Array {
   const size = Object.values(files).reduce((n, x) => n + x.length, 0);

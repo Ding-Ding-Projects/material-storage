@@ -1,16 +1,18 @@
-// CSV and TSV. Every cell is kept exactly as written: only text that would be written back the same
-// way becomes a number, so "007", "1.10" and long ids stay text.
+// CSV and TSV. Every cell is kept exactly as written: only text that would be written back the same way becomes a
+// number. "12.50" is one that shows two decimals, and so counts in sums; "007" and long ids stay text.
 import { parseCsv, writeCsv } from '../../../tools/convert/data';
-import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Workbook, colOf, createWorkbook, keyOf, rowOf } from '../model';
+import { Cell, CellError, LIMITS, MAX_COLS, MAX_ROWS, Sheet, SheetError, Workbook, colOf, createWorkbook, keyOf, rowOf, styleIndex } from '../model';
 import { formatValue, isDateFormat, plainNumber } from '../format';
 import { Written, decode, encode } from './encoding';
-import { parseInput } from '../typed';
+import { goneFrom, near } from '../lines';
+import { Steps } from '../steps';
+import { lasting, parseInput } from '../typed';
 
 /** The width of every row as it was, so trailing empty cells come back. */
 const WIDTHS = new WeakMap<Workbook, number[]>();
 const WRITTEN = new WeakMap<Workbook, Written>();
 
-export function readDelimited(bytes: Uint8Array, format: 'csv' | 'tsv', name: string): Workbook {
+export function* readDelimited(bytes: Uint8Array, format: 'csv' | 'tsv', name: string): Steps<Workbook> {
   const read = decode(bytes);
   let { text } = read;
   const bom = text.charCodeAt(0) === 0xfeff;
@@ -33,26 +35,38 @@ export function readDelimited(bytes: Uint8Array, format: 'csv' | 'tsv', name: st
   const sheet = wb.sheets[0];
   sheet.dirty = false;
   let count = 0;
-  rows.forEach((row, r) => {
+  const looks = new Map<string, number>();
+  const cellOf = (value: string): Cell => {
+    const n = Number(value);
+    if (value.trim() === value && String(n) === value && Number.isFinite(n)) return { v: n, s: 0 };
+    // Where semicolons part the cells, a comma may well stand before the decimals.
+    const fmt = sep === ';' && value.includes(',') ? undefined : lasting(value), v = fmt && parseInput(value, false).v;
+    if (!fmt || typeof v !== 'number' || written(v, false, fmt, false) !== value) return { v: value, s: 0 };
+    let s = looks.get(fmt);
+    if (s === undefined) looks.set(fmt, (s = styleIndex(wb, { numFmt: fmt })));
+    return { v, s };
+  };
+  for (const [r, row] of rows.entries()) {
+    if (r % 64 === 63) yield;
     if (row.length > MAX_COLS) throw new SheetError('This table has more columns than a sheet can hold.', '呢個表格嘅欄數多過一張工作表裝得落。');
     row.forEach((value, c) => {
       if (value === '') return;
       if (++count > LIMITS.cells) throw new SheetError('This table has more cells than can be opened.', '呢個表格嘅儲存格太多，開唔到。');
-      const n = Number(value);
-      sheet.cells.set(keyOf(r, c), { v: value.trim() === value && String(n) === value && Number.isFinite(n) ? n : value, s: 0 });
+      sheet.cells.set(keyOf(r, c), cellOf(value));
     });
-  });
+  }
   WIDTHS.set(wb, rows.map((r) => r.length));
   return wb;
 }
 
 /** The widths after rows and columns were put in or taken out since the file was opened. */
 function movedWidths(widths: number[], shifts: Sheet['shifts']): number[] {
-  const out = [...widths];
-  for (const { axis, at, n } of shifts) {
-    if (axis === 'c') { for (let i = 0; i < out.length; i++) if (at < out[i]) out[i] = n > 0 ? out[i] + n : out[i] - Math.min(-n, out[i] - at); }
+  let out = [...widths];
+  for (const s of shifts) {
+    const { axis, at, n } = s;
+    if (axis === 'c') { for (let i = 0; i < out.length; i++) if (at < out[i]) out[i] = near(s, out[i]); }
     else if (at < out.length) {
-      if (n < 0) out.splice(at, -n);
+      if (n < 0) out = out.filter((_, i) => !goneFrom(s, i));
       else {
         // A new row is as wide as the one it pushes down.
         const width = out[at];
@@ -80,7 +94,6 @@ function written(v: number, worked: boolean, fmt: string, date1904: boolean): st
 }
 
 /** One sheet as text; formulas are written as their values. */
-
 export function writeDelimited(wb: Workbook, format: 'csv' | 'tsv', index = 0): Uint8Array {
   const sheet = wb.sheets[index];
   const shape = wb.csv ?? { sep: ',', eol: '\r\n', bom: false, trailing: true };

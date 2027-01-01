@@ -1,7 +1,7 @@
 // What typed text means. Everything a person types, pastes as words or puts in by replacing goes through here.
 import { CellError, LIMITS, SheetError, Value } from './model';
 import { broken } from './formula/parse';
-import { parseDate } from './format';
+import { formatValue, parseDate } from './format';
 
 /** `bare`: a number without a sign for money or percent, so that its cell may still say what it counts. */
 export interface Typed { v: Value; f?: string; fmt?: string; bare?: boolean }
@@ -44,6 +44,22 @@ function parseNumber(t: string): Typed | null {
   const fmt = money ? `${money === '$' ? '$' : '"HK$"'}#,##0${places}` : percent ? `0${places}%` : grouped ? `#,##0${places}` : undefined;
   return { v: n, fmt, bare: !money && !percent };
 }
+
+/** A number format that only says how many decimals are shown. */
+export const DECIMALS = /^[0#]\.0+$/;
+/**
+ * The number format that shows a number the way it is written, as 0.00 does for 12.50; nothing when it needs none or
+ * there is none. So a text file can hold numbers that count, and every digit of them comes back.
+ */
+export function lasting(text: string): string | undefined {
+  const read = text.length > TYPED ? null : parseNumber(text);
+  if (!read || String(read.v) === text) return undefined;
+  const places = /\.(\d+)/.exec(text)?.[1].length ?? 0;
+  const fmt = `${text.includes('HK$') ? '"HK$"' : text.includes('$') ? '$' : ''}${/(^|\D)\./.test(text) ? '#' : text.includes(',') ? '#,##0' : '0'}${places ? `.${'0'.repeat(places)}` : ''}${text.endsWith('%') ? '%' : ''}`;
+  return formatValue(read.v, fmt, false).text === text ? fmt : undefined;
+}
+/** Whether words look like a number, as "007", " 12" and "12,50" do, though they are not one and do not count. */
+export const numberlike = (text: string) => text.length <= TYPED && /^[\s($+-]*(?:HK\$)?[\d.,\s]*[%)\s]*$/.test(text) && /\d/.test(text);
 
 /** Refuses typed text that is a formula with something missing, so that the typing goes on. */
 export function checkFormula(text: string) {

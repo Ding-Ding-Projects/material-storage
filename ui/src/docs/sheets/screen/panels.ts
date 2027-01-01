@@ -16,9 +16,14 @@ export interface Sorting { range: Range; header: boolean; by: number; down: bool
 const LISTED = 200;
 export const kinds = (): [ChartKind, string][] => [['bar', tp('Bars', '橫條')], ['column', tp('Columns', '直欄')], ['line', tp('Line', '折線')], ['area', tp('Area', '面積')], ['scatter', tp('Dots at two numbers', '散點')], ['pie', tp('Shares of a whole', '佔比')]];
 
+/** The chosen rows from one side of their block to the other, so that what belongs together is never torn apart. */
+function wholeRows(grid: Grid, g: Range): Range {
+  const sides = [grid.active, { r: g.r1, c: g.c1 }, { r: g.r1, c: g.c2 }].map((at) => block(grid.sheet, at));
+  return { ...g, c1: Math.min(g.c1, ...sides.map((x) => x.c1)), c2: Math.max(g.c2, ...sides.map((x) => x.c2)) };
+}
 export function sorting(grid: Grid, col?: number): Sorting {
   const f = grid.sheet.filter?.range, a = grid.active, g = grid.range, many = g.r1 !== g.r2 && !grid.whole.rows && !grid.whole.cols;
-  const range = f && (col !== undefined || (a.c >= f.c1 && a.c <= f.c2)) ? f : many ? g : untotalled(grid.sheet, block(grid.sheet, a)), at = Math.max(range.c1, Math.min(range.c2, col ?? a.c));
+  const range = f && (col !== undefined || (a.c >= f.c1 && a.c <= f.c2)) ? f : many ? untotalled(grid.sheet, wholeRows(grid, g)) : untotalled(grid.sheet, block(grid.sheet, a)), at = Math.max(range.c1, Math.min(range.c2, col ?? a.c));
   return { range, header: headed(grid.sheet, range), by: at, down: false, col: at, look: '' };
 }
 /** Puts the rows in order. What was chosen stays chosen; the cells in it are others. */

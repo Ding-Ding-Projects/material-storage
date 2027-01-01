@@ -5,7 +5,8 @@ import { readOdsCharts } from './ods-charts';
 import { Cell, CellError, DefinedName, LIMITS, Line, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Value, Workbook, addStyled, colOf, keyOf, newSheet, rowOf, styleUnder } from '../model';
 import { XNode, find, kid, kids, textOf } from '../xml';
 import { parseDate } from '../format';
-import { Entries, part } from './package';
+import { Entries, part, reading } from './package';
+import { Steps } from '../steps';
 import { fromOdf } from './ods-formula';
 import { addresses } from './ods-address';
 import { formatCode, readStyle } from './ods-style';
@@ -63,10 +64,10 @@ const isLine = (n: XNode) => /^table-(header-)?(row|column)(s|-group)?$/.test(n.
 export const isCell = (n: XNode) => n.local === 'table-cell' || n.local === 'covered-table-cell';
 export const spanOf = (n: XNode, name: string) => Math.max(1, Number(n.attrs[name] ?? 1) || 1);
 
-export function readOds(files: Entries, bytes: Uint8Array): Workbook {
+export function* readOds(files: Entries, bytes: Uint8Array): Steps<Workbook> {
   const manifest = part(files, 'META-INF/manifest.xml');
   if (manifest && find(manifest.root, 'encryption-data').length) throw new SheetError('This file is locked with a password, so it cannot be opened.', '呢個檔案用密碼鎖住咗，開唔到。');
-  const doc = part(files, 'content.xml');
+  const doc = yield* reading(files, 'content.xml');
   const root = doc && kids(doc.root)[0];
   const body = kid(kid(root ?? undefined, 'body'), 'spreadsheet');
   if (!doc || !body) throw new SheetError('This is not an OpenDocument spreadsheet.', '呢個唔係 OpenDocument 試算表。');
@@ -126,7 +127,7 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
     return true;
   };
   const spent = { spaces: 0 };
-  tables.forEach((table, index) => {
+  for (const [index, table] of tables.entries()) {
     const sheet = newSheet(wb, table.attrs['table:name'] ?? `Sheet${index + 1}`);
     sheet.dirty = false;
     wb.sheets.push(sheet);
@@ -149,6 +150,7 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
     }
     let r = 0;
     for (const row of lines(table, 'table-row')) {
+      if (record.rows.length % 64 === 63) yield;
       const down = spanOf(row, 'table:number-rows-repeated');
       const size = widthOf(row.attrs['table:style-name'], 'table-row-properties', 'style:row-height');
       const hidden = !!row.attrs['table:visibility'] && row.attrs['table:visibility'] !== 'visible';
@@ -216,7 +218,7 @@ export function readOds(files: Entries, bytes: Uint8Array): Workbook {
     for (const area of columns) addStyled(sheet, area);
     record.merges = [...sheet.merges];
     meta.tables.set(sheet.id, record);
-  });
+  }
 
   // Names of the whole workbook, then those of one sheet.
   const containers = [[kid(body, 'named-expressions'), undefined] as const, ...tables.map((t, i) => [kid(t, 'named-expressions'), i] as const)];
