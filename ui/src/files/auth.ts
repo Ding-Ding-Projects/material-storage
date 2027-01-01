@@ -10,11 +10,11 @@ import { copy, dialog, sound, toast } from '../ui';
 import { download } from '../exports';
 import { openModal, Modal } from '../modal';
 import { logoSrc } from '../personal/logo';
-import { call, HostKind } from './client';
+import { call, HostKind, Kept } from './client';
 import { act, me } from './state';
 import { askLink } from './link';
-import { isPhone, offering } from './face';
-import { facePage, phoneLock } from './face-pages';
+import { faceOn, isPhone, keptNow, named, offering, pick, useOther } from './face';
+import { facePage, keptPage, phoneLock } from './face-pages';
 import { veil } from './veil';
 import { readInvite } from './invite';
 
@@ -60,6 +60,9 @@ function placeFields(): TemplateResult {
 }
 export const input = (id: string, label: string, value: string, set: (v: string) => void, o: { type?: string; auto?: string; help?: unknown; end?: unknown; below?: unknown; focus?: boolean } = {}) => html`<label class="f-in"><span>${label}</span><span class="f-in-row"><input id=${id} type=${o.type ?? 'text'} autocomplete=${o.auto ?? 'off'} data-no-draft autocapitalize="none" spellcheck="false" ?autofocus=${o.focus} .value=${value} @input=${(e: Event) => { set((e.target as HTMLInputElement).value); f.wrong = ''; }}>${o.end ?? nothing}</span>${o.help || o.below ? html`<span class="f-in-help"><small>${o.help ?? nothing}</small>${o.below ?? nothing}</span>` : nothing}</label>`;
 
+/** From the screen of an account that was signed out here. */
+export function lostAt(k: Kept): void { Object.assign(f, { way: 'lost', email: k.email, host: k.host.kind, base: k.host.kind === 'own' ? k.host.base : f.base, password: '', wrong: '' }); useOther(); }
+export function otherAccount(k: Kept): void { Object.assign(f, { way: 'in', email: f.email === k.email ? '' : f.email, password: '', wrong: '' }); useOther(); }
 export function gate(): TemplateResult {
   void lookHere(); const w = which(), s = me(), place = f.way === 'place', lost = f.way === 'lost' || place, mail = lost && w === 'firebase';
   const title = f.way === 'new' ? tp('Your files, locked by you', '你啲檔案，你自己鎖') : f.way === 'in' ? tp('Welcome back', '歡迎返嚟') : tp('Get back in', '入返去');
@@ -68,6 +71,7 @@ export function gate(): TemplateResult {
       <ul class="f-why">${[['lock', tp('Locked before it leaves', '出門之前先鎖')], ['cloud_done', tp('Free places of your own', '你自己嘅免費地方')], ['devices', tp('On every device', '每部機都有')]].map(([i, x]) => html`<li>${plain() ? nothing : icon(i)}${x}</li>`)}</ul></section>
     <form @submit=${(e: Event) => { e.preventDefault(); void go(); }}>
       ${lost ? nothing : html`<div class="seg f-seg wide" role="group" aria-label=${tp('New or not', '新定舊')}><button type="button" aria-pressed=${String(f.way === 'new')} @click=${() => { f.way = 'new'; redraw(); }}>${tp('New here', '新嚟')}</button><button type="button" aria-pressed=${String(f.way === 'in')} @click=${() => { f.way = 'in'; redraw(); }}>${tp('I have an account', '我有戶口')}</button></div>`}
+      ${isPhone() ? (s.kept ?? []).map((k) => btn(tp(`Back to ${k.email}`, `返去 ${k.email}`), () => pick(k.vault), { kind: 'tonal' })) : nothing}
       ${place ? placeFields() : nothing}
       ${w === 'own' ? input('gate-base', tp('Address of your host', '你部機嘅地址'), f.base, (v) => { f.base = v; }, { auto: 'url', help: served && f.base === (here || location.origin) ? tp('This page comes from it.', '呢個頁面就係佢出嘅。') : undefined }) : nothing}
       ${input('gate-email', tp('Email', '電郵'), f.email, (v) => { f.email = v; }, { type: 'email', auto: 'username', focus: !place, help: w === 'device' && (f.way === 'new' || place) ? tp('Only a name for now. No mail is sent.', '暫時當個名用，唔會寄信。') : undefined })}
@@ -101,10 +105,17 @@ export function lockPage(): TemplateResult {
   return html`<div class="f-gate"><div class="f-once one small"><form @submit=${(e: Event) => { e.preventDefault(); void go(); }}><h1>${tp('Locked', '鎖住咗')}</h1><p data-user-text>${me().email}</p>${input('unlock', tp('Password', '密碼'), unlock, (v) => { unlock = v; }, { type: 'password', auto: 'current-password', focus: true })}${bad ? html`<p class="f-wrong" role="alert">${bad}</p>` : nothing}<div class="f-go">${btn(tp('Sign out', '登出'), () => void signOut(), { kind: 'text' })}${btn(opening ? tp('Opening', '打開緊') : tp('Open', '打開'), () => void go(), { important: true, disabled: opening })}</div><button type="submit" hidden></button></form></div></div>`;
 }
 export async function signOut(): Promise<void> {
+  // With a face the account stays here, locked. Forgetting it is a choice of its own, and then it goes on as without a face.
+  const stays = isPhone() && faceOn(); let forget = false;
+  if (stays) {
+    const key = me().face === 'bound' ? named('Only {name}, {code} or your password opens them again.', '淨係 {name}、{code} 或者你嘅密碼先開得返。') : named('This device cannot tie the key to {name}. It asks before it opens them again, and your password works too.', '呢部機冇辦法將鎖匙綁住 {name}，佢會問過先再打開，用密碼都得。');
+    const a = await dialog(tp('Sign out?', '登出？'), html`<p>${tp('Your files close. This device keeps your account, your files and their key, all locked.', '啲檔案會閂埋。呢部機會留低你個戶口、啲檔案同條鎖匙，全部鎖住。')} ${key}</p><p>${tp('What was not sent yet waits here and goes on after that.', '未送嘅會喺度等，開返之後先繼續送。')}</p>`, [{ label: tp('Cancel', '取消'), value: 'cancel' }, { label: tp('Sign out and forget this phone', '登出兼忘記呢部電話'), value: 'forget' }, { label: tp('Sign out', '登出'), value: 'ok', primary: true }], 'confirm');
+    if (a === 'ok') { await act('signOut', {}); f.way = 'in'; redraw(); return; } if (a !== 'forget') return; forget = true;
+  }
   const only = me().host?.kind === 'device', left = !me().places?.some((p) => !p.off && !p.away);
-  const ok = (await dialog(tp('Sign out?', '登出？'), only ? tp('This account lives on this device. The files stay here, locked, and open again with your password.', '呢個戶口擺喺呢部機。啲檔案會鎖住留喺度，用密碼就開返。') : left ? tp('Your files are not at any storage place yet. Signing out removes them from this device for good.', '你啲檔案仲未去到任何儲存地方。登出會永久喺呢部機刪除。') : tp('The files leave this device and stay at your storage places. What was not sent yet is sent first.', '啲檔案會離開呢部機，留喺你嘅儲存地方。未送嘅會先送出去。'), [{ label: tp('Cancel', '取消'), value: 'cancel' }, { label: tp('Sign out', '登出'), value: 'ok', primary: true }], only || !left ? 'confirm' : 'danger')) === 'ok';
+  const ok = (await dialog(forget ? tp('Sign out and forget this phone?', '登出兼忘記呢部電話？') : tp('Sign out?', '登出？'), only ? tp('This account lives on this device. The files stay here, locked, and open again with your password.', '呢個戶口擺喺呢部機。啲檔案會鎖住留喺度，用密碼就開返。') : left ? tp('Your files are not at any storage place yet. Signing out removes them from this device for good.', '你啲檔案仲未去到任何儲存地方。登出會永久喺呢部機刪除。') : tp('The files leave this device and stay at your storage places. What was not sent yet is sent first.', '啲檔案會離開呢部機，留喺你嘅儲存地方。未送嘅會先送出去。'), [{ label: tp('Cancel', '取消'), value: 'cancel' }, { label: tp('Sign out', '登出'), value: 'ok', primary: true }], only || !left ? 'confirm' : 'danger')) === 'ok';
   if (!ok) return; if (!only && !left && !me().locked) { const r = await act('sync'); if (r?.errors?.length && (await dialog(tp('Not everything was sent', '仲未送晒'), tp('Sign out anyway? What is only here is lost.', '照登出？淨係喺度嘅嘢會冇咗。'), [{ label: tp('Stay', '留低'), value: 'cancel', primary: true }, { label: tp('Sign out', '登出'), value: 'ok' }], 'danger')) !== 'ok') return; }
-  await act('signOut'); f.way = 'in'; redraw();
+  await act('signOut', { forget }); f.way = 'in'; redraw();
 }
 function form(title: string, view: (m: Modal, s: { busy: boolean; wrong: string; v: Record<string, string> }) => TemplateResult, run: (v: Record<string, string>) => Promise<unknown>, yes: string): void {
   const s = { busy: false, wrong: '', v: {} as Record<string, string> };
@@ -116,4 +127,4 @@ export const changePassword = (): void => form(tp('Change the password', '改密
 export const moveHouse = (): void => form(tp('Move the account to a host', '將戶口搬去主機'), (m, s) => html`<p>${tp('Then your other devices can sign in too. Files and keys stay the same.', '之後其他機都登入到。檔案同鎖匙唔變。')}</p>${select(tp('Host', '主機'), s.v.kind ?? (me().ready.firebase ? 'firebase' : 'own'), [...(me().ready.firebase ? [['firebase', tp('Our shared host, at Firebase. Free.', '我哋嘅共用機，喺 Firebase，免費')] as [string, string]] : []), ['own', tp('A host I run myself', '我自己開嘅機')]], (v) => { s.v.kind = v; m.redraw(); })}${(s.v.kind ?? (me().ready.firebase ? 'firebase' : 'own')) === 'own' ? html`${input('mv-base', tp('Its address', '佢個地址'), s.v.base ?? '', (v) => { s.v.base = v; })}${input('mv-inv', tp('Invitation, if it asks for one', '如果要邀請碼'), s.v.invite ?? '', (v) => { s.v.invite = v; })}` : nothing}${input('mv-mail', tp('Email', '電郵'), s.v.email ?? me().email ?? '', (v) => { s.v.email = v; }, { type: 'email' })}${input('mv-pw', tp('Your password', '你嘅密碼'), s.v.password ?? '', (v) => { s.v.password = v; }, { type: 'password' })}`,
   async (v) => { const kind = v.kind ?? (me().ready.firebase ? 'firebase' : 'own'), r = await call('rehost', { email: v.email || me().email, password: v.password ?? '', invite: v.invite || undefined, host: kind === 'own' ? { kind, base: v.base ?? '' } : { kind } }); f.sheetToKeep = r.sheet; kept = false; redraw(); }, tp('Move', '搬'));
 /** What covers the window instead of the pages, or null. */
-export function cover(): TemplateResult | null { const s = me(); if (!s.signedIn) return gate(); if (s.locked || veil.on) return isPhone() ? phoneLock() : lockPage(); return keepSheet() ?? (isPhone() && offering() ? facePage() : null); }
+export function cover(): TemplateResult | null { const s = me(); if (!s.signedIn) { const k = keptNow(); return k ? keptPage(k) : gate(); } if (s.locked || veil.on) return isPhone() ? phoneLock() : lockPage(); return keepSheet() ?? (isPhone() && offering() ? facePage() : null); }

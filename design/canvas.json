@@ -251,6 +251,18 @@
    "name": "Phone: locked, asking"
   },
   {
+   "id": "PhoneSignedOut",
+   "name": "Phone: signed out, still here"
+  },
+  {
+   "id": "PhoneSignedOutChanged",
+   "name": "Phone: the password is another one"
+  },
+  {
+   "id": "PhoneSignOut",
+   "name": "Phone: what stays"
+  },
+  {
    "id": "PhoneLock",
    "name": "Phone: locked, it said no"
   },
@@ -944,6 +956,36 @@
    "is_interactive": true,
    "radius": 36
   },
+  "PhoneSignedOut.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: signed out, still here",
+   "page": "PhoneSignedOut",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignedOutChanged.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: the password is another one",
+   "page": "PhoneSignedOutChanged",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignOut.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: what stays",
+   "page": "PhoneSignOut",
+   "is_interactive": true,
+   "radius": 36
+  },
   "PhoneLock.dc.html": {
    "x": 0,
    "y": 0,
@@ -1236,6 +1278,9 @@
   "PhoneFaceYue.dc.html",
   "PhoneFaceNo.dc.html",
   "PhoneLockAsk.dc.html",
+  "PhoneSignedOut.dc.html",
+  "PhoneSignedOutChanged.dc.html",
+  "PhoneSignOut.dc.html",
   "PhoneLock.dc.html",
   "PhoneLockGone.dc.html",
   "PhoneLockMany.dc.html",
@@ -1760,7 +1805,7 @@
    "x": 470,
    "y": 0,
    "w": 360,
-   "text": "Comes once, after a new account or a sign-in, and once for people who were here before. Yes asks for the face first. Not now never asks again.",
+   "text": "Says that it asks only after signing out, and that it is no lock while signed in. Comes once, after a new account or a sign-in, and once for people who were here before. Yes asks for the face first. Not now never asks again.",
    "page": "PhoneFace",
    "fill": "blue",
    "size": "m"
@@ -1796,8 +1841,35 @@
    "x": 470,
    "y": 0,
    "w": 360,
-   "text": "Asks once by itself when the screen appears. No keyboard pops up under it. The small window belongs to the phone.",
+   "text": "After a press. A screen that the person locked never asks by itself. The small window belongs to the phone.",
    "page": "PhoneLockAsk",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignedOut": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Asks once by itself after signing out, and at a later start while still signed out. After a no only a press asks. The password always works, and other accounts stay possible.",
+   "page": "PhoneSignedOut",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignedOutChanged": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "No button that would ask in vain. Each reason is said in words: a changed password, a removed account, new faces, or a key that is gone.",
+   "page": "PhoneSignedOutChanged",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignOut": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Said before signing out. Forgetting the phone is a choice of its own and warns about what was not sent.",
+   "page": "PhoneSignOut",
    "fill": "blue",
    "size": "m"
   },
@@ -1805,7 +1877,7 @@
    "x": 470,
    "y": 0,
    "w": 360,
-   "text": "It never asks again by itself. A press does. Stopping it says nothing in red, only the button comes back.",
+   "text": "Only a press asks again. Stopping it says nothing in red, only the button comes back.",
    "page": "PhoneLock",
    "fill": "blue",
    "size": "m"
@@ -1850,7 +1922,7 @@
    "x": 470,
    "y": 0,
    "w": 360,
-   "text": "What the list of open apps shows while the lock is on.",
+   "text": "What the list of open apps shows where the person chose that in Settings. It is off at first and locks nothing.",
    "page": "PhoneCover",
    "fill": "blue",
    "size": "m"

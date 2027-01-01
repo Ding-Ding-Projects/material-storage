@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.OpenableColumns;
 import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
 import android.security.keystore.KeyProperties;
 import android.system.Os;
 import android.util.Base64;
@@ -148,7 +149,7 @@ public class StoragePlugin extends Plugin {
 
     // ---- A face, a finger or the screen lock ----
     private static final int WEAK = BiometricManager.Authenticators.BIOMETRIC_WEAK, STRONG = BiometricManager.Authenticators.BIOMETRIC_STRONG, CODE = BiometricManager.Authenticators.DEVICE_CREDENTIAL;
-    private static final String GUARD = "material-storage-guard", TRIAL = "material-storage-guard-trial";
+    private static final String GUARD = "material-storage-guard", TRIAL = "material-storage-guard-trial", FACES = "material-storage-guard-faces";
     private static final OAEPParameterSpec PAD = new OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT);
 
     private boolean can(int ways) {
@@ -236,6 +237,29 @@ public class StoragePlugin extends Plugin {
         made.generateKeyPair();
     }
 
+    /** Locks nothing. Android ends this key when a face or a finger is added, which it does not do for a key that the screen lock opens too. */
+    @RequiresApi(30)
+    private void facesMake() throws Exception {
+        forget(FACES);
+        if (!can(STRONG)) return;
+        KeyGenerator made = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        made.init(new KeyGenParameterSpec.Builder(FACES, KeyProperties.PURPOSE_ENCRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setUserAuthenticationRequired(true).setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG).setInvalidatedByBiometricEnrollment(true).build());
+        made.generateKey();
+    }
+
+    private static boolean facesChanged() {
+        try {
+            if (!store().containsAlias(FACES)) return false;
+            Cipher.getInstance("AES/GCM/NoPadding").init(Cipher.ENCRYPT_MODE, (SecretKey) store().getKey(FACES, null));
+            return false;
+        } catch (KeyPermanentlyInvalidatedException e) {
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static byte[] guardLock(String name, byte[] text) throws Exception {
         // As a plain key: the one of the keystore would want the owner here too.
         PublicKey key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(store().getCertificate(name).getPublicKey().getEncoded()));
@@ -284,7 +308,15 @@ public class StoragePlugin extends Plugin {
     public void guardSeal(PluginCall call) {
         away(call, () -> {
             if (Build.VERSION.SDK_INT < 30) throw new IllegalStateException("This device cannot keep such a key.");
-            if (call.getBoolean("fresh", false) || !store().containsAlias(GUARD)) guardMake(GUARD);
+            if (call.getBoolean("fresh", false) || !store().containsAlias(GUARD)) {
+                guardMake(GUARD);
+                // Only a new key takes the faces and fingers of today.
+                try {
+                    facesMake();
+                } catch (Exception e) {
+                    forget(FACES);
+                }
+            }
             call.resolve(new JSObject().put("box", Base64.encodeToString(guardLock(GUARD, call.getString("text", "").getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP)));
         });
     }
@@ -303,6 +335,10 @@ public class StoragePlugin extends Plugin {
                 call.resolve(no("gone"));
                 return;
             }
+            if (facesChanged()) {
+                call.resolve(no("new"));
+                return;
+            }
             owner(call, cipher, (c) -> {
                 try {
                     call.resolve(new JSObject().put("yes", true).put("text", new String(c.doFinal(Base64.decode(call.getString("box", ""), Base64.NO_WRAP)), StandardCharsets.UTF_8)));
@@ -317,6 +353,7 @@ public class StoragePlugin extends Plugin {
     public void guardDrop(PluginCall call) {
         away(call, () -> {
             forget(GUARD);
+            forget(FACES);
             call.resolve();
         });
     }

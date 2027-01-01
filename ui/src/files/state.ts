@@ -60,7 +60,7 @@ export async function act<T = any>(op: string, o?: unknown, done?: string): Prom
 // ended then is kept, and said once the files are open in front of a person again.
 interface News { /** What went wrong, by name. Nothing when all is well. */ bad?: string; /** Files went in. That is old news once all of them are safe at a place. */ went?: boolean; /** Files that were sent are safe. Among several things this is still said. */ safe?: boolean; say: () => void }
 let kept: News[] = [];
-export const unseen = (): boolean => veil.on || veil.shutting || (now.signedIn && !!now.locked) || (!!now.face && document.hidden);
+export const unseen = (): boolean => veil.on || veil.shutting || (now.signedIn && !!now.locked) || (document.hidden && !!(globalThis as any).Capacitor?.isNativePlatform?.());
 /** What is kept goes first, so the order stays. */
 export function tell(n: News): void { if (n.safe) kept = kept.filter((x) => !x.went); if (unseen() || kept.length) kept.push(n); else n.say(); }
 /** A phone has room for one message, so several become one of each kind, and what went wrong comes last and stays. */

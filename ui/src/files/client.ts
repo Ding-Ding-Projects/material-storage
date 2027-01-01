@@ -21,7 +21,10 @@ export type HostKind = { kind: 'firebase' } | { kind: 'device' } | { kind: 'own'
 export interface VpnFile { id: string; name: string; kind: 'wireguard' | 'openvpn'; proto: string; server: string; user: boolean; added: number }
 export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stopped'; why: string; code: string; server: string; since: number; sent: number; got: number }
 export interface Vpn { can: boolean; use: string | null; up: boolean; down: boolean; list: VpnFile[]; now: VpnNow }
+/** An account that was signed out on this phone and waits behind the face. `why`: only the password opens it now, for this reason. */
+export interface Kept { vault: string; email: string; host: HostKind; face: 'bound' | 'screen'; why?: 'gone' | 'new' | 'unkept' | 'changed' | 'removed' }
 export interface State {
+  kept?: Kept[];
   vpn?: Vpn;
   signedIn: boolean; /** Opened with a face, a finger or the code of the phone: the key lies behind that answer, or only the screen does. */ face?: 'bound' | 'screen'; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number }[]; copies?: number; settings?: any;
   can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean }; ready: { firebase?: boolean; github?: boolean };

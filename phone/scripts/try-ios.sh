@@ -53,8 +53,8 @@ face() { # what to wait for, log
     if grep -qh "TRY $1" "$out/$2" "$out/$2.err" 2> /dev/null; then grep -ho "TRY .*" "$out/$2" "$out/$2.err" | sort -u; return 0; fi
     if [ ! -f "$out/3-line.png" ] && grep -qh "TRY FILES SHOWN" "$out/$2" "$out/$2.err" 2> /dev/null; then look 3-line; fi
     n=$(cat "$out/$2" "$out/$2.err" 2> /dev/null | grep -c "TRY FACE ASKS" || true); if [ "$n" -gt "$asked" ]; then sleep 4; [ "$asked" = 0 ] && look "face-$2"; asked=$n; fi
-    [ "$asked" -gt 0 ] && tell -p ${bio}_Sim.pearl.match
+    [ "$asked" -gt 0 ] && ! grep -qh "TRY FACE QUIET" "$out/$2" "$out/$2.err" 2> /dev/null && tell -p ${bio}_Sim.pearl.match
     sleep 2; i=$((i + 2)); done
   grep -ho "TRY .*" "$out/$2" "$out/$2.err" | sort -u || true; echo "::warning::The lock with a face was not proved on the pretend iPhone: $1."; return 1
 }
-if face 'FACE ON' third.txt && face 'FACE DONE' fourth.txt; then echo "The lock with a face works on this iPhone."; fi
+if face 'FACE ON' third.txt && face 'FACE OUT' fourth.txt && face 'FACE DONE' fifth.txt; then echo "The lock with a face works on this iPhone."; fi

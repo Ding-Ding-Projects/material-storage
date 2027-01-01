@@ -1,18 +1,21 @@
-// Opening with a face, a finger or the code of the phone: what this phone has, when it is asked, and what lies over
-// the files while nobody has answered yet. The engine keeps the keys and begins every start locked; this only asks.
+// Opening with a face, a finger or the code of the phone: what this phone has, when it is asked, and what lies over the
+// files while they lock. While somebody is signed in, nobody is asked by this alone. Only the sign-in screen of an account
+// that was signed out here asks once by itself. A screen that the person locked has the button, and waits for a press.
 import { redraw } from '../load';
 import { closeLayers, layersBack, layersEnd } from '../layers';
 import { tp } from '../i18n';
 import { toast } from '../ui';
-import { call, on } from './client';
+import { call, Kept, on } from './client';
 import { act, jobsNow, me, open, sayKept } from './state';
-import { giveBack, lend, look as lookIdle, touched } from './idle';
+import { look as lookIdle, touched } from './idle';
 import { veil } from './veil';
 
 export type Way = 'face-id' | 'touch-id' | 'finger' | 'face' | 'both' | 'code';
 /** `ready`: somebody can be asked at all. `denied`: Face ID is there, and this app may not use it. `shots`: covering the list of open apps also stops pictures of the screen. */
 export interface Phone { way: Way; ready: boolean; denied: boolean; pad: boolean; apple: boolean; shots: boolean }
-type Why = '' | 'no' | 'cancel' | 'many' | 'gone' | 'unkept' | 'none';
+export type Why = '' | 'no' | 'cancel' | 'many' | 'gone' | 'new' | 'unkept' | 'none' | 'changed' | 'removed';
+/** After these only the password opens it, so there is no button that asks in vain. */
+const FINAL: Why[] = ['gone', 'new', 'unkept', 'none', 'changed', 'removed'];
 
 const cap = (): any => (globalThis as any).Capacitor;
 export const isPhone = (): boolean => !!cap()?.isNativePlatform?.();
@@ -53,7 +56,7 @@ const write = (k: string, v: string | null): void => { try { if (v === null) loc
 export const faceOn = (): boolean => !!me().face;
 
 // ---- Asking ----
-let was = false, hid = false, busy = false, quiet = 0, why: Why = '', asked = false, byHand = false, locking: Promise<unknown> | undefined, refused = false, gone = 0;
+let inside: boolean | undefined, was = false, hid = false, busy = false, quiet = 0, why: Why = '', asked = false, locking: Promise<unknown> | undefined, refused = false, gone = 0;
 /** The window of the phone hides the page on some phones. That is not leaving the app. */
 export const asking = (): boolean => busy || Date.now() < quiet;
 export const busyNow = (): boolean => busy;
@@ -65,28 +68,35 @@ export const awaySince = (): number => gone;
 const rest = (): void => { busy = false; quiet = Date.now() + 1000; setTimeout(() => { if (!asking() && !gone && document.hidden) gone = quiet; }, 1050); };
 const wait = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
 
-/** Can the phone be asked here? Not without a code, and not for a key that it no longer has. */
-export const canAsk = (): boolean => isPhone() && !!phone?.ready && why !== 'gone' && why !== 'unkept' && why !== 'none';
-export async function openWithFace(): Promise<void> {
-  if (busy) return; busy = asked = true; why = ''; redraw(); await locking;
-  const r: { yes: boolean; why?: Why } = await call('face.open', { why: reason() }).catch(() => ({ yes: false }));
-  if (r.yes) { touched(); veil.on = false; for (let i = 0; me().locked && i < 40; i++) await wait(50); if (!me().locked) asked = byHand = false; home(); } else why = r.why || 'no';
+/** Can the phone be asked here? Not without a code, and not for a key that no longer opens it. */
+export const canAsk = (): boolean => isPhone() && !!phone?.ready && !FINAL.includes(why) && !keptNow()?.why;
+async function opening(op: string, o: object, yet: () => boolean): Promise<void> {
+  if (busy) return; busy = true; why = ''; redraw(); await locking;
+  const r: { yes: boolean; why?: Why } = await call(op, { ...o, why: reason() }).catch(() => ({ yes: false }));
+  if (r.yes) { touched(); veil.on = false; for (let i = 0; yet() && i < 40; i++) await wait(50); home(); } else why = r.why || 'no';
   rest(); if (why === 'none') void look(); redraw();
 }
-/** Once for each time the lock screen appears. After a no, only the person asks again. */
-export function askByItself(): void {
-  if (me().locked) was = true; if (!faceOn() || asked || byHand || busy || document.hidden || !canAsk()) return; asked = true; queueMicrotask(() => void openWithFace());
-}
-/** The password opened it, or the files were open all along: the next lock screen begins anew. */
-export function lifted(): void { veil.on = false; asked = byHand = false; why = ''; home(); redraw(); }
+export const openWithFace = (): Promise<void> => opening('face.open', {}, () => !!me().locked);
+/** The password opened it, or the files were open all along. */
+export function lifted(): void { veil.on = false; why = ''; home(); redraw(); }
+
+// ---- Signed out on this phone, and still here behind the face ----
+let picked = '', other = false;
+/** The account that the sign-in screen shows, unless another one is wanted. */
+export const keptNow = (): Kept | undefined => { const l = (isPhone() && !me().signedIn && me().kept) || []; return other ? undefined : l.find((k) => k.vault === picked) ?? l[0]; };
+export const pick = (vault: string): void => { other = false; picked = vault; why = ''; redraw(); };
+export const useOther = (): void => { other = true; why = ''; redraw(); };
+export const openKept = (): Promise<void> => { const k = keptNow(); asked = true; return k ? opening('kept.open', { vault: k.vault }, () => !me().signedIn) : Promise.resolve(); };
+/** Once when the sign-in screen appears, after signing out or after a start. After a no, and when the app comes back, only the person asks again. */
+export function askByItself(): void { if (asked || busy || document.hidden || !canAsk()) return; asked = true; queueMicrotask(() => void openKept()); }
 
 export async function turnOn(): Promise<boolean> {
   if (busy) return false; busy = true; refused = false; redraw();
   const r: { yes: boolean } = await call('face.on', { why: reason() }).catch(() => ({ yes: false })); rest();
-  if (r.yes) { write(KEY, 'on'); lend(); toast(tp('Turned on', '開咗')); } else { refused = true; void look(); }
+  if (r.yes) { write(KEY, 'on'); toast(tp('Turned on', '開咗')); } else { refused = true; void look(); }
   redraw(); return r.yes;
 }
-export async function turnOff(): Promise<void> { refused = false; if (await act('face.off')) { write(KEY, 'off'); giveBack(); } redraw(); }
+export async function turnOff(): Promise<void> { refused = false; if (await act('face.off')) write(KEY, 'off'); redraw(); }
 export const notNow = (): void => { write(KEY, 'later'); refused = false; redraw(); };
 
 // ---- The offer, once ----
@@ -116,24 +126,28 @@ const free = (): boolean => open() && !veil.on && !locking;
 export function home(): void { if (free()) { layersBack(); sayKept(); } else if (!me().signedIn) layersEnd(); }
 /** Waits for open files in front of a person who is here, for what was picked while the app was away. False when nobody is signed in any more. */
 export async function whenOpen(): Promise<boolean> { for (;;) { if (!me().signedIn) return false; if (free() && !gone && !hid) return true; await wait(100); } }
-/** By hand: the phone is not asked before the person has gone away and come back. */
-export async function lockNow(): Promise<void> { byHand = true; await locking; if (open()) await lock(() => act('lock')); }
+export async function lockNow(): Promise<void> { await locking; if (open()) await lock(() => act('lock')); }
 
 // ---- Going away and coming back ----
 export function left(): void { gone = Date.now(); }
 /** Hidden while the phone asks or has just asked: that may be its own window, and only coming back can tell. */
 export function leftAsking(): void { hid = true; }
 export function returned(): void { if (hid && !gone && !asking()) gone = quiet; hid = false; }
-export function back(): void { const long = gone && Date.now() - gone > 10_000; gone = 0; byHand = false; if (long) { asked = false; if (why !== 'gone' && why !== 'unkept') why = ''; } void look(); home(); redraw(); }
+export function back(): void { const long = gone && Date.now() - gone > 10_000; gone = 0; if (long && !FINAL.includes(why)) why = ''; void look(); home(); redraw(); }
+// ---- The list of open apps ----
+const HIDE = 'material-storage.cover.v1';
+/** A choice of its own: it locks nothing, and nothing else turns it on. */
+export const hides = (): boolean => read(HIDE) === 'on';
+export function setHides(on: boolean): void { write(HIDE, on ? 'on' : null); void native('cover', { on }).catch(() => {}); redraw(); }
 /** The phone holds its own cover over the app until the lock screen stands. */
 export const uncovered = (): void => { if (isPhone()) setTimeout(() => void native('uncovered').catch(() => {}), 60); };
 
 export function start(): void {
-  if (!isPhone()) return; void look(); let said: boolean | undefined;
+  if (!isPhone()) return; void look(); void native('cover', { on: hides() }).catch(() => {});
   on('state', (s) => {
-    if (!s.signedIn) { write(KEY, null); giveBack(); veil.on = offered = refused = asked = byHand = false; why = ''; }
-    else if (s.locked) { veil.on = false; was = true; } else if (!s.opening && was) { was = asked = byHand = false; why = ''; }
-    const now = !!s.face; if (now !== said) { said = now; void native('cover', { on: now }).catch(() => {}); }
+    if (!s.signedIn) { write(KEY, null); veil.on = offered = refused = false; if (inside) { picked = ''; why = ''; } }
+    else if (s.locked) { veil.on = false; was = true; } else if (!s.opening && (was || !inside)) { was = asked = other = false; why = ''; }
+    inside = s.signedIn;
   });
   // The last of the work is done behind the cover: now it locks.
   const done = () => { if (veil.on && !working()) lookIdle(); }; on('work', done); on('state', done);

@@ -4,7 +4,7 @@ import { call, Item } from './client';
 import { hand, put } from './phone';
 import { cover } from './auth';
 import { open } from './state';
-import { busyNow, lockNow, look, openWithFace, phoneNow, turnOn } from './face';
+import { busyNow, keptNow, lockNow, look, openKept, openWithFace, phoneNow, turnOn } from './face';
 
 // The pretend iPhones of GitHub are many times slower than a real one.
 const SLOW = (globalThis as any).Capacitor?.getPlatform?.() === 'ios' ? 6 : 1;
@@ -49,15 +49,29 @@ async function third(): Promise<void> {
   // A pretend phone under load sometimes says no before anybody answered. A person would press again too.
   for (let i = 1; ; i++) { say(`FACE ASKS 1 ${phoneNow()!.way}`); if (await turnOn()) break; if (i === 3) throw new Error('This phone did not say yes.'); say(`a no, number ${i}`); await wait(5000); } localStorage.setItem('try', '3'); await wait(1500); say(`FACE ON ${(await call('state')).face}`);
 }
-/** The app was ended while its files were open. It has to begin locked and ask by itself. */
-async function fourth(): Promise<void> {
-  if (!(await until('The state', async () => { const x = await call('state'); return x.signedIn && x; })).locked) throw new Error('The app began with open files.');
-  await until('The lock screen', () => document.querySelector('.f-phone .f-main')); say('FACE ASKS 2'); await until('The files', async () => !(await call('state')).locked); say('the phone opened the files');
-  // By hand, so that the phone does not ask by itself while the password is used.
-  const shown = () => until('The open files', () => open() && !busyNow());
-  await shown(); await lockNow(); await call('unlock', { password: 'a throwaway pass 5' }); await shown(); say('the password opened them too');
-  // Only the person asks the phone once more, as the button does.
-  await lockNow(); await wait(2000); if (!(await call('state')).locked) throw new Error('The lock by hand did not hold.'); if (busyNow()) throw new Error('It asked by itself after a lock by hand.'); say('locked by hand it does not ask by itself');
-  say('FACE ASKS 3'); await openWithFace(); if ((await call('state')).locked) throw new Error('It did not open a second time.'); say('FACE DONE');
+const shown = () => until('The open files', () => open() && !busyNow());
+/** The sign-in screen asks without a press. A pretend phone under load may say no too early, and then a person presses. */
+async function back(n: number): Promise<void> {
+  await until('The question of the phone', () => busyNow() || open(), 20_000); say('signed out it asks by itself');
+  for (let i = 1; ; i++) { say(`FACE ASKS ${n}.${i}`); await until('The answer', () => !busyNow()); if (open()) break; if (i === 3) throw new Error('This phone did not say yes.'); say(`a no, number ${i}`); await wait(5000); void openKept(); await wait(500); }
+  await sameFiles(); say('the phone opened what was signed out');
 }
-export function start(): void { const at = localStorage.getItem('try'); if (at === '2' || at === '3') { void (at === '2' ? third() : fourth()).catch((e) => say(`FACE FAILED ${(e as Error).message}`)); return; } void (at ? second() : first()).catch((e) => say(`FAILED ${(e as Error).message}`)); }
+/** The app was ended while its files were open. It has to begin with open files and ask nobody. Only signing out makes it ask by itself. */
+async function fourth(): Promise<void> {
+  await until('The state', async () => (await call('state')).signedIn); await shown(); await wait(3000); if ((await call('state')).locked || busyNow()) throw new Error('The start was not as without a face.'); say('the files were open at the start and nobody was asked');
+  await lockNow(); await wait(3000); if (!(await call('state')).locked) throw new Error('The lock by hand did not hold.'); if (busyNow()) throw new Error('It asked by itself after a lock by hand.'); say('locked by hand it does not ask by itself');
+  await call('unlock', { password: 'a throwaway pass 5' }); await shown(); say('the password opened them too');
+  await lockNow(); await wait(1000); for (let i = 1; !open(); i++) { if (i > 3) throw new Error('This phone did not say yes.'); say(`FACE ASKS 2.${i}`); await openWithFace(); await until('The answer', () => !busyNow()); if (!open()) await wait(5000); } await shown(); say('a press opened them');
+  await call('signOut', {}); await until('The account that waits', () => (keptNow() && document.querySelector('.f-phone #unlock')) || open()); await back(3);
+  // Signed out again, and this time the phone is asked at the next start.
+  say('FACE QUIET'); localStorage.setItem('try', '4'); await wait(6000); await call('signOut', {}); await until('The question of the phone', busyNow, 20_000); say('FACE OUT');
+}
+/** Every file of before is there again. */
+const sameFiles = async () => { const top = (await call('list')).items.find((x: Item) => x.name === 'Folder'), l: Item[] = (await call('list', { id: top.id })).items; if (!same(await call<Uint8Array>('read', { id: l.find((x) => x.name === 'big.bin')!.id }), BIG)) throw new Error('The large file came back changed.'); };
+/** The app was ended while it was signed out. */
+async function fifth(): Promise<void> {
+  const s = await until('The state', async () => { const x = await call('state'); return !x.opening && x; }); if (s.signedIn || !s.kept?.length) throw new Error('The app did not begin signed out.');
+  say('the app began signed out'); await back(4); await shown(); await call('face.off'); await call('signOut', {}); if ((await call('state')).kept?.length) throw new Error('Without a face something stayed.'); if (busyNow()) throw new Error('It asked without an account.');
+  say('FACE DONE');
+}
+export function start(): void { const at = localStorage.getItem('try'); if (at && at > '1') { void (at === '2' ? third() : at === '3' ? fourth() : fifth()).catch((e) => say(`FACE FAILED ${(e as Error).message}`)); return; } void (at ? second() : first()).catch((e) => say(`FAILED ${(e as Error).message}`)); }

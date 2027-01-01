@@ -140,7 +140,7 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     }
 
     /// A key that never leaves the Secure Enclave. Anything can be locked with its public half. Its private half works
-    /// only after the owner of the device said yes. A new face or finger does not end it, and the code always works.
+    /// only after the owner of the device said yes, and the code always works. A device without a code loses it.
     private static let guardTag = Data("material-storage.guard".utf8), trialTag = Data("material-storage.guard.trial".utf8)
     private static let guardWay = SecKeyAlgorithm.eciesEncryptionCofactorVariableIVX963SHA256AESGCM
 
@@ -158,13 +158,20 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
 
     private func guardMake(_ tag: Data) throws -> SecKey {
         SecItemDelete(guardQuery(tag) as CFDictionary)
-        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], nil) else { throw Trouble("This device cannot keep such a key.") }
+        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, .userPresence], nil) else { throw Trouble("This device cannot keep such a key.") }
         let attributes: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits as String: 256, kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
             kSecPrivateKeyAttrs as String: [kSecAttrIsPermanent as String: true, kSecAttrApplicationTag as String: tag, kSecAttrAccessControl as String: access] as [String: Any],
         ]
         guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, nil) else { throw Trouble("This device cannot keep such a key.") }
         return key
+    }
+
+    /// Changes with every new or removed face or finger. Nothing where none is set up or the app may not use it.
+    private static let facesKey = "material-storage.guard.faces"
+    private func faces() -> Data? {
+        let context = LAContext()
+        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.evaluatedPolicyDomainState : nil
     }
 
     private func guardLock(_ key: SecKey, _ data: Data) throws -> Data {
@@ -192,6 +199,8 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
         away(call) {
             let old = call.getBool("fresh") == true ? nil : self.guardFind(Self.guardTag)
             let key = try old ?? self.guardMake(Self.guardTag)
+            // Only a new key takes the faces of today: whoever adds one while the files are open does not get in with it later.
+            if old == nil { UserDefaults.standard.set(self.faces(), forKey: Self.facesKey) }
             call.resolve(["box": try self.guardLock(key, Data((call.getString("text") ?? "").utf8)).base64EncodedString()])
         }
     }
@@ -200,6 +209,7 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
         guard LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return call.resolve(["yes": false, "why": "none"]) }
         // A copy of the app with another signature does not see the key. Then nobody is asked in vain.
         guard let box = Data(base64Encoded: call.getString("box") ?? ""), guardFind(Self.guardTag) != nil else { return call.resolve(["yes": false, "why": "gone"]) }
+        if let then = UserDefaults.standard.data(forKey: Self.facesKey), let now = faces(), then != now { return call.resolve(["yes": false, "why": "new"]) }
         owner(call) { context in
             self.queue.async {
                 guard let key = self.guardFind(Self.guardTag, context), let text = SecKeyCreateDecryptedData(key, Self.guardWay, box as CFData, nil) as Data? else { return call.resolve(["yes": false, "why": "gone"]) }
@@ -211,6 +221,7 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     @objc func guardDrop(_ call: CAPPluginCall) {
         away(call) {
             SecItemDelete(self.guardQuery(Self.guardTag) as CFDictionary)
+            UserDefaults.standard.removeObject(forKey: Self.facesKey)
             call.resolve()
         }
     }
@@ -222,7 +233,7 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
         }
     }
 
-    // MARK: The list of open apps shows a picture of the app. With the lock on, this lies over the files before it is taken.
+    // MARK: The list of open apps shows a picture of the app. Where the person chose it, this lies over the files before it is taken.
 
     private static let coverKey = "material-storage.cover"
     private var asking = false, wentAway = false

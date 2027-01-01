@@ -31,5 +31,5 @@ face() { # what to wait for
   grep "TRY\|FATAL" -A12 "$out/face.txt" | tail -40 || true; adb exec-out screencap -p > "$out/face-failed.png"; echo "::warning::The lock with the code was not proved on the pretend phone: $1."; return 1
 }
 adb shell locksettings set-pin 1111 || true
-if face 'FACE ON' && face 'FACE DONE'; then echo "The lock with the code works on this phone."; fi
+if face 'FACE ON' && face 'FACE OUT' && face 'FACE DONE'; then echo "The lock with the code works on this phone."; fi
 adb shell locksettings clear --old 1111 || true

@@ -106,7 +106,7 @@ Sign in there with the same email and password. If your account lives on one dev
 
 <details><summary>Can I open it with my face or finger?</summary>
 
-Yes, in the iPhone, iPad and Android apps. Turn on Open with Face ID, or whatever your phone calls it, in Settings or on the Account page. Then the app locks 10 seconds after you leave it and at every start. Your password always works too, and whoever knows the code of the phone can open the files as well.
+Yes, in the iPhone, iPad and Android apps. Turn on Open with Face ID, or whatever your phone calls it, in Settings or on the Account page. It asks only after you sign out. Until then the app opens without a question, so anybody who can use the unlocked phone can open it. For a lock after some time away, choose a time at "Lock by itself" in Settings. When you sign out, the account, the files and what was not sent yet stay on the phone, all locked, and "Sign out and forget this phone" takes them away. Your password always works too, and whoever knows the code of the phone can open the files as well.
 
 </details>
 

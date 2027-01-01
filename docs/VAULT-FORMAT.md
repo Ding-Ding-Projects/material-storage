@@ -162,23 +162,35 @@ pieces there are and which are fetched, and no name, no type and no content. The
 
 ### What a phone keeps to open by itself
 
-This is no part of the format and never leaves the phone. Without the lock with a face, one box holds the sign-in and the vault
-key, locked with a key that the phone keeps for this app and gives to it without a question.
+This is no part of the format and never leaves the phone. While somebody is signed in, one box holds the sign-in and the vault
+key, locked with a key that the phone keeps for this app and gives to it without a question. That is so with and without a face:
+the app opens without asking, and whoever can use the unlocked phone can open it.
 
-With that lock on, there are two boxes:
+With a face, a finger or the code of the phone turned on, there is a second box. It holds the vault key. Its lock is a key pair
+in the Secure Enclave of an iPhone or iPad, or in the keystore of Android 11 and later. The public half closes the box without a
+question. The private half opens it only after the phone has seen the face, the finger or the code.
 
-- The first holds the sign-in at the account host, and the sign-ins of storage places locked with a key made from the vault key.
-  The app reads it at every start without a question. It does not open a file.
-- The second holds the vault key. Its lock is a key pair in the Secure Enclave of an iPhone or iPad, or in the keystore of
-  Android 11 and later. The public half closes the box without a question. The private half opens it only after the phone has
-  seen the face, the finger or the code of the phone.
+Two things take the vault key out of the first box, so that only the second one and the password are left:
 
-A new face or finger does not end that key, and the code of the phone opens it too, so whoever knows that code can open the files
-on that phone. The password never needs either box. When the key is gone, as after a copy of the app with another
-signature, the password opens the files once and a new key is made. On Android 8 to 10, and on phones whose face unlock Android
-calls weak, the key cannot be tied to the answer. The vault key then stays in the first box, the phone still asks, and Settings
-says that only the screen is guarded. While files are open, their key is in the memory of the app. A sign-in at a storage place
-that was begun before the lock, and files that were picked while the app was away, wait in that memory until the files are open again.
+- A lock that the person chose, by hand or after a time. The first box then holds the sign-in at the account host, and the
+  sign-ins of storage places locked with a key made from the vault key. It does not open a file.
+- Signing out. The first box is erased. The phone keeps the account record, which the password and the recovery key open, the
+  second box, the files that were there, and what waits to be sent. The sign-in at the host and those of storage places are
+  locked with a key made from the vault key. The host is not told, so sending goes on after the files are open again.
+
+"Sign out and forget this phone" erases all of that, and the key pair with it.
+
+The code of the phone opens the second box too, so whoever knows that code can open the files on that phone. A face or finger that
+was added or removed ends it: the phone is not asked, and the password opens the files once and makes a new key. The app cannot
+see that a code was changed to another code. When the code is removed, or after a copy of the app with another signature, the key
+is gone, and the password makes a new one. Before files open with a face, the account host is asked when it can be reached. If it does
+not accept the phone any more, because the password was changed or the account was removed, only the password of today or the
+recovery key opens them. Without a connection this cannot be known, and the face opens what is on the phone.
+
+On Android 8 to 10, and on phones whose face unlock Android calls weak, the key cannot be tied to the answer. The vault key then
+stays in the first box, also after signing out. The phone is asked before the files open, and the app says that the key is not
+tied. While files are open, their key is in the memory of the app. A sign-in at a storage place that was begun before the lock, and
+files that were picked while the app was away, wait in that memory until the files are open again.
 
 ### Links that last
 
