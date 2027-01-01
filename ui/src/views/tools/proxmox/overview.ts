@@ -1,0 +1,44 @@
+// A whole server or cluster at a glance: how it is, every machine, and what runs now. Several machines can be picked and
+// told the same thing at once.
+import { nothing, TemplateResult } from 'lit';
+import { html } from '../../../words';
+import { btn, icon, iconBtn, plain, select } from '../../../c';
+import { tp } from '../../../i18n';
+import { redraw } from '../../../load';
+import { filterBy, newSearch, searchBox } from '../../../regex/search-box';
+import { note, panel } from '../parts';
+import { AREAS } from './areas';
+import { api, Guest, guests, nodes, resources, Row, Server, storages } from './client';
+import { askFirst } from './guard';
+import { gauge, given, many, more, percent, row, rows, say, size, STATE, tag, title, to, user } from './frame';
+import { cloneIt, menuOf, power } from './machine';
+import { nodeMenu } from './node';
+import { taskRow } from './tasks';
+import { run } from './work';
+
+const st = newSearch(), f = { show: '' }, picked = new Set<string>();
+const key = (s: string, g: Guest) => `${s} ${g.vmid}`;
+export function guestRow(s: string, g: Guest, pick = true): TemplateResult {
+  const w = power(s, g), on = g.status === 'running', k = key(s, g), has = picked.has(k);
+  return html`<li class="pv-row guest ${has ? 'picked' : ''}" data-vmid=${g.vmid}>${pick ? html`<input type="checkbox" class="pv-pick" aria-label=${tp(`Pick ${g.name}`, `揀 ${g.name}`)} .checked=${has} @change=${() => { if (has) picked.delete(k); else picked.add(k); redraw(); }}>` : nothing}<i class="pv-led ${on ? 'on' : g.status === 'paused' ? 'mid' : ''}"></i>${plain() ? nothing : icon(g.template ? 'content_copy' : g.type === 'qemu' ? 'monitor' : 'deployed_code')}
+    <div class="pv-what"><a href=${to(s, 'vm', g.vmid)} data-user-text>${g.name}</a><small>${[g.vmid, tp(`on ${g.node}`, `喺 ${g.node}`), STATE(g), g.lock].filter(Boolean).join(', ')}</small></div><span class="pv-num">${on ? `${Math.round(g.cpu * 100)}%` : ''}</span><span class="pv-num wide">${on ? tp(`${size(g.mem)} of ${size(g.maxmem)}`, `${size(g.mem)} / ${size(g.maxmem)}`) : ''}</span><span class="pv-tags">${(g.tags ?? '').split(/[;,]/).filter(Boolean).slice(0, 3).map((t) => tag(t))}</span>
+    <div class="pv-end">${w.start ? iconBtn('play_arrow', tp(`Start ${g.name}`, `開 ${g.name}`), w.start) : on ? iconBtn('monitor', tp(`Screen of ${g.name}`, `${g.name} 嘅畫面`), () => { location.hash = to(s, 'vm', g.vmid, 'screen'); }) : g.template ? iconBtn('content_copy', tp(`New machine from ${g.name}`, `由 ${g.name} 整新機`), () => cloneIt(s, g)) : nothing}${more(g.name, menuOf(s, g))}</div></li>`;
+}
+async function together(s: string, l: Guest[], what: 'start' | 'shutdown' | 'vzdump'): Promise<void> {
+  const w = { start: [tp('Start', '開機'), ''], shutdown: [tp('Shut down', '關機'), tp('Whoever is using them is cut off.', '用緊嘅人會斷開。')], vzdump: [tp('Back up', '備份'), ''] }[what];
+  if (what === 'shutdown' && !(await askFirst(s, { title: tp(`Shut down ${l.length} machines?`, `關 ${l.length} 部機？`), loses: w[1], yes: w[0], hits: l.map((g) => `${g.vmid} ${g.name}`) }))) return; picked.clear(); redraw();
+  for (const g of l) { const name = `${w[0]} ${g.vmid} ${g.name}`, at = `/nodes/${encodeURIComponent(g.node)}`; if (what === 'vzdump') { const t = storages(s, g.node).find((x) => String(x.content).includes('backup')); if (!t) { say(new Error(tp(`${g.node} has no storage for backups.`, `${g.node} 冇放備份嘅儲存。`))); continue; } await run(s, { method: 'POST', path: `${at}/vzdump`, params: { vmid: g.vmid, storage: t.storage, mode: 'snapshot', compress: 'zstd' } }, { name, asked: true }).catch(say); } else await run(s, { method: 'POST', path: `${at}/${g.type}/${g.vmid}/status/${what}` }, { name, asked: true }).catch(say); }
+}
+export function overview(sv: Server): TemplateResult {
+  const s = sv.id, k = resources(s); return html`${title(user(sv.name), html`<span>${[sv.host, api<Row>(s, '/version').value?.version && tp(`version ${api<Row>(s, '/version').value!.version}`, `版本 ${api<Row>(s, '/version').value!.version}`)].filter(Boolean).join(', ')}</span>`, html`<a class="t-back pv-go" href=${to(s, 'new')}>${icon('add')}${tp('New machine', '新機')}</a>`)}
+  ${given(s, k, () => {
+    const all = guests(s), ns = nodes(s), up = ns.filter((n) => n.status === 'online'), sum = (l: Row[], x: string) => l.reduce((n, r) => n + (Number(r[x]) || 0), 0), cores = sum(up, 'maxcpu'), used = up.reduce((n, r) => n + (r.cpu ?? 0) * (r.maxcpu ?? 0), 0), disks = [...new Map(ns.flatMap((n) => storages(s, n.node)).map((x) => [x.shared ? x.storage : `${x.node} ${x.storage}`, x])).values()], away = ns.filter((n) => n.status !== 'online');
+    const some = all.filter((g) => !f.show || (f.show === 'on' ? g.status === 'running' : f.show === 'off' ? g.status !== 'running' && !g.template : f.show === 'qemu' || f.show === 'lxc' ? g.type === f.show && !g.template : f.show === 'template' ? g.template : f.show.startsWith('tag ') ? (g.tags ?? '').split(/[;,]/).includes(f.show.slice(4)) : f.show.startsWith('pool ') ? g.pool === f.show.slice(5) : true)), got = filterBy(st, some, (g) => `${g.vmid} ${g.name} ${g.node} ${g.tags ?? ''} ${g.pool ?? ''} ${STATE(g)}`, redraw), mine = all.filter((g) => picked.has(key(s, g)));
+    const tags = [...new Set(all.flatMap((g) => (g.tags ?? '').split(/[;,]/).filter(Boolean)))].sort(), pools = [...new Set(all.map((g) => g.pool).filter((x): x is string => !!x))].sort();
+    return html`${away.length ? note('bad', tp(`${away.map((n) => n.node).join(', ')} does not answer.`, `${away.map((n) => n.node).join('、')} 冇回應。`)) : nothing}<div class="pv-gauges">${gauge(tp('Machines on', '開咗嘅機'), tp(`${all.filter((g) => g.status === 'running').length} of ${all.filter((g) => !g.template).length}`, `${all.filter((g) => g.status === 'running').length} / ${all.filter((g) => !g.template).length}`), many(up.length, 'server answers', 'servers answer', '部伺服器有回應'))}${gauge(tp('Processor', '處理器'), `${percent(used, cores)}%`, tp(`of ${cores} cores`, `共 ${cores} 核心`), percent(used, cores))}${gauge(tp('Memory', '記憶體'), size(sum(up, 'mem')), tp(`of ${size(sum(up, 'maxmem'))}`, `共 ${size(sum(up, 'maxmem'))}`), percent(sum(up, 'mem'), sum(up, 'maxmem')))}${gauge(tp('Storage', '儲存'), size(sum(disks, 'disk')), tp(`of ${size(sum(disks, 'maxdisk'))}`, `共 ${size(sum(disks, 'maxdisk'))}`), percent(sum(disks, 'disk'), sum(disks, 'maxdisk')))}</div>
+      ${panel(tp('Machines', '機'), html`${searchBox({ label: tp('Search machines, tags and servers', '搵機、標籤同伺服器'), state: st, onChange: redraw, id: 'pv-find' })}${mine.length ? html`<div class="pv-picked" role="status"><strong>${tp(`${mine.length} picked`, `揀咗 ${mine.length} 部`)}</strong><span class="f1"></span>${btn(tp('Start', '開機'), () => void together(s, mine.filter((g) => g.status !== 'running' && !g.template), 'start'), { kind: 'text', icon: 'play_arrow' })}${btn(tp('Shut down', '關機'), () => void together(s, mine.filter((g) => g.status === 'running'), 'shutdown'), { kind: 'text', icon: 'power_settings_new' })}${btn(tp('Back up', '備份'), () => void together(s, mine, 'vzdump'), { kind: 'text', icon: 'inventory_2' })}${btn(tp('None', '唔揀'), () => { picked.clear(); redraw(); }, { kind: 'text' })}</div>` : nothing}
+        ${got.error ? note('bad', got.error) : nothing}${got.items.length ? html`<ul class="pv-rows">${got.items.map((g) => guestRow(s, g))}</ul>` : html`<p class="muted pv-none">${all.length ? tp('Nothing fits that search.', '搵唔到啱嘅。') : tp('No machines yet. Make the first one.', '未有機，整第一部啦。')}</p>`}`, select(tp('Show', '顯示'), f.show, [['', tp('All machines', '全部機')], ['on', tp('Running', '行緊')], ['off', tp('Off', '熄咗')], ['qemu', tp('Virtual machines', '虛擬機')], ['lxc', tp('Containers', '容器')], ['template', tp('Templates', '範本')], ...tags.map((t): [string, string] => [`tag ${t}`, tp(`With the tag ${t}`, `標籤 ${t}`)]), ...pools.map((p): [string, string] => [`pool ${p}`, tp(`In the pool ${p}`, `資源池 ${p}`)])], (v) => { f.show = v; redraw(); }))}
+      <div class="pv-two">${panel(tp('Servers', '伺服器'), rows(ns.map((n) => row({ lamp: n.status, title: n.node, href: to(s, 'node', n.node), sub: n.status === 'online' ? tp(`${Math.round((n.cpu ?? 0) * 100)}% processor, ${percent(n.mem, n.maxmem)}% memory`, `處理器 ${Math.round((n.cpu ?? 0) * 100)}%，記憶體 ${percent(n.mem, n.maxmem)}%`) : tp('Away', '冇回應'), menu: () => nodeMenu(s, n.node), end: more(n.node, nodeMenu(s, n.node)) })), ''))}${panel(tp('Newest tasks', '最新工作'), given(s, api<Row[]>(s, '/cluster/tasks', undefined, 4000), (l) => rows(l.slice(0, 6).map((t) => taskRow(s, t)), tp('Nothing ran yet.', '未做過嘢。'))), html`<a class="t-back" href=${to(s, 'tasks')}>${tp('All of them', '全部')}</a>`)}</div>
+      <nav class="pv-areas" aria-label=${tp('Everything', '全部')}>${AREAS.filter((a) => a.id !== 'new').map((a) => html`<a href=${to(s, a.id)}>${plain() ? nothing : icon(a.icon)}<span><strong>${tp(...a.title)}</strong><small>${tp(...a.about)}</small></span></a>`)}</nav>`;
+  })}`;
+}

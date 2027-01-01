@@ -71,5 +71,5 @@ needed: when it is shown, when something of it waits to be sent, when work of it
 
 ## 6. Open
 
-- The C++ drive of Windows shows the first drive only.
+- The C++ drive of Windows knows the other drives and leaves their parts alone, but shows the first one only.
 - Two different accounts in one repository: the copy of the record there would be that of the one that wrote last. The app does not stop this yet.

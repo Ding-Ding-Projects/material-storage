@@ -57,9 +57,10 @@ export function proxmoxOps({ platform, now, need, change, emit, vault }) {
   const shut = (id) => { lines.get(id)?.close(); lines.delete(id); };
 
   const ops = {
-    'pve.list': async () => ({ can: !!platform.pinned, servers: kept().map(shown), ...(platform.pinned?.state ? { way: await platform.pinned.state() } : {}) }),
+    'pve.list': async () => ({ can: !!platform.pinned, find: !!platform.pinned?.find, servers: kept().map(shown), ...(platform.pinned?.state ? { way: await platform.pinned.state() } : {}) }),
     /** Reads the certificate. Nothing is sent. */
     'pve.look': async ({ address }) => { const to = addressOf(address); return { ...to, ...(await net().look(to)) }; },
+    'pve.find': async () => net().find(),
     'pve.allow': async (o) => net().allow(o),
     'pve.realms': async ({ host, port, pin }) => { const r = answer(await raw({ host, port, pin }, { path: '/api2/json/access/domains', headers: { accept: 'application/json' } })); if (r.message) throw new Error(r.message); return r.data; },
     /** With `id` for a server on the list, else for one that is being added. Answers with what is still missing, or `{ session }`. */
