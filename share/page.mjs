@@ -40,8 +40,11 @@ async function start() {
   try {
     const b = await main.call('open', { link: linkPart }); S.share = b; S.files = b.files; S.until = b.until; S.shift = 0; tree();
     if (b.look?.hue !== undefined) document.documentElement.style.setProperty('--h', String(Number(b.look.hue) || 0)); S.first = Number(b.look?.shop) || 0; S.shop = Math.floor(Math.random() * SHOPS.length);
-    if (b.live) await live(); const was = keep.get(`fk ${b.id}`) ?? {}; S.bag = new Set((was.bag ?? []).filter((i) => i < S.files.length)); S.orders = (was.orders ?? []).filter((o) => !o.until || o.until > serverNow());
-    document.title = S.plain ? b.title : `${b.title}`; S.phase = 'menu'; void main.call('sweep', { keep: bagsKept() }); const open = S.orders.find((o) => keyOf(o) === was.open); draw(); if (back) await comeBack(); else if (open) void openOrder({ ...open, files: unrange(open.files) }); else if (S.files.length === 1) void look(0, true); draw(); requestAnimationFrame(thumbs);
+    const was = keep.get(`fk ${b.id}`) ?? {}; if (b.live) await live(); S.bag = new Set((was.bag ?? []).filter((i) => i < S.files.length)); S.orders = [];
+    // An order may have been given more time while this page was closed, so one that seems over is asked about.
+    for (const o of was.orders ?? []) { if (o.until && o.until <= serverNow()) { const v = S.server && o.id ? await api(`orders/${o.id}`).catch(() => null) : null; if (!v) continue; o.until = v.until; } S.orders.push(o); }
+    keep.set(`fk ${b.id}`, { ...was, orders: S.orders });
+    document.title = S.plain ? b.title : `${b.title}`; S.phase = 'menu'; void bagsKept().then((l) => main.call('sweep', { keep: l })); const open = S.orders.find((o) => keyOf(o) === was.open); draw(); if (back) await comeBack(); else if (open) void openOrder({ ...open, files: unrange(open.files) }); else if (S.files.length === 1) void look(0, true); draw(); requestAnimationFrame(thumbs);
   } catch (e) { S.phase = 'bad'; S.why = e.code === 'gone' || e.status === 404 || e.status === 410 ? 'gone' : e.code === 'damaged' ? 'wrong' : /whole link/.test(e.message) ? 'bad' : e.status || e.again || /fetch/.test(e.message) ? 'net' : e.code === 'worker' ? 'old' : 'wrong'; draw(); }
 }
 const serverNow = () => Date.now() + (S.shift ?? 0);
@@ -52,12 +55,26 @@ const remember = () => keep.set(`fk ${S.share.id}`, { bag: [...S.bag], orders: S
 /** The same order has the same name for its bag, before and after a refresh. `files`: a list, or the short form that is kept. */
 const keyOf = (o) => { let h = 2166136261; for (const c of JSON.stringify(Array.isArray(o.files) ? ranges(o.files) : o.files)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return `${o.id ?? o.number}-${h.toString(36)}`; }, bagKey = (share, o) => `${share}-${keyOf(o)}`.replace(/[^\w-]/g, '_').slice(0, 120);
 /** The bags of orders that can still be opened, of every share this browser knows. All others are thrown away. */
-const bagsKept = () => { const l = []; try { for (const k of Object.keys(localStorage)) if (k.startsWith('fk ')) for (const o of keep.get(k)?.orders ?? []) if (o.until ? o.until > Date.now() : o.made > Date.now() - 86_400_000) l.push(bagKey(k.slice(3), o)); } catch { /* a private window */ } return l; };
+const bagsKept = async () => { const l = [...ours.keys(), ...((await navigator.locks?.query?.().catch(() => null))?.held ?? []).filter((x) => x.name.startsWith('bag ')).map((x) => x.name.slice(4))]; try { for (const k of Object.keys(localStorage)) if (k.startsWith('fk ')) for (const o of keep.get(k)?.orders ?? []) if (o.until ? o.until > serverNow() : o.made > serverNow() - 86_400_000) l.push(bagKey(k.slice(3), o)); } catch { /* a private window */ } return l; };
+/** A bag belongs to one tab at a time. A second tab with the same order gets a bag of its own, and nobody throws away a bag that a tab still has. */
+const ours = new Map();
+async function hold(name) {
+  if (!navigator.locks || ours.has(name)) return true;
+  for (let i = 0; i < 8; i++) { if (i) await new Promise((r) => setTimeout(r, 250)); if (await new Promise((ok) => { navigator.locks.request(`bag ${name}`, { ifAvailable: true }, (l) => { if (!l) { ok(false); return undefined; } return new Promise((go) => { ours.set(name, go); ok(true); }); }).catch(() => ok(true)); })) return true; }
+  return false;
+}
 // Only a bag without a place of its own is lost by leaving, so only then is there a question.
 addEventListener('beforeunload', (e) => { if (S.save?.on && S.save.loose) e.preventDefault(); });
 /** Stops the packing and leaves what is there for later. */
 const leave = () => { const s = S.save; S.save = null; if (s?.on) { s.on = false; s.w?.end(); } };
-setInterval(() => { S.now = Date.now(); if (S.phase !== 'loading' && S.until && serverNow() >= S.until && S.phase !== 'bad' && !S.save?.on) { S.phase = 'bad'; S.why = 'over'; } if (S.phase !== 'loading' && (S.until || S.save?.on || S.order)) draw(); }, 1000);
+/** The time seems to be over. It may have been given more meanwhile, so the computer that shares is asked first, and a packed bag is never taken off the screen. */
+async function ending() {
+  if (S.server && !S.closed) { if (S.asking || Date.now() < (S.askNext ?? 0)) return; S.asking = true; try { await live(); S.missed = 0; } catch (e) { if (e.status === 410 || e.status === 404 || (S.missed = (S.missed ?? 0) + 1) > 2) S.closed = true; } S.asking = false; S.askNext = Date.now() + 4000; if (!S.closed) { draw(); return; } }
+  if (S.save?.on || S.order?.bag) return; S.phase = 'bad'; S.why = 'over'; draw();
+}
+/** While an order is under way and the end is near, the new end is asked for often, also in a tab that is not looked at. */
+setInterval(() => { const o = S.order; if (!S.server || S.phase === 'bad' || !o?.id || !(S.save?.on || !o.cooked) || Math.min(S.until, o.until ?? Infinity) - serverNow() > 17 * 60_000) return; void live().then(() => api(`orders/${o.id}`)).then((v) => { o.until = v.until; for (const x of S.orders) if (x.id === o.id) x.until = v.until; remember(); draw(); }).catch(() => {}); }, 10_000);
+setInterval(() => { S.now = Date.now(); if (S.phase !== 'loading' && S.until && serverNow() >= S.until && S.phase !== 'bad' && !S.save?.on) void ending(); if (S.phase !== 'loading' && (S.until || S.save?.on || S.order)) draw(); }, 1000);
 setInterval(() => { if (S.server && !document.hidden && S.phase !== 'bad') void live().catch(() => {}); }, 60_000);
 
 // ---- The menu ----
@@ -129,21 +146,22 @@ const ready = (o) => { o.ready = true; if (!o.bag) { tell(o.direct ? t('Choose w
 // ---- Unlocking and saving ----
 const bagName = (o) => (o.files.length === 1 ? S.files[o.files[0]].name : `${S.share.title.replace(/\.[^.]{1,5}$/, '')} ${String(o.number).padStart(4, '0')}.zip`);
 async function pack(o, { auto = false, only, fresh = false, harm = globalThis.__harm } = {}) {
-  const list = only === undefined ? o.files : [only], one = list.length === 1, name = one ? S.files[list[0]].name : bagName(o), total = list.reduce((n, i) => n + S.files[i].size, 0); bag = only === undefined ? bagKey(S.share.id, o) : `${Date.now()}-${Math.floor(Math.random() * 1e6)}`; let handle, memory = false;
+  const list = only === undefined ? o.files : [only], one = list.length === 1, name = one ? S.files[list[0]].name : bagName(o), total = list.reduce((n, i) => n + S.files[i].size, 0); bag = only === undefined ? bagKey(S.share.id, o) : `${Date.now()}-${Math.floor(Math.random() * 1e6)}`; let handle, memory = false, spot = bag;
   if (S.save?.on) return; o.trouble = null;
   // Asking for a place comes first only where there is no room to pack: then the bag is packed straight into that place.
   if (!auto && (only === undefined ? o.direct : total > PICK) && globalThis.showSaveFilePicker) { try { handle = await showSaveFilePicker({ suggestedName: name.replace(/[<>:"|?*\\/]/g, '_') }); } catch (e) { if (e.name === 'AbortError') return; } }
-  if (!handle) { const look = () => navigator.storage?.estimate?.().catch(() => null), fits = async () => { room = await look(); return !room || room.quota - room.usage > total * 1.03 - (fresh ? 0 : await main.call('held', { name: bag })); }; let room; const own = (S.keeps ??= await main.call('keeps').catch(() => false)) && ((await fits()) || (await main.call('sweep', { keep: [bag] }), await fits())); if (S.order !== o) return; if (!own) { if (total > MEMORY) { if (only === undefined && globalThis.showSaveFilePicker) { o.direct = true; ready(o); return; } o.trouble = { code: 'room', most: S.keeps && room ? Math.max(MEMORY, room.quota - room.usage) : MEMORY, secret: !S.keeps }; ready(o); return; } memory = true; } }
+  if (!handle && !(await hold(bag))) { spot = `${bag}~${Date.now()}`; await hold(spot); }
+  if (!handle) { const look = () => navigator.storage?.estimate?.().catch(() => null), fits = async () => { room = await look(); return !room || room.quota - room.usage > total * 1.03 - (fresh ? 0 : await main.call('held', { name: spot })); }, sweep = async (l) => { await main.call('sweep', { keep: l }); return fits(); }; let room; const own = (S.keeps ??= await main.call('keeps').catch(() => false)) && ((await fits()) || (await sweep([...(await bagsKept()), spot])) || (total > MEMORY && !globalThis.showSaveFilePicker && (await sweep([...ours.keys(), spot])))); if (S.order !== o) return; if (!own) { if (total > MEMORY) { if (only === undefined && globalThis.showSaveFilePicker) { o.direct = true; ready(o); return; } o.trouble = { code: 'room', most: S.keeps && room ? Math.max(MEMORY, room.quota - room.usage) : MEMORY, secret: !S.keeps }; ready(o); return; } memory = true; } }
   const s = { on: true, auto, only, list, loose: !!handle || memory, had: 0, done: 0, total, phase: 'save', part: new Map(), at: Date.now(), name, speeds: [], moved: Date.now() }; S.save = s; draw();
   const w = helper((m) => {
     if (m.type === 'save') { if (m.done > s.done) s.moved = Date.now(); s.done = m.done; s.had = m.had; s.here = m.here; if (m.here) s.speeds = []; s.speeds.push([Date.now(), m.done]); while (s.speeds.length > 2 && Date.now() - s.speeds[0][0] > 6000) s.speeds.shift(); s.wait = null; } else if (m.type === 'file') { s.part.set(m.file, S.files[m.file].size ? m.done / S.files[m.file].size : 1); s.now = m.file; } else if (m.type === 'wait') s.wait = m.n ? m.why : null; else if (m.type === 'check') { s.phase = 'check'; s.checked = m.done / (m.total || 1); s.moved = Date.now(); } else if (m.type === 'mend' || m.type === 'mended') s.mended = m.mended; draw();
   }); s.w = w;
   try {
-    await w.call('open', { link: linkPart }); const r = await w.call('save', { files: list, folders: one ? [] : S.share.folders, mode: one ? 'one' : 'zip', name: handle ? name : bag, handle, memory, fresh, harm }); if (S.save !== s) { w.end(); return; }
+    await w.call('open', { link: linkPart }); const r = await w.call('save', { files: list, folders: one ? [] : S.share.folders, mode: one ? 'one' : 'zip', name: handle ? name : spot, handle, memory, fresh, harm }); if (S.save !== s) { w.end(); return; }
     let file = r.blob; if (r.kept) { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('bags'); file = await (await d.getFileHandle(r.kept)).getFile(); }
     // Some browsers lose a saved file that lies in their own folder, so what is small enough is handed over from memory.
     if (r.kept && file.size <= 200e6) file = new Blob([await file.arrayBuffer()], { type: file.type || 'application/octet-stream' });
-    const out = { name, size: file?.size ?? r.size ?? total, damaged: r.damaged, mended: s.mended, saved: r.saved, url: file && URL.createObjectURL(file), file }; if (only === undefined) o.bag = out; else (o.single ??= new Map()).set(only, out); if (r.damaged?.length) o.damaged = r.damaged;
+    const out = { name, size: file?.size ?? r.size ?? total, damaged: r.damaged, mended: s.mended, saved: r.saved, url: file && URL.createObjectURL(file), file }; if (only === undefined) o.bag = out; else (o.single ??= new Map()).set(only, out); o.damaged = only === undefined ? r.damaged ?? [] : (o.damaged ?? []).filter((i) => i !== only);
     if (!auto && out.url) press(out); S.save = null; if (only === undefined) ready(o); else tell(t('Saved', '儲存咗'));
   } catch (e) { if (S.save !== s) { w.end(); return; } S.save = null; if (e.code !== 'stopped') { o.trouble = { code: e.code || (e.status ? 'net' : 'other'), file: e.file, only }; if (e.file !== undefined) o.damaged = [...new Set([...(o.damaged ?? []), e.file])]; } if (only === undefined) ready(o); S.party = false; }
   w.end(); draw();
@@ -218,7 +236,7 @@ function saving() {
 }
 function troubleOf(o) {
   const x = o.trouble, d = o.damaged ?? []; if (!x && !d.length) return nothing;
-  return html`<div class="note bad" role="alert">${ic('warn')}<div>${d.length ? html`<p><b>${d.slice(0, 5).map((i) => S.files[i].name).join(', ')}${d.length > 5 ? ` +${d.length - 5}` : ''}</b> ${d.length === 1 ? t('is damaged where it is kept. Making it again cannot help. Tell the person who shared it. Everything else is fine.', '喺存放嘅地方壞咗，再整都冇用。話俾分享嘅人知啦。其他都冇事。') : t('are damaged where they are kept. Making them again cannot help. Tell the person who shared them.', '喺存放嘅地方壞咗，再整都冇用。話俾分享嘅人知啦。')}</p>` : nothing}
+  return html`<div class="note bad" role="alert">${ic('warn')}<div>${d.length ? html`<p><b>${d.slice(0, 5).map((i) => S.files[i].name).join(', ')}${d.length > 5 ? ` +${d.length - 5}` : ''}</b> ${d.length === 1 ? t('is damaged where it is kept. Tell the person who shared it. Making it again helps only after it was put right there. Everything else is fine.', '喺存放嘅地方壞咗，話俾分享嘅人知啦。嗰邊整好咗，再整過先有用。其他都冇事。') : t('are damaged where they are kept. Tell the person who shared them. Making them again helps only after they were put right there.', '喺存放嘅地方壞咗，話俾分享嘅人知啦。嗰邊整好咗，再整過先有用。')}</p>` : nothing}
     ${!x || x.code === 'damaged' ? nothing : html`<p>${x.code === 'room' ? t(`This browser has room for about ${size(x.most ?? MEMORY)} at once here. Take the files one by one, or open the link in Chrome or Edge on a computer, which save straight to the disk.${x.secret ? ' In a private window there is less room than in an ordinary one.' : ''}`, `呢個瀏覽器一次過大約放到 ${size(x.most ?? MEMORY)}。逐個檔案攞，或者喺電腦用 Chrome 或者 Edge 開條連結，直接儲存落硬碟。${x.secret ? '私密視窗嘅位會少過普通視窗。' : ''}`) : x.code === 'torn' ? t('The bag kept tearing. This device may be out of room.', '個袋整極都爛，可能呢部機冇位。') : x.code === 'gone' ? t('The share ended before everything was here.', '未攞齊，分享就完咗。') : t('It stopped before the end.', '未搞掂就停咗。')}</p>`}</div></div>`;
 }
 function order() {

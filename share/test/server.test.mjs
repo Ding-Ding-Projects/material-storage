@@ -41,6 +41,14 @@ test('it stays open while an order is still being collected, for that order only
   await get(2); assert.equal(x.server.until, end + 10 * MIN); x.move(10 * MIN); assert.equal((await x.ask(`api/orders/${o.id}`)).until, end + 10 * MIN, 'the order lives on too'); await get(3); assert.equal(x.server.until, end + 20 * MIN);
   for (let i = 0; i < 8; i++) { x.move(10 * MIN); if (await get(3).catch(() => 0) !== 200) break; } assert.ok(x.server.until <= end + 45 * MIN, 'the same part does not keep it open for ever'); x.move(20 * MIN); await sleep(1200); assert.equal(x.ended(), 1);
 });
+test('orders from after the chosen end do not keep it open, and a long order from before it does', async () => {
+  const MIN = 60_000, x = await shop(), n = partsOf(x.s), end = x.server.until, get = (y, i) => fetch(`${y.at}p/${n[i] ?? partsOf(y.s)[i]}.bin`).then(async (r) => { await r.arrayBuffer(); return r.status; });
+  await x.ask('api/orders', { parts: [n[1]] }); x.move(6 * 60 * MIN - MIN); await get(x, 1); assert.equal(x.server.until, end + 14 * MIN); let last = x.server.until;
+  for (let i = 0; i < 12; i++) { x.move(5 * MIN); const o = await x.ask('api/orders', { parts: [n[2]] }).catch(() => ({})); if (o.status !== 201) break; await get(x, 2); last = x.server.until; } assert.equal(last, end + 14 * MIN, 'a new order each time does not help'); x.move(60 * MIN); await sleep(1200); assert.equal(x.ended(), 1);
+  // Longer than the six hours of one order: what is still being fetched keeps its order.
+  const y = await shop(), m = partsOf(y.s), read = (i) => fetch(`${y.at}p/${m[i]}.bin`).then((r) => r.arrayBuffer()); y.server.extend(y.server.until + 18 * 60 * MIN); const o = await y.ask('api/orders', { parts: m.slice(1, 5) });
+  y.move(6 * 60 * MIN - 5 * MIN); await read(1); y.move(10 * MIN); assert.equal((await y.ask(`api/orders/${o.id}`)).status, 200); await y.server.stop();
+});
 test('waiting for a storage place is not counted as work, and parts are made side by side', async () => {
   let at = 0, most = 0, done = 0; const x = await shop({ more: (s) => ({ cores: 0.25, work: () => done, read: async (n, a, b) => { most = Math.max(most, ++at); await sleep(150); done += 5; at--; return (await s.part(n)).subarray(a, b); } }) }), n = partsOf(x.s).slice(1), t = performance.now();
   await Promise.all(n.slice(0, 6).map(async (k) => (await fetch(`${x.at}p/${k}.bin`)).arrayBuffer())); const took = performance.now() - t; assert.ok(took < 1500, `six parts took ${Math.round(took)} ms`); assert.equal(most, 3); await x.server.stop();

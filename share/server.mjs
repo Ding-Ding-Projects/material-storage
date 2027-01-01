@@ -22,18 +22,18 @@ export const visitor = (req) => { const a = String(req.headers['cf-connecting-ip
 export function createShareServer({ page, list, have, read, far = new Map(), store, until, now = Date.now, fetch = globalThis.fetch, saved, save = () => {}, onEnd = () => {}, speed = 0, cores = 0, cooks = 3, whole = false, who = visitor, rules = RULES, work = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; } }) {
   const packed = gzipSync(page, { level: 9 }); page = Buffer.from(page);
   const secret = saved?.secret ? Buffer.from(saved.secret, 'base64url') : randomBytes(24), grandma = createGrandma({ now, rules, secret, saved: saved?.grandma }), late = monitorEventLoopDelay({ resolution: 20 }); late.enable();
-  const orders = new Map(saved?.orders ?? []), asks = new Map(saved?.asks ?? []), running = new Set(); let end = until, closed = false, busy = 0, trouble = null, timer, cooking = 0, rest = 0;
+  const orders = new Map(saved?.orders ?? []), asks = new Map(saved?.asks ?? []), running = new Set(); let end = until, chosen = saved?.chosen ?? until, closed = false, busy = 0, trouble = null, timer, cooking = 0, rest = 0;
   const known = (n) => NAME.test(n) && (have(n) !== undefined || far.has(n));
   const here = (n) => have(n) !== undefined || !!store?.has(n), sizeOf = (n) => have(n) ?? far.get(n)?.size ?? 0;
   const over = () => closed || now() >= end;
-  const keep = () => save({ until: end, orders: [...orders], asks: [...asks], grandma: grandma.save(), secret: secret.toString('base64url') });
+  const keep = () => save({ until: end, chosen, orders: [...orders], asks: [...asks], grandma: grandma.save(), secret: secret.toString('base64url') });
 
-  /** Somebody who is still collecting an order keeps the share open until it is all there. Each part counts only a few times, so it cannot go on for ever, and new orders are not helped by it. */
+  /** An order from before the chosen end keeps the share open until it is all there, while it is collected here and while its parts are fetched. Each part counts only a few times, and orders from after that end do not count, so it cannot go on for ever. */
   const taken = new WeakMap();
-  function longer(name, by) {
-    const t = now(); if (closed || t >= end || end - t >= EXTRA) return; let more = false;
-    for (const o of orders.values()) if (o.by === by && t < o.until && o.parts.includes(name)) { const m = taken.get(o) ?? taken.set(o, new Map()).get(o), n = (m.get(name) ?? 0) + 1; m.set(name, n); if (n <= TIMES) { o.until = Math.max(o.until, t + EXTRA); more = true; } }
-    if (more) { end = t + EXTRA; keep(); }
+  function stays(o, name) {
+    const t = now(); if (closed || t >= Math.min(end, o.until) || o.made >= chosen || Math.min(end, o.until) - t >= EXTRA) return;
+    const m = taken.get(o) ?? taken.set(o, new Map()).get(o), n = (m.get(name) ?? 0) + 1; m.set(name, n); if (n > TIMES) return;
+    o.until = Math.max(o.until, t + EXTRA); end = Math.max(end, t + EXTRA); keep();
   }
 
   // ---- Fetching from public places ----
@@ -63,7 +63,7 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   async function fetchOne(name) {
     for (let i = 0; !over(); i++) try {
       if (rest > now()) await sleep(rest - now()); const size = sizeOf(name), res = await open(name, {}, stop.signal);
-      await store.put(name, res.body, size); trouble = null; return;
+      await store.put(name, res.body, size); trouble = null; for (const o of orders.values()) if (o.parts.includes(name)) stays(o, `got ${name}`); return;
     } catch (e) { if (stop.signal.aborted) return; const ms = Math.max((e.wait ?? 0) * 1000, WAIT[Math.min(i, WAIT.length - 1)]); trouble = { until: now() + ms, status: e.status }; if (e.status === 429 || e.status === 403) rest = now() + ms; if (e.code === 'ENOSPC') store.full = true; await sleep(ms); }
   }
   const sleep = (ms) => new Promise((ok) => { const t = setTimeout(ok, ms); t.unref?.(); stop.signal.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
@@ -90,7 +90,7 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   const json = (res, code, o) => { const b = Buffer.from(JSON.stringify(o)); res.writeHead(code, { ...HEAD, 'content-type': 'application/json', 'content-length': b.length }); res.end(b); };
   const body = async (req) => { const l = []; let n = 0; for await (const c of req) { n += c.length; if (n > 4 << 20) throw no(413, 'large'); l.push(c); } try { return JSON.parse(Buffer.concat(l)); } catch { throw no(400, 'bad'); } };
   async function part(req, res, name, by) {
-    if (!known(name)) throw no(404, 'missing'); if (req.method === 'GET') longer(name, by); const size = sizeOf(name), m = whole ? null : /^bytes=(\d+)-(\d+)?$/.exec(req.headers.range ?? ''), from = m ? Number(m[1]) : 0, to = m?.[2] ? Math.min(size, Number(m[2]) + 1) : size; if (from >= size || to <= from) throw no(416, 'range');
+    if (!known(name)) throw no(404, 'missing'); if (req.method === 'GET') for (const o of orders.values()) if (o.by === by && o.parts.includes(name)) stays(o, name); const size = sizeOf(name), m = whole ? null : /^bytes=(\d+)-(\d+)?$/.exec(req.headers.range ?? ''), from = m ? Number(m[1]) : 0, to = m?.[2] ? Math.min(size, Number(m[2]) + 1) : size; if (from >= size || to <= from) throw no(416, 'range');
     const head = { ...HEAD, 'content-type': 'application/octet-stream', 'access-control-allow-origin': '*', 'accept-ranges': whole ? 'none' : 'bytes', 'content-length': to - from, ...(m ? { 'content-range': `bytes ${from}-${to - 1}/${size}` } : {}) };
     if (req.method === 'HEAD') { res.writeHead(m ? 206 : 200, head); res.end(); return; }
     let out; if (have(name) !== undefined) out = await share(() => read(name, from, to)); else if (store?.has(name)) out = await store.read(name, from, to);
@@ -136,7 +136,7 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   timer = setInterval(() => { if (over() && !busy) void finish(); else { sweep(); grandma.tidy(); grandma.busy({ line: waiting().length, late: late.percentile(95) / 1e6 }); late.reset(); cook(); } }, 1000); timer.unref?.();
   return {
     server, listen: (port = 0, host = '127.0.0.1') => new Promise((ok, bad) => { server.once('error', bad); server.listen(port, host, () => { cook(); ok(server.address().port); }); }),
-    get until() { return end; }, extend(t) { if (over()) return false; const was = end; end = t; for (const o of orders.values()) if (o.until >= was) o.until = Math.min(o.made + KEEP + (t - was), end); keep(); return true; },
+    get until() { return end; }, extend(t) { if (over()) return false; const was = end; end = chosen = t; for (const o of orders.values()) if (o.until >= was) o.until = Math.min(o.made + KEEP + (t - was), end); keep(); return true; },
     /** The answer to a question for more time: a new end, or no. */
     answer(number, t) { for (const a of asks.values()) if (a.number === number && !a.said) { a.said = t ? 'yes' : 'no'; if (t) this.extend(t); keep(); return true; } return false; },
     allow: (m) => { grandma.allow(m); keep(); },
