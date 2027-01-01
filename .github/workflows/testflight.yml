@@ -42,9 +42,11 @@ jobs:
           tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           n="$(printf '%s' "$tag" | sed -nE 's/^desktop-v0\.1\.([0-9]+)-.*$/\1/p')"
           [ -n "$n" ] || { echo "::error::The newest release has a name that is not known here: $tag"; exit 1; }
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "n=$n" >> "$GITHUB_OUTPUT"; echo "Version 0.1.$n, from $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The tag can stand on a newer commit (desktop-release.yml says why). Its name ends with the one that was built.
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/${tag##*-}" --jq .sha)"; [ "${#sha}" = 40 ]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"; echo "n=$n" >> "$GITHUB_OUTPUT"; echo "Version 0.1.$n, from $sha" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
-        with: { ref: '${{ steps.newest.outputs.tag }}' }
+        with: { ref: '${{ steps.newest.outputs.sha }}' }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - name: Fetch what the build needs
