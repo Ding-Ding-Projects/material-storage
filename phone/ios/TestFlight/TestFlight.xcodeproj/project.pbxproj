@@ -43,7 +43,6 @@
 		F11E5A000000000000000042 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = F11E5A000000000000000043 /* CapApp-SPM */; };
 		F11E5A000000000000000044 /* FilesKit in Frameworks */ = {isa = PBXBuildFile; productRef = F11E5A000000000000000045 /* FilesKit */; };
 		F11E5A000000000000000046 /* FilesKit in Frameworks */ = {isa = PBXBuildFile; productRef = F11E5A000000000000000047 /* FilesKit */; };
-		F11E5A000000000000000048 /* FilesKit in Frameworks */ = {isa = PBXBuildFile; productRef = F11E5A000000000000000049 /* FilesKit */; };
 		F11E5A00000000000000004A /* Files.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F11E5A00000000000000001D /* Files.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -133,7 +132,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F11E5A000000000000000048 /* FilesKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -277,7 +275,6 @@
 			);
 			name = FilesTests;
 			packageProductDependencies = (
-				F11E5A000000000000000049 /* FilesKit */,
 			);
 			productName = FilesTests;
 			productReference = F11E5A00000000000000001E /* FilesTests.xctest */;
@@ -742,11 +739,6 @@
 			productName = "FilesKit";
 		};
 		F11E5A000000000000000047 /* FilesKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = F11E5A000000000000000070;
-			productName = "FilesKit";
-		};
-		F11E5A000000000000000049 /* FilesKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = F11E5A000000000000000070;
 			productName = "FilesKit";

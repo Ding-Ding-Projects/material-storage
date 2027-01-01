@@ -97,12 +97,13 @@ jobs:
         run: |
           id=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.entries(d).filter(([k])=>/iOS/.test(k)).sort().reverse().flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name));console.log(l[0].udid)')
           echo "PHONE=$id" >> "$GITHUB_ENV"; xcrun simctl boot "$id"
+      # The tests use FilesKit from inside the app, so the app must be one program and not two.
       - name: Build it for a pretend iPhone
         timeout-minutes: 12
         run: |
           VITE_TRY=1 npm run build --workspace ui
           (cd phone && npm run sync -- ios)
-          xcodebuild -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Debug -sdk iphonesimulator -destination "id=$PHONE" -derivedDataPath "$RUNNER_TEMP/sim" ${{ matrix.app == 'free' && 'build' || 'build-for-testing' }}
+          xcodebuild -quiet -project "$PROJECT" -scheme "$SCHEME" -configuration Debug -sdk iphonesimulator -destination "id=$PHONE" -derivedDataPath "$RUNNER_TEMP/sim" ${{ matrix.app == 'free' && 'build' || 'ENABLE_DEBUG_DYLIB=NO build-for-testing' }}
       - name: Build it for a real one, unsigned
         timeout-minutes: 10
         run: |
