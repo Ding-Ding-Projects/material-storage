@@ -41,9 +41,13 @@ export function dockerPlace({ user, repo = DOCKER_REPO, token, fetch = (...a) =>
       if (turn || !(await pass(res.headers.get('www-authenticate'), scope, o.signal))) throw new PlaceError(`${WHO} does not accept this sign-in any more. Connect it again.`, { signIn: true });
     }
   }
+  // Quay.io answers a list of tags from a note that can be two minutes old. So each list asks for pages of another length, which
+  // it has no note of, and what this device just sent or took away counts whatever the list says.
+  const mine = new Map();
   async function load(signal) {
-    const all = []; let path = 'tags/list?n=1000';
-    while (path) { const r = await call(path, { signal, ok: [404] }); if (r.status === 404) break; all.push(...((await r.json()).tags ?? [])); const next = /<([^>]+)>;\s*rel="?next/.exec(r.headers.get('link') ?? '')?.[1]; path = next ? new URL(next, registry).href : ''; }
+    const all = new Set(); let path = `tags/list?n=${quay ? 60 + (Math.floor(now() / 4000) % 41) : 1000}`;
+    while (path) { const r = await call(path, { signal, ok: [404] }); if (r.status === 404) break; for (const x of (await r.json()).tags ?? []) all.add(x); const next = /<([^>]+)>;\s*rel="?next/.exec(r.headers.get('link') ?? '')?.[1]; path = next ? new URL(next, registry).href : ''; }
+    for (const [x, w] of mine) if (w.at < now() - 300_000) mine.delete(x); else if (w.there) all.add(x); else all.delete(x);
     tags.clear(); record = null;
     for (const tag of all) { const [n, size, digest] = tag.split('.'); if (!/^[0-9a-f]{64}$/.test(digest ?? '') || !/^\d+$/.test(size)) continue; if (isName(n)) tags.set(n, { tag, size: Number(size), digest }); else if (/^record-\d+$/.test(n)) { const rev = Number(n.slice(7)); if (!record || rev > record.rev) record = { rev, tag, digest, size: Number(size) }; } }
   }
@@ -68,7 +72,7 @@ export function dockerPlace({ user, repo = DOCKER_REPO, token, fetch = (...a) =>
   }
   const wrapped = (size) => INSIDE + size + ((512 - (size % 512)) % 512) + 1024;
   async function keep(n, bytes, signal) {
-    await t.pace(signal); const body = quay ? wrap(n, bytes) : bytes, d = await hex(body), tag = `${n}.${bytes.length}.${d}`; await blob(body, d, signal); await set(tag, bytes.length, d, signal); return { tag, size: bytes.length, digest: d };
+    await t.pace(signal); const body = quay ? wrap(n, bytes) : bytes, d = await hex(body), tag = `${n}.${bytes.length}.${d}`; await blob(body, d, signal); await set(tag, bytes.length, d, signal); if (quay) mine.set(tag, { at: now(), there: true }); return { tag, size: bytes.length, digest: d };
   }
   /** Gives the restaurant to parts that were sent before there was one. Nothing is sent again: a tag says all it takes. True when no more are left. */
   let dressedTo = 0; async function dress({ signal, most = 40 } = {}) {
@@ -87,7 +91,7 @@ export function dockerPlace({ user, repo = DOCKER_REPO, token, fetch = (...a) =>
   async function hubPass(signal) { const s = await t.ask(`${hub}/v2/auth/token`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: user, secret: token }) }); return (await s.json()).access_token; }
   /** At Docker Hub deleting goes through the site's own address, and needs a token that may delete. */
   async function forget(tag, signal) {
-    if (quay) { const r = await call(`manifests/${tag}`, { method: 'DELETE', write: true, signal, ok: [403, 404] }); await r.body?.cancel?.(); return r.status !== 403; }
+    if (quay) { const r = await call(`manifests/${tag}`, { method: 'DELETE', write: true, signal, ok: [403, 404] }); await r.body?.cancel?.(); if (r.status !== 403) mine.set(tag, { at: now(), there: false }); return r.status !== 403; }
     const a = await hubPass(signal), r = await t.ask(`${hub}/v2/repositories/${name}/tags/${tag}/`, { method: 'DELETE', signal, ok: [403, 404], headers: { authorization: `Bearer ${a}` } }); await r.body?.cancel?.(); return r.status !== 403;
   }
   return {

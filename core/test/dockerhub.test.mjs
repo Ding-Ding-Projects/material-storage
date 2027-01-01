@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { bytesSource, memoryPlace, newVaultKey, openVault, ROOT } from '../src/index.js';
 import { createHash } from 'node:crypto';
 import { dockerPlace, quayPlace } from '../src/places/dockerhub.js';
+import { registryStandIn } from './registry-stand-in.mjs';
 import { newName } from '../src/object.js';
 import { random } from '../src/sodium.js';
 
@@ -58,4 +59,8 @@ test('parts from before the restaurant get it without being sent again', { skip 
 test('Quay.io: each part in an archive of its own, read from any place in it, and taken away again', { skip }, async (t) => {
   const { s, quay, base } = await start(t), p = quay(), a = newName('p'), x = random(5003); await assert.rejects(p.check(), { code: 'repo' }); s.public = true; await p.check(); await p.put(a, x); const q = quay({ token: undefined }); assert.equal((await q.list()).get(a), 5003); assert.deepEqual(await q.get(a), x); assert.deepEqual(await q.get(a, 4000, 4010), x.slice(4000, 4010)); const at = q.publicAt(a), raw = Buffer.from(await (await fetch(`${base}/v2/${at.repo}/blobs/sha256:${at.digest}`)).arrayBuffer()); assert.equal(raw.length % 512, 0); assert.equal(raw.subarray(257, 262).toString(), 'ustar'); assert.deepEqual(raw.subarray(at.skip, at.skip + at.size), Buffer.from(x));
   const [tag] = await tagsOf(base); assert.equal((await start2(base, tag)).part.layers[0].size, raw.length); await p.remove(a); assert.equal((await quay().list()).size, 0); await p.writeRecord({ rev: 1, a: 1 }); await p.writeRecord({ rev: 2, a: 2 }); assert.deepEqual(await quay().readRecord(), { rev: 2, a: 2 });
+});
+test('Quay.io: an old list of tags never hides what this device sent, and another device sees it a moment later', async (t) => {
+  const r = await registryStandIn({ user: 'sam+storage', stale: true }); t.after(r.close); let at = 1e12; const q = () => quayPlace({ user: 'sam+storage', token: 'a token', registry: r.base, gap: 0, now: () => at }), p = q(), other = q(), names = Array.from({ length: 130 }, () => newName('p'));
+  for (const n of names.slice(0, 128)) await p.put(n, random(40)); assert.equal((await p.list()).size, 128, 'more than one page'); assert.equal((await other.list()).size, 128); await p.put(names[128], random(40)); await p.put(names[129], random(40)); await p.remove(names[0]); let l = await p.list(); assert.ok(l.has(names[129]) && !l.has(names[0]) && l.size === 129); at += 5000; l = await other.list(); assert.ok(l.has(names[129]) && !l.has(names[0]) && l.size === 129);
 });
