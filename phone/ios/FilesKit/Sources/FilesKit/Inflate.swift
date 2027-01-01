@@ -1,7 +1,8 @@
 import Compression
 import Foundation
 
-/// Raw DEFLATE, which Apple calls ZLIB. It gives its result in small parts and refuses what does not end exactly.
+/// Raw DEFLATE, which Apple calls ZLIB. It gives its result in small parts and refuses what does not reach its end.
+/// Apple's decoder does not tell whether bytes follow behind the end. They change nothing: the piece is checked by its name.
 final class Inflater {
     private let stream = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
     private let room = 65_536
@@ -31,7 +32,7 @@ final class Inflater {
             let made = room - stream.pointee.dst_size, left = stream.pointee.src_size
             if made > 0 { try give(UnsafeRawBufferPointer(start: out, count: made)) }
             if state == COMPRESSION_STATUS_END {
-                guard last, left == 0 else { throw Trouble.damaged }
+                guard last else { throw Trouble.damaged }
                 ended = true
                 return
             }

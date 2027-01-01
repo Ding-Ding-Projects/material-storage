@@ -12,10 +12,7 @@ final class ExampleTests: PlaceCase {
     func testEveryWrongOneIsRefused() async throws {
         let wrong = try XCTUnwrap(examples.wrong)
         XCTAssertEqual(wrong.count, 16)
-        // Node 22 reads over bytes behind a compressed piece and Node 26 does not, so this one is not among the core's examples.
-        let p = examples.files[0].chunks[3], c = p.copies[0]
-        let longer = Examples.Wrong(why: "something follows a compressed piece", chunk: .init(id: p.id, plain: p.plain, copies: [.init(object: c.object, off: c.off, len: c.len + 500, z: 1)]), key: nil)
-        for w in wrong + [longer] {
+        for w in wrong {
             let file = Examples.File(name: "wrong", size: w.chunk.plain, sha256: "", chunks: [w.chunk])
             let index = try examples.index([file], in: folder, key: w.key) { [self.server.file("ok", $0.name)] }
             do {
@@ -38,6 +35,17 @@ final class ExampleTests: PlaceCase {
     func testTheNextAddressIsUsed() async throws {
         let hurt = try XCTUnwrap(examples.objects.indices.first { examples.objects[$0].size == examples.objects[0].size && $0 > 4 })
         try await open { o in o.name == self.examples.objects[0].name ? [self.server.file("ok", self.examples.objects[hurt].name), self.server.file("ok", o.name)] : [self.server.file("ok", o.name)] }
+    }
+    /// Apple's decoder does not see bytes behind the end of a compressed piece. They may not get into the file.
+    func testWhatFollowsACompressedPieceIsNotUsed() async throws {
+        let p = examples.files[0].chunks[3], c = p.copies[0]
+        XCTAssertEqual(c.z, 1)
+        let longer = Examples.Part(id: p.id, plain: p.plain, copies: [.init(object: c.object, off: c.off, len: c.len + 500, z: 1)])
+        let files = [p, longer].map { Examples.File(name: "x", size: p.plain, sha256: "", chunks: [$0]) }, index = try examples.index(files, in: folder) { [self.server.file("ok", $0.name)] }
+        let other = folder.appendingPathComponent("other")
+        try await Opener(index, fetcher).open(index.item("0"), to: out)
+        do { try await Opener(index, fetcher).open(index.item("1"), to: other) } catch { XCTAssertEqual(error as? Trouble, .damaged); return }
+        XCTAssertEqual(try sha256(out), try sha256(other))
     }
     func testNeighboursAreFetchedTogether() async throws {
         try await open { [self.server.file("ok", $0.name)] }

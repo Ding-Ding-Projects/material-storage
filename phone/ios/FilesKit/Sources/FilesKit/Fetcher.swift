@@ -21,7 +21,8 @@ public final class Fetcher: NSObject, @unchecked Sendable {
     /// One request. All of it is used on the session's own queue, except `result` and `waiting`, which the lock guards.
     private final class Job {
         let want: Want
-        var hops = 0, file: OpenFile?, whole = false, refused: Error?
+        /// `size` is how much has to come, when that is known.
+        var hops = 0, file: OpenFile?, size: Int?, whole = false, refused: Error?
         var result: Result<Job, Error>?, waiting: CheckedContinuation<Job, Error>?
         init(_ want: Want) { self.want = want }
     }
@@ -29,7 +30,6 @@ public final class Fetcher: NSObject, @unchecked Sendable {
         let range: Range<Int>?
         /// How large everything at the address is. Nil for a short answer that is read as text.
         let total: Int?
-        var most: Int { total ?? 65_536 }
     }
     /// An answer that is not the file.
     private struct Refusal: Error { let status: Int, answer: HTTPURLResponse }
@@ -177,7 +177,7 @@ public final class Fetcher: NSObject, @unchecked Sendable {
         if let until = lock.withLock({ pauses[host] }), until > rules.now() { throw Trouble.pause(until: until) }
         var r = request(url, want.range)
         if let pass { r.setValue("Bearer \(pass)", forHTTPHeaderField: "Authorization") }
-        let task = session.downloadTask(with: r), job = Job(want)
+        let task = session.dataTask(with: r), job = Job(want)
         lock.withLock { jobs[task.taskIdentifier] = job }
         let done: Job = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { c in
@@ -186,6 +186,7 @@ public final class Fetcher: NSObject, @unchecked Sendable {
             }
         } onCancel: { task.cancel() }
         guard let file = done.file else { throw Trouble.away }
+        done.file = nil
         return Got(file: file, whole: done.whole)
     }
 
@@ -206,7 +207,7 @@ public final class Fetcher: NSObject, @unchecked Sendable {
     }
 }
 
-extension Fetcher: URLSessionDownloadDelegate {
+extension Fetcher: URLSessionDataDelegate {
     private func job(_ t: URLSessionTask) -> Job? { lock.withLock { jobs[t.taskIdentifier] } }
 
     /// How many bytes belong to this answer, or why it is not wanted.
@@ -224,22 +225,22 @@ extension Fetcher: URLSessionDownloadDelegate {
         return total
     }
 
-    public func urlSession(_: URLSession, downloadTask t: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten n: Int64, totalBytesExpectedToWrite _: Int64) {
-        guard let job = job(t), job.refused == nil else { return }
-        do { if n > Int64(try check(t.response, job) ?? job.want.most) { throw Trouble.damaged } } catch { job.refused = error; t.cancel() }
+    public func urlSession(_: URLSession, dataTask t: URLSessionDataTask, didReceive answer: URLResponse, completionHandler done: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let job = job(t) else { return done(.cancel) }
+        do { job.size = try check(answer, job); job.file = try OpenFile(); done(.allow) } catch { job.refused = error; done(.cancel) }
     }
-    public func urlSession(_: URLSession, downloadTask t: URLSessionDownloadTask, didFinishDownloadingTo place: URL) {
-        guard let job = job(t), job.refused == nil else { return }
+    public func urlSession(_: URLSession, dataTask t: URLSessionDataTask, didReceive data: Data) {
+        guard let job = job(t), job.refused == nil, let file = job.file else { return }
         do {
-            let want = try check(t.response, job), file = try OpenFile(reading: place.path)
-            guard want == nil || file.size == want else { throw Trouble.away }
-            job.file = file
-        } catch { job.refused = error }
+            guard file.size + data.count <= job.size ?? 65_536 else { throw Trouble.damaged }
+            // What comes may lie in several parts of the memory. They are not joined first.
+            for r in data.regions { try r.withUnsafeBytes { try file.add($0) } }
+        } catch { job.refused = error; t.cancel() }
     }
     public func urlSession(_: URLSession, task t: URLSessionTask, didCompleteWithError error: Error?) {
         guard let job = job(t) else { return }
         let result: Result<Job, Error>
-        if let refused = job.refused { result = .failure(refused) } else if let error { result = .failure(Fetcher.cause(error)) } else { result = .success(job) }
+        if let refused = job.refused { result = .failure(refused) } else if let error { result = .failure(Fetcher.cause(error)) } else if let size = job.size, size != job.file?.size { result = .failure(Trouble.away) } else { result = .success(job) }
         let waiting: CheckedContinuation<Job, Error>? = lock.withLock { jobs[t.taskIdentifier] = nil; job.result = result; defer { job.waiting = nil }; return job.waiting }
         waiting?.resume(with: result)
     }
@@ -255,13 +256,7 @@ extension Fetcher: URLSessionDownloadDelegate {
     }
 
     private static func cause(_ error: Error) -> Error {
-        var e: NSError? = error as NSError
-        if e?.domain == NSURLErrorDomain, e?.code == NSURLErrorCancelled { return CancellationError() }
-        let writing = e?.domain == NSURLErrorDomain && [NSURLErrorCannotCreateFile, NSURLErrorCannotWriteToFile].contains(e?.code ?? 0)
-        while let x = e {
-            if x.domain == NSPOSIXErrorDomain, x.code == Int(ENOSPC) || x.code == Int(EDQUOT) { return Trouble.full }
-            e = x.userInfo[NSUnderlyingErrorKey] as? NSError
-        }
-        return writing ? Trouble.full : Trouble.away
+        if (error as? URLError)?.code == .cancelled { return CancellationError() }
+        return Trouble.away
     }
 }

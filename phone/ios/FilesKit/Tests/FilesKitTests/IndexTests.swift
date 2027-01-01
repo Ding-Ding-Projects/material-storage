@@ -95,6 +95,15 @@ final class IndexTests: XCTestCase {
         expect(.otherIndex) { try open() }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [file.lastPathComponent])
     }
+    func testTheCopyThatIsReadGoesAway() throws {
+        func copies() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory()).filter { $0.hasPrefix("MaterialStorage-index-") } }
+        let left = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("MaterialStorage-index-0-left")
+        try Data().write(to: left)
+        try write { try $0.add(Item(id: "a", name: "A")) }
+        do { let i = try open(); XCTAssertEqual(try i.item("a").name, "A"); XCTAssertEqual(try copies().count, 1) }
+        expect(.otherIndex) { try open(run: "two") }
+        XCTAssertEqual(try copies(), [])
+    }
     func testAnUnfinishedIndexChangesNothing() throws {
         try write { try $0.add(Item(id: "a", name: "old")) }
         do { let w = try IndexWriter(folder.appendingPathComponent("half"), key: key, run: "one", nameKey: nameKey); try w.add(Item(id: "a", name: "new")) }

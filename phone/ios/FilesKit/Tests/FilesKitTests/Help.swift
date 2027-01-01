@@ -65,6 +65,6 @@ class PlaceCase: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: out.path), "A part of the file is left.", file: file, line: line)
         XCTAssertEqual(downloads(), [], "A download is left.", file: file, line: line)
     }
-    func downloads() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory()))?.filter { $0.hasPrefix("CFNetworkDownload") } ?? [] }
+    func downloads() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: NSTemporaryDirectory()))?.filter { $0.hasPrefix("CFNetworkDownload") || $0.hasPrefix(OpenFile.prefix) } ?? [] }
     func asked() async throws -> [StandIn.Asked] { try await server.asked() }
 }
