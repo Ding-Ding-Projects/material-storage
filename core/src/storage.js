@@ -217,7 +217,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     const l = await Promise.race([look, new Promise((ok) => { setTimeout(ok, 150); })]); if (l && !l.files && !l.folders) return { count: 0 };
     const b = { id: newId(), parent, clash, paths: from.paths, title: l?.title ?? '', files: l?.files ?? 0, done: 0, live: from }; bag.set(b.id, b); void noteBag();
     const w = takeIn(parent, l?.entries, { look: l ? undefined : look, title: l?.title, total: l?.bytes, items: l?.files, clash, skip, tell: (o) => { Object.assign(b, o); void noteBag(); } });
-    w.ended.catch(() => {}).then(() => { if (!leaving) { bag.delete(b.id); void noteBag(); } });
+    w.ended.catch(() => {}).then(() => { if (!leaving) { bag.delete(b.id); void noteBag(); void look.then((x) => x.end?.()).catch(() => {}); } });
     return { work: w.id, count: l?.files };
   }
   /** Goes on with what a lock or a closed app cut short. What nobody can read any more is told, with how far it came. */
@@ -231,7 +231,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   function takeIn(parent, entries, { title, total, items, clash = 'version', look, skip = 0, tell = () => {} } = {}) {
     return work.start('in', title ?? 'Files', async (w) => {
       if (look) { await w.step({ detail: 'look' }); const l = await look; w.signal.throwIfAborted(); ({ entries, title, bytes: total, files: items } = l); await w.step({ detail: undefined, title, total, items: { done: 0, total: items } }); tell({ title, files: items }); }
-      let done = 0, n = 0, same = 0, wrote = now(); const folders = new Map([['', parent]]), made = [], bad = []; w.title = title;
+      let done = 0, n = 0, same = 0, wrote = now(); const folders = new Map([['', parent]]), made = [], bad = [], fresh2 = new Set(); w.title = title;
       const facts = () => ({ more: { parent, ...(same ? { same } : {}), ...(bad.length ? { bad: bad.length, names: bad.slice(0, 20) } : {}) } });
       const dir = async (names) => { const k = names.join('/'); if (!folders.has(k)) folders.set(k, await vault.folders(parent, names)); return folders.get(k); };
       try {
@@ -245,8 +245,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
           const base = done, tick = { v: Promise.resolve() }, o = { mtime: e.mtime, more: true, signal: w.signal, onPart: (d) => { tick.v = w.step({ done: base + d, total }); tick.v.catch(() => {}); } };
           const source = { size: e.source.size, read: async (a, b) => { await tick.v; try { return await e.source.read(a, b); } catch (x) { w.signal.throwIfAborted(); throw Object.assign(new Error(x?.message || 'This file could not be read.', { cause: x }), { unread: true }); } } };
           // Picked a second time, such as after the app was closed in the middle: it is here already.
-          if (had && clash === 'version' && had.size === e.source.size && await vault.same(had.id, source)) { same++; done = base + e.source.size; n++; await w.step({ done, total, items: { done: n, total: items }, ...facts() }); continue; }
-          made.push(had && clash === 'version' ? (await vault.write(had.id, source, o), had.id) : await vault.add(at, name, source, o));
+          let twin = false; if (had && clash !== 'both') { const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, end = dot > 0 ? name.slice(dot) : ''; for (let i = 1, x = had; x && !twin; x = vault.tree.named(at, `${stem} (${++i})${end}`)) twin = x.kind === 'file' && !x.trash && x.size === e.source.size && await vault.same(x.id, source); }
+          if (twin) { same++; done = base + e.source.size; n++; await w.step({ done, total, items: { done: n, total: items }, ...facts() }); continue; }
+          // Two different files with one name in one pick, such as photos of two cameras, are two files and not two versions of one.
+          made.push(had && clash === 'version' && !fresh2.has(had.id) ? (await vault.write(had.id, source, o), had.id) : await vault.add(at, name, source, o)); fresh2.add(made.at(-1));
           done = base + e.source.size; n++;
           if (n % 25 === 0 || now() - wrote > 10_000) { await vault.done(); wrote = now(); tell({ done: n }); } else show2();
           await w.step({ done, total, items: { done: n, total: items } });
