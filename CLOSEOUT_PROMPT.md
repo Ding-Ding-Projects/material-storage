@@ -1,3 +1,6 @@
+# Windows provider follow-up
+
+Continue from [issue 1](https://github.com/Ding-Ding-Projects/material-storage/issues/1) and [the handoff](HANDOFF.md). Check the combined release for the revision adding both Windows connection handlers. Local provider tests passed. Real account connections and the installed upgrade are still unverified. Preserve active transfers and other work in progress.
 # Where to go on
 
 Written on 30 December 2026, after running the app on a real Windows 11 computer. This is a stopping point, not the end of the work.

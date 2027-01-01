@@ -24,7 +24,7 @@ void Vault::learn(const std::string& name, const Bytes& stored) {
   else { std::string d = j.at("dev"); int64_t k = j.at("seq"); madeBy_[name] = {d, k}; lastOf_[d] = std::max(lastOf_[d], k); got_[d].insert(k); if (d == dev_) { seq_ = std::max(seq_, k); needsOf(name, j.at("ops")); } }
 }
 void Vault::needsOf(const std::string& list, const json& ops) { Needs n; for (auto& o : ops) { auto k = o.value("o", ""); if (k == "pack") n.packs.push_back(o.at("p")); else if (k == "ver") { named_[o.at("id")] = list; for (auto& c : o.at("c")) n.chunks.push_back(c); } } if (!n.packs.empty() || !n.chunks.empty()) needs_[list] = std::move(n); }
-bool Vault::anywhere(const std::string& name) const { return std::any_of(places_.begin(), places_.end(), [&](auto& p) { return has(p->id, name); }); }
+bool Vault::anywhere(const std::string& name) const { return std::any_of(places_.begin(), places_.end(), [&](auto& p) { return !p->extra && has(p->id, name); }); }
 /// Whether everything a list speaks of is at a place, so nobody ever sees a file without its parts.
 bool Vault::ready(const Needs& n) const {
   for (auto& p : n.packs) if (!tree_.dropped(p) && !anywhere(p)) return false;
@@ -167,6 +167,20 @@ SyncResult Vault::sync(const Told& told, const Stop* stop) {
     for (auto& n : known) { auto i = madeBy_.find(n); if (i != madeBy_.end() && i->second.first == dev_) own.push_back(n); else if (i != madeBy_.end() || r.safe) go.push_back(n); }
     std::sort(own.begin(), own.end(), [&](auto& a, auto& b) { return madeBy_[a].second < madeBy_[b].second; }); for (auto& n : own) { auto i = needs_.find(n); if (i != needs_.end()) { if (!anywhere(n) && !ready(i->second)) break; needs_.erase(i); } go.push_back(n); } }
   for (auto& p : firm) if (!failed.count(p->id)) for (auto& n : go) { bool yes; { Lock l(m_); yes = !has(p->id, n) && here_.count(n) && !covered(n); } if (yes) send(p, n); if (failed.count(p->id)) break; }
+  // Optional destinations follow the ordinary copies and never establish safety.
+  if (r.safe) for (auto& p : up) if (p->extra && !p->reads) {
+    auto copy = [&](const std::string& n) {
+      { Lock l(m_); if (has(p->id, n)) return; }
+      send(p, n);
+      Lock l(m_); if (!has(p->id, n)) failed.insert(p->id);
+    };
+    for (auto& n : packs) { if (failed.count(p->id)) break; copy(n); }
+    for (auto& n : go) {
+      if (failed.count(p->id)) break;
+      { Lock l(m_); if (!here_.count(n) || covered(n)) continue; }
+      copy(n);
+    }
+  }
   if (told) told(total, total); Lock l(m_); r.holes = holes(); return r;
 }
 bool Vault::tidy(int64_t grace, bool force) {

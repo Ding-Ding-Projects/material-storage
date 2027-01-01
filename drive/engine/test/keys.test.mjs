@@ -16,17 +16,17 @@ const email = 'sam@example.com', password = 'three small boats at noon', cost = 
 const unpack = (d) => (d.drives ? JSON.parse(inflateRawSync(Buffer.from(d.drives, 'base64'))) : { v: 1, list: [], gone: [] }), pack = (b) => deflateRawSync(JSON.stringify(b)).toString('base64url');
 async function until(what, f) { let e; for (let i = 0; i < 200; i++) { try { if (await f()) return; } catch (x) { e = x; } await wait(100); } throw new Error(`never came: ${what} ${e?.message ?? ''}`); }
 /** One drive on a computer of its own. Its way to the host can be cut. */
-async function desk(t, dir, port) {
+async function desk(t, dir, port, config = {}) {
   let away = false; const open = new Set(), gate = createServer((a) => { if (away) { a.destroy(); return; } const b = connect(port, '127.0.0.1'); for (const x of [a, b]) { open.add(x); x.on('error', () => {}); x.on('close', () => { open.delete(x); a.destroy(); b.destroy(); }); } a.pipe(b); b.pipe(a); }); await new Promise((ok) => gate.listen(0, '127.0.0.1', ok));
-  const home = join(dir, 'desk'); mkdirSync(home, { recursive: true }); const c = spawn(process.env.DRIVE_TEST, [], { env: { ...process.env, TALK: home }, stdio: ['pipe', 'pipe', 'inherit'] }), asked = new Map(); let n = 0;
+  const home = join(dir, 'desk'); mkdirSync(home, { recursive: true }); const c = spawn(process.env.DRIVE_TEST, [], { env: { ...process.env, TALK: home, CONFIG: JSON.stringify(config) }, stdio: ['pipe', 'pipe', 'inherit'] }), asked = new Map(); let n = 0;
   createInterface({ input: c.stdout }).on('line', (l) => { let m; try { m = JSON.parse(l); } catch { return; } const q = asked.get(m.n); asked.delete(m.n); if (m.error) q?.no(Object.assign(new Error(m.error), { code: m.code })); else q?.ok(m.ok); }); t.after(() => { c.kill(); gate.close(); for (const x of open) x.destroy(); });
   const say = (op, o = {}) => new Promise((ok, no) => { asked.set(++n, { ok, no }); c.stdin.write(`${JSON.stringify({ n, op, o })}\n`); });
   return { say, base: `http://127.0.0.1:${gate.address().port}`, home, away: (on) => { away = on; if (on) for (const x of open) x.destroy(); } };
 }
 /** An account with the drive House on this computer, its files in a folder, and another device that can change the account. */
-async function begin(t) {
+async function begin(t, config) {
   const dir = mkdtempSync(join(tmpdir(), 'ms-')), host = await createHost({ dir: join(dir, 'host'), open: true }), { port } = await host.listen(0, '127.0.0.1'); t.after(async () => { await host.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 200 }); });
-  const d = await desk(t, dir, port), cloud = join(dir, 'cloud'), record = () => JSON.parse(readFileSync(join(cloud, 'record.json'), 'utf8')), { sheet } = await d.say('create', { email, password, host: { kind: 'own', base: d.base }, invite: '' });
+  const d = await desk(t, dir, port, config), cloud = join(dir, 'cloud'), record = () => JSON.parse(readFileSync(join(cloud, 'record.json'), 'utf8')), { sheet } = await d.say('create', { email, password, host: { kind: 'own', base: d.base }, invite: '' });
   await d.say('place.folder', { dir: cloud }); const own = (await d.say('state')).places.find((p) => p.kind === 'host').id; await d.say('place.off', { id: own });
   const other = await signIn(ownHost({ base: `http://127.0.0.1:${port}` }), { email, password, cost }), h = ownHost({ base: `http://127.0.0.1:${port}` });
   /** What another device does: it changes the account, and brings the newest record to the place. */
@@ -56,4 +56,24 @@ test('no part of another drive goes where its key is not, and it says why it wai
 test('the account knows that this computer can hold several drives, also when it was signed in before that', async (t) => {
   const a = await begin(t), mine = async () => readData(await a.h.load(a.other.session), a.other.vk).devices.filter((x) => x.name === 'Desk'); await until('after signing in', async () => (await mine())[0]?.drives === 1);
   await a.change((x) => ({ ...x, devices: x.devices.map(({ drives, ...y }) => y) })); assert.equal((await mine())[0].drives, undefined); await a.d.say('@again'); await until('after a start', async () => (await mine())[0]?.drives === 1); assert.equal((await mine()).length, 1);
+});
+
+import { registryStandIn } from '../../../core/test/registry-stand-in.mjs';
+import { bucketStandIn } from '../../../core/test/bucket-stand-in.mjs';
+test('the drive accepts both provider requests and keeps sign-ins out of state', async (t) => {
+  const user = 'sam+storage', token = 'example-robot', q = await registryStandIn({ user, token });
+  const h = await bucketStandIn({ bucket: 'extra-files' });
+  t.after(q.close);
+  t.after(h.close);
+  const { d } = await begin(t, { quay: { registry: q.base, gap: 0 }, huggingface: { base: h.base, site: h.base, gap: 0 } });
+  const a = await d.say('place.quay', { user, token, repo: 'test-quay' });
+  const b = await d.say('place.huggingface', { user: 'sam', key: 'HFAKTEST', token: 'a secret', repo: 'extra-files' });
+  assert.equal(a.id, 'quay sam/test-quay');
+  assert.equal(b.id, 'huggingface sam/extra-files');
+  const state = await d.say('state');
+  for (const { id } of [a, b]) {
+    const p = state.places.find(x => x.id === id);
+    assert.equal(p.away, false);
+    assert.ok(!('key' in p || 'token' in p));
+  }
 });
