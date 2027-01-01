@@ -21,7 +21,9 @@ export const bare = (n: Node): Node => ({ ...n, tag: n.tag.slice(n.tag.indexOf('
 
 /** The words of an OpenDocument paragraph as written: spaces, tabs and line breaks are elements there. A
  *  comment or a drawing that sits inside it is not part of it. */
-export const odfText = (n: Node): string => n.text + n.kids.map((k) => (k.tag === 'text:s' ? ' '.repeat(Math.max(1, Math.min(1000, Number(k.at['text:c'] ?? 1) || 1))) : k.tag === 'text:tab' ? '\t' : k.tag === 'text:line-break' ? '\n' : aside(k) ? '' : odfText(k))).join('');
-const aside = (n: Node): boolean => n.tag === 'office:annotation' || n.tag === 'presentation:notes' || n.tag.startsWith('draw:') && n.tag !== 'draw:a';
+export const odfText = (n: Node): string => n.text + n.kids.map((k) => (k.tag === 'text:s' ? ' '.repeat(Math.max(1, Math.min(1000, Number(k.at['text:c'] ?? 1) || 1))) : k.tag === 'text:tab' ? '\t' : k.tag === 'text:line-break' ? '\n' : k.tag === 'text:ruby-text' ? `(${odfText(k)})` : aside(k) ? '' : odfText(k))).join('');
+/** A comment: Impress writes its own under another prefix. */
+export const comment = (n: Node): boolean => n.tag.endsWith(':annotation');
+const aside = (n: Node): boolean => comment(n) || n.tag === 'presentation:notes' || n.tag.startsWith('draw:') && n.tag !== 'draw:a';
 /** The paragraphs that are content: not those of comments or speaker notes. With `drawn` false, drawings are left out too. */
-export const paragraphs = (n: Node, drawn: boolean): Node[] => n.kids.flatMap((k) => (k.tag === 'text:p' || k.tag === 'text:h' ? [k] : k.tag === 'office:annotation' || k.tag === 'presentation:notes' || (!drawn && k.tag.startsWith('draw:')) ? [] : paragraphs(k, drawn)));
+export const paragraphs = (n: Node, drawn: boolean): Node[] => n.kids.flatMap((k) => (k.tag === 'text:p' || k.tag === 'text:h' ? [k] : comment(k) || k.tag === 'presentation:notes' || (!drawn && k.tag.startsWith('draw:')) ? [] : paragraphs(k, drawn)));

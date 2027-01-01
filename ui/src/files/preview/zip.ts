@@ -1,5 +1,6 @@
 // A ZIP read the way it is meant to be read: its list from the end, then only the members asked for.
 import { Inflate } from 'fflate';
+import { codePage } from './codepage';
 import { damaged, join, locked, packed, Src, tooLarge } from './source';
 
 export interface ZipEntry { name: string; size: number; packed: number; at: number; method: number; locked: boolean; time: number; dir: boolean }
@@ -18,26 +19,6 @@ const LIST_BYTES = 32 << 20, LIST_ENTRIES = 50_000, PIECE = 32 << 10, WORK = 640
 const dos = (time: number, date: number) => (date ? new Date(1980 + (date >> 9), ((date >> 5) & 15) - 1, date & 31, time >> 11, (time >> 5) & 63, (time & 31) * 2).getTime() : 0);
 const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 const utf8 = (raw: Uint8Array): string | undefined => { try { return new TextDecoder('utf-8', { fatal: true }).decode(raw); } catch { return undefined; } };
-
-// Common letters of each, to tell which of the two Chinese code pages some bytes were meant for.
-const SIMPLE = new Set('的一是在不了有人这中大为上个国我以要他时来用们生到作地于出就对会可发年动同工也能下过子说面方后多定行学所经文件报告图片视频资料新建夹副本照计划总结表单名称数据公司项目管理合约');
-const FULL = new Set('的一是在不了有人這中大為上個國我以要他時來用們生到作地於出就對會可發年動同工也能下過子說面方後多定行學所經文件報告圖片視頻資料新建夾副本照計劃總結表單名稱數據公司項目管理合約');
-const common = (raws: Uint8Array[], page: string, list: Set<string>) => raws.reduce((n, r) => n + [...new TextDecoder(page).decode(r)].filter((c) => list.has(c)).length, 0);
-
-/** The code page of names that are not UTF-8. Chinese ones are pairs of bytes throughout, somewhere two pairs
- *  in a row with a high second byte, which accented western letters next to plain ones are not. */
-function codePage(raws: Uint8Array[]): 'big5' | 'gbk' | 'windows-1252' {
-  let chinese = false, simple = true;
-  for (const raw of raws) for (let i = 0, run = 0, high = false; i < raw.length; i++) {
-    const a = raw[i], b = raw[i + 1];
-    if (a < 0x80) { run = 0; high = false; continue; }
-    if (!(a >= 0xa1 && a <= 0xf9 && ((b >= 0x40 && b <= 0x7e) || (b >= 0xa1 && b <= 0xfe)))) return 'windows-1252';
-    i++; run++; if (b >= 0xa1) high = true; if (run > 1 && high) chinese = true;
-    if (b < 0xa1 || !(a <= 0xa3 || (a >= 0xb0 && a <= 0xf7))) simple = false;
-  }
-  if (!chinese) return 'windows-1252';
-  return simple && common(raws, 'gbk', SIMPLE) > common(raws, 'big5', FULL) ? 'gbk' : 'big5';
-}
 
 /** An office file locked with a password is not a ZIP: it is an older kind of container that holds the locked one. */
 async function sealed(s: Src): Promise<boolean> {

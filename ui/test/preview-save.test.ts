@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useDoor } from '../src/files/client';
 import { view } from '../src/files/viewer';
+import { newText } from '../src/files/actions';
 import { b, blobAddresses } from './preview-kit';
 
 blobAddresses();
@@ -15,6 +16,8 @@ const writes: { id: string; text: string }[] = [];
 const put = (id: string, data: Uint8Array) => { const all = files.get(id) ?? []; all.unshift({ id: `v${++made}`, data }); files.set(id, all); };
 useDoor({ on: () => () => {}, call: async (op, o: any) => {
   const all = files.get(o?.id);
+  // A write without a file makes a new one, and touches no other.
+  if (op === 'write' && !o.id) { writes.push(o); put(o.name, b(o.text)); return { value: { id: o.name } }; }
   if (op === 'item') return { value: all ? { ...row(o.id), history: all.map((v, i) => ({ id: v.id, size: v.data.length, mtime: 0, at: 0, now: !i })) } : null };
   if (op === 'write') { if (held) await new Promise<void>((ok) => held!.push(ok)); writes.push(o); put(o.id, b(o.text)); return { value: { id: o.id } }; }
   if (op !== 'read') return { value: undefined };
@@ -196,5 +199,20 @@ describe('Save with nothing changed', () => {
     await release(); await saved(1);
     await release(); await saved(2);
     expect(text('a.txt')).toBe('one');
+  });
+});
+
+describe('a new text file', () => {
+  it('is made empty as a file of its own, and only it is changed afterwards', async () => {
+    item('Untitled.md.keep', 'kept');
+    const made_ = newText('root');
+    (await until<HTMLFormElement>('.f-small form')).requestSubmit(); await made_;
+    await saved(1);
+    expect(writes[0]).toMatchObject({ parent: 'root', name: 'Untitled.md', text: '' });
+    expect(writes[0].id).toBeUndefined();
+    const box = await until<HTMLTextAreaElement>('textarea.f-edit');
+    type(box, 'hello'); press('s', true); await saved(2);
+    expect(writes[1]).toMatchObject({ id: 'Untitled.md', text: 'hello' });
+    expect(text('Untitled.md.keep')).toBe('kept');
   });
 });

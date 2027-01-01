@@ -2,7 +2,7 @@
 import DOMPurify, { type Config } from 'dompurify';
 
 const RULES: Config = {
-  ALLOWED_TAGS: ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'b', 'em', 'i', 'u', 'del', 's', 'sub', 'sup', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span', 'center', 'font', '#text'],
+  ALLOWED_TAGS: ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'b', 'em', 'i', 'u', 'del', 's', 'sub', 'sup', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'div', 'span', 'center', 'font', 'ruby', 'rt', 'rp', '#text'],
   ALLOWED_ATTR: ['src', 'alt', 'title', 'colspan', 'rowspan', 'href', 'start'], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false,
 };
 let own: ReturnType<typeof DOMPurify> | undefined;

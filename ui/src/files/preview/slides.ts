@@ -2,12 +2,12 @@
 // real slide is not drawn.
 import { encodeBase64 } from '../../tools/bytes';
 import { damaged, Src, tooLarge } from './source';
-import { all, Node, odfText, paragraphs, words, xml } from './xml';
+import { all, comment, Node, odfText, paragraphs, words, xml } from './xml';
 import { openZip, unsealed, Zip } from './zip';
 
 /** `unread` says it holds a chart, diagram or object whose words are not shown. */
 export interface Slide { lines: string[]; pictures: string[]; unread?: boolean; /** It holds a picture that is not shown. */ hidden?: boolean; /** Some of its words are left out. */ cut?: boolean }
-export interface Deck { slides: Slide[]; total: number; undrawn: number; /** Part of it is left out of the drawing. */ over?: boolean }
+export interface Deck { slides: Slide[]; total: number; undrawn: number; /** Part of it is left out of the drawing. */ over?: boolean; /** It holds comments, which are not shown. */ commented?: boolean }
 const SLIDES = 100, PICTURES = 6, PICTURE = 8 << 20, ALL_PICTURES = 40 << 20, PART = 4 << 20, WORDS = 32 << 20, NAME = 1000;
 const KIND: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp', bmp: 'bmp' };
 
@@ -102,5 +102,6 @@ export async function odp(s: Src): Promise<Deck> {
     }
     slides.push(slide);
   }
-  return { slides, total: pages.length, undrawn: p.deck.undrawn };
+  const commented = (n: Node): boolean => comment(n) || n.kids.some(commented);
+  return { slides, total: pages.length, undrawn: p.deck.undrawn, commented: pages.some(commented) || undefined };
 }

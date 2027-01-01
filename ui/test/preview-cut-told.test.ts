@@ -114,8 +114,8 @@ describe('a block of code', () => {
 describe('lines ended by a carriage return alone', () => {
   it('count for the box that changes text, and for wrapping in it', () => {
     expect(manyLines('x\r'.repeat(60_000))).toBe(true);
-    expect(manyLines('x\r\n'.repeat(40_000))).toBe(false);
-    expect(manyLines('x\n'.repeat(40_000))).toBe(false);
+    expect(manyLines('x\r\n'.repeat(30_000))).toBe(false);
+    expect(manyLines('x\n'.repeat(30_000))).toBe(false);
     expect(unwrapped('words and words\r'.repeat(40_000))).toBe(false);
     expect(unwrapped('y'.repeat(600_000))).toBe(true);
   });

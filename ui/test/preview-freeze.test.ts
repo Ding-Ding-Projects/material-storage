@@ -95,7 +95,7 @@ describe('a part the XML reader gives up on', () => {
 describe('rich text in a Chinese code page', () => {
   it('reads a Symbol bullet as a dot, not as half a Chinese letter', () => {
     const rtf = "{\\rtf1\\ansi\\ansicpg950\\deff0{\\fonttbl{\\f0\\fnil\\fcharset136 x;}{\\f1\\fnil\\fcharset2 Symbol;}}{\\pntext\\f1\\'B7\\tab}\\f0\\'a4\\'a4\\par}";
-    expect(rtfToHtml(rtf).trim()).toBe('<p>·\t中</p>');
+    expect(rtfToHtml(rtf).trim()).toBe('<p>•\t中</p>');
   });
   it('reads a long run of half-plain letters in one pass', async () => {
     const html = await quickly(3000, () => rtfToHtml(`{\\rtf1\\ansi\\ansicpg950 ${"\\'a4@".repeat(100_000)}}`));

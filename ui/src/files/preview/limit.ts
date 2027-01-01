@@ -13,12 +13,20 @@ import type { Job } from './slow-jobs';
 /** `block` is one paragraph, line or cell: laying out a very long one takes far longer than many short ones.
  *  `pictures` counts the letters of the pictures written into a page. */
 export const MOST = { elements: 15_000, characters: 400_000, block: 10_000, pictures: 24 << 20 };
+/** What a window lays out slowly however few the elements are: wide and tall cells, long rows, deep nesting,
+ *  long attributes, and marks piled on one letter. `deep` counts open elements, without the bodies of tables. */
+const SPAN = 50, ACROSS = 100, DEEPEST = 30, SHORT = 500, MARKS = 30;
+const PILE = new RegExp(`(\\p{M}{${MARKS}})\\p{M}+`, 'gu');
+export const piled = (s: string) => new RegExp(`\\p{M}{${MARKS + 1}}`, 'u').test(s);
+/** The same text with no more than a few marks on any letter. */
+export const thinned = (s: string) => s.replace(PILE, '$1');
+
 /** Plain text is cheaper to draw. A long line is only broken for drawing, so nothing of it is lost. */
 export const TEXT = { lines: 20_000, characters: 1_000_000, width: 5000 };
 
 /** The box for changing text lays out every line at once, so it is not offered past this many. From `long`
  *  letters on, a text with very long lines is not wrapped in it. */
-export const EDIT = { lines: 50_000, long: 500_000 };
+export const EDIT = { lines: 35_000, long: 500_000 };
 // A text box and a drawn block end a line at a carriage return too, with or without a line feed after it.
 const ends = () => /\r\n?|\n/g;
 export function manyLines(text: string): boolean {
@@ -38,6 +46,8 @@ export function unwrapped(text: string): boolean {
 }
 
 export const notDrawn = (n: number) => tp(`Pictures not drawn: ${n}.`, `冇畫出嚟嘅圖：${n} 張。`);
+export const commentsNote = () => tp('This file holds comments, which are not shown.', '呢個檔有註解，冇顯示。');
+export const symbolsNote = () => tp('Some symbols are not known here and show as [?].', '有啲符號呢度唔識，用 [?] 代替。');
 export const leftOut = () => tp('It is too long to draw all of it here, so the rest is left out. Download the file to see all of it.', '太長喇，呢度畫唔晒，後面嗰啲冇顯示。想睇晒就下載個檔。');
 
 /** Never ends a piece of text in the middle of one letter. */
@@ -56,6 +66,7 @@ class Room {
   }
   /** As much of one block of words as fits. */
   words(s: string): string {
+    if (piled(s)) { this.over = true; s = thinned(s); }
     const most = Math.min(MOST.block, MOST.characters - this.characters);
     if (s.length > most) { this.over = true; s = `${cut(s, most)}…`; if (most < MOST.block) this.full = true; }
     this.characters += s.length;
@@ -65,14 +76,16 @@ class Room {
 
 export function textWithin(text: string): { text: string; over: boolean } {
   text = text.replace(/\r\n?/g, '\n');
+  const marked = piled(text);
+  if (marked) text = thinned(text);
   const out: string[] = [];
-  let lines = 0, from = 0, used = 0, over = false;
+  let lines = 0, from = 0, used = 0, over = marked;
   while (from <= text.length) {
     let end = text.indexOf('\n', from); if (end < 0) end = text.length;
     // One line of the file, in as many drawn lines as it takes.
-    let line = '', at = from;
+    let line = '', at = from, full = false;
     do {
-      if (lines >= TEXT.lines || used >= TEXT.characters) { over = true; break; }
+      if (lines >= TEXT.lines || used >= TEXT.characters) { over = full = true; break; }
       const width = Math.min(TEXT.width, TEXT.characters - used);
       const part = end - at > width ? cut(text.slice(at, at + width), width) : text.slice(at, end);
       line += at > from ? `\n${part}` : part;
@@ -80,7 +93,7 @@ export function textWithin(text: string): { text: string; over: boolean } {
       if (!part.length) break;
     } while (at < end);
     if (line || at >= end) out.push(line);
-    if (over) break;
+    if (full) break;
     from = end + 1;
   }
   return { text: out.join('\n'), over };
@@ -109,6 +122,45 @@ function tagEnd(html: string, from: number): number {
   return -1;
 }
 
+// Elements with nothing inside them, and those that only stand for the page itself.
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr', 'html', 'head', 'body']);
+const PARTS = new Set(['tbody', 'thead', 'tfoot']);
+const ENDS_PARAGRAPH = new Set(['p', 'div', 'ul', 'ol', 'li', 'table', 'pre', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'center']);
+// What an opening tag closes by itself, and where the search for it stops.
+const CLOSES: Record<string, [string[], string[]]> = {
+  li: [['li'], ['ul', 'ol', 'table']], tr: [['tr'], ['table', ...PARTS]], td: [['td', 'th'], ['tr', 'table']], th: [['td', 'th'], ['tr', 'table']],
+  tbody: [[...PARTS], ['table']], thead: [[...PARTS], ['table']], tfoot: [[...PARTS], ['table']],
+};
+const KEPT = new Set(['src', 'alt', 'title', 'colspan', 'rowspan', 'href', 'start']);
+const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+
+/** A tag with only the attributes that are ever drawn, long words in them cut, and no cell wider or taller
+ *  than a window can lay out. */
+function plainTag(tag: string, name: string): { tag: string; wide: number; tall: number; cut: boolean } {
+  let wide = 1, tall = 1, cut_ = false, out = `<${name}`;
+  const seen = new Set<string>(), body = tag.slice(1 + name.length, -1);
+  ATTRIBUTE.lastIndex = 0;
+  for (let m = ATTRIBUTE.exec(body); m && seen.size < KEPT.size; m = ATTRIBUTE.exec(body)) {
+    const key = m[1].toLowerCase(); let value = m[2] ?? m[3] ?? m[4] ?? '';
+    if (!KEPT.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    if (key === 'colspan' || key === 'rowspan') {
+      const n = Math.max(1, Math.min(SPAN, parseInt(value, 10) || 1));
+      if (key === 'colspan') wide = n; else tall = n;
+      value = String(n);
+    } else if (key === 'src') { if (name !== 'img') continue; }
+    else if (value.length > SHORT || piled(value)) { if (key !== 'href') cut_ = true; value = `${cut(thinned(value), SHORT).replace(/&[#\w]{0,10}$/, '')}…`; }
+    out += ` ${key}="${value.replace(/"/g, '&quot;')}"`;
+  }
+  return { tag: `${out}>`, wide, tall, cut: cut_ };
+}
+
+/** Marks written as numbers are marks all the same. */
+const spelled = (s: string) => s.replace(/&#(x[0-9a-f]+|\d+);?/gi, (all_, n: string) => {
+  const code = n[0] === 'x' || n[0] === 'X' ? parseInt(n.slice(1), 16) : Number(n), c = code <= 0x10ffff ? String.fromCodePoint(code) : '';
+  return /\p{M}/u.test(c) ? c : all_;
+});
+
 /** A page as it may be drawn. `undrawn` counts its pictures that had no room. */
 export interface Page { html: string; over: boolean; undrawn: number }
 
@@ -118,6 +170,8 @@ export function htmlWithin(html: string): Page {
   let block = 0, pre = 0, carried = 0, pictures = 0, undrawn = 0, at = 0;
   const piece = (s: string) => {
     if (block > MOST.block) return;
+    if (s.includes('&#')) s = spelled(s);
+    if (piled(s)) { room.over = true; s = thinned(s); }
     const most = Math.max(0, Math.min(MOST.block - block, MOST.characters - room.characters));
     if (s.length > most) {
       room.over = true;
@@ -139,6 +193,17 @@ export function htmlWithin(html: string): Page {
       if (lines[i]) piece(lines[i]);
     }
   };
+  // The elements still open, how deep that is, those left out for being too deep, and how long the row of
+  // each open table is.
+  const stack: string[] = [], skipped = new Map<string, number>(), across: number[] = [];
+  let deep = 0;
+  const shut = () => { if (!PARTS.has(stack.pop()!)) deep--; };
+  const implied = (names: string[], stops: string[]) => {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (names.includes(stack[i])) { while (stack.length > i) shut(); return; }
+      if (stops.includes(stack[i])) return;
+    }
+  };
   while (at < html.length && !room.full) {
     let lt = html.indexOf('<', at); if (lt < 0) lt = html.length;
     if (lt > at) { words(html.slice(at, lt)); at = lt; continue; }
@@ -150,7 +215,8 @@ export function htmlWithin(html: string): Page {
     const closing = next === '/';
     if (!/[a-z]/i.test(html[at + (closing ? 2 : 1)] ?? '')) { words('<'); at++; continue; }
     const end = tagEnd(html, at); if (end < 0) break;
-    const tag = html.slice(at, end), name = /^<\/?([^\s/>]+)/.exec(tag)![1].toLowerCase();
+    let tag = html.slice(at, end);
+    const name = /^<\/?([^\s/>]+)/.exec(tag)![1].toLowerCase();
     at = end;
     if (RAW.has(name)) {
       if (!closing) { const close = new RegExp(`</${name}(?=[\\s/>])`, 'ig'); close.lastIndex = at; at = close.exec(html)?.index ?? html.length; }
@@ -163,14 +229,50 @@ export function htmlWithin(html: string): Page {
       if (closing) { if (!n) continue; open.set(name, n - 1); carried--; }
       else { if (carried >= OPEN_MOST) continue; open.set(name, n + 1); carried++; }
     }
+    let size = 1, wide = 1;
+    if (closing) {
+      tag = `</${name}>`;
+      // The innermost of a name is the one that was left out, if any was.
+      const left = skipped.get(name) ?? 0;
+      if (left) { skipped.set(name, left - 1); continue; }
+      const i = stack.lastIndexOf(name);
+      if (i >= 0) { while (stack.length > i) shut(); }
+    } else {
+      // Ordinary tags with nothing after their name stay as they are written.
+      if (tag.length > name.length + 2 && !/^<[^\s/>]+\s*\/?>$/.test(tag)) {
+        const made = plainTag(tag, name);
+        tag = made.tag; wide = made.wide; size = made.wide * made.tall;
+        if (made.cut) room.over = true;
+      }
+      if (ENDS_PARAGRAPH.has(name)) implied(['p'], ['table', 'li', 'div', 'blockquote']);
+      const closes = CLOSES[name];
+      if (closes) implied(...closes);
+      if (!VOID.has(name)) {
+        // Too deep: the element is left out and its words stay. The rows of a table left out go with it.
+        if ((deep >= DEEPEST && !PARTS.has(name)) || (skipped.get('table') && (name === 'tr' || name === 'td' || name === 'th' || PARTS.has(name)))) {
+          skipped.set(name, (skipped.get(name) ?? 0) + 1);
+          if (BLOCKS.has(name)) out.push(' ');
+          continue;
+        }
+        stack.push(name); if (!PARTS.has(name)) deep++;
+      }
+    }
     // A stray closing paragraph or line break makes an element too.
     if (!closing || name === 'p' || name === 'br') {
       if (name === 'img') {
         if (pictures + tag.length > MOST.pictures) { undrawn++; continue; }
         pictures += tag.length;
       }
-      if (!room.element()) break;
+      // A merged cell costs as much as the cells it covers.
+      if (!room.element(size)) break;
     }
+    // A very long row goes on in a new one.
+    if (!closing && (name === 'td' || name === 'th') && across.length) {
+      if (across[across.length - 1] && across[across.length - 1] + wide > ACROSS) { if (!room.element()) break; out.push('</tr><tr>'); across[across.length - 1] = 0; }
+      across[across.length - 1] += wide;
+    }
+    if (name === 'table') { if (closing) across.pop(); else across.push(0); }
+    else if (name === 'tr' && !closing && across.length) across[across.length - 1] = 0;
     out.push(tag);
   }
   return { html: out.join(''), over: room.over, undrawn };
@@ -195,13 +297,15 @@ export function deckWithin(deck: Deck): Deck {
 
 export function sheetWithin(sheet: Sheet): Sheet {
   const room = new Room(), rows: string[][] = [];
-  for (const r of sheet.rows) {
+  let marked = false;
+  for (let r of sheet.rows) {
+    if (r.some(piled)) { marked = true; r = r.map(thinned); }
     const size = r.reduce((n, c) => n + c.length, 0), lines = r.reduce((n, c) => n + breaks(c), 0);
     // Whole rows only.
     if (room.characters + size > MOST.characters || !room.element(1 + r.length + lines)) { room.over = true; break; }
     room.characters += size; rows.push(r);
   }
-  return room.over ? { ...sheet, rows, over: true } : sheet;
+  return room.over || marked ? { ...sheet, rows, over: true } : sheet;
 }
 
 export function mailWithin(mail: Mail): Mail {

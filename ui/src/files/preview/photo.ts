@@ -69,10 +69,13 @@ export async function insideRaw(s: Src): Promise<Uint8Array | undefined> {
   const first = await s.read(0, Math.min(s.size, SCAN));
   let best: Uint8Array | undefined;
   const seen = fresh(first);
-  for (let i = first.indexOf(0xff); i >= 0 && i + 3 < first.length; i = first.indexOf(0xff, i + 1)) {
+  // Looked for by the second byte of its start, which is far rarer than the first: a file of one byte over
+  // and over would otherwise be gone through one call at a time.
+  for (let d = first.indexOf(0xd8, 1); d > 0 && d + 2 < first.length; d = first.indexOf(0xd8, d + 1)) {
+    const i = d - 1; if (first[i] !== 0xff) continue;
     const end = jpegEnd(first, i, seen); if (!end) continue;
     if (end - i > (best?.length ?? 0)) best = first.subarray(i, end);
-    i = end - 1;
+    d = end - 1;
   }
   return best;
 }

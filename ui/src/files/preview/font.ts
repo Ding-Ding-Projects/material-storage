@@ -15,7 +15,7 @@ export function fontNames(b: Uint8Array): [string, string][] {
     for (let i = 0; i < Math.min(count, 500); i++) {
       const e = at + 6 + i * 12, platform = v.getUint16(e), id = v.getUint16(e + 6), length = v.getUint16(e + 8), from = strings + v.getUint16(e + 10);
       if (!(id in NAMES) || (platform !== 3 && out.has(id))) continue;
-      const text = new TextDecoder(platform === 1 ? 'windows-1252' : 'utf-16be').decode(b.subarray(from, from + length));
+      const text = new TextDecoder(platform === 1 ? 'windows-1252' : 'utf-16be').decode(b.subarray(from, from + Math.min(length, 600)));
       if (text.trim()) out.set(id, text.slice(0, 300));
     }
   } catch { return []; }

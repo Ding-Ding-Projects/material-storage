@@ -36,7 +36,10 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   if (!document.getElementById('preview-css')) document.head.append(Object.assign(document.createElement('style'), { id: 'preview-css', textContent: css }));
   const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, zoom = 1, turned = 0, playing = false, timer: ReturnType<typeof setInterval> | undefined, turn = 0;
   const box = (host = document.createElement('div')); box.className = 'f-viewer'; document.body.append(box); const app = document.getElementById('app'), before = document.activeElement as HTMLElement | null; app?.setAttribute('inert', '');
-  const dirty = () => draft !== null && draft !== boxed(shown?.text ?? '');
+  // Asked twice at every key, so the text as the box holds it is worked out once.
+  let held: { from: string; as: string } | undefined;
+  const inBox = (from: string) => (held?.from === from ? held : (held = { from, as: boxed(from) })).as;
+  const dirty = () => draft !== null && draft !== inBox(shown?.text ?? '');
   // A dialog opened from here: it lies above and has the keys.
   const covered = () => document.querySelector('.f-viewer ~ div > .scrim, .f-viewer ~ div > md-dialog[open], .f-viewer ~ div > .plain-dialog');
   const free = () => { if (shown?.url?.startsWith('blob:')) URL.revokeObjectURL(shown.url); };

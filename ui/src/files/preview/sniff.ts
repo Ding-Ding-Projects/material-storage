@@ -1,5 +1,6 @@
 // What a file is, judged by its first bytes, whether it is text, and a look at its start in hex.
 import { tp } from '../../i18n';
+import { codePage } from './codepage';
 
 const at = (b: Uint8Array, from: number, s: string) => [...s].every((c, i) => b[from + i] === c.charCodeAt(0));
 
@@ -54,7 +55,12 @@ export function textOf(b: Uint8Array, cut = false): Text | undefined {
   for (const c of head) { if (!c) return undefined; if (c < 32 && c !== 9 && c !== 10 && c !== 12 && c !== 13 && c !== 27) odd++; }
   if (odd > head.length / 50) return undefined;
   try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(b, { stream: cut }), utf8: true }; }
-  catch { return { text: new TextDecoder('windows-1252').decode(b), utf8: false }; }
+  catch {
+    // Chinese text that is not UTF-8 is in Big5 or GBK, as the names in a ZIP may be. Text from Hong Kong also
+    // uses the Big5 letters below A1. The start of a large file says which it is.
+    const page = codePage([head], 0x87, 0xfe, cut || b.length > head.length);
+    return { text: new TextDecoder(page).decode(b, { stream: cut }), utf8: false };
+  }
 }
 
 export function hexDump(b: Uint8Array, rows = 32): string {

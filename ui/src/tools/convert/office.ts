@@ -4,6 +4,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { marked, Token, Tokens } from 'marked';
 import { Entries, readZip, writeZip } from './archive';
 import { encodeBase64 } from '../bytes';
+import { inFont, symbol, symbolField, symbolFont, UNKNOWN } from './symbols';
 
 interface Node { tag: string; at: Record<string, string>; kids: Node[]; text: string }
 const parser = new XMLParser({ preserveOrder: true, ignoreAttributes: false, attributeNamePrefix: '', trimValues: false, parseTagValue: false, parseAttributeValue: false, processEntities: true, htmlEntities: true });
@@ -20,7 +21,7 @@ export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '
 const safeLink = (u: string) => (/^(https?:|mailto:|#)/i.test(u.trim()) ? u.trim() : '');
 const KIND: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp', bmp: 'bmp' };
 /** What a reader leaves out of its page: pictures of a kind that cannot be drawn, or that the file does not hold. */
-export interface Left { pictures: number }
+export interface Left { pictures: number; /** It holds comments, which are not shown. */ comments?: boolean; /** Some symbols are not known here. */ symbols?: boolean }
 const drawable = (files: Entries, name: string) => !!KIND[name.split('.').pop()!.toLowerCase()] && !!files[name];
 const picture = (files: Entries, name: string, about = '', left?: Left) => { if (!drawable(files, name)) { if (left) left.pictures++; return ''; } return `<img alt="${esc(about)}" src="data:image/${KIND[name.split('.').pop()!.toLowerCase()]};base64,${encodeBase64(files[name])}"/>`; };
 const beside = (from: string, to: string) => { const parts = [...from.split('/').slice(0, -1), ...decodeURIComponent(to.split('#')[0]).split('/')]; const out: string[] = []; for (const p of parts) if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); return out.join('/'); };
@@ -42,11 +43,18 @@ function lists(items: { depth: number; ordered: boolean; html: string }[]): stri
 
 // Elements of a Word document that only wrap what is inside them.
 const WRAPS = new Set(['w:sdt', 'w:sdtContent', 'w:ins', 'w:moveTo', 'w:customXml', 'w:smartTag', 'w:fldSimple', 'w:dir', 'w:bdo']);
-const holds = (n: Node): boolean => /^(w:t|w:txbxContent|a:blip|v:imagedata)$/.test(n.tag) || n.kids.some(holds);
+const holds = (n: Node): boolean => /^(w:t|w:sym|w:txbxContent|a:blip|v:imagedata)$/.test(n.tag) || n.kids.some(holds);
 /** The same tree without its wrappers, and with one of the two forms where Word writes a thing twice. */
 const unwrapped = (n: Node): Node => ({
   ...n,
   kids: n.kids.flatMap((k) => {
+    // Words taken out, or moved to another place, are not part of the document, nor are boxes among them.
+    if (k.tag === 'w:del' || k.tag === 'w:moveFrom') return [];
+    // A symbol written as a simple field, with nothing shown for it, is handled like any other field.
+    if (k.tag === 'w:fldSimple' && symbolField(k.at['w:instr'] ?? '') && !holds(k)) {
+      const node = (tag: string, at: Record<string, string>, text = ''): Node => ({ tag, at, text: '', kids: text ? [{ tag: '#text', at: {}, kids: [], text }] : [] });
+      return [{ ...node('w:r', {}), kids: [node('w:fldChar', { 'w:fldCharType': 'begin' }), node('w:instrText', {}, k.at['w:instr']), node('w:fldChar', { 'w:fldCharType': 'end' })] }];
+    }
     if (k.tag === 'mc:AlternateContent') { const fresh = one(k, 'mc:Choice'), old = one(k, 'mc:Fallback'), take = fresh && (!old || holds(fresh)) ? fresh : old; return take ? unwrapped(take).kids : []; }
     return WRAPS.has(k.tag) ? unwrapped(k).kids : [unwrapped(k)];
   }),
@@ -74,10 +82,28 @@ export function docxToHtml(bytes: Uint8Array, left?: Left): string {
   const kinds = new Map(all(numbering, 'w:abstractNum').map((a) => [a.at['w:abstractNumId'], new Map(all(a, 'w:lvl').map((l) => [l.at['w:ilvl'], one(l, 'w:numFmt')?.at['w:val'] !== 'bullet']))]));
   const numbers = new Map(all(numbering, 'w:num').map((n) => [n.at['w:numId'], kinds.get(one(n, 'w:abstractNumId')?.at['w:val'] ?? '')]));
   const on = (pr: Node | undefined, tag: string) => { const x = one(pr, tag); return x && !/^(0|false|none)$/.test(x.at['w:val'] ?? ''); };
+  const missed = () => { if (left) left.symbols = true; };
+  const shape = (font: string | undefined, code: number) => { const s = symbol(font, code); if (s === undefined) missed(); return esc(s ?? UNKNOWN); };
+  // A field may run over several runs. A SYMBOL field with nothing written for it shows its character.
+  let field: { code: string; written: boolean } | undefined;
+  const fields = (c: Node): string => {
+    const type = c.at['w:fldCharType'];
+    if (c.tag === 'w:instrText') { if (field) field.code += words(c); return ''; }
+    if (type === 'begin') field = { code: '', written: false };
+    if (type !== 'end') return '';
+    const named = field && !field.written ? symbolField(field.code) : undefined;
+    field = undefined;
+    return named ? shape(named.font, named.code) : '';
+  };
+  const written = (c: Node, font: string | undefined): string => {
+    if (field) field.written = true;
+    if (c.tag === 'w:sym') return shape(c.at['w:font'], parseInt(c.at['w:char'] ?? '', 16));
+    return esc(symbolFont(font) ? inFont(font!, words(c), missed) : words(c));
+  };
   const inline = (n: Node): string => n.kids.map((k) => {
     if (k.tag === 'w:r') {
-      const pr = one(k, 'w:rPr');
-      let s = k.kids.map((c) => (c.tag === 'w:t' ? esc(words(c)) : c.tag === 'w:tab' ? '\t' : c.tag === 'w:br' || c.tag === 'w:cr' ? '<br/>' : c.tag === 'w:noBreakHyphen' ? '-' : c.tag === 'w:drawing' || c.tag === 'w:pict' || c.tag === 'w:object' ? [...outside(c, 'a:blip').map((b) => b.at['r:embed'] ?? b.at['r:link']), ...outside(c, 'v:imagedata').map((b) => b.at['r:id'])].filter(Boolean).map((r) => picture(files, beside('word/x', links.get(r) ?? ''), outside(c, 'wp:docPr')[0]?.at.descr, left)).join('') : '')).join('');
+      const pr = one(k, 'w:rPr'), fonts = one(pr, 'w:rFonts')?.at, font = fonts?.['w:ascii'] ?? fonts?.['w:hAnsi'];
+      let s = k.kids.map((c) => (c.tag === 'w:t' || c.tag === 'w:sym' ? written(c, font) : c.tag === 'w:fldChar' || c.tag === 'w:instrText' ? fields(c) : c.tag === 'w:ruby' ? guided(c) : c.tag === 'w:tab' ? '\t' : c.tag === 'w:br' || c.tag === 'w:cr' ? '<br/>' : c.tag === 'w:noBreakHyphen' ? '-' : c.tag === 'w:drawing' || c.tag === 'w:pict' || c.tag === 'w:object' ? [...outside(c, 'a:blip').map((b) => b.at['r:embed'] ?? b.at['r:link']), ...outside(c, 'v:imagedata').map((b) => b.at['r:id'])].filter(Boolean).map((r) => picture(files, beside('word/x', links.get(r) ?? ''), outside(c, 'wp:docPr')[0]?.at.descr, left)).join('') : '')).join('');
       if (!s.trim()) return s;
       if (on(pr, 'w:strike')) s = `<del>${s}</del>`;
       if (on(pr, 'w:i')) s = `<em>${s}</em>`;
@@ -88,6 +114,11 @@ export function docxToHtml(bytes: Uint8Array, left?: Left): string {
     // An equation keeps its letters, without its shape.
     return k.tag === 'm:oMath' || k.tag === 'm:oMathPara' ? esc(all(k, 'm:t').map(words).join('')) : '';
   }).join('');
+  /** Words with a guide to their sound written over them. */
+  const guided = (n: Node): string => {
+    const base = one(n, 'w:rubyBase'), over = one(n, 'w:rt'), said = base ? inline(base) : '', guide = over ? inline(over).replace(/<[^>]+>/g, '') : '';
+    return guide ? `<ruby>${said}<rt>${guide}</rt></ruby>` : said;
+  };
   const blocks = (n: Node, bold = true): string => {
     let out = ''; let run: Parameters<typeof lists>[0] = []; let top = '';
     const flush = () => { if (run.length) out += `${lists(run)}\n`; run = []; };
@@ -108,7 +139,7 @@ export function docxToHtml(bytes: Uint8Array, left?: Left): string {
         out += boxed;
       } else if (k.tag === 'w:tbl') {
         flush();
-        out += `<table>${k.kids.filter((r) => r.tag === 'w:tr').map((r) => `<tr>${r.kids.filter((c) => c.tag === 'w:tc').map((c) => { const span = Number(one(one(c, 'w:tcPr'), 'w:gridSpan')?.at['w:val'] ?? 1); return `<td${span > 1 ? ` colspan="${span}"` : ''}>${blocks(c, bold).trim().replace(/^<p>([\s\S]*)<\/p>$/, (m, x) => (x.includes('<p>') ? m : x))}</td>`; }).join('')}</tr>`).join('')}</table>\n`;
+        out += `<table>${k.kids.filter((r) => r.tag === 'w:tr').map((r) => `<tr>${'<td></td>'.repeat(Math.max(0, Math.min(63, Number(one(one(r, 'w:trPr'), 'w:gridBefore')?.at['w:val'] ?? 0) || 0)))}${r.kids.filter((c) => c.tag === 'w:tc').map((c) => { const span = Number(one(one(c, 'w:tcPr'), 'w:gridSpan')?.at['w:val'] ?? 1); return `<td${span > 1 ? ` colspan="${span}"` : ''}>${blocks(c, bold).trim().replace(/^<p>([\s\S]*)<\/p>$/, (m, x) => (x.includes('<p>') ? m : x))}</td>`; }).join('')}</tr>`).join('')}</table>\n`;
       }
     }
     flush();
@@ -146,6 +177,9 @@ export function odtToHtml(bytes: Uint8Array, left?: Left): string {
   const inline = (n: Node): string => n.kids.map((k) => {
     if (k.tag === '#text') return esc(k.text.replace(/\s+/g, ' '));
     if (k.tag === 'text:s') return ' '.repeat(Number(k.at['text:c'] ?? 1));
+    // A comment is not part of the sentence it is pinned to.
+    if (k.tag === 'office:annotation' || k.tag === 'office:annotation-end') { if (left && k.tag === 'office:annotation') left.comments = true; return ''; }
+    if (k.tag === 'text:ruby') { const base = one(k, 'text:ruby-base'), over = one(k, 'text:ruby-text'), said = base ? inline(base) : '', guide = over ? inline(over) : ''; return guide ? `<ruby>${said}<rt>${guide}</rt></ruby>` : said; }
     if (k.tag === 'text:tab') return '\t';
     if (k.tag === 'text:line-break') return '<br/>';
     if (k.tag === 'text:a') { const u = safeLink(k.at['xlink:href'] ?? ''); return u ? `<a href="${esc(u)}">${inline(k)}</a>` : inline(k); }
@@ -165,14 +199,31 @@ export function odtToHtml(bytes: Uint8Array, left?: Left): string {
     if (k.tag === 'text:p') return said(() => { const s = inline(k); return s.trim() ? `<p>${s}</p>\n` : ''; });
     if (k.tag.startsWith('draw:')) { const s = k.tag === 'draw:frame' ? framed(k) : ''; return `${s ? `<p>${s}</p>\n` : ''}${blocks(k, depth, style)}`; }
     if (k.tag === 'text:list') { const own = k.at['text:style-name'] ?? style; const t = ordered.get(own)?.[depth] ? 'ol' : 'ul'; return `<${t}>${k.kids.filter((i) => i.tag === 'text:list-item' || i.tag === 'text:list-header').map((i) => `<li>${blocks(i, depth + 1, own).trim().replace(/^<p>([\s\S]*?)<\/p>/, '$1')}</li>`).join('')}</${t}>\n`; }
-    if (k.tag === 'table:table') return `<table>${all(k, 'table:table-row').map((r) => `<tr>${r.kids.filter((c) => c.tag === 'table:table-cell').map((c) => `<td>${blocks(c).trim().replace(/^<p>([\s\S]*)<\/p>$/, '$1')}</td>`).join('')}</tr>`).join('')}</table>\n`;
+    if (k.tag === 'table:table') return `<table>${all(k, 'table:table-row').map(line).join('')}</table>\n`;
     return HOLDS.has(k.tag) ? blocks(k, depth, style) : '';
   }).join('');
+  /** One row. Cells hidden under a merged one are left to its width and height. Repeats are written out,
+   *  except the endless empty ones that only pad a table to its edge. */
+  let cells = 0;
+  function line(r: Node): string {
+    const own = r.kids.filter((c) => c.tag === 'table:table-cell' || c.tag === 'table:covered-table-cell');
+    let empty = true;
+    const out = own.map((c, i) => {
+      if (c.tag !== 'table:table-cell' || cells > 50_000) return '';
+      const inside = blocks(c).trim().replace(/^<p>([\s\S]*)<\/p>$/, '$1');
+      const span = (name: string, as: string) => { const n = Math.min(1000, Number(c.at[name] ?? 1) || 1); return n > 1 ? ` ${as}="${n}"` : ''; };
+      const times = !inside && i === own.length - 1 ? 1 : Math.max(1, Math.min(100, Number(c.at['table:number-columns-repeated'] ?? 1) || 1));
+      if (inside) empty = false;
+      cells += times;
+      return `<td${span('table:number-columns-spanned', 'colspan')}${span('table:number-rows-spanned', 'rowspan')}>${inside}</td>`.repeat(times);
+    }).join('');
+    return `<tr>${out}</tr>`.repeat(empty ? 1 : Math.max(1, Math.min(100, Number(r.at['table:number-rows-repeated'] ?? 1) || 1)));
+  }
   const page = blocks(body);
   return notes.length ? `${page}<hr/>\n${notes.join('')}` : page;
 }
 
-const KEEP = new Set('h1 h2 h3 h4 h5 h6 p br hr ul ol li strong b em i del s sub sup code pre blockquote table thead tbody tr td th a img'.split(' '));
+const KEEP = new Set('h1 h2 h3 h4 h5 h6 p br hr ul ol li strong b em i del s sub sup code pre blockquote table thead tbody tr td th a img ruby rt rp'.split(' '));
 export function epubToHtml(bytes: Uint8Array, left?: Left): string {
   const files = readZip(bytes);
   const main = all(xml(files, 'META-INF/container.xml'), 'rootfile')[0]?.at['full-path'];
@@ -188,7 +239,8 @@ export function epubToHtml(bytes: Uint8Array, left?: Left): string {
     const inner = clean(k, at);
     if (!KEEP.has(k.tag)) return ['div', 'section', 'article', 'header', 'footer', 'aside'].includes(k.tag) ? `${inner}\n` : inner;
     if (k.tag === 'a') { const u = safeLink(k.at.href ?? ''); return u && !u.startsWith('#') ? `<a href="${esc(u)}">${inner}</a>` : inner; }
-    return k.tag === 'br' || k.tag === 'hr' ? `<${k.tag}/>` : `<${k.tag}>${inner}</${k.tag}>`;
+    const spans = k.tag === 'td' || k.tag === 'th' ? ['colspan', 'rowspan'].map((name) => (/^\d{1,4}$/.test(k.at[name] ?? '') ? ` ${name}="${k.at[name]}"` : '')).join('') : '';
+    return k.tag === 'br' || k.tag === 'hr' ? `<${k.tag}/>` : `<${k.tag}${spans}>${inner}</${k.tag}>`;
   }).join('');
   const parts = any(book, 'itemref').map((r) => items.get(r.at.idref)).filter((h): h is string => !!h).map((h) => { const at = beside(main!, h); const root = xml(files, at); return clean(one(one(root, 'html'), 'body') ?? { tag: '', at: {}, kids: [], text: '' }, at); });
   if (!parts.join('').trim()) throw new Error('This e-book holds no text that can be read.');
@@ -215,7 +267,7 @@ export function rtfToHtml(text: string, left?: Left): string {
   if (!text.startsWith('{\\rtf')) throw new Error('This is not a rich text file.');
   // `star`: a group marked \* that would else have been read. `inside`: in a shape or object that would have
   // been read, whose words and pictures lie in parts that are skipped. `boxed`: in the words of a shape.
-  interface S { b: boolean; i: boolean; skip: boolean; uc: number; f: number; fonts: boolean; star?: boolean; inside?: boolean; shppict?: boolean; boxed?: boolean }
+  interface S { b: boolean; i: boolean; skip: boolean; uc: number; f: number; fonts: boolean; star?: boolean; inside?: boolean; shppict?: boolean; boxed?: boolean; gone?: boolean; instr?: boolean; result?: boolean }
   // The shape being read has given its words or picture, so its copy for old programs is left alone.
   let had = false;
   let s: S = { b: false, i: false, skip: false, uc: 1, f: -1, fonts: false }; const stack: S[] = [];
@@ -223,11 +275,16 @@ export function rtfToHtml(text: string, left?: Left): string {
   // Bytes wait until the next thing that is not a byte, since two of them may be one letter.
   let ansi = 1252, usual = -1, listing = 0, bytes: number[] = [];
   const pages = new Map<number, number>(), page = () => pages.get(s.f) ?? ansi;
-  const say = (t: string) => { if (drop > 0) { drop--; return; } if (s.skip) return; let h = esc(t); if (t.trim()) { if (s.i) h = `<em>${h}</em>`; if (s.b) h = `<strong>${h}</strong>`; } line += h; };
+  // The names of the fonts, as letters in some of them are shapes; the code of the field being read, and the
+  // symbol it stands for while its written result is still awaited.
+  const names = new Map<number, string>(), missed = () => { if (left) left.symbols = true; };
+  const font = () => (symbolFont(names.get(s.f)) ? names.get(s.f) : undefined);
+  let code = '', awaited: { shape: string; at: number } | undefined;
+  const say = (t: string) => { if (drop > 0) { drop--; return; } if (s.skip || s.gone) return; const shapes = font(); if (shapes) t = inFont(shapes, t, missed); let h = esc(t); if (t.trim()) { if (s.i) h = `<em>${h}</em>`; if (s.b) h = `<strong>${h}</strong>`; } line += h; };
   // Whether the last byte waiting is the first half of a letter, kept as each one is taken.
   let half = false;
   const take = (c: number) => { half = !half && leads(c, page()); bytes.push(c); };
-  const flush = () => { if (!bytes.length) return; const t = fromCodePage(bytes, page()); bytes = []; half = false; say(t); };
+  const flush = () => { if (!bytes.length) return; const t = font() ? bytes.map((c) => String.fromCharCode(c)).join('') : fromCodePage(bytes, page()); bytes = []; half = false; say(t); };
   const plainly = (t: string) => {
     if (s.skip) return;
     if (!/[\x80-\xff]/.test(t) && !half) { flush(); say(t); return; }
@@ -247,18 +304,34 @@ export function rtfToHtml(text: string, left?: Left): string {
     const [, word, n, hex, sign, brace, plain] = m;
     // A brace or a backslash may be the second half of a letter.
     if (sign && '\\{}'.includes(sign) && !drop && half) { take(sign.charCodeAt(0)); continue; }
+    // What a field or a font table says is not text of the document, but is needed to read it.
+    if (s.instr && plain) code += plain; else if (s.instr && sign && '\\{}'.includes(sign)) code += sign;
+    if (s.fonts && plain) names.set(listing, `${names.get(listing) ?? ''}${plain}`.replace(/;.*$/s, '').slice(0, 60));
     if (brace || word || sign) flush();
     if (brace === '{') stack.push({ ...s });
-    else if (brace === '}') { const inner = s; s = stack.pop() ?? s; if (inner.boxed && !s.boxed) end(); }
+    else if (brace === '}') {
+      const inner = s; s = stack.pop() ?? s;
+      if (inner.boxed && !s.boxed) end();
+      if (inner.instr && !s.instr) {
+        const named = symbolField(code);
+        if (named) { const shape = symbol(named.font, named.code); if (shape === undefined) missed(); awaited = { shape: shape ?? UNKNOWN, at: line.length }; }
+        code = '';
+      }
+      // The field wrote nothing of its own, so the symbol it names is written here.
+      if (inner.result && !s.result && awaited) { if (line.length === awaited.at && !s.skip && !s.gone) line += esc(awaited.shape); awaited = undefined; }
+    }
     else if (plain) { if (drop && plain.length > drop) { const rest = plain.slice(drop); drop = 0; plainly(rest); } else if (drop) drop -= plain.length; else plainly(plain); }
     else if (hex) { if (drop) drop--; else if (!s.skip) take(parseInt(hex, 16)); }
-    else if (sign) { if (sign === '*') { s.star = !s.skip; s.skip = true; } else if ('\\{}'.includes(sign)) say(sign); else if (sign === '~') say('\u00a0'); else if (sign === '_') say('-'); }
+    else if (sign) { if (sign === '*') { s.star = !s.skip; s.skip = true; s.fonts = false; } else if ('\\{}'.includes(sign)) say(sign); else if (sign === '~') say('\u00a0'); else if (sign === '_') say('-'); }
     else if (word) {
       const v = n === undefined ? 1 : Number(n);
       if (word === 'fonttbl') s.skip = s.fonts = true;
       else if (s.fonts && (word === 'f' || word === 'fcharset' || word === 'cpg')) { if (word === 'f') listing = v; else { const p = word === 'cpg' ? v : CHARSET[v]; if (p) pages.set(listing, p); } }
       else if (word === 'f') s.f = v; else if (word === 'deff') s.f = usual = v;
       else if (word === 'ansicpg') ansi = v; else if (word === 'mac') ansi = 10000;
+      else if (word === 'fldinst') { s.skip = s.instr = true; code = ''; }
+      else if (word === 'fldrslt') s.result = true;
+      else if (word === 'deleted') s.gone = v !== 0;
       else if (word === 'shp') had = false;
       else if (word === 'shpinst') s.inside = s.star;
       else if (word === 'object') { s.inside = !s.skip; s.skip = true; }
@@ -271,7 +344,7 @@ export function rtfToHtml(text: string, left?: Left): string {
       else if (SKIP.has(word)) s.skip = true;
       else if (word === 'par' || word === 'sect' || word === 'page' || word === 'row') { if (!s.skip) end(); }
       else if (word === 'line') line += '<br/>'; else if (word === 'tab' || word === 'cell') say('\t');
-      else if (word === 'b') s.b = v !== 0; else if (word === 'i') s.i = v !== 0; else if (word === 'plain') { s.b = false; s.i = false; s.f = usual; }
+      else if (word === 'b') s.b = v !== 0; else if (word === 'i') s.i = v !== 0; else if (word === 'plain') { s.b = false; s.i = false; s.gone = false; s.f = usual; }
       else if (word === 'uc') s.uc = v; else if (word === 'u') { drop = 0; say(String.fromCharCode(v < 0 ? v + 65536 : v)); drop = s.uc; }
       else if (word === 'emdash') say('—'); else if (word === 'endash') say('–'); else if (word === 'bullet') say('•');
       else if (word === 'lquote') say('‘'); else if (word === 'rquote') say('’'); else if (word === 'ldblquote') say('“'); else if (word === 'rdblquote') say('”');
@@ -284,7 +357,27 @@ export function rtfToHtml(text: string, left?: Left): string {
 }
 
 /** The readers above give tidy HTML; this gives the same thing as Markdown, tables and nested lists included. */
+/** Without brackets of its own, a guide over words would run into them. */
+const guides = (html: string) => html.replace(/<ruby>[\s\S]*?<\/ruby>/g, (m) => (m.includes('<rp>') ? m : m.replace(/<rt>([\s\S]*?)<\/rt>/g, '($1)')));
+/** The cells of a table at their places: a merged one leaves its other places empty. */
+function grid(table: Node): (Node | undefined)[][] {
+  const down: number[] = [];
+  return all(table, 'tr').map((r) => {
+    const row: (Node | undefined)[] = []; let x = 0;
+    const under = () => { while (down[x] > 0) { down[x]--; row[x++] = undefined; } };
+    for (const c of r.kids.filter((k) => k.tag === 'td' || k.tag === 'th')) {
+      under();
+      const wide = Math.max(1, Math.min(100, Number(c.at.colspan) || 1)), tall = Math.min(1000, Number(c.at.rowspan) || 1);
+      for (let i = 0; i < wide; i++) { row[x] = i ? undefined : c; if (tall > 1) down[x] = tall - 1; x++; }
+    }
+    under();
+    for (; x < down.length; x++) if (down[x] > 0) down[x]--;
+    return row;
+  });
+}
+
 export function tidyToMarkdown(html: string): string {
+  html = guides(html);
   const plain = (t: string) => t.replace(/[\\`*_[\]<]/g, '\\$&').replace(/\s+/g, ' ');
   const inline = (n: Node): string => n.kids.map((k) => {
     if (k.tag === '#text') return plain(k.text);
@@ -321,7 +414,7 @@ export function tidyToMarkdown(html: string): string {
       else if (k.tag === 'pre') out.push(`\`\`\`\n${words(k).replace(/\n+$/, '')}\n\`\`\``);
       else if (k.tag === 'blockquote') out.push(block(k).join('\n\n').replace(/^/gm, '> '));
       else if (k.tag === 'table') {
-        const rows = all(k, 'tr').map((r) => r.kids.filter((c) => c.tag === 'td' || c.tag === 'th').map((c) => inline(c).trim().replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')));
+        const rows = grid(k).map((r) => Array.from(r, (c) => (c ? inline(c).trim().replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|') : '')));
         const width = Math.max(1, ...rows.map((r) => r.length));
         const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => r[i] ?? '').join(' | ')} |`;
         if (rows.length) out.push([line(rows[0].map((c) => c.replace(/^\*\*(.*)\*\*$/, '$1'))), `|${' --- |'.repeat(width)}`, ...rows.slice(1).map(line)].join('\n'));
@@ -333,7 +426,15 @@ export function tidyToMarkdown(html: string): string {
   return block({ tag: '', at: {}, text: '', kids: tree(parser.parse(`<x>${html}</x>`)) }.kids[0] ?? { tag: '', at: {}, text: '', kids: [] }).join('\n\n') + '\n';
 }
 /** Only the words, a line for each paragraph and a tab between cells. */
-export const tidyToText = (html: string): string => { const lines = (n: Node): string => n.kids.map((k) => (k.tag === '#text' ? (k.text.trim() || !k.text.includes('\n') ? k.text.replace(/\n/g, ' ') : '') : k.tag === 'br' ? '\n' : /^(p|h\d|li|tr|pre)$/.test(k.tag) ? `${lines(k).trimEnd()}\n` : k.tag === 'td' || k.tag === 'th' ? `${lines(k).trim()}\t` : lines(k))).join(''); return lines({ tag: '', at: {}, text: '', kids: tree(parser.parse(`<x>${html}</x>`)) }).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim() + '\n'; };
+export const tidyToText = (html: string): string => {
+  const lines = (n: Node): string => n.kids.map((k): string => {
+    if (k.tag === '#text') return k.text.trim() || !k.text.includes('\n') ? k.text.replace(/\n/g, ' ') : '';
+    if (k.tag === 'br') return '\n';
+    if (k.tag === 'table') return grid(k).map((r) => `${Array.from(r, (c) => (c ? lines(c).trim() : '')).join('\t').replace(/[ \t]+$/, '')}\n`).join('');
+    return /^(p|h\d|li|pre)$/.test(k.tag) ? `${lines(k).trimEnd()}\n` : lines(k);
+  }).join('');
+  return lines({ tag: '', at: {}, text: '', kids: tree(parser.parse(`<x>${guides(html)}</x>`)) }).replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+};
 
 /* Excel */
 
@@ -346,7 +447,9 @@ export function readXlsx(bytes: Uint8Array): { name: string; rows: unknown[][] }
   const files = readZip(bytes);
   const book = one(xml(files, 'xl/workbook.xml'), 'workbook');
   if (!book) throw new Error('This is not an Excel workbook, or it is damaged. The old .xls kind cannot be read.');
-  const shared = all(xml(files, 'xl/sharedStrings.xml'), 'si').map((s) => all(s, 't').map(words).join(''));
+  // The reading guide written over East Asian words (rPh) is not part of them.
+  const text = (n: Node): string => n.kids.map((k) => (k.tag === 't' ? words(k) : k.tag === 'rPh' ? '' : text(k))).join('');
+  const shared = all(xml(files, 'xl/sharedStrings.xml'), 'si').map(text);
   const styles = xml(files, 'xl/styles.xml');
   const own = new Set(all(styles, 'numFmt').filter((f) => /[ymdh]/i.test((f.at.formatCode ?? '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''))).map((f) => Number(f.at.numFmtId)));
   const dates = (one(one(styles, 'styleSheet'), 'cellXfs')?.kids ?? []).filter((x) => x.tag === 'xf').map((x) => { const f = Number(x.at.numFmtId ?? 0); return DAY.has(f) || own.has(f); });
@@ -363,7 +466,7 @@ export function readXlsx(bytes: Uint8Array): { name: string; rows: unknown[][] }
         const x = c.at.r ? column(c.at.r) : row.length;
         const v = one(c, 'v') && words(one(c, 'v')!);
         const t = c.at.t;
-        row[x] = t === 's' ? shared[Number(v)] ?? '' : t === 'inlineStr' ? all(c, 't').map(words).join('') : t === 'b' ? v === '1' : t === 'str' || t === 'e' ? v ?? '' : v === undefined || v === '' ? null
+        row[x] = t === 's' ? shared[Number(v)] ?? '' : t === 'inlineStr' ? text(c) : t === 'b' ? v === '1' : t === 'str' || t === 'e' ? v ?? '' : v === undefined || v === '' ? null
           : dates[Number(c.at.s ?? -1)] ? new Date(Math.round((Number(v) - (from1904 ? 24107 : 25569)) * 86400) * 1000).toISOString().replace(/T00:00:00\.000Z$/, '').replace(/\.000Z$/, '') : Number(v);
       }
     }

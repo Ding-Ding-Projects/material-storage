@@ -6,7 +6,7 @@ import { slow, TooLong } from './slow';
 import { extOf, mimeOf, Shows } from '../kinds';
 import type { Listing } from './archive';
 import { safeHtml } from './doc';
-import { leftOut, manyLines, notDrawn, Page, textWithin } from './limit';
+import { leftOut, manyLines, notDrawn, Page, textWithin, commentsNote, piled, symbolsNote } from './limit';
 import { fontNames } from './font';
 import type { Mail } from './mail';
 import { insideRaw } from './photo';
@@ -44,8 +44,10 @@ async function text(s: Src, orCard: boolean): Promise<Preview> {
   const ext = extOf(s.name), lines = t.text.length < HIGHLIGHT_LIMIT && languageFor(s.name) && !['md', 'markdown'].includes(ext) ? await slow({ name: 'highlight', args: [textLines(textWithin(t.text).text).join('\n'), s.name] }, COLOUR_TIME).then((h) => (h ? colouredLines(h as string) : undefined)).catch(() => undefined) : undefined;
   // Saving writes what is in the box, so only a file read whole and kept in the same letters may be changed.
   const many = !cut && manyLines(t.text);
-  const note = cut ? firstPart(TEXT_PART, s.size) : !t.utf8 ? tp('This text is not UTF-8, so it can be read but not changed here.', '呢篇文字唔係 UTF-8，呢度可以睇，但改唔到。') : many ? tp('This text has too many lines to change here. Download it to change it.', '呢篇文字行數太多，呢度改唔到。下載咗先改啦。') : undefined;
-  return { as: 'text', text: t.text, lines, editable: !cut && t.utf8 && !many, note, cut, bom: t.utf8 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf };
+  // A pile of marks on one letter takes the box seconds to lay out, so such a text is only read here.
+  const marked = !cut && piled(t.text);
+  const note = cut ? firstPart(TEXT_PART, s.size) : marked ? tp('This text piles very many marks on one letter, so it can be read but not changed here.', '呢篇文字有啲字上面疊咗超多符號，呢度可以睇，但改唔到。') : !t.utf8 ? tp('This text is not UTF-8, so it can be read but not changed here.', '呢篇文字唔係 UTF-8，呢度可以睇，但改唔到。') : many ? tp('This text has too many lines to change here. Download it to change it.', '呢篇文字行數太多，呢度改唔到。下載咗先改啦。') : undefined;
+  return { as: 'text', text: t.text, lines, editable: !cut && t.utf8 && !many && !marked, note, cut, bom: t.utf8 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf };
 }
 
 async function card(s: Src, have?: Uint8Array): Promise<Preview> {
@@ -83,17 +85,17 @@ async function document(s: Src): Promise<Preview> {
   if (ext === 'rtf') {
     const b = await s.read(0, Math.min(s.size, 4 << 20));
     let raw = ''; for (let i = 0; i < b.length; i += 0x8000) raw += String.fromCharCode(...b.subarray(i, i + 0x8000));
-    const page = await slow<Page>({ name: 'rtf', args: [raw] }, DOC_TIME).catch((e) => { throw e instanceof TooLong ? e : damaged(); });
+    const page = await slow<Page & { symbols?: boolean }>({ name: 'rtf', args: [raw] }, DOC_TIME).catch((e) => { throw e instanceof TooLong ? e : damaged(); });
     // A page is cut where it was read, and cleaned here before it is drawn.
-    return { as: 'doc', html: safeHtml(page.html), note: joined(s.size > b.length && firstPart(b.length, s.size), page.undrawn > 0 && notDrawn(page.undrawn), page.over && leftOut()) };
+    return { as: 'doc', html: safeHtml(page.html), note: joined(s.size > b.length && firstPart(b.length, s.size), page.symbols && symbolsNote(), page.undrawn > 0 && notDrawn(page.undrawn), page.over && leftOut()) };
   }
   if (s.size > DOC_MOST) throw tooLarge(DOC_MOST);
   // Unpacked in the worker: a small file can hold well over a hundred megabytes.
-  const page = await slow<Page & { drawings?: boolean }>({ name: 'office', args: [ext, await whole(s, DOC_MOST)] }, DOC_TIME).catch((e) => {
+  const page = await slow<Page & { drawings?: boolean; comments?: boolean; symbols?: boolean }>({ name: 'office', args: [ext, await whole(s, DOC_MOST)] }, DOC_TIME).catch((e) => {
     if (/locked by its shop/.test((e as Error).message)) throw new Error(tp('This e-book is locked by its shop, so it cannot be read.', '呢本電子書俾間舖鎖住，讀唔到。'));
     throw e instanceof TooLong || e.why ? e : damaged();
   });
-  return { as: 'doc', html: safeHtml(page.html), note: joined(page.drawings && tp('Words inside charts and diagrams are not shown.', '圖表同圖解入面嘅字冇顯示。'), page.undrawn > 0 && notDrawn(page.undrawn), page.over && leftOut()) };
+  return { as: 'doc', html: safeHtml(page.html), note: joined(page.drawings && tp('Words inside charts and diagrams are not shown.', '圖表同圖解入面嘅字冇顯示。'), page.comments && commentsNote(), page.symbols && symbolsNote(), page.undrawn > 0 && notDrawn(page.undrawn), page.over && leftOut()) };
 }
 
 const SLIDE_NOTE = () => tp('The words and pictures of each slide. The layout is not drawn.', '每張簡報嘅文字同圖，版面冇畫出嚟。');
@@ -107,7 +109,7 @@ export async function load(s: Src, how: Shows): Promise<Preview> {
     case 'slides': {
       const deck = await slow<Deck>({ name: 'slides', args: [ext, s.name, s.size] }, DOC_TIME, undefined, s);
       const notes = [SLIDE_NOTE(), deck.total > deck.slides.length && tp(`Showing ${deck.slides.length} of ${deck.total} slides.`, `${deck.total} 張入面顯示緊 ${deck.slides.length} 張。`), deck.undrawn > 0 && notDrawn(deck.undrawn),
-        deck.slides.some((x) => x.unread) && tp('Some charts or drawings hold words that are not shown.', '有啲圖表或者圖入面啲字冇顯示。'), deck.over && leftOut()];
+        deck.commented && commentsNote(), deck.slides.some((x) => x.unread) && tp('Some charts or drawings hold words that are not shown.', '有啲圖表或者圖入面啲字冇顯示。'), deck.over && leftOut()];
       return { as: 'slides', deck, note: joined(...notes) };
     }
     case 'office': return document(s);

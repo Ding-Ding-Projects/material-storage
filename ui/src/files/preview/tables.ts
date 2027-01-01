@@ -6,12 +6,12 @@ import { snappyUncompress } from 'hyparquet/src/snappy.js';
 import { tp } from '../../i18n';
 import { unpack } from '../../kit/unpack';
 import { parseCsv } from '../../tools/convert/data';
-import { leftOut, sheetWithin } from './limit';
+import { commentsNote, leftOut, sheetWithin } from './limit';
 import { damaged, Src, tooLarge } from './source';
 import { all, bare, Node, odfText, paragraphs, words, xml } from './xml';
 import { openZip, unsealed, Zip } from './zip';
 
-export interface Sheet { name: string; rows: string[][]; more: boolean; /** On the last one shown: sheets after it are left out, as there are too many, or the file was only read in part. */ later?: 'many' | 'cut'; /** Not read yet: a sheet is read when its tab is opened. */ unread?: boolean; /** Why it could not be read. */ wrong?: string; /** Part of it is left out of the drawing. */ over?: boolean; /** Some cells name a word past the part of the list that is read. */ unworded?: boolean; /** Something floats over its cells, which is not shown. */ floats?: boolean }
+export interface Sheet { name: string; rows: string[][]; more: boolean; /** On the last one shown: sheets after it are left out, as there are too many, or the file was only read in part. */ later?: 'many' | 'cut'; /** Not read yet: a sheet is read when its tab is opened. */ unread?: boolean; /** Why it could not be read. */ wrong?: string; /** Part of it is left out of the drawing. */ over?: boolean; /** Some cells name a word past the part of the list that is read. */ unworded?: boolean; /** Something floats over its cells, which is not shown. */ floats?: boolean; /** It holds comments, which are not shown. */ commented?: boolean }
 export const ROWS = 200, COLUMNS = 50, SHEETS = 20;
 const CELL = 500, PART = 8 << 20, SHEET_PART = 2 << 20, SHARED = 32 << 20;
 const short = (s: string) => (s.length > CELL ? `${s.slice(0, CELL)}…` : s);
@@ -157,9 +157,25 @@ export async function xlsxSheets(s: Src, on = 0): Promise<Sheet[]> {
   };
   const drawn = squared(rows.map((r) => Array.from(r ?? [], (c) => (c ? short(cell(c)) : ''))));
   // Charts, pictures and text boxes lie in a part of their own, named after the rows.
-  const floats = /<(?:[\w.-]+:)?drawing[\s/>]/.test(whole.text.slice(Math.max(0, after))) || undefined;
+  const floats = (await drawnOver(z, target.startsWith('/') ? target.slice(1) : `xl/${target}`, whole.text.slice(Math.max(0, after)))) || undefined;
   out[on] = { name: out[on].name, later: out[on].later, rows: drawn, more, unworded: unworded || undefined, floats };
   return out;
+}
+
+/** Whether the drawing a sheet points to holds anything, as programs also write drawings that are empty.
+ *  One that cannot be found or read to its end counts, so nothing is called empty by mistake. */
+async function drawnOver(z: Zip, sheet: string, tail: string): Promise<boolean> {
+  const element = /<(?:[\w.-]+:)?drawing(?=[\s/>])[^<>]*>/.exec(tail)?.[0];
+  if (!element) return false;
+  const id = /\bid="([^"]*)"/.exec(element)?.[1];
+  const at = sheet.lastIndexOf('/') + 1, folder = sheet.slice(0, at);
+  const rels = bare(xml(new TextDecoder().decode((await z.head(`${folder}_rels/${sheet.slice(at)}.rels`, 1 << 20)).bytes)));
+  const to = all(rels, 'Relationship').find((r) => r.at.Id === id)?.at.Target;
+  if (!to) return true;
+  const path: string[] = [];
+  for (const p of (to.startsWith('/') ? to : folder + to).split('/')) if (p === '..') path.pop(); else if (p && p !== '.') path.push(p);
+  const drawing = await z.head(path.join('/'), 1 << 20);
+  return !drawing.bytes.length || drawing.cut || /<(?:[\w.-]+:)?(?:sp|pic|graphicFrame|grpSp|cxnSp|contentPart)[\s/>]/.test(new TextDecoder().decode(drawing.bytes));
 }
 
 /** Where each sheet of an OpenDocument workbook begins and ends, found without parsing it. */
@@ -200,8 +216,10 @@ export async function odsSheets(s: Src, on = 0): Promise<Sheet[]> {
     empty = 0;
     for (let i = 0; i < Math.min(times, ROWS); i++) if (rows.length < ROWS) rows.push(row); else more = true;
   }
-  const floats = /<draw:(?:frame|custom-shape|rect|g|ellipse|line|path|polygon|connector)[\s/>]/.test(part.text.slice(table.from, table.to)) || undefined;
-  out[on] = { name: out[on].name, later: out[on].later, rows: squared(rows), more, floats };
+  const own = part.text.slice(table.from, table.to);
+  // An empty frame or group shows nothing.
+  const floats = /<draw:(?:custom-shape|rect|ellipse|line|path|polygon|connector)[\s/>]|<draw:frame(?=[\s>])[^<>]*(?<!\/)>(?!\s*<\/draw:frame>)/.test(own) || undefined;
+  out[on] = { name: out[on].name, later: out[on].later, rows: squared(rows), more, floats, commented: /<office:annotation[\s/>]/.test(own) || undefined };
   return out;
 }
 
@@ -257,6 +275,7 @@ export function sheetNote(sheets: Sheet[]): string | undefined {
   return [
     sheets.some((x) => x.more) ? tp(`Only the first ${ROWS} rows and ${COLUMNS} columns are shown, or less for a very large sheet.`, `淨係顯示頭 ${ROWS} 行同 ${COLUMNS} 欄，好大嘅表會再少啲。`) : '',
     sheets.some((x) => x.over) ? leftOut() : '',
+    sheets.some((x) => x.commented) ? commentsNote() : '',
     sheets.some((x) => x.floats) ? tp('Charts, pictures and text boxes on sheets are not shown.', '工作表上面嘅圖表、圖同文字方塊冇顯示。') : '',
     sheets.some((x) => x.unworded) ? tp('Some cells show … because the workbook’s list of words is too large to read whole.', '有啲格淨係顯示 …，因為本活頁簿嘅文字清單太大，讀唔晒。') : '',
     later === 'many' ? tp(`Only the first ${SHEETS} sheets are shown. Later sheets are left out.`, `淨係顯示頭 ${SHEETS} 張工作表，之後嘅工作表冇顯示。`)
