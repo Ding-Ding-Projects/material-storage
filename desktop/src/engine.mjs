@@ -27,7 +27,7 @@ Object.assign(kvLater, platform.kv);
 // The page of a shared link lies beside this file in the packaged app, and is made on the spot while developing.
 const beside = (f) => readFile(new URL(f, import.meta.url), 'utf8'), maker = '../../share/build.mjs';
 platform.live = createLive({ dir, kv: platform.kv, tell: () => { news('shares', {}); void storage?.follow(); }, assets: async () => { try { return { page: await beside('./share.html'), keeper: await beside('./keeper.mjs'), watcher: await beside('./watcher.mjs'), lasting: await beside('./lasting.html') }; } catch { const m = await import(new URL(maker, import.meta.url)); return { page: await m.buildPage(), keeper: await m.buildKeeper(), watcher: await m.buildWatcher(), lasting: await m.buildLasting() }; } } });
-platform.githubCli = createGithubCli({ root: join(dir, 'tools', 'github-cli'), exe: process.env.MS_GH || undefined });
+platform.githubCli = createGithubCli({ root: join(dir, 'tools', 'github-cli'), exe: process.env.MS_GH || undefined }); platform.can.githubCli = true;
 let outside;
 const ready = (async () => {
   storage = await createStorage(platform, { emit: news });

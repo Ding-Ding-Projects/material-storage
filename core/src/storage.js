@@ -406,7 +406,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       return { code: c.code, page: c.page, minutes: c.minutes };
     },
     'place.stop': () => { code?.stop.abort(); code = null; tellState(); return {}; },
-    'place.github': async ({ token, repo }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), ...githubRepo(repo), fetch: carried, ...(config.github ?? {}) })); },
+    'place.github': async ({ token, repo, signed }) => { need(); if (signed && !(token = me.data.github?.token)) throw new PlaceError('Sign in at GitHub first.', { code: 'sign' }); return addPlace(await prepareGithub({ token: String(token).trim(), ...githubRepo(repo), fetch: carried, ...(config.github ?? {}) })); },
     'place.docker': async ({ user, token, repo }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token, repo) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p); },
     'place.quay': async ({ user, token, repo }) => { need(); const p = { kind: 'quay', ...quaySignIn(user, token, repo) }; await quayPlace({ ...p, fetch: carried, ...(config.quay ?? {}) }).check(); return addPlace(p); },
     /** Never the only copy: Hugging Face is made for other things and may take files away. */
