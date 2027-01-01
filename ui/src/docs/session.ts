@@ -51,6 +51,8 @@ export class Session {
   /** Where the engine draws its page. It is moved about by the frame and never drawn over. */
   sheet = document.createElement('div');
   private key = newKey(); private drafted = false;
+  /** Safe copies of an earlier window whose words are in this one. They go once these are safe elsewhere. */
+  private old: string[] = [];
   private keepLine: Promise<unknown> = Promise.resolve(); private saveLine: Promise<unknown> = Promise.resolve();
   private keepTimer?: ReturnType<typeof setTimeout>; private saveTimer?: ReturnType<typeof setTimeout>; private since = 0;
   private cost = 0; private stopped = false;
@@ -86,7 +88,8 @@ export class Session {
         this.mountOn(copy);
         this.base = kept.base ?? ''; this.edits = 1; this.recovered = { at: kept.at, older: !item || item.trash || kept.base !== item.version };
         // Kept under a key of this window before the old copy goes, so there is never a moment without one.
-        if (await this.keep()) await call('draft.drop', { key: d.key });
+        this.old.push(d.key);
+        await this.keep();
         break;
       }
       if (!this.doc) this.mountOn(bytes!);
@@ -157,6 +160,7 @@ export class Session {
         await call('draft.keep', { key: this.key, id: this.id, parent: this.parent, name: this.name, base: this.base, bytes });
         this.drafted = true; this.kept = n; this.draw();
         this.keepError = '';
+        await this.dropOld().catch(() => {});
         return true;
       } catch (e) { this.keepError = words(e); this.draw(); return false; }
     });
@@ -164,11 +168,16 @@ export class Session {
     return r;
   }
 
+  private async dropOld(): Promise<void> {
+    while (this.old.length) { await call('draft.drop', { key: this.old[0] }); this.old.shift(); }
+  }
+
   private drop(): Promise<void> {
     const r = this.keepLine.then(async () => {
       // Words written while the save ran still need their copy.
-      if (!this.drafted || this.dirty || this.held) return;
-      await call('draft.drop', { key: this.key }); this.drafted = false;
+      if (this.dirty || this.held) return;
+      if (this.drafted) { await call('draft.drop', { key: this.key }); this.drafted = false; }
+      await this.dropOld();
     });
     this.keepLine = r.catch(() => {});
     return r.catch(() => {});

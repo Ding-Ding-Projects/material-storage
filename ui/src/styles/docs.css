@@ -113,18 +113,22 @@
 .dx-rx[aria-pressed="true"] { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
 .dx-find .regex-error { margin: 0; }
 .dx.phone .dx-desk { flex: 1; }
-.dx.phone .dx-find { position: static; width: auto; max-height: 60%; flex: none; margin: 0 8px 8px; animation: none; }
-.dx.phone .dx-rx { min-width: 44px; height: 40px; }
-.dx.phone .dx-in { min-width: 130px; padding-inline-start: 8px; gap: 4px; }
+.dx.phone .dx-find { position: static; width: auto; max-height: 60%; flex: none; margin: 0 4px 4px; padding: 8px; gap: 4px; animation: none; }
+.dx.phone .dx-rx { min-width: 48px; height: 48px; background: var(--md-sys-color-surface-container-highest); } .dx.phone .dx-rx[aria-pressed="true"] { background: var(--md-sys-color-primary); }
+/* The words looked for have the row to themselves, with the three buttons. The count and the choices stand below, and
+   names in two languages wrap in their place, so there are three rows and no more. */
+.dx.phone .dx-findrow { flex-wrap: nowrap; gap: 4px; }
+.dx.phone .dx-in { min-width: 0; min-height: 48px; padding-inline: 14px 8px; }
+.dx.phone .dx-findrow > .dx-i:not(.named), .dx.phone .dx-findrow > .dx-rx { flex: none; }
+.dx.phone .dx-findrow > .dx-i.named { flex: 0 1 auto; min-width: 48px; height: auto; min-height: 48px; padding: 2px 10px; border-radius: 24px; white-space: normal; text-align: center; font-size: .78rem; line-height: 1.15; }
+.dx.phone .dx-count { flex: 1 1 0; min-width: 64px; white-space: normal; line-height: 1.2; padding-inline-start: 6px; }
 /* Whether the words are safe is read in full: it wraps and is never cut. */
 .dx.phone .dx-save { line-height: 1.2; min-width: 0; }
 .dx.phone .dx-under { overflow: hidden; }
 .dx.phone .dx-ban:not(.warn):not(.bad) span { display: none; } /* The words take the whole line beside the icon, so the buttons go under them and do not squeeze them. */
 .dx.phone .dx-ban > div:first-of-type { min-width: 0; flex-basis: calc(100% - 44px); }
-@media (max-width: 1100px) { .dx-tool { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: thin; } .dx-tool .dx-group { flex: none; flex-wrap: nowrap; } }
-::highlight(dx-find) { background-color: rgba(255, 196, 0, .4); }
-::highlight(dx-find-now) { background-color: #ffb000; color: #1a1b21; }
-.dx-page .doc-text [data-found] { box-shadow: -6px 0 0 -3px var(--md-sys-color-primary); }
+/* In a window of middling width the tools go on in the next row, close together. None is out of sight behind an edge. */
+@media (max-width: 1100px) { .dx-tool { gap: 4px; } .dx-tool .dx-group { padding: 2px; } .dx-tool .dx-i { min-width: 36px; height: 36px; padding-inline: 6px; } .dx-tool .dx-i.named { padding-inline: 8px; } .dx-tool .dx-tasks { padding: 2px; } .dx-tool .dx-task { height: 36px; padding: 0 12px; } }
 .dx :is(button, a):focus-visible, .dx-all button:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 1px; }
 .dx-facts { display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; margin: 0; } .dx-facts dd { margin: 0; text-align: end; }
 .dx-facts kbd { font: .82rem 'Google Sans Code Variable', monospace; padding: 2px 8px; border-radius: 8px; background: var(--md-sys-color-surface-container-highest); }
@@ -135,28 +139,11 @@
 @keyframes dx-in { from { opacity: 0; transform: translateY(8px); } }
 :root[data-m-off~="sheets"] .dx-find, :root[data-m-off~="sheets"] .dx-side, :root[data-m-off~="sheets"] .dx-tool .dx-group { animation: none; }
 :root[data-motion="reduced"] .dx, :root[data-motion="reduced"] .dx * { animation: none !important; transition: none !important; }
-/* On paper there is only the document: the app, its tools and the marks of kept parts stay off. */
-.dx-print { display: none; }
-@media print {
-  /* The page behind the body too, or a dark theme frames the sheet when backgrounds are printed. */
-  html:has(body.dx-printing) { background: #fff !important; }
-  body.dx-printing { background: #fff !important; height: auto !important; overflow: visible !important; }
-  body.dx-printing > :not(.dx-print) { display: none !important; }
-  body.dx-printing .dx-print { display: block; color-scheme: light; color: #000; background: #fff; }
-  body.dx-printing .dx-print, body.dx-printing .dx-print * { visibility: visible; }
-  body.dx-printing .dx-print .dx-page { background: #fff; color: #000; box-shadow: none; border-radius: 0; padding: 0; min-height: 0; }
-  body.dx-printing .dx-print .doc-text { min-height: 0; }
-  body.dx-printing .dx-print [data-break] { break-before: page; border-top: 0 !important; }
-  body.dx-printing .dx-print .doc-page-break { break-after: page; border: 0 !important; font-size: 0; }
-  body.dx-printing .dx-print [data-mark] { display: none; }
-  body.dx-printing .dx-print .doc-kept { border: 0; }
-  body.dx-printing .dx-print tr { break-inside: avoid; }
-}
 @media (max-width: 1100px) { .dx-side { width: 260px; } }
 /* The name gives way before the header breaks, and no button is left alone on a row of its own. */
 .dx:not(.phone) .dx-head { flex-wrap: nowrap; }
 .dx:not(.phone) .dx-head > * { flex-shrink: 0; } .dx:not(.phone) .dx-head > .dx-name { flex-shrink: 1; }
-/* A window of middling width or height keeps its height for the page: the tasks start the tool row, which scrolls, and a
+/* A window of middling width or height keeps its height for the page: the tasks start the tool row, and a
    note that is no warning is one line. */
 .dx-tool .dx-tasks { flex: none; margin: 0; border-radius: 16px; }
 @media (max-height: 820px) {

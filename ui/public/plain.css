@@ -176,3 +176,5 @@ body:has(.onboarding, dialog[open], md-dialog[open], [role="dialog"], [role="ale
 .f-view .f-stage { padding: 0 8px 8px; } .f-view textarea.f-edit { box-sizing: border-box; width: 100%; min-height: 60vh; }
 .f-viewer ~ div > .scrim { z-index: 65; }
 .f-viewer ~ div > .plain-dialog { position: fixed; top: 10vh; margin-block: 0; max-height: 80vh; overflow: auto; z-index: 65; }
+/* The document editor: which tools are on. */
+.dx-i.on, .dx-task.on, .dx-rx[aria-pressed="true"] { background: var(--sel); font-weight: 600; }

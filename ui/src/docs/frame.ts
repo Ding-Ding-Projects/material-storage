@@ -48,6 +48,8 @@ export class View {
     this.el = el;
     this.el.className = 'dx-host';
     this.el.addEventListener('keydown', (e) => this.keys(e));
+    // A button pressed with the mouse leaves the caret, or the field being typed in, where it is.
+    this.el.addEventListener('mousedown', (e) => { if ((e.target as Element).closest('button, md-icon-button, md-text-button, md-filled-tonal-button')) e.preventDefault(); });
   }
 
   /** Draws once for any number of changes in one turn. */
@@ -143,11 +145,13 @@ export class View {
     input?.focus(); input?.select();
   }
   closeFind(): void {
-    const doc = this.finding;
+    const doc = this.finding, page = this.session.peek?.doc ?? this.session.doc;
+    // The page was brought to the match, so writing goes on behind it. With none found it goes on where it was.
+    const hit = doc === page && this.found === this.wanted ? this.matches[this.at] : undefined;
     this.finder = undefined; this.matches = []; this.wanted = this.found = ''; this.finding = undefined; this.building = false; this.seq++;
     doc?.find.mark([], -1);
     this.draw();
-    this.el.querySelector<HTMLElement>('.dx-sheet:not([hidden]) .doc-text, .dx-paper .doc-text')?.focus({ preventScroll: true });
+    page?.find.leave(hit);
   }
   /** Searches again whenever what is looked for, or what is looked through, has changed. */
   private look(doc: Editing): void {
@@ -197,18 +201,19 @@ export class View {
     const f = this.finder, s = this.session;
     if (!f) return nothing;
     const q = f.query, canReplace = !s.readOnly && !s.peek, changed = () => { this.at = 0; this.reveal = true; this.draw(); };
-    const error = this.findError, n = this.matches.length, busy = this.found !== this.wanted;
+    const error = this.findError, n = this.matches.length, busy = this.found !== this.wanted, small = narrow();
+    const tally = html`<span class="dx-count" role="status">${!q.text || error ? '' : busy ? '…' : counted(this.at, n, this.more)}</span>
+        <button type="button" class="dx-rx" aria-pressed=${String(q.regex)} aria-label=${tp('Use a regular expression', '用正則表達式')} title=${tp('Use a regular expression', '用正則表達式')} @click=${() => { q.regex = !q.regex; this.building = false; changed(); }}>.*</button>`;
     const button = (id: string, i: string, label: string, run: () => void, off = false) => html`<button type="button" class="dx-i" data-find=${id} aria-label=${label} title=${label} aria-disabled=${off ? 'true' : nothing} @click=${run}>${plain() ? label : icon(i)}</button>`;
     const chip = (label: string, on: boolean, run: () => void) => html`<button type="button" class="dx-i named ${on ? 'on' : ''}" aria-pressed=${String(on)} @click=${run}><span>${label}</span></button>`;
     return html`<div class="dx-find" role="search" aria-label=${canReplace ? tp('Find and replace', '搵字同取代') : tp('Find', '搵字')}>
-      <div class="dx-findrow"><label class="dx-in">${plain() ? nothing : icon('search')}<input type="text" autocomplete="off" spellcheck="false" data-no-draft aria-label=${tp('Find', '搵')} placeholder=${tp('Find', '搵')} aria-invalid=${String(!!error)} .value=${q.text} @input=${(e: Event) => { q.text = (e.target as HTMLInputElement).value; changed(); }} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.step(e.shiftKey ? -1 : 1); } }}>
-        <span class="dx-count" role="status">${!q.text || error ? '' : busy ? '…' : counted(this.at, n, this.more)}</span>
-        <button type="button" class="dx-rx" aria-pressed=${String(q.regex)} aria-label=${tp('Use a regular expression', '用正則表達式')} title=${tp('Use a regular expression', '用正則表達式')} @click=${() => { q.regex = !q.regex; this.building = false; changed(); }}>.*</button></label>
+      <div class="dx-findrow"><label class="dx-in">${plain() || small ? nothing : icon('search')}<input type="text" autocomplete="off" spellcheck="false" data-no-draft aria-label=${tp('Find', '搵')} placeholder=${tp('Find', '搵')} aria-invalid=${String(!!error)} .value=${q.text} @input=${(e: Event) => { q.text = (e.target as HTMLInputElement).value; changed(); }} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.step(e.shiftKey ? -1 : 1); } }}>
+        ${small ? nothing : tally}</label>
         ${q.regex ? button('builder', 'build', tp('Build a regular expression', '整正則表達式'), () => { this.building = !this.building; this.draw(); }) : nothing}
         ${button('before', 'keyboard_arrow_up', tp('Previous match', '上一個'), () => this.step(-1), !n)}${button('next', 'keyboard_arrow_down', tp('Next match', '下一個'), () => this.step(1), !n)}${button('close', 'close', tp('Close find', '閂搵字'), () => this.closeFind())}</div>
-      ${!canReplace ? nothing : html`<div class="dx-findrow"><label class="dx-in">${plain() ? nothing : icon('find_replace')}<input type="text" autocomplete="off" spellcheck="false" data-no-draft aria-label=${tp('Put in its place', '換做')} placeholder=${tp('Put in its place', '換做')} .value=${f.put} @input=${(e: Event) => { f.put = (e.target as HTMLInputElement).value; this.draw(); }} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.replace(false); } }}></label>
+      ${!canReplace ? nothing : html`<div class="dx-findrow"><label class="dx-in">${plain() || small ? nothing : icon('find_replace')}<input type="text" autocomplete="off" spellcheck="false" data-no-draft aria-label=${tp('Put in its place', '換做')} placeholder=${tp('Put in its place', '換做')} .value=${f.put} @input=${(e: Event) => { f.put = (e.target as HTMLInputElement).value; this.draw(); }} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.replace(false); } }}></label>
         <button type="button" class="dx-i named" data-find="one" aria-disabled=${n && !busy ? nothing : 'true'} @click=${() => this.replace(false)}><span>${tp('Replace', '取代')}</span></button><button type="button" class="dx-i named" data-find="all" aria-label=${tp('Replace all', '全部取代')} aria-disabled=${n && !busy ? nothing : 'true'} @click=${() => this.replace(true)}><span>${tp('All', '全部')}</span></button></div>`}
-      <div class="dx-findrow">${chip(tp('Same capitals', '大細楷要一樣'), sameCapitals(f), () => { q.flags = sameCapitals(f) ? `i${q.flags}` : q.flags.replace('i', ''); changed(); })}${chip(tp('Whole words', '成個字'), f.whole, () => { f.whole = !f.whole; changed(); })}</div>
+      <div class="dx-findrow">${small ? tally : nothing}${chip(tp('Same capitals', '大細楷要一樣'), sameCapitals(f), () => { q.flags = sameCapitals(f) ? `i${q.flags}` : q.flags.replace('i', ''); changed(); })}${chip(tp('Whole words', '成個字'), f.whole, () => { f.whole = !f.whole; changed(); })}</div>
       ${error ? html`<p class="regex-error" role="alert">${error}</p>` : nothing}
       ${q.regex && this.building ? regexBuilder(q, changed, () => this.draw()) : nothing}
     </div>`;

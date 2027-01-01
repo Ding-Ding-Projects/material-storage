@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { open, save, format, split, insertAfter, newTable, paragraph, plainText, DocModel, Paragraph } from '../src/docs/text';
+import { open, save, format, insert, split, insertAfter, newTable, paragraph, plainText, DocModel, Paragraph } from '../src/docs/text';
 
 const b = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const str = (x: Uint8Array) => String.fromCharCode(...x);
@@ -78,5 +78,45 @@ describe('rich text fields', () => {
     expect(paras(m)[0].inlines[1]).toMatchObject({ type: 'kept', label: 'Field', text: 'today' });
     format(m, paras(m)[0].id, 0, 2, { bold: true });
     expect(str(save(m))).toContain(field);
+  });
+});
+
+describe('rich text from programs that say less than they could', () => {
+  const add = (text: string, line: number, sign = '!') => {
+    const m = open(b(text), 'a.rtf'), p = paras(m)[line];
+    insert(m, p.id, plainText(p).length, { type: 'text', text: sign });
+    const out = str(save(m));
+    return { out, again: open(b(out), 'a.rtf') };
+  };
+  const kinds = (m: DocModel) => m.blocks.map((x) => (x.type === 'paragraph' ? plainText(x) : x.type));
+  const TABLE = '\\trowd\\trgaph70\\cellx4000\\pard\\intbl one\\cell\\row\r\n';
+  const WORDPAD = `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\fnil Arial;}}\\pard\\f0\\fs24 before\\par\r\n${TABLE}\\pard after\\par\r\nlast\\par\r\n}`;
+
+  it('does not write a table again in front of the words behind it', () => {
+    for (const [line, now] of [[1, ['before', 'kept', 'after!', 'last']], [2, ['before', 'kept', 'after', 'last!']]] as const) {
+      const { out, again } = add(WORDPAD, line);
+      expect(kinds(again)).toEqual(now);
+      expect([out.split('\\trowd').length, out.split('\\cellx').length, out.split('\\row').length, out.split('\\cell\\').length]).toEqual([2, 2, 2, 2]);
+    }
+  });
+
+  it('does not begin a section again with a changed paragraph', () => {
+    const { out, again } = add('{\\rtf1\\ansi one\\par\\sect\\sectd\\pard two\\par three\\par}', 1);
+    expect(out.match(/\\sect(?![a-z])/g)).toHaveLength(1);
+    expect(kinds(again)).toEqual(['one', 'kept', 'two!', 'three']);
+  });
+
+  it('keeps the settings and notes at the head of a file out of its first paragraph', () => {
+    const head = '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\fnil Arial;}}{\\mmathPr\\mmathFont34}{\\info{\\title t}}{\\*\\xmlnstbl {\\xmlns1 u;}}\\paperw11907\\paperh16839\\margl1440\\deftab720\\viewkind1{\\*\\ftnsep \\pard\\plain \\chftnsep \\par }{\\*\\pnseclvl1\\pnucrm}\\sectd\\linex0';
+    const { out, again } = add(`${head}\\pard\\plain\\f0 first\\par second\\par}`, 0);
+    expect(kinds(again)).toEqual(['first!', 'second']);
+    expect(out.startsWith(head)).toBe(true);
+    for (const once of ['\\paperw', '\\sectd', '{\\info', '\\viewkind', '\\ftnsep']) expect(out.split(once)).toHaveLength(2);
+  });
+
+  it('writes a sign of its own once, not in front of every stretch of letters', () => {
+    const { out, again } = add('{\\rtf1\\ansi\\pard a\\rtlmark b\\zwj c{\\b d}\\par}', 0);
+    expect(kinds(again)).toEqual(['a\u200fb\u200dcd!']);
+    expect(out).not.toMatch(/\\(rtlmark|zwj)/);
   });
 });

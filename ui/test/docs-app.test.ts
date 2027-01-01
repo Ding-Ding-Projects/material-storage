@@ -131,6 +131,24 @@ describe('saving', () => {
 });
 
 describe('after a crash or a closed tab', () => {
+  it('ends the old safe copy once its words are safe, also when there was no room for a new one at first', async () => {
+    const reopened = async () => {
+      const id = await newFile(), a = await session(id);
+      type(a, 'survivor'); await a.keep(); a.destroy();
+      fail['draft.keep'] = true;
+      const b = await session(id);
+      expect([b.dirty, page(b).textContent, await draftText()]).toEqual([true, 'survivor', ['survivor']]);
+      fail['draft.keep'] = false;
+      return b;
+    };
+    const kept = await reopened();
+    type(kept, ' more'); expect(await kept.keep()).toBe(true);
+    expect(await draftText()).toEqual(['survivor more']);
+    expect(await kept.save()).toBe(true); expect(await drafts()).toEqual([]);
+    const saved = await reopened();
+    expect(await saved.save()).toBe(true); expect(await drafts()).toEqual([]);
+  });
+
   it('puts the unsaved words back, and saving them ends the safe copy', async () => {
     const id = await newFile(), a = await session(id);
     type(a, 'survivor'); await a.keep(); a.destroy();

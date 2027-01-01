@@ -32,6 +32,8 @@ export interface Finding {
   mark(hits: Hit[], current: number, reveal?: boolean): void;
   /** One step of undo. */
   replace(edits: (Hit & { text: string })[]): void;
+  /** Goes back to writing: the caret stands behind the place given, or where the person was. */
+  leave(hit?: Hit): void;
 }
 export interface Editing {
   find: Finding;

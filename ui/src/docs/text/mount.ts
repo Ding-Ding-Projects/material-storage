@@ -51,6 +51,8 @@ export interface Editor {
   redo(): void;
   /** Takes in the words an input method is still composing, before the document is saved or left. */
   settle(): void;
+  /** Gives the page the focus with the caret behind a place found, or where the person was. */
+  enter(at?: Place): void;
   destroy(): void;
 }
 export interface Found { id: number; text: string }
@@ -105,6 +107,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   let past: State[] = [], future: State[] = [], typing = '', typedAt = 0, composing = false;
   let settle = (_left?: boolean) => {};
   let last: { a: Point; b: Point } | null = null;
+  /** Set while the page takes the focus for a place that is put in right after. */
+  let placing = false;
 
   const changed = () => options.onChange?.(model);
   const state = (): State => { const s = selection(); return { blocks: clone(model.blocks), at: s && { ...s } }; };
@@ -215,15 +219,39 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     const fill = box.querySelector(':scope > br[data-fill]');
     return [box, fill ? Array.prototype.indexOf.call(box.childNodes, fill) : box.childNodes.length];
   }
+  function choose(box: HTMLElement, offset: number, end: HTMLElement, to: number) {
+    getSelection()?.removeAllRanges();
+    getSelection()?.setBaseAndExtent(...spot(box, offset), ...spot(end, to));
+  }
   /** Puts the caret at a place, or selects from it to `to`. */
   function place(id: number, offset: number, to: Point = { id, offset }) {
     const box = node(id), end = node(to.id);
     if (!box || !end) return;
+    placing = true;
     page.focus({ preventScroll: true });
-    getSelection()?.removeAllRanges();
-    getSelection()?.setBaseAndExtent(...spot(box, offset), ...spot(end, to.offset));
+    placing = false;
+    choose(box, offset, end, to.offset);
     box.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     last = { a: { id, offset }, b: to };
+  }
+  /** Puts the selection back to where the person was, for a page that has just been given the focus. */
+  function again() {
+    if (!last) return;
+    const one = find(model, last.a.id)?.block, two = find(model, last.b.id)?.block, box = node(last.a.id), end = node(last.b.id);
+    if (one?.type === 'paragraph' && two?.type === 'paragraph' && box && end) choose(box, Math.min(last.a.offset, total(one)), end, Math.min(last.b.offset, total(two)));
+  }
+  /** Goes back to the page, for a tool pressed with the keyboard, which had the focus. */
+  function enter() {
+    if (document.activeElement === page) return;
+    placing = true;
+    page.focus({ preventScroll: true });
+    placing = false;
+    again();
+  }
+  /** As `place`, but only remembered when the person is in another field or menu by now: the focus stays there. */
+  function stay(at: Point) {
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== page) last = { a: at, b: at }; else place(at.id, at.offset);
   }
 
   const counted = (n: Node): number => {
@@ -274,6 +302,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   }
   /** Keeps where the caret is, for a window of its own that takes the focus. Calling the result puts it back. */
   function hold(): () => void {
+    settle();
     const s = selection(), was = s && { a: { ...s.a }, b: { ...s.b } };
     return () => { if (was && find(model, was.a.id) && find(model, was.b.id)) place(was.a.id, was.a.offset, was.b); };
   }
@@ -728,6 +757,18 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   /** OpenDocument reads a list inside a table cell only as a kept part, so none is made there. */
   const listless = (id: number) => model.kind === 'odt' && !!find(model, id)?.table;
 
+  /** The caret for a table whose row or column with the caret in it was taken out: the cell that stands there now. */
+  function beside(table: Table, row: number, column: number): Point | undefined {
+    const at = selection()?.a;
+    if (at && find(model, at.id)) return;
+    const rows = seen(table);
+    // A row of nothing but the lower parts of tall cells has no cell of its own, so the one above is looked at too.
+    for (let r = Math.min(row, rows.length - 1); r >= 0; r--) {
+      const open = rows[r].flatMap(({ cell, hidden }) => { const p = hidden ? undefined : cell?.blocks.find((b) => b.type === 'paragraph'); return p ? [{ p, x: gridColumn(table, r, table.rows[r].cells.indexOf(cell!)) }] : []; });
+      const hit = open.filter((c) => c.x <= column).pop() ?? open[0];
+      if (hit) return { id: hit.p.id, offset: 0 };
+    }
+  }
   const tableAt = (): { table: Table; row: number; column: number } | null => {
     const s = selection(), hit = s && find(model, s.a.id);
     return hit?.table ? { table: hit.table, row: hit.row, column: gridColumn(hit.table, hit.row, hit.cell) } : null;
@@ -792,6 +833,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     unmark();
     const was = state();
     const all = paragraphsOf(model);
+    // The person stays at the same words, wherever those are afterwards.
+    const from0 = was.at, moved = from0 && { a: { ...from0.a }, b: { ...from0.b } };
     // From the end, so the places in front stay where they were.
     try { for (const edit of [...edits].sort((a, b) => (a.id === b.id ? b.from - a.from : 0))) {
       const p = all.get(edit.id);
@@ -806,13 +849,14 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
         else type({ id: p.id, offset }, piece, like);
         offset += piece.length;
       }
+      if (moved) for (const [q, old] of [[moved.a, from0!.a.offset], [moved.b, from0!.b.offset]] as const) if (q.id === p.id) q.offset = to <= old ? q.offset + offset - to : from < old ? offset : q.offset;
     } } catch (e) { return takeBack(was, e); }
     const wrong = edits.reduce((n, e) => n + e.text.length, 0) > LARGE ? options.check?.(model) : undefined;
     if (wrong) { model.blocks = was.blocks; typing = ''; draw(was.at?.a); options.say?.(wrong); return; }
     remember(was);
     getSelection()?.removeAllRanges();
     const first = { id: edits[0].id, offset: 0 };
-    last = { a: first, b: first };
+    last = moved ?? { a: first, b: first };
     draw();
     changed();
   }
@@ -840,6 +884,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       const s = selection();
       if (!editable || !s || 'link' in change) return;
       next = { at: { ...s.a }, look: { ...waiting(), ...change } };
+      // Chosen with the keyboard the button had the focus; the words it is for are typed in the page.
+      enter();
       options.onLook?.();
     },
     toggle: (what) => {
@@ -909,8 +955,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       next.pageBreakBefore = true;
       return { id: next.id, offset: 0 };
     }),
-    row: (how) => { const t = tableAt(); if (t) run(() => { if (how === 'add') addRow(model, t.table, t.row); else removeRow(t.table, t.row); }); },
-    column: (how) => { const t = tableAt(); if (t) run(() => { if (how === 'add') addColumn(model, t.table, t.column); else removeColumn(t.table, t.column); }); },
+    row: (how) => { const t = tableAt(); if (t) run(() => { if (how === 'add') addRow(model, t.table, t.row); else { removeRow(t.table, t.row); return beside(t.table, t.row, t.column); } }); },
+    column: (how) => { const t = tableAt(); if (t) run(() => { if (how === 'add') addColumn(model, t.table, t.column); else { removeColumn(t.table, t.column); return beside(t.table, t.row, t.column); } }); },
     words: (text) => { typing = ''; words(text); typing = ''; },
     paste: (text) => paste(text),
     texts,
@@ -919,9 +965,20 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     undo: () => step(past, future),
     redo: () => step(future, past),
     settle: () => settle(true),
+    enter: (at) => {
+      const p = at && paragraphsOf(model).get(at.id);
+      if (p) return place(p.id, stretch(p, at.from, at.to)[1]);
+      enter();
+    },
     // Removing the page takes the focus from it, and nothing is to be read by then.
     destroy: () => { composing = false; unmark(); document.removeEventListener('selectionchange', watch); page.remove(); past = future = []; },
   };
+
+  // A word still being composed is in the document before anything is done to it: drawing the page again would lose it.
+  for (const name of ['format', 'toggle', 'paragraph', 'link', 'picture', 'table', 'pageBreak', 'row', 'column', 'words', 'paste', 'replace', 'undo', 'redo'] as const) {
+    const work = editor[name] as (...a: unknown[]) => void;
+    (editor as unknown as Record<string, unknown>)[name] = (...a: unknown[]) => { settle(); work(...a); };
+  }
 
   const watch = () => { const s = selection(); if (next && s && (s.a.id !== next.at.id || s.a.offset !== next.at.offset || s.b.id !== next.at.id || s.b.offset !== next.at.offset)) next = null; };
 
@@ -1000,10 +1057,17 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     const taken = (box: HTMLElement, like?: Text) => {
       const caret = caretIn(box), differs = read(box, caret, like);
       redrawn(Number(box.dataset.id));
-      if (caret) place(caret.id, caret.offset);
+      if (caret) stay(caret);
       return { caret, differs };
     };
     const caretIn = (box: HTMLElement) => { const s = getSelection(); return s?.rangeCount && box.contains(s.anchorNode) ? point(s.getRangeAt(0).startContainer, s.getRangeAt(0).startOffset) : null; };
+    /** Takes in the word so far and leaves the page alone, where the input method goes on writing. So it counts as unsaved. */
+    const heard = (box: HTMLElement) => {
+      if (!read(box, caretIn(box), over)) return;
+      if (before) remember(before);
+      before = null;
+      changed();
+    };
     // The one end of a composition, whether the input method says it or the page is left first: no end may ever come
     // then, and what is typed afterwards must not go unread. A page that was left is only read: drawing it again
     // would move the selection, and with it the focus, away from where the person went.
@@ -1019,7 +1083,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
         if (begun && end && end.id === begun.at.id && end.offset > begun.at.offset) {
           format(model, begun.at.id, begun.at.offset, end.offset, begun.look);
           redrawn(end.id);
-          if (!left) place(end.id, end.offset);
+          if (!left) stay(end);
         }
         changed();
       } else if (!left) draw(last?.a);
@@ -1032,13 +1096,25 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       const box = boxOf(e.target);
       if (box && taken(box).differs) changed();
     });
-    page.addEventListener('blur', () => settle(true));
+    // Where the person was is kept when the page is left, and is where they are when it has the focus again: a browser
+    // puts the caret at the start. A press on the page itself says another place.
+    let pressed = false;
+    page.addEventListener('pointerdown', () => { pressed = true; });
+    page.addEventListener('pointercancel', () => { pressed = false; });
+    page.addEventListener('blur', () => { pressed = false; settle(true); selection(); });
+    page.addEventListener('focus', () => {
+      const by = pressed;
+      pressed = false;
+      if (!by && !placing) again();
+    });
     // Anything the browser changed by itself after all is read back too.
     page.addEventListener('input', (e) => {
       const i = e as InputEvent;
-      if (composing || i.isComposing || i.inputType?.includes('Composition')) return;
       const box = boxOf(e.target);
-      if (box) { taken(box); changed(); }
+      if (!box) return;
+      if (composing || i.isComposing || i.inputType?.includes('Composition')) return heard(box);
+      taken(box);
+      changed();
     });
     page.addEventListener('paste', (e) => { e.preventDefault(); const data = e.clipboardData; paste(data?.getData('text/plain') ?? '', data?.getData(CLIP) ?? ''); });
     page.addEventListener('cut', (e) => {

@@ -20,12 +20,19 @@ interface Held { c: Words; p: Words; uc: number; snap?: Words; psnap?: Words; si
 interface State extends Held { depth: number; undo: [Words, string, string | undefined][]; copied: number }
 interface Source { raw: string; head: string; tail: string; restores: string[]; colors: (string | null)[]; fonts: Map<number, { name: string; page: number }>; page: number; headings: Map<number, number>; lists: Map<number, Numbers> }
 
-const DEST = new Set('fonttbl colortbl stylesheet info listtable listoverridetable header headerl headerr headerf footer footerl footerr footerf footnote pict object field pntext pn bkmkstart bkmkend shp fldinst generator rsidtbl themedata datastore latentstyles xmlnstbl filetbl revtbl nonshppict listtext template shppict annotation atnid atnauthor xe tc'.split(' '));
-const PARA = new Set('q li ri fi lin rin sb sa sl slmult sbauto saauto keep keepn intbl itap tx tqr tqc tqdec tldot tlhyph tlul ls ilvl outlinelevel s pagebb widctlpar nowidctlpar rtlpar ltrpar hyphpar noline contextualspace brdrt brdrb brdrl brdrr box brdrbtw brdrbar cbpat cfpat shading bghoriz bgvert bgfdiag bgbdiag bgcross bgdcross wrapdefault wrapalpha aspalpha aspnum faauto fahang facenter faroman favar fafixed adjustright nowwrap collapsed'.split(' '));
+const DEST = new Set('fonttbl colortbl stylesheet info listtable listoverridetable header headerl headerr headerf footer footerl footerr footerf footnote pict object field pntext pn bkmkstart bkmkend shp fldinst generator mmathPr pgdsctbl upr rsidtbl themedata datastore latentstyles xmlnstbl filetbl revtbl nonshppict listtext template shppict annotation atnid atnauthor xe tc'.split(' '));
+const PARA = new Set('q li ri fi lin rin sb sa sl slmult sbauto saauto keep keepn intbl itap tx tqr tqc tqdec tldot tlhyph tlul ls ilvl outlinelevel s pagebb widctlpar nowidctlpar rtlpar ltrpar hyphpar noline contextualspace brdrt brdrb brdrl brdrr box brdrbtw brdrbar cbpat cfpat shading bghoriz bgvert bgfdiag bgbdiag bgcross bgdcross indmirror culi curi cufi lisa lisb pararsid nosnaplinegrid nooverflow nocwrap nocsnap toplinepunct subdocument level wrapdefault wrapalpha aspalpha aspnum faauto fahang facenter faroman favar fafixed adjustright nowwrap collapsed absw absh absnoovrlp phmrg phpg phcol pvmrg pvpg pvpara posx posnegx posxc posxi posxo posxl posxr posy posnegy posyil posyt posyc posyb posyin posyout abslock nowrap dxfrtext dfrmtxtx dfrmtxty overlay dropcapli dropcapt wraparound wraptight wrapthrough frmtxlrtb frmtxtbrl frmtxbtlr frmtxlrtbv frmtxtbrlv'.split(' '));
 const SIDES = new Set('brdrt brdrb brdrl brdrr box brdrbtw brdrbar'.split(' '));
-// Settings of the whole document. They stay in the header and are not said again for a run of words.
-const DOCUMENT = /^(rtf|ansi|mac|pca?|ansicpg|a?deff|a?deflang|deflangfe|uc|viewkind|viewscale|viewzk|deftab|paperw|paperh|marg[lrtb]|gutter|landscape|widowctrl|nouicompat|fromtext|fromhtml|themelang(fe|cs)?|stshf(dbch|loch|hich|bi))$/;
-const CHARS: Record<string, string> = { emdash: '—', endash: '–', bullet: '•', lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', emspace: ' ', enspace: ' ', qmspace: ' ' };
+// How letters look. Only these are said again for a run of words: a word of a table, a section or the whole document that
+// was written in front of a run would add a row or a section there. Every other word stays where the file has it.
+const LETTERS = new Set('b i f fs cf cb cs v up dn super lang langfe langnp langfenp noproof kerning expnd expndtw charscalex caps scaps outl shad strike striked embo impr highlight chbrdr chshdng chcfpat chcbpat animtext accnone accdot acccomma acccircle accunderdot cchs cgrid g gcw gridtbl fittext nosectexpand horzvert twoinone webhidden ltrch loch fcs ab ai af afs acf acaps ascaps astrike aoutl ashad adn aup aexpnd aul auld auldb aulnone aulw alang rsid insrsid charrsid delrsid deleted revised revauth revdttm revauthdel revdttmdel crauth crdate mvf mvt mvauth mvdate'.split(' '));
+const letters = (key: string) => LETTERS.has(key) || /^(ul|chbg)/.test(key);
+// A word not known here is kept with the letters only when it ends with their group, and never when it builds a table,
+// a section or a page.
+const BUILDS = /^(tr|cl|ts|cell|nest|row|irow|lastrow|ltrrow|rtlrow|sect|ltrsect|rtlsect|sbk|cols|pg|line(mod|x|starts|ppage|cont|restart)|margmirror|gutter)/;
+const CHARS: Record<string, string> = { emdash: '—', endash: '–', bullet: '•', lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', emspace: ' ', enspace: ' ', qmspace: ' ', zwj: '\u200d', zwnj: '\u200c', zwbo: '\u200b', zwnbo: '\u2060', ltrmark: '\u200e', rtlmark: '\u200f' };
+// Words that stand for one thing at their place. They are kept there and say nothing about the letters after them.
+const SIGNS: Record<string, string> = { chpgn: 'Field', chdate: 'Field', chtime: 'Field', chdpl: 'Field', chdpa: 'Field', chftn: 'Field', sectnum: 'Field', bin: 'Field', column: '', lbr: '', softline: '', softpage: '', softcol: '' };
 const PAGES: Record<number, string> = { 874: 'windows-874', 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 65001: 'utf-8' };
 const SETS: Record<number, number> = { 128: 932, 129: 949, 134: 936, 136: 950, 161: 1253, 162: 1254, 163: 1258, 177: 1255, 178: 1256, 186: 1257, 204: 1251, 222: 874, 238: 1250 };
 
@@ -146,6 +153,7 @@ function apply(state: State, name: string, raw: string) {
     return;
   }
   if (PARA.has(key)) { put(state, state.p, key, word); return; }
+  if (!letters(key) && (!state.depth || BUILDS.test(key))) return;
   // Rich text names have at most 32 letters, and a real document sets a few dozen of them at once.
   if (key.length > 32) return;
   if (!Object.prototype.hasOwnProperty.call(state.c, key) && state.size >= LIMITS.words) throw tooBig('the number of settings in force at once', '同一時間生效嘅設定數目');
@@ -207,7 +215,7 @@ export function openRtf(bytes: Uint8Array, name: string): DocModel {
   const starts = root.kids.findIndex((k) => (k.t === 'text') || ['pn', 'pntext', 'listtext', 'field', 'pict', 'shppict'].includes(destinationName(k)) || (k.t === 'sym' && k.name !== '*') || (k.t === 'word' && (['pard', 'par', 'trowd', 'tab', 'line', 'page', 'u'].includes(k.name) || Object.hasOwn(CHARS, k.name))) || (k.t === 'group' && !destination(k)));
   const body = starts < 0 ? root.kids.length : starts;
   const state = fresh();
-  for (const k of root.kids.slice(0, body)) if (k.t === 'word') { if (k.name === 'uc') state.uc = k.arg ?? 1; else if (!DOCUMENT.test(k.name)) apply(state, k.name, raw.slice(k.start, k.end)); }
+  for (const k of root.kids.slice(0, body)) if (k.t === 'word') { if (k.name === 'uc') state.uc = k.arg ?? 1; else apply(state, k.name, raw.slice(k.start, k.end)); }
   const bodyStart = body < root.kids.length ? root.kids[body].start : root.end - 1;
   source.head = raw.slice(0, bodyStart);
   let from = bodyStart, segment: Tok[] = [], opaque = false;
@@ -247,7 +255,7 @@ export function openRtf(bytes: Uint8Array, name: string): DocModel {
 
 /** The control words (and the list numbering) a stretch leaves in force, without any of its words. */
 function restoreOf(raw: string, segment: Tok[]): string {
-  return segment.filter((k) => destinationName(k) === 'pn' || (k.t === 'word' && !['par', 'row', 'sect', 'line', 'tab', 'page', 'u', 'bin', 'cell', 'chpgn', 'chdate', 'chtime', 'chftn', 'sectnum'].includes(k.name) && !Object.hasOwn(CHARS, k.name))).map((k) => raw.slice(k.start, k.end).trimEnd()).join('');
+  return segment.filter((k) => destinationName(k) === 'pn' || (k.t === 'word' && !['par', 'row', 'sect', 'line', 'tab', 'page', 'u', 'cell'].includes(k.name) && !Object.hasOwn(SIGNS, k.name) && !Object.hasOwn(CHARS, k.name))).map((k) => raw.slice(k.start, k.end).trimEnd()).join('');
 }
 
 function tables(src: Source, root: Tok) {
@@ -374,7 +382,7 @@ function walk(src: Source, list: Tok[], state: State, out: Inline[], props: Numb
       else if (k.name === 'line' || k.name === 'page') push({ type: 'break', page: k.name === 'page', ...lookOf(src, state.c), keep: { r: snap(state) } });
       else if (Object.hasOwn(CHARS, k.name)) add(CHARS[k.name]);
       else if (k.name === 'par') ended({ p: psnap(state), pn: state.pn });
-      else if (['chpgn', 'chdate', 'chtime', 'chftn', 'sectnum', 'bin'].includes(k.name)) kept(k, 'Field');
+      else if (Object.hasOwn(SIGNS, k.name)) kept(k, SIGNS[k.name]);
       else apply(state, k.name, s.slice(k.start, k.end));
       continue;
     }

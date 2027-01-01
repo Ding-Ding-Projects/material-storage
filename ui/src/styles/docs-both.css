@@ -1,0 +1,22 @@
+/* What the document editor needs in both looks: the marks of Find, and the pages on paper. The sheet with the rest of it
+   is switched off in the plain look. */
+::highlight(dx-find) { background-color: rgba(255, 196, 0, .4); }
+::highlight(dx-find-now) { background-color: #ffb000; color: #1a1b21; }
+.dx-page .doc-text [data-found] { box-shadow: -6px 0 0 -3px var(--md-sys-color-primary, var(--blue)); }
+/* On paper there is only the document: the app, its tools and the marks of kept parts stay off. */
+.dx-print { display: none; }
+@media print {
+  /* The page behind the body too, or a dark theme frames the sheet when backgrounds are printed. */
+  html:has(body.dx-printing) { background: #fff !important; }
+  body.dx-printing { background: #fff !important; height: auto !important; overflow: visible !important; }
+  body.dx-printing > :not(.dx-print) { display: none !important; }
+  body.dx-printing .dx-print { display: block; color-scheme: light; color: #000; background: #fff; }
+  body.dx-printing .dx-print, body.dx-printing .dx-print * { visibility: visible; }
+  body.dx-printing .dx-print .dx-page { background: #fff; color: #000; box-shadow: none; border-radius: 0; padding: 0; min-height: 0; }
+  body.dx-printing .dx-print .doc-text { min-height: 0; }
+  body.dx-printing .dx-print [data-break] { break-before: page; border-top: 0 !important; }
+  body.dx-printing .dx-print .doc-page-break { break-after: page; border: 0 !important; font-size: 0; }
+  body.dx-printing .dx-print [data-mark] { display: none; }
+  body.dx-printing .dx-print .doc-kept { border: 0; }
+  body.dx-printing .dx-print tr { break-inside: avoid; }
+}
