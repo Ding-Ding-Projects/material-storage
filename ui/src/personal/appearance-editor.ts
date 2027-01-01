@@ -2,8 +2,8 @@
 import { html, nothing, TemplateResult } from 'lit';
 import { openPanel } from './panel';
 import { appearance, cleanRule, cleanStyle, selectorFor, pageOf, nameOf, PROPERTIES, STATES, State, Style, Rule, UNSUPPORTED, BLENDS, Layer, Property } from './appearance';
-import { openPicker } from './picker';
-import { select } from '../c';
+import { colourButton, type Rainbow } from './picker';
+import { icon, plain, select } from '../c';
 import { parseColor, contrast } from './color';
 import { lockedAppearance, openLockWizard, promptUnlock } from './locks';
 import { download } from '../exports';
@@ -53,15 +53,19 @@ export function editRule(selector: string, page: string, name: string, anchor: E
   }, `${id} ${value || 'reset'}`);
   const layer = (i: number, patch: Partial<Layer>) => change((r) => ({ ...r, layers: r.layers.map((l, j) => (j === i ? { ...l, ...patch } : l)) }), 'layer');
 
+  const valueOf = (id: string) => current().values[state]?.[id] ?? '';
+  const moving = (on: () => boolean, set: (on: boolean) => void): Rainbow => ({ on, set, label: tp('Let this colour move through the rainbow', '等呢隻色沿住彩虹轉') });
+  /** One end of a gradient layer. */
+  const end = (i: number, side: 'from' | 'to', title: string) => { const v = current().layers[i]?.[side] ?? ''; return colourButton({ title, text: side === 'from' ? tp('From', '由') : tp('To', '到'), value: v === 'rainbow' ? '' : v.slice(0, 7), onPick: (x) => layer(i, { [side]: x }), rainbow: moving(() => current().layers[i]?.[side] === 'rainbow', (on) => layer(i, { [side]: on ? 'rainbow' : side === 'from' ? '#5b5bd6' : '#00a0a0' })) }); };
   const control = (p: Property, value: string): TemplateResult => {
     const label = tp(p.en, p.yue);
     const lockKey = `${selector}::${p.id}`;
-    if (lockedAppearance(lockKey)) return html`<div class="prop-row"><span>${label}</span><button class="plain-btn" @click=${(e: Event) => promptUnlock(lockedAppearance(lockKey)!, e.currentTarget as HTMLElement, () => panel.redraw())}>🔒 ${tp('Locked, unlock', '鎖咗，開鎖')}</button></div>`;
-    const lock = html`<button class="panel-btn" aria-label=${`${tp('Lock this value', '鎖住呢個值')}: ${label}`} @click=${(e: Event) => openLockWizard({ selector: lockKey, page, name: `${name}: ${label}`, kind: 'appearance' }, e.currentTarget as HTMLElement, () => panel.redraw())}>🔓</button>`;
-    const reset = value ? html`<button class="panel-btn" aria-label=${`${tp('Reset', '還原')}: ${label}`} @click=${() => setValue(p.id, '')}>↺</button>` : nothing;
+    if (lockedAppearance(lockKey)) return html`<div class="prop-row"><span>${label}</span><button class="plain-btn" @click=${(e: Event) => promptUnlock(lockedAppearance(lockKey)!, e.currentTarget as HTMLElement, () => panel.redraw())}>${icon('lock')} ${tp('Locked, unlock', '鎖咗，開鎖')}</button></div>`;
+    const lock = html`<button class="panel-btn" aria-label=${`${tp('Lock this value', '鎖住呢個值')}: ${label}`} @click=${(e: Event) => openLockWizard({ selector: lockKey, page, name: `${name}: ${label}`, kind: 'appearance' }, e.currentTarget as HTMLElement, () => panel.redraw())}>${plain() ? '🔓' : icon('lock_open')}</button>`;
+    const reset = value ? html`<button class="panel-btn" aria-label=${`${tp('Reset', '還原')}: ${label}`} @click=${() => setValue(p.id, '')}>${plain() ? '↺' : icon('undo')}</button>` : nothing;
     const field = p.kind === 'flag' ? html`<input type="checkbox" aria-label=${label} .checked=${value === 'on'} @change=${(e: Event) => setValue(p.id, (e.target as HTMLInputElement).checked ? 'on' : '')}>`
       : p.kind === 'choice' ? select(label, value, [['', tp('Unchanged', '唔改')], ...p.options!.map((o) => [o, o.replace('mr-el-', '').replace(/"/g, '')] as [string, string])], (v) => setValue(p.id, v))
-      : p.kind === 'colour' ? html`<button class="plain-btn" @click=${(e: Event) => openPicker({ title: `${label}: ${name}`, value: value || '#5b5bd6', alpha: true, onPick: (v) => setValue(p.id, v), onReset: () => setValue(p.id, ''), anchor: e.currentTarget as Element })}><span class="colour-chip" style=${`background:${value || 'transparent'}`}></span> ${value || tp('Choose', '揀色')}</button>`
+      : p.kind === 'colour' ? colourButton({ title: `${label}: ${name}`, value: value === 'rainbow' ? '' : value, alpha: true, onPick: (v) => setValue(p.id, v), onReset: () => setValue(p.id, ''), rainbow: moving(() => valueOf(p.id) === 'rainbow', (on) => setValue(p.id, on ? 'rainbow' : '')) })
       : html`<input type="number" aria-label=${label} min=${p.min!} max=${p.max!} step=${p.step!} .value=${value} @change=${(e: Event) => setValue(p.id, (e.target as HTMLInputElement).value)}>`;
     return html`<div class="prop-row">${p.kind === 'choice' ? nothing : html`<span>${label}</span>`}${field}${reset}${lock}</div>`;
   };
@@ -89,16 +93,15 @@ export function editRule(selector: string, page: string, name: string, anchor: E
         <button class="plain-btn" @click=${() => change((r) => ({ ...r, values: {}, layers: [] }), 'reset element')}>${tp('Reset element', '還原呢件嘢')}</button></div>
       ${warning(set)}
       ${groups.map(([g, title]) => html`<details ?open=${g === 'type'}><summary>${title}</summary>${PROPERTIES.filter((p) => p.group === g).map((p) => control(p, set[p.id] ?? ''))}
-        ${g === 'motion' ? html`<a href="#/animation">${tp('Timing for whole kinds is in the animation editor', '成類嘢嘅時間喺動畫編輯器')}</a>` : nothing}</details>`)}
+        ${g === 'motion' ? html`<a href="#/settings/motion">${tp('Timing for whole kinds is in the animation editor', '成類嘢嘅時間喺動畫編輯器')}</a>` : nothing}</details>`)}
       <details><summary>${tp('Layers', '圖層')} (${rule.layers.length})</summary>${rule.layers.map((l, i) => html`<div class="layer-row">
         <label><input type="checkbox" .checked=${l.on} @change=${(e: Event) => layer(i, { on: (e.target as HTMLInputElement).checked })}> ${tp('Show', '顯示')} ${i + 1}</label>
-        <input type="color" aria-label=${tp('From colour', '起始色')} .value=${l.from.slice(0, 7)} @change=${(e: Event) => layer(i, { from: (e.target as HTMLInputElement).value })}>
-        <input type="color" aria-label=${tp('To colour', '結束色')} .value=${l.to.slice(0, 7)} @change=${(e: Event) => layer(i, { to: (e.target as HTMLInputElement).value })}>
+        ${end(i, 'from', tp('From colour', '起始色'))}${end(i, 'to', tp('To colour', '結束色'))}
         <label>${tp('Angle', '角度')}<input type="number" min="0" max="360" .value=${String(l.angle)} @change=${(e: Event) => layer(i, { angle: +(e.target as HTMLInputElement).value })}></label>
         <label>${tp('Opacity', '不透明度')}<input type="number" min="0" max="100" .value=${String(l.opacity)} @change=${(e: Event) => layer(i, { opacity: +(e.target as HTMLInputElement).value })}></label>
         ${select(tp('Blend', '混合模式'), l.blend, BLENDS.map((b) => [b, b] as [string, string]), (v) => layer(i, { blend: v as Layer['blend'] }))}
-        <button class="panel-btn" ?disabled=${i === 0} aria-label=${tp('Move layer up', '圖層上移')} @click=${() => change((r) => { [r.layers[i - 1], r.layers[i]] = [r.layers[i], r.layers[i - 1]]; return r; }, 'reorder')}>↑</button>
-        <button class="panel-btn" aria-label=${tp('Delete layer', '刪除圖層')} @click=${() => change((r) => ({ ...r, layers: r.layers.filter((_, j) => j !== i) }), 'delete layer')}>×</button></div>`)}
+        <button class="panel-btn" ?disabled=${i === 0} aria-label=${tp('Move layer up', '圖層上移')} @click=${() => change((r) => { [r.layers[i - 1], r.layers[i]] = [r.layers[i], r.layers[i - 1]]; return r; }, 'reorder')}>${plain() ? '↑' : icon('arrow_upward')}</button>
+        <button class="panel-btn" aria-label=${tp('Delete layer', '刪除圖層')} @click=${() => change((r) => ({ ...r, layers: r.layers.filter((_, j) => j !== i) }), 'delete layer')}>${plain() ? '×' : icon('delete')}</button></div>`)}
         <button class="plain-btn" ?disabled=${rule.layers.length >= 8} @click=${() => change((r) => ({ ...r, layers: [{ on: true, from: '#5b5bd6', to: '#00a0a0', angle: 135, opacity: 40, blend: 'normal' }, ...r.layers] }), 'add layer')}>${tp('Add a gradient layer', '加漸變圖層')}</button></details>
       <details><summary>${tp('Presets and files', '預設同檔案')}</summary>
         <label class="plain-field">${tp('Name', '名')}<input .value=${presetName} @input=${(e: Event) => { presetName = (e.target as HTMLInputElement).value; }}></label>

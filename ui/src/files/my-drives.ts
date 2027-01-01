@@ -27,6 +27,8 @@ export const drivesNow = (): DriveRow[] => me().drives ?? [];
 export const openDrive = (): DriveRow | undefined => { const s = me(); return s.drives?.find((d) => d.id === s.drive) ?? s.drives?.[0]; };
 export const nameOf = (d?: Pick<DriveRow, 'name'>): string => d?.name || tp('My drive', '我隻碟');
 /** The name to use where a page speaks of the files that are open. With one drive nothing is said about drives. */
+/** Whether that is a name the person gave, and not a word of the app. */
+export const hereNamed = (): boolean => !!openDrive()?.name;
 export const hereName = (): string => (drivesNow().length > 1 || openDrive()?.name ? nameOf(openDrive()) : tp('My files', '我的檔案'));
 const count = (d: DriveRow) => (d.files === undefined ? tp('Not opened here yet', '喺度未開過') : tp(`${d.files} ${d.files === 1 ? 'file' : 'files'}, ${bytes(d.size ?? 0)}`, `${d.files} 個檔案，${bytes(d.size ?? 0)}`));
 /** How it stands, in a few words: what needs the person comes first. */

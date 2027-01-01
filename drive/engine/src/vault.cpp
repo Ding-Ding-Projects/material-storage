@@ -179,9 +179,21 @@ bool Vault::tidy(int64_t grace, bool force) {
   if (!snap.empty()) { for (auto& p : all) if (!p->reads) { p->put(snap, box, nullptr); Lock l(m_); at_[p->id][snap] = box.size(); } for (auto& n : old) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); seen_.erase(n); } Lock l(m_); lists_ = seen_.size(); }
   for (auto& n : drop) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); } return true;
 }
+std::vector<std::string> Vault::carryOn(const PlacePtr& from, const Stop* stop) {
+  std::lock_guard one(talk_); std::vector<std::string> theirs, stay; std::vector<PlacePtr> to; auto there = from->list(stop);
+  // A part of our own that another device has just sent is named by a list that was read before.
+  { Lock l(m_); for (auto& [n, z] : there) if (n[0] == 'p' && !tree_.knows(n)) theirs.push_back(n); for (auto& p : places_) if (!p->extra && !p->reads && p->id != from->id) to.push_back(p); }
+  if (theirs.empty()) return stay; std::map<std::string, std::map<std::string, uint64_t>> have; for (auto& p : to) try { have[p->id] = p->list(stop); } catch (const Stopped&) { throw; } catch (const std::exception&) {}
+  for (auto& n : theirs) {
+    int got = 0, want = std::max(1, std::min<int>(copies_, int(have.size()))); for (auto& [id, l] : have) got += l.count(n) > 0; Bytes b;
+    for (auto& p : to) { if (got >= want) break; auto h = have.find(p->id); if (h == have.end() || h->second.count(n)) continue; if (stop) stop->check(); try { if (b.empty()) b = from->get(n, 0, UINT64_MAX, stop); p->put(n, b, stop); { Lock l(m_); at_[p->id][n] = b.size(); } got++; } catch (const Stopped&) { throw; } catch (const std::exception&) {} }
+    if (!got) stay.push_back(n);
+  }
+  return stay;
+}
 uint64_t Vault::makeRoom(uint64_t keep) { std::lock_guard one(talk_); Lock l(m_); uint64_t total = 0, freed = 0; std::vector<std::string> p; for (auto& n : here_) if (n[0] == 'p') { p.push_back(n); total += sizes_[n]; } int firm = 0; for (auto& x : places_) firm += !x->extra; for (auto& n : p) { if (total <= keep) break; int k = 0; for (auto& x : places_) k += !x->extra && has(x->id, n); if (k < std::max(1, std::min(copies_, firm))) continue; if (!local_->remove(n, nullptr)) continue; here_.erase(n); total -= sizes_[n]; freed += sizes_[n]; } return freed; }
 size_t Vault::waitingParts() const { Lock l(m_); size_t n = pack_ ? 1 : 0; for (auto& p : tree_.packs()) n += std::none_of(places_.begin(), places_.end(), [&](auto& x) { return has(x->id, p); }); return n; }
-json Vault::usage() const { Lock l(m_); json o{{"places", json::object()}}; for (auto& p : places_) { uint64_t b = 0; size_t n = 0; auto i = at_.find(p->id); if (i != at_.end()) for (auto& [k, s] : i->second) { b += s; n++; } o["places"][p->id] = {{"bytes", b}, {"parts", n}}; } uint64_t b = 0; for (auto& n : here_) { auto s = sizes_.find(n); b += s == sizes_.end() ? 0 : s->second; } o["here"] = {{"bytes", b}, {"parts", here_.size()}}; return o; }
+json Vault::usage(bool own) const { Lock l(m_); json o{{"places", json::object()}}; for (auto& p : places_) { uint64_t b = 0; size_t n = 0; auto i = at_.find(p->id); if (i != at_.end()) for (auto& [k, s] : i->second) if (!own || k[0] != 'p' || tree_.knows(k)) { b += s; n++; } o["places"][p->id] = {{"bytes", b}, {"parts", n}}; } uint64_t b = 0; for (auto& n : here_) { auto s = sizes_.find(n); b += s == sizes_.end() ? 0 : s->second; } o["here"] = {{"bytes", b}, {"parts", here_.size()}}; return o; }
 
 /// Section 6: one file, locked with a key of its own that is only in the link, after the "#".
 json Vault::share(const std::string& id, const std::string& page, const Stop* stop) {

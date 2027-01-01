@@ -32,7 +32,7 @@ int main() {
       places.push_back(p); v->setPlaces(places, o.value("copies", 1)); return p->id;
     }
     if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }
-    if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage();
+    if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage(o.value("own", false));
     if (op == "folder") return v->folder(s("parent"), s("name")); if (op == "rename") { v->rename(s("id"), s("name")); return {}; } if (op == "move") { v->move(s("id"), s("parent")); return {}; } if (op == "trash") { v->trash({s("id")}, o.value("on", true)); return {}; }
     if (op == "add" || op == "write") { Bytes b = o.contains("file") ? readFile(pathOf(s("file"))) : bytes(s("text")); return op == "add" ? v->add(s("parent"), s("name"), bytesSource(b), o.value("mtime", nowMs())) : v->write(s("id"), bytesSource(b), o.value("mtime", nowMs())); }
     if (op == "bringBack") { v->bringBack(s("id"), s("version")); return {}; } if (op == "find") return v->look([&](auto& t) { std::string at = Tree::ROOT; for (auto& n : o.at("path")) at = t.find(at, n.template get<std::string>()); return at; });

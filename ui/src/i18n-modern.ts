@@ -20,6 +20,7 @@ export const MODERN_COPY: Record<string, [string, string]> = {
   'x.look': ['Modern draws Material 3 controls with motion. Plain uses the controls your system already has, which takes less memory. Both can do everything.', '現代版用 Material 3 控件同動畫。簡樸版用系統本身嘅控件，慳啲記憶體。兩個功能一樣齊。'],
   'x.theme': ['Light or dark surfaces. Following the system changes with your device, at once.', '淺色定深色。揀跟系統，部機一轉就即刻跟住轉。'],
   'x.colour': ['One seed colour becomes the whole Material 3 palette, with text colours chosen to stay readable.', '一隻種子顏色變出成套 Material 3 配色，文字顏色會揀睇得清嘅。'],
+  'x.rainbow': ['The accent turns around the colour wheel and every colour of the app follows it. Words stay readable at each step. It rests while the window is hidden.', '主色沿住色輪轉，程式所有顏色都跟住佢。每一步啲字都睇得清。個視窗收埋咗就會停。'],
   'x.glass': ['Pages, cards and buttons are solid. Only what floats for a while, such as a menu or a dialog, lets a little of the page through, one layer at a time. Left to itself the app turns that off when this computer draws slowly, when the system asks for less transparency, or when you ask for more contrast.', '頁面、卡同掣都係實色。淨係浮一陣嘅嘢，例如選單同對話框，會透少少下面出嚟，一次一層。畀佢自己揀嘅話，電腦畫得慢、系統要少啲透明，或者你要多啲對比，佢就會自動關咗佢。'],
   'x.density': ['Compact puts less space between things. Touch targets stay large enough to press.', '緊密版啲嘢之間冇咁鬆。撳嘅位仍然夠大。'],
   'x.textSize': ['Scales every piece of text from 80 to 160 percent without cutting anything off.', '所有文字由 80% 放大到 160%，唔會切字。'],

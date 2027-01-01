@@ -160,3 +160,18 @@ test('hundreds of drives fit in one record and stay quick to list, to add and to
   const time = async (f) => { const t = performance.now(); await f(); return Math.round(performance.now() - t); }, took = { list: await time(() => s.call('drives')), add: await time(() => s.call('drives.add', { name: 'One more' })), show: await time(() => s.call('drives.show', { id: list[200].id })), again: 0 }; await s.close(); let t; took.again = await time(async () => { t = await many(s.dir); }); console.log(`# 300 drives, in ms: ${JSON.stringify(took)}`);
   assert.equal((await t.call('drives')).length, 302); for (const [k, v] of Object.entries(took)) assert.ok(v < 1500, `${k} took ${v} ms`);
 });
+
+test('the private vault takes files from any drive, gives them back to any, and the old copy goes only when the new one is safe', async () => {
+  const s = await many(), one = tmp('one'), two = tmp('two'); await s.call('create', local()); await s.call('place.folder', { dir: one }); await s.call('copies', { n: 1 });
+  const { id } = await s.call('drives.add', { name: 'Photos', use: 'none' }); await s.call('place.folder', { dir: two, in: id }); await s.call('copies', { n: 1, in: id }); const { id: file } = await put(s, 'beach.txt', 'sand', { in: id }); await s.call('sync', { in: id });
+  await s.call('nook.plan', { kind: 'pin', code: '739154' }).then(({ sheet }) => s.call('nook.make', { last: sheet.split(' ').at(-1) })); const inside = async () => (await s.call('list', { id: 'nook' })).items;
+  assert.equal((await s.call('state')).nook.open, true); s.events.length = 0; await s.call('move', { ids: [file], parent: 'nook' });
+  const until = async (f) => { for (let i = 0; i < 400; i++) { if (await f()) return; await new Promise((ok) => setTimeout(ok, 25)); } assert.fail(`never: ${f}`); };
+  await until(async () => (await inside()).length === 1 && !(await names(s, { in: id })).length); const [x] = await inside(); assert.equal(x.name, 'beach.txt'); assert.ok(s.events.some(([n, v]) => n === 'files' && v.drive === id));
+  // Its parts lie with the places of the account, and the other drive keeps nothing of the name.
+  await s.call('sync', { in: id }); assert.ok(!s.of(id).vault.tree.all().some((k) => k.name === 'beach.txt')); assert.equal(words(await s.call('read', { id: x.id })), 'sand');
+  await s.call('move', { ids: [x.id], parent: 'root', in: id }); await until(async () => !(await inside()).length && (await names(s, { in: id })).length === 1); assert.deepEqual(await names(s, { in: 'first' }), []);
+  const [back] = (await s.call('list', { in: id })).items; assert.equal(words(await s.call('read', { id: back.id })), 'sand');
+  // While it is closed nothing goes in, whichever drive is shown.
+  await s.call('nook.shut'); await until(async () => !(await s.call('state')).nook.open); await assert.rejects(s.call('move', { ids: [back.id], parent: 'nook' }), /closed/);
+});

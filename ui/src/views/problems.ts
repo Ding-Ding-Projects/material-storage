@@ -37,13 +37,13 @@ export function problemsView() {
       ${s.signedIn ? html`<h2 class="md-typescale-title-large">${t('problems.repo')}</h2>
         <p>${s.repo ? tf('problems.repoSet', { repo: s.repo }) : t('problems.repoNone')}</p>
         <div class="row">${textField(t('problems.repoName'), repo, (v) => { repo = v.trim(); redraw(); }, { placeholder: 'problem-log' })}
-          ${btn(t('problems.create'), () => void run(() => d.setRepo(repo, true)), { kind: 'tonal', disabled: !repo, why: t('problems.repoName') })}
-          ${btn(t('problems.use'), () => void run(() => d.setRepo(repo, false)), { kind: 'text', disabled: !repo, why: t('problems.repoName') })}</div>
+          ${btn(t('problems.create'), () => void run(() => d.setRepo(repo, true)), { kind: 'tonal', disabled: !repo, title: repo ? undefined : t('problems.nameFirst') })}
+          ${btn(t('problems.use'), () => void run(() => d.setRepo(repo, false)), { kind: 'text', disabled: !repo, why: t('problems.nameFirst') })}</div>
         ${toggle(t('problems.enable'), s.enabled, (v) => void run(() => d.setEnabled(v)), t('problems.enable.help'))}` : nothing}
       ${s.paused ? html`<p class="regex-error" role="alert">${t('problems.paused')} ${s.paused}</p>` : nothing}
       ${problems.error ? html`<p class="regex-error" role="alert">${zh(problems.error)}</p>` : nothing}
       <p class="muted">${tf('problems.queued', { count: s.queued })}${s.lastSent ? ` ${tf('problems.lastSent', { time: s.lastSent })}` : ''}</p>
-      <div class="row">${btn(t('problems.send'), () => void run(() => d.send()), { kind: 'tonal', disabled: !s.enabled || !s.queued, why: t('problems.nothing') })}
+      <div class="row">${btn(t('problems.send'), () => void run(() => d.send()), { kind: 'tonal', disabled: !s.enabled || !s.queued, title: s.enabled && s.queued ? undefined : t('problems.nothing') })}
         ${btn(t('problems.clear'), async () => { if (await confirm(t('problems.clear'), t('problems.clear.body'), t('problems.clear'))) await run(() => d.clear()); }, { kind: 'text', disabled: !s.queued, why: t('problems.nothing') })}</div>`) : nothing}
     ${card(html`<h2 class="md-typescale-title-large">${t('problems.preview')}</h2><p class="help">${t('problems.preview.help')}</p>
       ${preview.length ? html`<pre class="export-preview" tabindex="0">${JSON.stringify(preview, null, 2)}</pre>` : empty(t('problems.none'), 'sentiment_satisfied')}`)}

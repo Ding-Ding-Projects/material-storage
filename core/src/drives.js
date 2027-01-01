@@ -17,7 +17,7 @@ import { createStorage, sharedParts } from './storage.js';
 const SECRET = ['token', 'secret', 'password', 'refresh', 'key'], IDLE = 5 * 60_000, GONE = 400 * 86_400_000, ROOM = 190_000;
 const NONE = { v: 1, list: [], gone: [] };
 /** What goes to the engine of the account, whichever drive is shown. */
-const ACCOUNT = /^(create|signIn|recover|fromPlace|askMail|changePassword|rehost|settings|renameDevice|dropDevice|formats|openLink|liveHost|(host|vpn|google|face|github|lasting|telegram|draft|chat|chats)(\..+)?)$/;
+const ACCOUNT = /^(create|signIn|recover|fromPlace|askMail|changePassword|rehost|settings|renameDevice|dropDevice|formats|openLink|liveHost|(host|vpn|google|face|github|lasting|telegram|draft|chat|chats|nook|proxmox)(\..+)?)$/;
 const CALM = /^(files|sent|place|checked|trouble|web)$/;
 
 // ---- The list of drives inside the account record ----
@@ -60,6 +60,8 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     owns: (place, name) => box.list.some((d) => uses(d, place) && namesOf(d).read(name)),
     shareParts: (place, drive) => everyone().filter((d) => d.id !== drive).flatMap((d) => (d.data.shares ?? []).filter((s) => !s.live && s.place === place).flatMap(sharedParts)),
     shares: sharesOf,
+    /** A drive whose files go into the private vault or come out of it. `null` while it cannot be opened, nothing when it is gone. */
+    async other(id) { const d = entry(id); if (!d || d.leaving) return undefined; if (d.aside) return null; const s = await engine(id).catch(() => null); return s?.vault && !s.me?.hold ? s.inside.side : null; },
   };
 
   // ---- The account ----
@@ -77,11 +79,13 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   /** Takes in the list as the record has it now: what another device added, changed or removed. */
   const learn = () => (learning = learning.catch(() => {}).then(async () => {
     const d = main?.me?.data, mark = signedIn() ? `${d.drives ?? ''} ${JSON.stringify(d.signIns ?? {})}` : ''; if (mark === seen) return; const n = mark.trim() === '{}' || !mark ? NONE : await unpackDrives(d); seen = mark; box = n;
-    if (!signedIn()) return; const here = (await kv.get('drives here')) ?? [];
+    if (!signedIn()) return;
+    // At once, so that nobody asks for a drive that is gone.
+    if (shown && (!entry(shown) || entry(shown).aside || entry(shown).leaving)) { shown = ''; emit('files', { stamp: main.vault?.tree.stamp ?? 0, drive: '' }); }
+    const here = (await kv.get('drives here')) ?? [];
     for (const e of [...open.values()]) { const x = entry(e.id); if (!x || x.leaving || x.aside) { await shut(e.id); continue; } const s = await e.ready.catch(() => null); if (s?.me && JSON.stringify(s.me.data) !== JSON.stringify(x.data)) s.inside.take(x.data); }
     // A drive that was removed for good leaves this device too. One that is missing for any other reason stays.
     const away = here.filter((id) => !entry(id) && box.gone.some(([g]) => g === id)); for (const id of away) await wipe(id); if (away.length) await kv.set('drives here', here.filter((id) => !away.includes(id)));
-    if (shown && (!entry(shown) || entry(shown).aside || entry(shown).leaving)) { shown = ''; emit('files', { stamp: main.vault?.tree.stamp ?? 0, drive: '' }); }
   }));
   const wipe = async (id) => { await platform.wipe?.(id); for (const k of [`web ${id} list`, `${id} bringing`]) await kv.delete(k).catch(() => {}); delete facts[id]; };
 
@@ -108,14 +112,15 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     const inner = {
       id, vk: unb64(d.vk), mark: `${id.slice(0, 8)}-`, newName: names.make, out: names.out, data: () => entry(id)?.data ?? d.data, hide: (p) => hiddenPlace(p, names), place: a.place, copyRecord: a.copyRecord, device: a.device, devices: a.devices,
       async change(f) { let out; await edit((b) => ({ ...b, list: b.list.map((x) => (x.id === id ? { ...x, data: (out = f(x.data)) } : x)) })); if (!out) throw new Error('That drive is not there any more.'); return out; },
-      vpn: Object.create(a.vpn, { start: { value() {} }, stop: { value() {} }, load: { value() {} } }), telegram: { ...a.telegram, stop() {} }, account: () => main.me, changeAccount: a.change,
+      vpn: Object.create(a.vpn, { start: { value() {} }, stop: { value() {} }, load: { value() {} } }), telegram: { ...a.telegram, stop() {} }, account: () => main.me, changeAccount: a.change, nook: a.nook,
+      hold(ended) { const e = open.get(id); if (!e) return; e.held = (e.held ?? 0) + 1; void Promise.resolve(ended).catch(() => {}).then(() => { e.held--; }); },
     };
     const own = (k) => (k === 'device' || k.startsWith('dressed ') ? k : `${id} ${k}`);
     return createStorage({ ...platform, kv: { get: (k) => kv.get(own(k)), set: (k, v) => kv.set(own(k), v), delete: (k) => kv.delete(own(k)) }, drive: undefined, ...(platform.live ? { live: Object.create(platform.live, { close: { value: async () => {} } }) } : {}) }, { now, cost, inner, pool, kin, emit: (name, value) => heard(id, name, value) });
   }
   async function shut(id) { const e = open.get(id); if (!e) return; const s = await e.ready.catch(() => null); if (open.get(id) === e) open.delete(id); works.delete(id); await platform.driveOff?.(id).catch(() => {}); if (s) { if (s.vault && !s.me?.hold) note(id, s); await s.close(); } }
   /** Nothing of it is going on and nothing waits to be sent, so it can be closed. */
-  const calm = (e) => { const s = e.s; if (!s || e.id === shown || e.held || platform.driveOn?.(e.id)) return false; if (!s.vault || s.inside.busy()) return false; if (s.vault.alone() && s.vault.places.length && !s.inside.trouble.size) return false; return !(s.me?.data.shares ?? []).some((x) => x.live?.run === 'app' && platform.live?.runs?.(x.id)); };
+  const calm = (e) => { const s = e.s; if (!s || e.id === shown || e.held > 0 || platform.driveOn?.(e.id)) return false; if (!s.vault || s.inside.busy()) return false; if (s.vault.alone() && s.vault.places.length && !s.inside.trouble.size) return false; return !(s.me?.data.shares ?? []).some((x) => x.live?.run === 'app' && platform.live?.runs?.(x.id)); };
   function trim() { const l = [...open.values()].filter(calm).sort((a, b) => a.used - b.used); for (const e of l) if (open.size > most || now() - e.used > idle) void shut(e.id).catch(() => {}); }
   const timer = setInterval(() => { trim(); void copies().catch(() => {}); }, 60_000); timer.unref?.();
   /** After a start: the drive that was shown last, and those with files that never left this device. */
@@ -126,13 +131,13 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   }
   /** Places that only closed drives use get the newest copy of the record too, a few at a time. */
   async function copies() { if (!signedIn()) return; const d = (await drawer.get('copied')) ?? {}, mine = new Set(everyone().filter((x) => engineNow(x.id)).flatMap((x) => (x.data.places ?? []).map((p) => p.id))), l = new Map(box.list.filter((x) => !x.aside).flatMap((x) => (x.data.places ?? []).filter((p) => !mine.has(p.id)).map((p) => [p.id, p])));
-    let n = 0; for (const [id, p] of l) { if (n >= 2) break; const c = d[id]; if (c && (c.rev === main.me.record.rev || now() - c.at < 86_400_000)) continue; n++; const x = main.inside.place(p, {}); if (x) { await main.inside.copyRecord(Object.assign(x, { id })).catch(() => {}); d[id] = { rev: main.me.record.rev, at: now() }; } } if (n) await drawer.put('copied', d); }
+    let n = 0; for (const [id, p] of l) { if (n >= 2) break; const c = d[id]; if (c && (c.rev === main.me.record.rev || now() - c.at < 86_400_000)) continue; n++; const x = main.inside.place(p, {}), { rev } = main.me.record; if (x) { await main.inside.copyRecord(Object.assign(x, { id })).catch(() => {}); d[id] = { rev, at: now() }; } } if (n) await drawer.put('copied', d); }
 
   // ---- News ----
   function heard(id, name, value) {
     if (name === 'work') { works.set(id, value.map((w) => (id === 'first' ? w : { ...w, drive: id }))); emit('work', worksNow()); return; }
     if (name === 'state') { if (id === 'first') void (signedIn() ? enter() : Promise.resolve()).then(learn).catch((e) => emit('trouble', plainError(e))).then(tell); else tell(); return; }
-    const mine = id === 'first' ? '' : id; if (name === 'files') { const s = engineNow(id); if (s) noteSoon(mine || first()); if (mine !== shown) { tell(); return; } }
+    const mine = id === 'first' ? '' : id; if (name === 'files') { const s = engineNow(id); if (s) noteSoon(mine || first()); if (mine !== shown) { if (!mine && main.inside.nook.open) emit(name, { stamp: value?.stamp, drive: shown }); tell(); return; } }
     if (id !== 'first' && !CALM.test(name)) return; emit(name, mine && value && typeof value === 'object' ? { ...value, drive: mine } : value);
   }
   const worksNow = () => [...works.values()].flat().sort((a, b) => (a.started ?? Infinity) - (b.started ?? Infinity));
@@ -220,12 +225,12 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     'drives.move': async ({ id, own }) => {
       need(); const d = must(id), s = await engine(id), e = open.get(id), from = (d.data.places ?? []).filter((p) => p.kind !== 'host' && p.kind !== 'radicle' && kin.shared(p.id, id) === !!own), ground = own ? from : usual().filter((p) => !uses(d, p.id)); if (!from.length) return { bad: [] };
       const w = s.work.start('move', d.name, async (h) => {
-        e.held = true; try {
+        e.held = (e.held ?? 0) + 1; try {
           await h.step({ detail: 'places' }); const { made, bad } = await furnish(s, !!own, ground); h.signal.throwIfAborted(); if (!made.length) throw Object.assign(new PlaceError(bad[0]?.message ?? 'There is no other place to move to.'), { code: bad[0]?.code });
           // Only what has a new home is let go of.
           const kinds = new Set(made.map((m) => ground.find((g) => m === g.id)?.kind ?? m.split(' ')[0].replace(/^docker$/, 'dockerhub'))), go = from.filter((p) => kinds.has(p.kind)); let n = 0;
           for (const p of go) { await h.step({ detail: 'copy', done: n++, total: go.length, unit: 'places' }); await s.call('sync'); h.signal.throwIfAborted(); await s.call('place.remove', { id: p.id, clear: true }); } return { bad };
-        } finally { e.held = false; }
+        } finally { e.held--; }
       }, { unit: 'places' }); return w.ended;
     },
     /** A copy of files in another drive. */

@@ -1,5 +1,6 @@
 // What reaches the person, and where: in the list of the app, as a message of this computer while
 // the app is not in front, or not at all. Problems of paid or sent work are always in the list.
+import { applyVocabulary } from './vocab';
 import type { Notice, NoticeSource } from './notifications';
 
 export interface NoticeRules { here: Record<NoticeSource, boolean>; outside: Record<NoticeSource, boolean>; quiet: boolean; from: string; to: string }
@@ -25,6 +26,6 @@ export const listed = (n: Pick<Notice, 'source' | 'tone'>, r = readRules()): boo
 export function tellOutside(n: Pick<Notice, 'source' | 'title' | 'detail' | 'href'>, r = readRules()): boolean {
   const show = (globalThis as any).materialStorage?.notice?.show;
   if (!show || !r.outside[n.source] || quiet(r) || document.hasFocus()) return false;
-  void show({ title: n.title, body: n.detail ?? '', href: n.href });
+  void show({ title: applyVocabulary(n.title), body: applyVocabulary(n.detail ?? ''), href: n.href });
   return true;
 }

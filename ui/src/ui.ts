@@ -39,6 +39,9 @@ export function toast(message: string, o: { action?: string; onAction?: () => vo
   narrate(message, 'info');
 }
 
+/** Takes the messages off the screen, such as when what they speak of was locked. */
+export const clearToasts = (): void => { toastHost?.replaceChildren(); };
+
 const EMOJI: Record<string, string> = { confirm: '🤔', danger: '⚠️', info: '💡', success: '🎉', error: '🙈', help: '🧭' };
 
 export function dialog(title: string, body: TemplateResult | string, actions: { label: string; value: string; primary?: boolean }[], kind: keyof typeof EMOJI = 'info'): Promise<string> {

@@ -3,7 +3,7 @@
 import { argbFromHex, hexFromArgb, themeFromSourceColor, Scheme } from '@material/material-color-utilities';
 import { settings, Settings } from './settings';
 import { motionVars } from './motion-model';
-import { materialFrom } from './roles';
+import { materialFrom, type Roles } from './roles';
 import { calm, coloursFor, glassFor } from './glass';
 
 const ROLES: (keyof ReturnType<Scheme['toJSON']>)[] = [
@@ -46,6 +46,19 @@ export function schemeFor(seed: string, dark: boolean): Record<string, string> {
 let ofDrive = '';
 /** The open drive lends the app its colour, so nobody has to read which one it is. Empty: the person's own colour. */
 export function driveColour(seed: string): void { if (seed === ofDrive) return; ofDrive = seed; applyTheme(); }
+/** The chosen colour, or the one a moving rainbow is at. Everything the window wears is made from it. */
+let moving: () => string | undefined = () => undefined;
+export function seedFrom(now: typeof moving): void { moving = now; }
+const made = new Map<string, [Roles, Roles]>();
+/** Paints the colours alone. A rainbow comes past the same few colours again, so those are kept. */
+export function paintColours(s: Settings = settings.effective()): void {
+  const root = document.documentElement, dark = prefersDark(s), glass = glassFor(s), seed = moving() ?? (ofDrive || s.seedColor), key = `${seed} ${dark} ${glass}`;
+  let both = made.get(key);
+  if (!both) { const roles = coloursFor(seed, dark, glass); both = [roles, materialFrom(roles, dark)]; if (made.size > 240) made.clear(); made.set(key, both); }
+  for (const [k, v] of Object.entries(both[0])) root.style.setProperty(`--${k}`, v);
+  for (const [k, v] of Object.entries(both[1])) root.style.setProperty(`--md-sys-color-${kebab(k)}`, v);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', both[1].surface);
+}
 
 export function applyTheme(s: Settings = settings.effective()): void {
   const root = document.documentElement;
@@ -77,13 +90,8 @@ export function applyTheme(s: Settings = settings.effective()): void {
   const glass = glassFor(s);
   root.dataset.glass = glass;
   root.dataset.style = calm(glass) ? 'google' : 'panes';
-  const roles = coloursFor(ofDrive || s.seedColor, prefersDark(s), glass);
-  const scheme = materialFrom(roles, prefersDark(s));
-  for (const [k, v] of Object.entries(roles)) root.style.setProperty(`--${k}`, v);
-  for (const [k, v] of Object.entries(scheme)) root.style.setProperty(`--md-sys-color-${kebab(k)}`, v);
+  paintColours(s);
   root.style.colorScheme = prefersDark(s) ? 'dark' : 'light';
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', scheme.surface);
 }
 
 /** What a person sees as another colour of the whole window. */

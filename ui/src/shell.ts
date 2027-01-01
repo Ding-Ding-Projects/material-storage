@@ -55,6 +55,8 @@ import { copyPlaces, me, open as inside, places, ready } from './files/state';
 import { choose, newFolder, newText } from './files/actions';
 import { docPage, newDocument } from './docs/way-in';
 import { placeIcon, placeName } from './files/details';
+import { isOpen as vaultOpen, knock, reachable as vaultReachable } from './files/nook';
+import { openMark, vaultPage } from './files/nook-page';
 import { bytes } from './kit/format';
 import { hereFolder } from './commands';
 import { html } from './words';
@@ -104,6 +106,7 @@ export function viewFor(l: Location): TemplateResult {
     case 'doc': return docPage(l.params[0] ?? '');
     case 'recent': case 'starred': return listPage(l.name);
     case 'bin': return binPage();
+    case 'vault': return vaultReachable() ? vaultPage(l.params) : lost();
     case 'photos': return photosPage();
     case 'shared': return sharedPage();
     case 'search': return searchPage();
@@ -113,9 +116,10 @@ export function viewFor(l: Location): TemplateResult {
     case 'drives': return drivesPage(l.params[0]);
     case 'host': return hostPage();
     case 'account': return accountPage();
-    default: return html`<div class="empty lost">${plain() ? nothing : icon('explore_off')}<p>${t('shell.notFound')}</p><a class="h-pill" href="#/home">${plain() ? nothing : icon('home')}${t('shell.goHome')}</a></div>`;
+    default: return lost();
   }
 }
+const lost = (): TemplateResult => html`<div class="empty lost">${plain() ? nothing : icon('explore_off')}<p>${t('shell.notFound')}</p><a class="h-pill" href="#/home">${plain() ? nothing : icon('home')}${t('shell.goHome')}</a></div>`;
 
 const isActive = (p: Page) => current.name === p.id || (p.id === 'files' && current.name === 'folder');
 
@@ -140,7 +144,7 @@ function placesCard(): TemplateResult {
   return html`<div class="f-side-card"><a href="#/places"><strong>${t('nav.places')}</strong>${plain() ? nothing : icon('chevron_right')}</a>${l.length ? l.slice(0, 4).map((p) => html`<div class=${p.trouble ? 'bad' : ''}>${plain() ? nothing : icon(p.trouble ? 'error' : placeIcon(p.kind))}<span>${placeName(p)}</span><small>${p.trouble ? tp('look', '睇下') : p.away ? tp('another device', '另一部機') : bytes(p.bytes)}</small></div>`) : nothing}
     <small class="muted">${!n ? tp('Only on this device so far. Connect a free one.', '暫時淨係喺呢部機。接駁個免費嘅。') : y?.state === 'working' && y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : n === 1 && (me().copies ?? 2) > 1 ? tp('One copy. Add another place for two.', '得一份。加多個地方就有兩份。') : tp(`Every file goes to ${copies} ${copies === 1 ? 'place' : 'places'}.`, `每個檔案擺 ${copies} 個地方。`)}</small></div>`;
 }
-const SHOWN = () => RAIL.filter((id) => id !== 'drives' || me().can.drive || me().drives);
+const SHOWN = () => RAIL.filter((id) => byId(id)).filter((id) => id !== 'drives' || me().can.drive || me().drives);
 function rail(): TemplateResult {
   return html`<nav class="rail" aria-label=${t('shell.nav')}>${sideDrive()}${plain() ? nothing : newButton()}<div class="rail-list">${SHOWN().map((id) => navLink(byId(id)))}${moreButton(SHOWN())}</div>${placesCard()}</nav>`;
 }
@@ -157,9 +161,9 @@ function titleBar(): TemplateResult {
   return html`<header class="title-bar" style="-webkit-app-region: drag">
     <span class="brand">${plain() ? nothing : html`<img src=${logoSrc()} alt="" width="24" height="24">`}<strong>${plain() ? `${tabTitle(tabKey(current))} - ` : nothing}${s.displayName || SHIPPED_NAME}</strong></span>
     ${s.adhd.timeAwareness ? html`<span class="clock">${formatTime(Date.now(), { date: false })}</span>` : nothing}
-    ${inside() && !cover() ? html`<label class="f-find" style="-webkit-app-region: no-drag">${icon('search')}<input id="find" type="search" autocomplete="off" data-no-draft placeholder=${tp('Search your files', '搵你啲檔案')} aria-label=${tp('Search your files', '搵你啲檔案')} .value=${find.text} @focus=${() => { if (find.text || narrowQuery?.matches) location.hash = '#/search'; }} @click=${() => { if (narrowQuery?.matches && current.name !== 'search') location.hash = '#/search'; }} @input=${(e: Event) => { find.text = (e.target as HTMLInputElement).value; if (find.text && current.name !== 'search') location.hash = '#/search'; else draw(); }}><button type="button" class="rx" aria-pressed=${String(find.regex)} aria-label=${t('regex.switch')} title=${t('regex.switch')} @click=${() => { find.regex = !find.regex; location.hash = '#/search'; draw(); }}>.*</button><button type="button" class="f-all" aria-label=${t('palette.placeholder')} title="${t('palette.placeholder')} (Ctrl+Shift+F)" @click=${openPalette}>${plain() ? '...' : icon('tune')}</button></label>` : html`<span class="f-gap"></span>`}
+    ${inside() && !cover() ? html`<label class="f-find" style="-webkit-app-region: no-drag">${icon('search')}<input id="find" type="search" autocomplete="off" data-no-draft placeholder=${tp('Search your files', '搵你啲檔案')} aria-label=${tp('Search your files', '搵你啲檔案')} .value=${find.text} @focus=${() => { if (find.text || narrowQuery?.matches) location.hash = '#/search'; }} @click=${() => { if (narrowQuery?.matches && current.name !== 'search') location.hash = '#/search'; }} @input=${(e: Event) => { find.text = (e.target as HTMLInputElement).value; if (find.text && current.name !== 'search') location.hash = '#/search'; else draw(); }} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' && find.text.trim().length > 3) void knock({ word: find.text }).then((yes) => { if (yes) { find.text = ''; draw(); } }); }}><button type="button" class="rx" aria-pressed=${String(find.regex)} aria-label=${t('regex.switch')} title=${t('regex.switch')} @click=${() => { find.regex = !find.regex; location.hash = '#/search'; draw(); }}>.*</button><button type="button" class="f-all" aria-label=${t('palette.placeholder')} title="${t('palette.placeholder')} (Ctrl+Shift+F)" @click=${openPalette}>${plain() ? '...' : icon('tune')}</button></label>` : html`<span class="f-gap"></span>`}
     <span class="busy" aria-live="polite"></span>
-    ${inside() && !cover() && !plain() ? html`<span class="f-locked">${icon('lock')}<span>${tp('Locked with your key', '用你條鎖匙鎖住')}</span></span>` : nothing}
+    ${vaultOpen() && !cover() ? openMark() : inside() && !cover() && !plain() ? html`<span class="f-locked">${icon('lock')}<span>${tp('Locked with your key', '用你條鎖匙鎖住')}</span></span>` : nothing}
     ${inside() && !cover() ? html`<a class="bell f-duck" style="-webkit-app-region: no-drag" href="#/confusion" aria-label=${t('confusion.title')} title=${t('confusion.title')}>🐤</a>` : nothing}
     ${accessButton()}
     <a class="bell" style="-webkit-app-region: no-drag" href="#/notifications" aria-label="${t('nav.notifications')}, ${tf('notices.unreadCount', { count: unread })}" title=${t('nav.notifications')}>${plain() ? html`${t('nav.notifications')} (${unread})` : html`${icon('notifications')}${unread ? html`<span class="nav-count" aria-hidden="true">${unread > 99 ? '99+' : unread}</span>` : nothing}`}</a>
@@ -233,7 +237,7 @@ function drawNow(): void {
         ${aidStrip(draw)}
         <main id="content" class="dock-main" tabindex="-1"><div class="dock-host"></div></main>
       </div>
-      ${narrow ? html`<div class="foot"><div class="work-host"></div>${bottomBar()}</div>${['home', 'files', 'folder', 'photos', 'recent', 'starred', 'search'].includes(current.name) ? newButton(' f-float') : nothing}` : nothing}
+      ${narrow ? html`<div class="foot"><div class="work-host"></div>${bottomBar()}</div>${['home', 'files', 'folder', 'photos', 'recent', 'starred', 'search', ...(vaultOpen() ? ['vault'] : [])].includes(current.name) ? newButton(' f-float') : nothing}` : nothing}
     </div>
     ${narrow ? nothing : html`<div class="work-host"></div>`}
   </div>`, root);
