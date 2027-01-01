@@ -6,6 +6,7 @@ import { workChanged } from '../work-news';
 import { zh } from '../cantonese';
 import { settings } from '../settings';
 import { tp } from '../i18n';
+import { keepNames } from '../vocab';
 import { sound, toast } from '../ui';
 import { call, Full, Item, Job, on, State, Place } from './client';
 
@@ -32,6 +33,8 @@ export const watch = (f: () => void): void => { watchers.add(f); };
 const both = () => { for (const f of watchers) f(); redraw(); redrawModals(); };
 
 // ---- Folders and lists: the last answer stays on screen until the newer one is there ----
+/** Names belong to the person, so they are never said in other words. */
+function nameAll(v: any): void { if (!v || typeof v !== 'object') return; const l = Array.isArray(v) ? v : [v, v.folder, v.item, ...(v.path ?? []), ...(v.items ?? [])]; keepNames(l.map((x) => x?.name ?? x?.title)); }
 type Slot<T> = { value?: T; error?: Error; at: number; asking: boolean };
 const slots = new Map<string, Slot<any>>();
 export function keep<T>(key: string, ask: () => Promise<T>): Slot<T> {
@@ -40,7 +43,7 @@ export function keep<T>(key: string, ask: () => Promise<T>): Slot<T> {
   const slot = s;
   if (slot.at !== stamp && !slot.asking) {
     slot.asking = true; const asked = stamp;
-    void Promise.resolve().then(ask).then((v) => { slot.value = v; slot.error = undefined; }, (e: Error) => { slot.error = e; }).then(() => { slot.asking = false; slot.at = asked; both(); });
+    void Promise.resolve().then(ask).then((v) => { nameAll(v); slot.value = v; slot.error = undefined; }, (e: Error) => { slot.error = e; }).then(() => { slot.asking = false; slot.at = asked; both(); });
   }
   return slot;
 }
@@ -98,7 +101,7 @@ function cutShort(): void {
 }
 
 export function start(): void {
-  on('state', (s) => { const was = now; now = s; known = true; cutShort(); if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) slots.clear(); workChanged(); both(); });
+  on('state', (s) => { keepNames([...(s.devices ?? []), s.device].map((d) => d?.name)); const was = now; now = s; known = true; cutShort(); if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) slots.clear(); workChanged(); both(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);
   on('work', (l) => {

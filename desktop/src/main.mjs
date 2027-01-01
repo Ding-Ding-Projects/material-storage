@@ -53,13 +53,16 @@ function createWindow() {
 const main = () => BrowserWindow.getAllWindows().find((w) => !w.getParentWindow() && w.webContents.getURL().startsWith('app://ui/'));
 let handoff, early = linkIn(process.argv); // a download that a browser hands over; one that started the app waits until it can be answered
 const openLink = (link) => { if (handoff) handoff.open(link); else early = link; };
+/** Said by the page in its language and with the person's own words, for what the computer itself shows. */
+const said = { tray: 'Material Storage: your drive is on', open: 'Open Material Storage', quit: 'Quit and turn the drive off', editor: 'Choose your editor program', start: 'Start this download?', done: 'The download is here' };
+ipcMain.on('words', (e, o) => { if (!e.senderFrame?.url.startsWith('app://ui/')) return; for (const k of Object.keys(said)) if (typeof o?.[k] === 'string' && o[k]) said[k] = o[k].slice(0, 200); });
 let tray, engine, quitting = false, onDrive = false;
 const back = () => { const w = main(); if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); } else createWindow(); };
 /** While the files are a drive, closing the window must not take it away. The app then waits beside the clock. */
 function waitInTray() {
   try { tray ??= new Tray(join(here, 'tray.png')); } catch { return false; } // a desktop without such a place
-  tray.setToolTip('Material Storage: your drive is on'); tray.removeAllListeners('click'); tray.on('click', back);
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Material Storage', click: back }, { label: 'Quit and turn the drive off', click: () => app.quit() }]));
+  tray.setToolTip(said.tray); tray.removeAllListeners('click'); tray.on('click', back);
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: said.open, click: back }, { label: said.quit, click: () => app.quit() }]));
   return true;
 }
 
@@ -103,7 +106,7 @@ async function start() {
   // The seed of the passwords of runner jobs has a file of its own, which the page has no way to ask for.
   const seeds = createVault({ file: join(profile, 'runner-pack.json'), safeStorage });
   const runnerPack = createRunnerPack({ need: () => need('gh'), dir: join(profile, 'runner-pack'), gh: (args, input, ms) => run('gh', args, input, ms), spawnGh: (args) => spawn('gh', args, { windowsHide: true, env: { ...process.env, NO_COLOR: '1' } }), secret: { get: () => seeds.get('seed'), put: (v) => seeds.put('seed', v) } });
-  registerHandlers({
+  registerHandlers({ said,
     saves: () => folders?.get().saves ?? app.getPath('downloads'),
     engine, workspace, need,
     machines: createMachines({ runnerPack, appData: app.getPath('appData'), documents: app.getPath('documents'), tools: join(profile, 'installer-tools') }),
@@ -113,7 +116,7 @@ async function start() {
     vault: { vault: createVault({ file: join(profile, 'vault.json'), safeStorage }), dataDir: profile, shell },
   });
   const go = (href) => { const w = main(); back(); if (href && w) w.webContents.send('told:go', href); };
-  handoff = createHandoff({ BrowserWindow, ipcMain, screen, engine: () => engine, here, page: main, go });
+  handoff = createHandoff({ BrowserWindow, ipcMain, screen, engine: () => engine, here, page: main, go, said });
   const lasting = app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE && !process.env.MS_PROFILE;
   // Only a real installation answers the browser by itself. A portable copy does once the person asks for it.
   if (lasting) app.setAsDefaultProtocolClient(SCHEME);

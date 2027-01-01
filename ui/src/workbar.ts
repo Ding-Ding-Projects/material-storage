@@ -13,7 +13,7 @@ import { copyPlaces, copyState, me, open as inside } from './files/state';
 import { theBuild } from './build';
 import { formatTime } from './ui';
 
-export interface Work { id: string; icon: string; title: string; detail?: string; share?: number; waiting?: boolean; held?: boolean; href?: string; pause?: () => void; resume?: () => void; stop?: () => void; facts?: () => Facts | undefined }
+export interface Work { id: string; icon: string; title: string; detail?: string; share?: number; waiting?: boolean; held?: boolean; href?: string; pause?: () => void; resume?: () => void; stop?: () => void; /** The title is the app's own wording and no name of something. */ own?: boolean; facts?: () => Facts | undefined }
 type Source = () => Work[];
 const sources = new Map<string, Source>();
 /** A part of the app says here what it has going. It is asked on every redraw. */
@@ -37,7 +37,7 @@ let open = false;
 export const meter = (w: Work): TemplateResult => html`<span class="work-meter ${w.share === undefined ? 'unsure' : ''}" role="progressbar" aria-label=${w.title} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${w.share === undefined ? nothing : Math.round(w.share * 100)} style=${w.share === undefined ? nothing : `--share:${Math.round(Math.min(1, w.share) * 100)}%`}><i style=${w.share === undefined ? '' : `width:${Math.max(2, Math.min(100, w.share * 100))}%`}></i></span>`;
 export const percent = (w: Work) => (w.share === undefined ? '' : `${Math.round(w.share * 100)}%`);
 const buttons = (w: Work): TemplateResult => html`${w.pause ? iconBtn('pause', `${tp('Pause', '暫停')}: ${w.title}`, w.pause) : nothing}${w.resume ? iconBtn('play_arrow', `${tp('Go on', '繼續')}: ${w.title}`, w.resume) : nothing}${w.stop ? iconBtn('stop', `${tp('Stop', '停')}: ${w.title}`, w.stop) : nothing}`;
-const name = (w: Work): TemplateResult => (w.href ? html`<a href=${w.href} data-user-text>${w.title}</a>` : html`<span data-user-text>${w.title}</span>`);
+const name = (w: Work): TemplateResult => (w.href ? html`<a href=${w.href} ?data-user-text=${!w.own}>${w.title}</a>` : html`<span ?data-user-text=${!w.own}>${w.title}</span>`);
 const row = (w: Work): TemplateResult => html`<li data-key=${w.id}>${plain() ? nothing : icon(w.icon)}<div class="work-text">${name(w)}<small>${w.waiting ? tp('Waits for its turn', '等緊輪到佢') : w.detail ?? tp('Working', '做緊')}</small>${w.waiting ? nothing : meter(w)}${curious(w.id, () => factsOf(w.id))}</div><b>${percent(w)}</b>${buttons(w)}</li>`;
 
 export function workBar(narrow: boolean): TemplateResult | typeof nothing {

@@ -14,7 +14,7 @@ import { FOLDER_COLORS, toneFor } from './kinds';
 import { OWN } from './tone';
 import { openPicker } from '../personal/picker';
 
-const head = (m: Modal, title: string) => html`<div class="sheet-head"><h2 data-user-text>${title}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${() => m.close()}>×</button></div>`;
+const head = (m: Modal, title: string) => html`<div class="sheet-head"><h2>${title}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${() => m.close()}>×</button></div>`;
 
 /** One line of text, checked and tidied before it is taken. */
 export function askLine(title: string, first: string, good: (typed: string) => { value: string } | { wrong: string }): Promise<string | null> {
