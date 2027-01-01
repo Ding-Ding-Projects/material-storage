@@ -58,17 +58,17 @@ public class FilesPlacePlugin: CAPPlugin, CAPBridgedPlugin, UIGestureRecognizerD
     }
 
     #if DEBUG
+    private nonisolated static func tell(_ s: String) { print("PLACE \(s)"); fflush(stdout) }
     /// For a pretend iPhone, which has no fingers: shows the menu, or adds the location and reads it like another app would.
     @MainActor private func tryOut(_ what: String) async {
-        func say(_ s: String) { print("PLACE \(s)") }
         try? await Task.sleep(nanoseconds: 4_000_000_000)
-        if what == "menu" { menu(); return say("MENU SHOWN") }
+        if what == "menu" { menu(); return Self.tell("MENU SHOWN") }
         do {
             let domain = try await ExamplePlace.add()
-            say("the location was added")
-            guard let m = NSFileProviderManager(for: domain) else { return say("FAILED there is no manager for it") }
+            Self.tell("the location was added")
+            guard let m = NSFileProviderManager(for: domain) else { return Self.tell("FAILED there is no manager for it") }
             let root = try await m.getUserVisibleURL(for: .rootContainer)
-            say("it is at \(root.path)")
+            Self.tell("it is at \(root.path)")
             try await Task.detached {
                 let open = root.startAccessingSecurityScopedResource()
                 defer { if open { root.stopAccessingSecurityScopedResource() } }
@@ -80,16 +80,16 @@ public class FilesPlacePlugin: CAPPlugin, CAPBridgedPlugin, UIGestureRecognizerD
                     return try out.get()
                 }
                 let list = { (u: URL) in try FileManager.default.contentsOfDirectory(atPath: u.path).sorted() }
-                say("it lists \(try read(root, list).joined(separator: ", "))")
-                say("hello.txt says \(try read(root.appendingPathComponent("hello.txt")) { try String(contentsOf: $0, encoding: .utf8) })")
-                say("the large folder has \(try read(root.appendingPathComponent("5,000 entries"), list).count) entries")
-                for n in ["big.bin", "from-the-internet.bin"] { say("\(n) has \(try read(root.appendingPathComponent(n)) { try FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int ?? 0 }) bytes") }
-                for l in try read(root.appendingPathComponent("report.txt"), { try String(contentsOf: $0, encoding: .utf8) }).split(separator: "\n") { say("| \(l)") }
+                Self.tell("it lists \(try read(root, list).joined(separator: ", "))")
+                Self.tell("hello.txt says \(try read(root.appendingPathComponent("hello.txt")) { try String(contentsOf: $0, encoding: .utf8) })")
+                Self.tell("the large folder has \(try read(root.appendingPathComponent("5,000 entries"), list).count) entries")
+                for n in ["big.bin", "from-the-internet.bin"] { Self.tell("\(n) has \(try read(root.appendingPathComponent(n)) { try FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int ?? 0 }) bytes") }
+                for l in try read(root.appendingPathComponent("report.txt"), { try String(contentsOf: $0, encoding: .utf8) }).split(separator: "\n") { Self.tell("| \(l)") }
             }.value
             try ExamplePlace.takeKey()
             try await ExamplePlace.remove()
-            say("DONE")
-        } catch { say("FAILED \(error)") }
+            Self.tell("DONE")
+        } catch { Self.tell("FAILED \(error)") }
     }
     #endif
 }
