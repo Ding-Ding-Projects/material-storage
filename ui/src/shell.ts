@@ -288,7 +288,8 @@ export function startShell(el: HTMLElement): void {
     if (left !== current.raw && !onScreen && drafts.has(`${left}::`)) toast(t('draft.kept'));
     // Going back puts the page where it was left, with the keyboard on the row that was opened.
     const opened = way === 'back' ? [...(frontPage()?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])].find((a) => a.getAttribute('href') === from) : undefined;
-    (opened ?? document.getElementById('content'))?.focus({ preventScroll: true });
+    // Somebody who typed in the search field at the top goes on typing there. Taking the cursor away would also close the keyboard of a phone.
+    if (!(current.name === 'search' && document.activeElement?.id === 'find')) (opened ?? document.getElementById('content'))?.focus({ preventScroll: true });
     if (way === 'back') frontPage()?.scrollTo?.(0, scrollFor(location.hash));
     else scrollTop();
   }
