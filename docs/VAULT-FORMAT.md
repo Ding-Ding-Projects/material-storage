@@ -160,7 +160,40 @@ could still fetch and open those files later. They could have saved the files th
 A computer that serves a share holds the pieces and the name of the list. It never has the key, so it sees how many
 pieces there are and which are fetched, and no name, no type and no content. The zip is made in the visitor's browser.
 
-## 7. What this does not hide
+### Links that last
+
+`https://<owner>.github.io/<repository>/<name>/#<key>` is a page in the person's own public repository. `key` is 32
+random bytes in base64url. It opens one note, `<name>.txt` on the branch `addresses`, which says where the share runs now:
+AES-256-GCM with the key, 12 random bytes in front, the name as additional data, and the content filled up to 1024 bytes so
+that its length says nothing. Inside is JSON: `{open, at, to, key, until, watch}`. `to` is the address of the tunnel and
+`key` the part after the `#` of the share's own link. The page only ever leads to an address of Cloudflare's free tunnel.
+
+A watcher is a container beside the share that may tell a new address while the app is closed. Its notes lie in a second
+public repository, because a key that may write to the first could replace the page and then read the keys of visitors.
+It has an SSH key for that one repository, a key that locks its notes, and a signing key (ECDSA, P-256). The note of the
+app holds the other halves, so the page follows a watcher only when its note opens, its signature fits, and it is newer. The
+watcher never has the key of the link or of the share. Its keys are put into its memory after it starts, so they are in
+no image and no setting of the container, and the app takes the SSH key away at GitHub when the share ends.
+
+**What stays readable at GitHub:** the page, the names of the links, and when a note changed.
+
+## 7. How a place keeps the objects
+
+The object is the same everywhere. Only its wrapping differs, and nothing in the wrapping has to be trusted.
+
+- **Docker Hub:** a tag `name.size.digest` for each object, where `digest` is the SHA-256 of the blob. A reader needs the
+  list of tags and the blob, never a manifest, so no download of an image is counted. The tag points to an index with a
+  small web server for `linux/amd64` and `linux/arm64`, and a third manifest of the kind
+  `application/vnd.material-storage.part` with the annotation "Locked part of Material Storage". Older tags
+  point to that third part alone and stay valid.
+- **Quay.io:** the same, but the blob is a tar file with the object as its only entry, because Quay takes only known kinds
+  of layers. The object begins at byte 512.
+- **Hugging Face:** a file with the name of the object in a private bucket, through the S3 way in.
+- **Telegram:** a file with the name of the object in a private group. The record is `record-<rev>.json`, and the highest
+  number counts. The invitation to the group is in the locked record, so that another device finds the same group. Nobody
+  gets in with it alone. The sign-in itself is on each device and in no record.
+
+## 8. What this does not hide
 
 - How many objects there are, their padded sizes, when they came, and which account put them there.
 - Which objects are lists of changes and which are contents.

@@ -25,7 +25,7 @@ const viaPhone = async (input: any, o: RequestInit = {}): Promise<Response> => {
   return new Response([101, 204, 205, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers });
 };
 /** A browser may not ask GitHub and Docker Hub everything itself. The host this page comes from hands those on. */
-const far = /^https:\/\/(uploads\.github\.com\/|github\.com\/|registry-1\.docker\.io\/|auth\.docker\.io\/|hub\.docker\.com\/)/; let mine: any;
+const far = /^https:\/\/(uploads\.github\.com\/|github\.com\/|registry-1\.docker\.io\/|auth\.docker\.io\/|hub\.docker\.com\/|quay\.io\/|[\w-]+\.s3\.hf\.co\/|huggingface\.co\/api\/)/; let mine: any;
 const viaHost = (input: any, o: RequestInit = {}): Promise<Response> => {
   const url = String(input), h = new Headers(o.headers), s = mine?.me?.session; if (!far.test(url) && !(url.startsWith('https://api.github.com/') && /octet-stream/.test(h.get('accept') ?? ''))) return fetch(url, o);
   if (s?.kind !== 'own' || new URL(s.base).origin !== self.location.origin) return Promise.reject(new TypeError('This page can reach that place only with an account at its own host.'));

@@ -5,6 +5,9 @@ name: Phone release
 # by hand to try the phone apps without publishing.
 on:
   workflow_call:
+    secrets:
+      TELEGRAM_API_ID: { required: false }
+      TELEGRAM_API_HASH: { required: false }
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +19,8 @@ env:
   FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
   FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
   GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+  TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+  TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
 jobs:
   android:
     runs-on: ubuntu-24.04

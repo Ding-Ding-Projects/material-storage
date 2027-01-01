@@ -11,6 +11,7 @@ import { onTop } from '../layers';
 import { call, Item } from './client';
 import { blobOf } from './thumb';
 import { canEdit } from '../docs/engine';
+import { hands, lookStyle, plainLook, turn as turnIt, zoomTo } from './zoom';
 import { extOf, iconFor, mimeOf, shows, Shows, toneFor } from './kinds';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { encodeBase64 } from '../tools/bytes';
@@ -35,7 +36,7 @@ const direct = (x: Item, version?: string): string | undefined => (/svg/.test(mi
 export function view(first: Item, others?: Item[], writing = false, version?: string): void {
   if (host) return;
   if (!document.getElementById('preview-css')) document.head.append(Object.assign(document.createElement('style'), { id: 'preview-css', textContent: css }));
-  const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, zoom = 1, turned = 0, playing = false, timer: ReturnType<typeof setInterval> | undefined, turn = 0;
+  const near = others?.filter((x) => x.kind === 'file') ?? [], list = near.some((x) => x.id === first.id) ? near : [first]; let x = first, shown: Shown | null = null, edit = writing, draft: string | null = null, look = plainLook(), playing = false, timer: ReturnType<typeof setInterval> | undefined, turn = 0;
   const box = (host = document.createElement('div')); box.className = 'f-viewer'; document.body.append(box); const app = document.getElementById('app'), before = document.activeElement as HTMLElement | null; app?.setAttribute('inert', '');
   // Asked twice at every key, so the text as the box holds it is worked out once.
   let held: { from: string; as: string } | undefined;
@@ -69,7 +70,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   }
   async function load(): Promise<void> {
     const mine = ++turn, gone = () => mine !== turn || !box.isConnected;
-    free(); shown = null; draft = null; zoom = 1; turned = 0; draw();
+    free(); shown = null; draft = null; look = plainLook(); draw();
     let s: Shown;
     try {
       await saving.get(x.id); if (gone()) return;
@@ -113,7 +114,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     if (!shown) return html`<div class="f-wait" role="status">${progress()}<p>${tp('Opening the lock', '開緊鎖')}</p></div>`;
     if (shown.wrong) return none(shown.wrong);
     const how = shown.how ?? shows(x.name);
-    if (how === 'picture' && shown.url) return html`<div class="f-canvas" @wheel=${(e: WheelEvent) => { if (!e.ctrlKey && zoom === 1) return; e.preventDefault(); zoom = Math.max(0.2, Math.min(12, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); draw(); }} @dblclick=${() => { zoom = zoom === 1 ? 2.5 : 1; draw(); }}><img alt=${x.name} src=${shown.url} style=${`transform:rotate(${turned}deg) scale(${zoom})`} @error=${() => void failed(tp('This picture cannot be shown here: it is damaged, or of a kind this app does not know.', '呢張圖呢度開唔到：可能壞咗，或者呢度唔識呢種。'))}></div>`;
+    if (how === 'picture' && shown.url) return html`<div class="f-canvas" @wheel=${hand.wheel} @pointerdown=${hand.down} @pointermove=${hand.move} @pointerup=${hand.up} @pointercancel=${hand.up}><img draggable="false" alt=${x.name} src=${shown.url} style=${lookStyle(look)} @error=${() => void failed(tp('This picture cannot be shown here: it is damaged, or of a kind this app does not know.', '呢張圖呢度開唔到：可能壞咗，或者呢度唔識呢種。'))}></div>`;
     if (how === 'video' && shown.url) return html`<video controls autoplay src=${shown.url} @error=${() => void failed(tp('This video cannot be played here: it is damaged, or of a kind this app does not know.', '呢段影片呢度播唔到：可能壞咗，或者呢度唔識呢種。'))}></video>`;
     if (how === 'audio' && shown.url) return html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon('headphones')}</span><strong data-user-text>${x.name}</strong><audio controls autoplay src=${shown.url} @error=${() => void failed(tp('This sound cannot be played here.', '呢段聲呢度播唔到。'))}></audio></div>`;
     if (how === 'pdf' && shown.url) return html`<iframe title=${x.name} src=${shown.url}></iframe>`;
@@ -151,6 +152,9 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
     return html`<div class="pv pv-fill">${said ? html`<p class="pv-note">${said}</p>` : nothing}${frame(x.name, set.html, drawing())}</div>`;
   }
   const none = (why: string) => html`<div class="f-sound"><span class="f-ic big" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong data-user-text>${x.name}</strong><p>${why}</p>${btn(tp('Download', '下載'), async () => (await import('./actions')).download([x]), { icon: 'download' })}</div>`;
+  const canvas = () => box.querySelector<HTMLElement>('.f-canvas');
+  const hand = hands(() => look, () => draw(), (by) => void step(by));
+  const closer = () => html`${iconBtn('zoom_out', tp('Smaller', '縮細'), () => { zoomTo(look, look.zoom / 1.4, canvas()); draw(); })}${iconBtn('zoom_in', tp('Larger', '放大'), () => { zoomTo(look, look.zoom * 1.4, canvas()); draw(); })}${iconBtn('rotate_right', tp('Turn', '轉'), () => { turnIt(look, canvas()); draw(); })}${list.length > 1 ? iconBtn(playing ? 'pause' : 'slideshow', playing ? tp('Stop the slides', '停止播放') : tp('Play as slides', '幻燈片播放'), slides) : nothing}`;
   const slides = () => { playing = !playing; clearInterval(timer); if (playing) timer = setInterval(() => void step(1), 5000); draw(); };
   /** The editor is a page of the app, so this window makes way for it. */
   const toEditor = () => { const { id } = x; void close().then(() => { if (!host) location.hash = `#/doc/${id}`; }); };
@@ -158,18 +162,19 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   // “Details” leading to the panel behind.
   function menu(a: typeof import('./actions')) {
     const mine = x;
-    return a.menuFor([mine], 'list').filter((i) => !['open_in_full', 'preview', 'edit_document'].includes(i.icon!)).map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true); }) }));
+    return a.menuFor([mine], 'list').filter((i) => !['open_in_full', 'preview', 'edit_document'].includes(i.icon!)).map((i) => (i.icon !== 'info' ? i : { ...i, run: () => void close().then(async () => { if (host) return; (await import('./pick')).set([mine.id]); a.details(true, mine); }) }));
   }
+  /** On a phone the buttons of a picture stand under it, near the thumb, so that the ones at the top fit. */
+  const small = () => typeof matchMedia === 'function' && matchMedia('(max-width: 700px)').matches;
   function draw(): void {
     const how = shown?.how ?? shows(x.name), i = list.findIndex((y) => y.id === x.id), text = writable();
     render(html`<div class="f-view" role="dialog" aria-modal="true" aria-label=${x.name} tabindex="-1">
       <header>${iconBtn('arrow_back', tp('Close', '閂'), () => void close())}<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><strong class="f-name" data-user-text>${x.name}</strong><small>${bytes(x.size)}${list.length > 1 ? `, ${i + 1} / ${list.length}` : ''}</small><span class="f-gap"></span>
-        ${how === 'picture' ? html`${iconBtn('zoom_out', tp('Smaller', '縮細'), () => { zoom = Math.max(0.2, zoom / 1.4); draw(); })}${iconBtn('zoom_in', tp('Larger', '放大'), () => { zoom = Math.min(12, zoom * 1.4); draw(); })}${iconBtn('rotate_right', tp('Turn', '轉'), () => { turned += 90; draw(); })}` : nothing}
-        ${how === 'picture' && list.length > 1 ? iconBtn(playing ? 'pause' : 'slideshow', playing ? tp('Stop the slides', '停止播放') : tp('Play as slides', '幻燈片播放'), slides) : nothing}
+        ${how === 'picture' && !small() ? closer() : nothing}
         ${text ? (edit ? html`${dirty() ? btn(tp('Save', '儲存'), () => void save(), { icon: 'save' }) : nothing}${iconBtn('visibility', tp('Read', '閱讀'), () => { edit = false; draw(); })}` : iconBtn('edit', tp('Change the text', '改文字'), () => { edit = true; draw(); })) : nothing}
         ${canEdit(x.name) && !version && !x.trash ? iconBtn('edit_document', tp('Open in Material Docs', '用 Material Docs 打開'), toEditor) : nothing}
         ${iconBtn('download', tp('Download', '下載'), async () => (await import('./actions')).download([x]))}${iconBtn('swap_horiz', tp('Download as…', '下載做…'), async () => (await import('./actions')).downloadAs([x]))}${iconBtn('more_vert', tp('More', '更多'), async (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), actions = await import('./actions'); contextMenu(r.left, r.bottom, menu(actions)); })}</header>
-      <div class="f-stage">${list.length > 1 && !edit ? html`<button class="f-turn left" aria-label=${tp('The one before', '上一個')} @click=${() => void step(-1)}>${plain() ? '<' : icon('chevron_left')}</button>` : nothing}${body()}${list.length > 1 && !edit ? html`<button class="f-turn right" aria-label=${tp('The next one', '下一個')} @click=${() => void step(1)}>${plain() ? '>' : icon('chevron_right')}</button>` : nothing}</div></div>`, box);
+      <div class="f-stage">${list.length > 1 && !edit ? html`<button class="f-turn left" aria-label=${tp('The one before', '上一個')} @click=${() => void step(-1)}>${plain() ? '<' : icon('chevron_left')}</button>` : nothing}${body()}${list.length > 1 && !edit ? html`<button class="f-turn right" aria-label=${tp('The next one', '下一個')} @click=${() => void step(1)}>${plain() ? '>' : icon('chevron_right')}</button>` : nothing}</div>${how === 'picture' && small() ? html`<div class="f-closer">${closer()}</div>` : nothing}</div>`, box);
   }
   const key = (e: KeyboardEvent) => { if (covered() || document.querySelector('.context-menu')) return; const typing = (e.target as HTMLElement).matches?.('textarea, input, [role="tab"], .pv-scroll, .f-code'); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void close(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } else if (!typing && e.key === 'ArrowRight') void step(1); else if (!typing && e.key === 'ArrowLeft') void step(-1); else if (!typing && e.key === ' ' && list.length > 1 && (shown?.how ?? shows(x.name)) === 'picture') { e.preventDefault(); slides(); } };
   addEventListener('keydown', key, true); void load(); box.querySelector<HTMLElement>('.f-view')?.focus();

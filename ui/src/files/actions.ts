@@ -93,7 +93,7 @@ export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', pa
     { label: l.every((x) => x.star) ? tp('Take the star off', '除咗粒星') : tp('Star', '加星'), group: tp('Marks and details', '記號同詳情'), groupIcon: 'label', icon: 'star', shortcut: 'S', run: () => void star(l) },
     ...(l.every((x) => x.kind === 'folder') ? [{ label: tp('Folder colour', '資料夾顏色'), group: tp('Marks and details', '記號同詳情'), icon: 'palette', run: () => askColor(l) }] : []), ...(one ? [{ label: tp('Tags and note', '標籤同備註'), group: tp('Marks and details', '記號同詳情'), icon: 'sell', run: () => askNote(one) }] : []),
     { label: tp('Keep on this device', '留喺呢部機'), group: tp('Marks and details', '記號同詳情'), icon: 'offline_pin', run: () => void act('keepHere', { ids: l.map((x) => x.id) }) },
-    ...(one ? [{ label: tp('Copy the name', '複製個名'), group: tp('Marks and details', '記號同詳情'), icon: 'badge', run: () => void toClipboard(one.name, tp('The name', '個名')) }, { label: tp('Details', '詳情'), group: tp('Marks and details', '記號同詳情'), icon: 'info', shortcut: 'I', run: () => details(true) }] : []),
+    ...(one ? [{ label: tp('Copy the name', '複製個名'), group: tp('Marks and details', '記號同詳情'), icon: 'badge', run: () => void toClipboard(one.name, tp('The name', '個名')) }, { label: tp('Details', '詳情'), group: tp('Marks and details', '記號同詳情'), icon: 'info', shortcut: 'I', run: () => details(true, one) }] : []),
     { label: tp('Move to the bin', '掉入垃圾桶'), icon: 'delete', shortcut: 'Delete', run: () => void bin(l) },
   ];
 }
@@ -101,5 +101,14 @@ export const canShow = (x: Item): boolean => x.kind === 'file' && !!shows(x.name
 
 const KEY = 'material-storage.panel.v1'; let panel = typeof localStorage !== 'undefined' && localStorage.getItem(KEY) !== 'off';
 export const panelOpen = (): boolean => panel;
-export function details(on = !panel): void { panel = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* no storage */ } settings.set({}); }
+/** A phone, or a narrow part of the window, has no room for the panel beside the files. They come as a sheet then. */
+export const slim = (): boolean => typeof matchMedia === 'function' && matchMedia('(max-width: 1080px)').matches;
+const beside = () => !slim() && [...document.querySelectorAll<HTMLElement>('.f-page')].some((p) => p.offsetWidth > 860);
+const sheet = (one?: Item) => void import('./details').then((d) => d.detailsSheet(one));
+export function details(on = !panel, one?: Item): void {
+  if (slim() || (on && !one && !beside())) { sheet(one); return; }
+  panel = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* no storage */ } settings.set({});
+  // A page without that panel, such as the first one, shows the sheet too.
+  if (on && one) setTimeout(() => { if (![...document.querySelectorAll<HTMLElement>('.f-info')].some((p) => p.offsetWidth)) sheet(one); }, 60);
+}
 export const ready = open; export { folder };

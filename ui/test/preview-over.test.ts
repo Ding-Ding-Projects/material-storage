@@ -14,7 +14,7 @@ blobAddresses();
 const files = new Map<string, Uint8Array>(), written: string[] = [];
 useDoor({ on: () => () => {}, call: async (op, o: any) => {
   if (op === 'write') { written.push(o.text); files.set(o.id, b(o.text)); return { value: { id: o.id } }; }
-  if (op === 'item') { const d = files.get(o.id)!; return { value: { id: o.id, name: o.id, size: d.length, mtime: 0 } }; }
+  if (op === 'item') { const d = files.get(o.id)!; return { value: { ...item(o.id, d), path: [] } }; }
   if (op !== 'read') return { value: undefined };
   const d = files.get(o.id)!, from = o.from ?? 0;
   return { value: d.slice(from, o.length === undefined ? d.length : from + o.length) };

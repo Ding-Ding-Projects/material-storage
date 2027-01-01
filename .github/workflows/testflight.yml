@@ -23,6 +23,8 @@ jobs:
       FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
       FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
       GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
     steps:
       - name: Which release is the newest
         id: newest
@@ -50,8 +52,12 @@ jobs:
           npm run build --workspace ui
           (cd phone && npm run sync -- ios)
           xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" MARKETING_VERSION="0.1.$N" CURRENT_PROJECT_VERSION="$N.$GITHUB_RUN_NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
+          # The owner said on 2027-01-01: only offered in Canada, so Apple needs no papers about the encryption (standard, published
+          # algorithms; the French form is for France only). This answers Apple's question for each build. Ask the owner again before offering it in
+          # another country. docs/TESTFLIGHT.md says more.
+          /usr/libexec/PlistBuddy -c 'Add :ITSAppUsesNonExemptEncryption bool false' "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/Info.plist"
           app="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"; [ "$(lipo -archs "$app/App")" = arm64 ]
-          for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion DTXcode DTSDKName; do echo "$k $(/usr/libexec/PlistBuddy -c "Print :$k" "$app/Info.plist")"; done
+          for k in ITSAppUsesNonExemptEncryption CFBundleIdentifier CFBundleShortVersionString CFBundleVersion DTXcode DTSDKName; do echo "$k $(/usr/libexec/PlistBuddy -c "Print :$k" "$app/Info.plist")"; done
           /usr/libexec/PlistBuddy -c 'Print :ApplicationProperties' "$RUNNER_TEMP/App.xcarchive/Info.plist"
           tar -czf archive.tgz -C "$RUNNER_TEMP" App.xcarchive
       - uses: actions/upload-artifact@v4

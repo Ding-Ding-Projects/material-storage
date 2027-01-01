@@ -6,11 +6,13 @@ import { sshEnv, sshWhy, thereArgs } from '../desktop/src/local/far.mjs';
 
 const LABEL = 'material-storage.share', CLOUDFLARED = 'cloudflare/cloudflared:2026.10.4', MB = 1 << 20, LEAST = 144 * MB; // measured with 300 visitors, a script and a flood at once: share/test/load.mjs with "box"
 const FILE = `FROM ${CLOUDFLARED} AS tunnel\nFROM node:22-alpine\nCOPY --from=tunnel /usr/local/bin/cloudflared /usr/local/bin/cloudflared\nCOPY keeper.mjs share.html /app/\nCOPY --chown=node:node data/ /data/\nENV NODE_ENV=production NODE_OPTIONS=--max-old-space-size=48\nWORKDIR /app\nUSER node\nVOLUME /data\nCMD ["node", "keeper.mjs"]\n`;
+// The watcher has an image of its own. What it may know comes later, into memory: nothing of it is ever part of an image.
+const WATCHER = 'FROM node:22-alpine\nRUN apk add --no-cache git openssh-client-default\nCOPY watcher.mjs /app/\nENV NODE_ENV=production NODE_OPTIONS=--max-old-space-size=32\nWORKDIR /app\nUSER node\nCMD ["node", "watcher.mjs"]\n';
 /** One file for tar, or a folder when there are no bytes. */
 export function tarOf(files) {
   const l = []; for (const [name, bytes] of files) { const h = Buffer.alloc(512), n = bytes?.length ?? 0; h.write(name, 0); h.write(bytes ? '0000644\0' : '0000755\0', 100); h.write('0001750\0', 108); h.write('0001750\0', 116); h.write(`${n.toString(8).padStart(11, '0')}\0`, 124); h.write('00000000000\0', 136); h.fill(32, 148, 156); h.write(bytes ? '0' : '5', 156); h.write('ustar\x0000', 257); let s = 0; for (const x of h) s += x; h.write(`${s.toString(8).padStart(6, '0')}\0 `, 148); l.push(h); if (n) l.push(bytes, Buffer.alloc((512 - (n % 512)) % 512)); } l.push(Buffer.alloc(1024)); return l;
 }
-export function boxes({ where = '', docker = 'docker', keeper, page, network, env = {}, share = 0.25 } = {}) {
+export function boxes({ where = '', docker = 'docker', keeper, page, watcher, network, env = {}, share = 0.25 } = {}) {
   const image = `material-storage-share:${createHash('sha256').update(FILE).update(keeper).update(page).digest('hex').slice(0, 16)}`;
   const run = (args, { input, ms = 90_000, loud } = {}) => new Promise((ok, no) => {
     const p = spawn(docker, [...thereArgs(where), ...args], { windowsHide: true, env: { ...process.env, ...sshEnv(where) } }); let out = '', err = ''; const t = setTimeout(() => { p.kill(); }, ms);
@@ -42,9 +44,16 @@ export function boxes({ where = '', docker = 'docker', keeper, page, network, en
         while (!v.url && packing()) { step('pack', v.ahead.done, v.ahead.total, v.ahead.waits); await new Promise((ok) => setTimeout(ok, 1000)); stopped(); v = await again(() => this.status(name)); } if (Date.now() - begun > 2000) v = await tell(name, 'extend', { seconds }); step('tunnel'); for (let i = 0; i < 60 && !v.url; i++) { await new Promise((ok) => setTimeout(ok, 1000)); stopped(); v = await again(() => this.status(name)); } if (!v.url) throw new Error(v.trouble || 'The tunnel gave no address.'); return { name, url: v.url, until: v.until };
       } catch (e) { await this.stop(name).catch(() => {}); throw e; }
     },
+    /** Shares the network of its container, so it reaches the door that only that container has, and nobody reaches it. */
+    async watch(name, { ssh, hosts, ...o }) {
+      const img = `material-storage-watch:${createHash('sha256').update(WATCHER).update(watcher).digest('hex').slice(0, 16)}`, w = `${name}-watch`; if (await run(['image', 'inspect', '-f', 'ok', img]).catch(() => '') !== 'ok') await run(['build', '--label', `${LABEL}.image=1`, '-t', img, '-'], { input: tarOf([['Dockerfile', Buffer.from(WATCHER)], ['watcher.mjs', Buffer.from(watcher)]]), ms: 900_000 });
+      await run(['run', '-d', '--rm', '--name', w, '--label', `${LABEL}.watch=${name}`, '--network', `container:${name}`, '--read-only', '--tmpfs', '/tmp:size=16m', '--tmpfs', '/keys:size=1m,mode=0700,uid=1000,gid=1000', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '40', '--memory', '128m', '--memory-swap', '128m', '--cpus', '0.1', '--log-opt', 'max-size=200k', ...Object.entries(env).filter(([k]) => k.startsWith('WATCH_')).flatMap(([k, v]) => ['-e', `${k}=${v}`]), img]);
+      const known = hosts.flatMap((h) => (/^(ssh|ecdsa)-/.test(h) ? [`github.com ${h}`, `[ssh.github.com]:443 ${h}`] : [h])).join('\n'), put = (f, text) => again(() => run(['exec', '-i', w, 'sh', '-c', `umask 077; cat > /keys/${f}.new && mv /keys/${f}.new /keys/${f}`], { input: [Buffer.from(text)] }));
+      try { await put('id', ssh); await put('hosts', `${known}\n`); await put('go.json', JSON.stringify(o)); } catch (e) { await run(['rm', '-f', w]).catch(() => {}); throw e; } return w;
+    },
     extend: (name, seconds) => tell(name, 'extend', { seconds }), answer: (name, number, seconds) => tell(name, 'answer', { number, seconds }), allow: (name, mark) => tell(name, 'allow', { mark }), limit: (name, o) => tell(name, 'limit', o),
     /** Ends it and looks that it is gone: the container, its room, and the tunnel inside it. */
-    async stop(name) { await again(() => run(['rm', '-f', '-v', name])).catch((e) => { if (!/no such container/i.test(e.message)) throw e; }); if ((await again(list)).some((b) => b.name === name)) throw new Error('It is still running there.'); await divide().catch(() => {}); },
+    async stop(name) { await run(['rm', '-f', `${name}-watch`]).catch(() => {}); await again(() => run(['rm', '-f', '-v', name])).catch((e) => { if (!/no such container/i.test(e.message)) throw e; }); if ((await again(list)).some((b) => b.name === name)) throw new Error('It is still running there.'); await divide().catch(() => {}); },
     logs: (name) => run(['logs', '--tail', '40', name]),
   };
 }
