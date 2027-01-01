@@ -97,6 +97,14 @@ export interface Format {
 export const clamp = (n: number, low: number, high: number, or = 0): number => (Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : or);
 /** A length no slide needs to be longer than. */
 export const length = (n: number) => clamp(n, -100_000, 100_000);
+/** A number as a file writes it. Nothing longer is one, and a long text is not read over for each line. */
+export const number = (v: string | undefined, or = 0): number => {
+  if (v === undefined || v.length > 64) return or;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : or;
+};
+/** The name of a font as far as any name goes, as every run of text carries its own copy. */
+export const fontName = (v: string): string => v.slice(0, 100);
 export const hex = (c: string | undefined): string | undefined => {
   const m = /^#?([0-9a-fA-F]{6})$/.exec(c ?? '');
   return m ? `#${m[1].toLowerCase()}` : undefined;

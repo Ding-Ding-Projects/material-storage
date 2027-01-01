@@ -1,8 +1,8 @@
 // Changing an .odp. All slides live in content.xml; the writer in xml.ts keeps the text of every
 // element nobody touched, so only the edited slide reads differently afterwards.
-import { Package, LIMITS, sniff, tooMuchText } from './package';
-import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf } from './xml';
-import { Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, clamp, fail, group, hex, length, restyle, retext, touched, unchanged } from './model';
+import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
+import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf, weigh, weighTag } from './xml';
+import { Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, clamp, fail, group, hex, length, number, restyle, retext, touched, unchanged } from './model';
 import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf, pageText, masterText } from './odp-read';
 
 const cm = (pt: number) => `${Math.round(length(pt) * 25400 / 72) / 10000}cm`;
@@ -30,6 +30,7 @@ function reader() {
   const paragraphs = new Map<El, ParaUnits<El, From>['units']>();
   const fields = new Map<El, string>();
   return {
+    spend: budget(),
     units(p: El) {
       let known = paragraphs.get(p);
       if (!known) paragraphs.set(p, (known = unitsOf(p).units));
@@ -43,8 +44,12 @@ function reader() {
   };
 }
 function writeParagraph({ para, units }: ParaUnits<El, From>, read = reader()): El {
-  if (unchanged(units, read.units(para), sameFrom)) return copy(para);
-  const made: El = { ...para, attrs: para.attrs.map((a) => ({ ...a })), kids: [] };
+  if (unchanged(units, read.units(para), sameFrom)) { read.spend(weigh(para)); return copy(para); }
+  // Each copy is counted first, as one look may be asked for by very many new lines.
+  const again = <T extends XNode>(n: T): T => { read.spend(weigh(n)); return copy(n); };
+  /** The element without what it holds. */
+  const bare = (e: El): El => { read.spend(weighTag(e)); return { ...e, attrs: e.attrs.map((a) => ({ ...a })), kids: [] }; };
+  const made = bare(para);
   // Whether a space written next would be read as nothing.
   let space = true;
   // Wrappers shared with the piece before stay one element.
@@ -54,13 +59,13 @@ function writeParagraph({ para, units }: ParaUnits<El, From>, read = reader()): 
     while (depth < open.length && depth < from.wrap.length && open[depth].from === from.wrap[depth]) depth++;
     open = open.slice(0, depth);
     for (const wrapper of from.wrap.slice(depth)) {
-      const to: El = { ...wrapper, attrs: wrapper.attrs.map((a) => ({ ...a })), kids: [], open: null };
+      const to: El = { ...bare(wrapper), open: null };
       (open.length ? open[open.length - 1].to : made).kids.push(to);
       open.push({ from: wrapper, to });
     }
     const holder = open.length ? open[open.length - 1].to : made;
-    if (from.held) { holder.kids.push(copy(from.field!)); continue; }
-    if (from.field && text === read.text(from.field)) holder.kids.push(copy(from.field));
+    if (from.held) { holder.kids.push(again(from.field!)); continue; }
+    if (from.field && text === read.text(from.field)) holder.kids.push(again(from.field));
     else holder.kids.push(...el(`<text:span>${encode(text, space)}</text:span>`).kids);
     space = /[ \v]$/.test(text);
   }
@@ -136,13 +141,15 @@ function rebuild(parent: El, old: Set<El>, planned: Map<El, { fresh: El; more: E
 
 /* Styles of our own */
 
+const holders = new WeakMap<Doc, El>();
 function automatic(doc: Doc): El {
-  let holder = child(doc.root, 'office:automatic-styles');
+  let holder = holders.get(doc) ?? child(doc.root, 'office:automatic-styles');
   if (!holder) {
     holder = el('<office:automatic-styles></office:automatic-styles>');
     const body = child(doc.root, 'office:body');
     doc.root.kids.splice(body ? doc.root.kids.indexOf(body) : doc.root.kids.length, 0, holder);
   }
+  holders.set(doc, holder);
   return holder;
 }
 /**
@@ -339,14 +346,23 @@ export class Odp implements Format {
       for (const i of touched(paras, command.range)) setAttr(lines[i].p, 'text:style-name', derive(doc, 'paragraph', attrOf(lines[i].p, 'text:style-name'), 'paragraph', { 'fo:text-align': align }));
       return;
     }
-    const styles = new Styles(this.pkg, CONTENT);
     const change = textChange(command.format);
+    // The new look goes in a span inside what is there, which keeps everything it had; one of our
+    // own from before is taken over instead, so spans do not pile up. Made once for each element
+    // it goes under, however much text that holds.
+    const made = new Map<El | undefined, El>();
     restyle<El, From>(paras, command.range, (from) => {
-      const spans = from.wrap.filter((w) => w.tag === 'text:span');
-      const merged: Record<string, string | undefined> = {};
-      for (const s of spans) styles.props('text', attrOf(s, 'text:style-name'), 'text', merged as Record<string, string>);
-      const name = derive(doc, 'text', undefined, 'text', { ...merged, ...change });
-      return { ...from, wrap: [...from.wrap.filter((w) => w.tag !== 'text:span'), el(`<text:span text:style-name="${name}"></text:span>`)] };
+      const last = from.wrap[from.wrap.length - 1];
+      const inner = last?.tag === 'text:span' ? attrOf(last, 'text:style-name') : undefined;
+      // A file that nests very deeply gets no deeper.
+      const over = last?.tag === 'text:span' && (/^ms\d+$/.test(inner ?? '') || from.wrap.length > 60);
+      let span = made.get(last);
+      if (!span) {
+        span = over ? { ...last, attrs: last.attrs.map((a) => ({ ...a })), kids: [], open: null } : el('<text:span></text:span>');
+        setAttr(span, 'text:style-name', derive(doc, 'text', over ? inner : undefined, 'text', change));
+        made.set(last, span);
+      }
+      return { ...from, wrap: [...(over ? from.wrap.slice(0, -1) : from.wrap), span] };
     }, (from) => !!from.field);
     const read = reader();
     const written = new Map<XNode, El>();
@@ -358,7 +374,7 @@ export class Odp implements Format {
   }
 
   private order(page: El, node: El, to: 'front' | 'back' | 'forward' | 'backward'): void {
-    const z = (e: El) => Number(attrOf(e, 'draw:z-index') ?? 0) || 0;
+    const z = (e: El) => number(attrOf(e, 'draw:z-index'));
     const shapes = elements(page).filter((e) => SHAPE_TAGS.has(e.tag));
     const sorted = [...shapes].sort((a, b) => z(a) - z(b));
     const i = sorted.indexOf(node);
@@ -390,7 +406,7 @@ export class Odp implements Format {
     /** Whether a path is one of these, or is inside one of these folders. */
     const gone = (path: string) => {
       if (dropped.has(path)) return true;
-      for (let at = path.indexOf('/'); at >= 0; at = path.indexOf('/', at + 1)) if (dropped.has(path.slice(0, at))) return true;
+      for (let at = path.indexOf('/'); at >= 0 && at < 512; at = path.indexOf('/', at + 1)) if (dropped.has(path.slice(0, at))) return true;
       return false;
     };
     const names = this.pkg.names().filter(gone);
@@ -481,14 +497,26 @@ export class Odp implements Format {
     const name = attrOf(master, 'style:name') ?? '';
     const styles = new Styles(this.pkg, STYLES);
     const fresh = this.freshIds();
+    const named = new Map<string, string>();
+    const look = (cls: string) => {
+      let out = named.get(cls);
+      if (out === undefined) {
+        const style = `${name}-${cls === 'outline' ? 'outline1' : cls}`;
+        named.set(cls, (out = styles.find('presentation', style) ? ` presentation:style-name="${escapeAttr(style)}"` : ''));
+      }
+      return out;
+    };
+    const spend = budget();
+    const under = escapeAttr(name);
+    spend(under.length);
     const frames = elements(master).filter((e) => e.tag === 'draw:frame' && ['title', 'outline', 'subtitle'].includes(attrOf(e, 'presentation:class') ?? '') && placeOf(e)).map((e) => {
       const cls = attrOf(e, 'presentation:class')!;
       const place = placeOf(e)!;
-      const style = `${name}-${cls === 'outline' ? 'outline1' : cls}`;
-      const id = fresh();
-      return `<draw:frame draw:id="${id}" presentation:class="${cls}" presentation:placeholder="true"${styles.find('presentation', style) ? ` presentation:style-name="${escapeAttr(style)}"` : ''} svg:x="${cm(place.x)}" svg:y="${cm(place.y)}" svg:width="${cm(place.w)}" svg:height="${cm(place.h)}"><draw:text-box/></draw:frame>`;
+      const id = fresh(), style = look(cls);
+      spend(style.length);
+      return `<draw:frame draw:id="${id}" presentation:class="${cls}" presentation:placeholder="true"${style} svg:x="${cm(place.x)}" svg:y="${cm(place.y)}" svg:width="${cm(place.w)}" svg:height="${cm(place.h)}"><draw:text-box/></draw:frame>`;
     }).join('');
-    return this.insert(el(`<draw:page draw:name="${this.freshName()}" draw:master-page-name="${escapeAttr(name)}">${frames}</draw:page>`), at);
+    return this.insert(el(`<draw:page draw:name="${this.freshName()}" draw:master-page-name="${under}">${frames}</draw:page>`), at);
   }
   private copySlide(index: number): number {
     const page = copy(this.page(index));

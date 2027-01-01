@@ -1,7 +1,7 @@
 // Reading a slide of an .odp: its shapes, the styles they name and what the master page puts behind.
 import { Package, LIMITS, inBox } from './package';
 import { El, XNode, all, attrOf, child, children, elements, find, isEl, textOf } from './xml';
-import { Align, Cell, Fill, Item, Para, ParaUnits, Run, Slide, Unit, clamp, hex, length } from './model';
+import { Align, Cell, Fill, Item, Para, ParaUnits, Run, Slide, Unit, clamp, fontName, hex, length, number } from './model';
 
 export const CONTENT = 'content.xml';
 export const STYLES = 'styles.xml';
@@ -22,25 +22,36 @@ const byName = (list: El[], attr: string) => new Map([...list].reverse().map((e)
 export const masterOf = (pkg: Package, page: El): El | undefined =>
   pkg.memo('masters', [STYLES], () => byName(mastersOf(pkg), 'style:name')).get(attrOf(page, 'draw:master-page-name'));
 
+/** The properties the reader looks at. Others stay in the file and are never gathered up here. */
+const READ = new Set(['fo:font-size', 'fo:color', 'fo:font-family', 'style:font-name', 'fo:font-weight', 'fo:font-style', 'style:text-underline-style', 'style:text-line-through-style', 'fo:text-align', 'draw:fill', 'draw:fill-color', 'draw:fill-image-name', 'draw:fill-gradient-name', 'draw:stroke', 'draw:marker-start', 'draw:marker-end', 'svg:stroke-color', 'svg:stroke-width', 'fo:padding', 'fo:padding-left', 'fo:padding-top', 'fo:padding-right', 'fo:padding-bottom', 'draw:textarea-vertical-align', 'style:column-width', 'style:row-height', 'presentation:transition-style', 'presentation:visibility']);
+type Props = Record<string, string>;
+
 /** Styles by family and name, as seen from the slides or from the masters. */
 export class Styles {
-  private named = new Map<string, El>();
+  private named = new Map<string, Map<string, El>>();
   private lists = new Map<string, El>();
   private defaults = new Map<string, El>();
   private own = new Map<El, Map<string, El['attrs']>>();
+  private merged = new Map<El, Map<string, Props>>();
   private levels = new Map<El, Map<string | undefined, El>>();
   constructor(pkg: Package, from: string) {
     const styles = pkg.xml(STYLES)?.root;
     const own = from === CONTENT ? child(pkg.xml(CONTENT)?.root, 'office:automatic-styles') : child(styles, 'office:automatic-styles');
     for (const holder of [child(styles, 'office:styles'), own]) {
       for (const s of elements(holder)) {
-        if (s.tag === 'style:style') this.named.set(`${attrOf(s, 'style:family')}/${attrOf(s, 'style:name')}`, s);
-        else if (s.tag === 'style:default-style') this.defaults.set(attrOf(s, 'style:family') ?? '', s);
-        else if (s.tag === 'text:list-style') this.lists.set(attrOf(s, 'style:name') ?? '', s);
+        const name = attrOf(s, 'style:name');
+        if (s.tag === 'style:style') {
+          const family = attrOf(s, 'style:family') ?? '';
+          let names = this.named.get(family);
+          if (!names) this.named.set(family, (names = new Map()));
+          if (name !== undefined) names.set(name, s);
+        } else if (s.tag === 'style:default-style') this.defaults.set(attrOf(s, 'style:family') ?? '', s);
+        else if (s.tag === 'text:list-style') this.lists.set(name ?? '', s);
       }
     }
   }
-  find(family: string, name: string | undefined): El | undefined { return this.named.get(`${family}/${name}`); }
+  // Two maps, not one name joined from both, so a long name is not gone through at each asking.
+  find(family: string, name: string | undefined): El | undefined { return name === undefined ? undefined : this.named.get(family)?.get(name); }
   /** What a list style says for one depth, found without a search for every line. */
   level(name: string | undefined, depth: number): El | undefined {
     const list = this.lists.get(name ?? '');
@@ -49,21 +60,40 @@ export class Styles {
     if (!known) this.levels.set(list, (known = byName(elements(list), 'text:level')));
     return known.get(String(depth));
   }
-  /** One kind of property of one style, found once for all the shapes and lines that name it. */
+  /** What one style says itself about one kind of property, of the ones that are read. */
   private attrs(style: El, kind: string): El['attrs'] {
     let known = this.own.get(style);
     if (!known) this.own.set(style, (known = new Map()));
     let attrs = known.get(kind);
-    if (!attrs) known.set(kind, (attrs = child(style, `style:${kind}-properties`)?.attrs ?? []));
+    if (!attrs) {
+      const all = child(style, `style:${kind}-properties`)?.attrs ?? [];
+      known.set(kind, (attrs = all.filter((a) => READ.has(a.c)).map((a) => (a.c === 'fo:font-family' || a.c === 'style:font-name' ? { ...a, v: fontName(a.v.slice(0, 200).replace(/['"]/g, '')) } : a))));
+    }
     return attrs;
   }
-  /** The attributes of one kind of property, from the most general style to the named one. */
-  props(family: string, name: string | undefined, kind: string, into: Record<string, string> = {}): Record<string, string> {
-    const chain: El[] = [];
-    for (let s = this.find(family, name); s && chain.length < 20 && !chain.includes(s); s = this.find(family, attrOf(s, 'style:parent-style-name'))) chain.unshift(s);
-    const base = this.defaults.get(family);
-    for (const s of base ? [base, ...chain] : chain) for (const a of this.attrs(s, kind)) into[a.c] = a.v;
-    return into;
+  /**
+   * What a style and its parents say together, worked out once for all the shapes, lines and spans
+   * that name it. It holds no more than the properties that are read, so handing it on costs little.
+   */
+  private together(family: string, name: string | undefined, kind: string): Props {
+    const named = this.find(family, name), base = this.defaults.get(family);
+    const key = named ?? base;
+    if (!key) return {};
+    let known = this.merged.get(key);
+    if (!known) this.merged.set(key, (known = new Map()));
+    let out = known.get(kind);
+    if (!out) {
+      const chain = new Set<El>();
+      for (let s = named; s && chain.size < 20 && !chain.has(s); s = this.find(family, attrOf(s, 'style:parent-style-name'))) chain.add(s);
+      const made: Props = {};
+      for (const s of [...(base ? [base] : []), ...[...chain].reverse()]) for (const a of this.attrs(s, kind)) made[a.c] = a.v;
+      known.set(kind, (out = made));
+    }
+    return out;
+  }
+  /** The properties of one kind, from the most general style to the named one. */
+  props(family: string, name: string | undefined, kind: string, into: Props = {}): Props {
+    return Object.assign(into, this.together(family, name, kind));
   }
 }
 
@@ -87,7 +117,7 @@ export function linesOf(holder: El | undefined, depth = 0, list?: string, out: L
 }
 export const textHolder = (shape: El): El | undefined => (shape.tag === 'draw:frame' ? child(shape, 'draw:text-box') : shape);
 
-const spacesIn = (e: El) => clamp(Number(attrOf(e, 'text:c') ?? 1), 0, LIMITS.boxText + 1, 1);
+const spacesIn = (e: El) => clamp(number(attrOf(e, 'text:c'), 1), 0, LIMITS.boxText + 1, 1);
 const BOXES = new Set(['draw:text-box', 'table:table-cell', 'table:covered-table-cell', ...SHAPE_TAGS]);
 
 /** At least as many characters as `piecesOf` would give, found without making them. */
@@ -106,8 +136,10 @@ function textSize(e: El): number {
   let total = 0;
   const walk = (parent: El, box: { n: number }) => {
     for (const k of elements(parent)) {
-      // Whatever a list holds directly is read as one of its items (see linesOf), so it is no box of its own.
-      if (k.tag !== 'text:p' && k.tag !== 'text:h') { walk(k, BOXES.has(k.tag) && parent.tag !== 'text:list' ? { n: 0 } : box); continue; }
+      // Whatever a list holds directly is read as one of its items (see linesOf), so it is no box of
+      // its own, and even a paragraph there is no line: the paragraphs inside it are.
+      if (parent.tag === 'text:list') { walk(k, box); continue; }
+      if (k.tag !== 'text:p' && k.tag !== 'text:h') { walk(k, BOXES.has(k.tag) ? { n: 0 } : box); continue; }
       const n = 1 + lineSize(k);
       box.n = inBox(box.n + n);
       total += n;
@@ -177,7 +209,7 @@ function look(props: Record<string, string>, text: string): Run {
   const under = props['style:text-underline-style'], strike = props['style:text-line-through-style'];
   return {
     text, size: clamp(size, 1, 4000, 18), color: hex(props['fo:color']) ?? '#000000',
-    font: (props['fo:font-family'] ?? props['style:font-name'])?.replace(/['"]/g, ''),
+    font: props['fo:font-family'] ?? props['style:font-name'],
     bold: props['fo:font-weight'] === 'bold', italic: props['fo:font-style'] === 'italic',
     underline: !!under && under !== 'none', strike: !!strike && strike !== 'none',
   };
@@ -186,27 +218,32 @@ function look(props: Record<string, string>, text: string): Run {
 function readText(shape: El, holder: El | undefined, styles: Styles): Para[] {
   const graphic = attrOf(shape, 'draw:style-name'), pres = attrOf(shape, 'presentation:style-name');
   const family = pres ? 'presentation' : 'graphic';
-  const base = () => {
-    const into: Record<string, string> = {};
-    styles.props(family, pres ?? graphic, 'text', into);
-    return styles.props('paragraph', attrOf(shape, 'draw:text-style-name'), 'text', into);
-  };
+  const of = attrOf(shape, 'draw:text-style-name');
+  // What the shape itself says is the same for all its lines.
+  const ofShape = (kind: string) => styles.props('paragraph', of, kind, styles.props(family, pres ?? graphic, kind));
+  const shapePara = ofShape('paragraph'), shapeText = ofShape('text');
   const numbers: number[] = [];
   return linesOf(holder).map(({ p, depth, list }) => {
     const name = attrOf(p, 'text:style-name');
-    const para: Record<string, string> = {};
-    styles.props(family, pres ?? graphic, 'paragraph', para);
-    styles.props('paragraph', attrOf(shape, 'draw:text-style-name'), 'paragraph', para);
-    styles.props('paragraph', name, 'paragraph', para);
-    const text = styles.props('paragraph', name, 'text', base());
+    const para = styles.props('paragraph', name, 'paragraph', { ...shapePara });
+    const text = styles.props('paragraph', name, 'text', { ...shapeText });
+    const spans = new Map<El, Record<string, string>>();
     const pieces = piecesOf(p).filter((x) => !x.from.held);
     const runs: Run[] = [];
     let from: From | undefined, run: Run | undefined;
     for (const x of pieces) {
       if (x.from !== from || x.text === '\v' || run?.text === '\v') {
         from = x.from;
-        const props = { ...text };
-        for (const w of from.wrap) if (w.tag === 'text:span') styles.props('text', attrOf(w, 'text:style-name'), 'text', props);
+        let props = text;
+        for (const w of from.wrap) {
+          if (w.tag !== 'text:span') continue;
+          let known = spans.get(w);
+          if (!known) {
+            const style = attrOf(w, 'text:style-name');
+            spans.set(w, (known = style === undefined ? props : styles.props('text', style, 'text', { ...props })));
+          }
+          props = known;
+        }
         runs.push((run = look(props, '')));
       }
       run!.text += x.text;
@@ -215,7 +252,7 @@ function readText(shape: El, holder: El | undefined, styles: Styles): Para[] {
     let bullet: string | undefined;
     if (depth && pieces.length) {
       const level = styles.level(list, depth);
-      if (level?.tag === 'text:list-level-style-number') { numbers.length = depth + 1; bullet = `${(numbers[depth] = (numbers[depth] ?? 0) + 1)}.`; } else bullet = level ? [...(attrOf(level, 'text:bullet-char') ?? '•')][0] : '•';
+      if (level?.tag === 'text:list-level-style-number') { numbers.length = depth + 1; bullet = `${(numbers[depth] = (numbers[depth] ?? 0) + 1)}.`; } else bullet = level ? [...(attrOf(level, 'text:bullet-char') ?? '•').slice(0, 2)][0] : '•';
     }
     return { runs, level: Math.max(0, depth - 1), bullet, margin: depth ? depth * 18 : 0, indent: depth ? -14 : 0, align: ALIGN[para['fo:text-align']] ?? 'left' };
   });
@@ -226,17 +263,20 @@ function readText(shape: El, holder: El | undefined, styles: Styles): Para[] {
 export interface Place { x: number; y: number; w: number; h: number; rot: number; flipH?: boolean; flipV?: boolean }
 
 /** Where a shape is, or nothing when it leaves that to its master. */
-export function placeOf(e: El): Place | undefined {
+export function placeOf(e: El, groups?: Map<El, Place | undefined>): Place | undefined {
   if (e.tag === 'draw:line' || e.tag === 'draw:connector' || e.tag === 'draw:measure') {
     const x1 = points(attrOf(e, 'svg:x1')), y1 = points(attrOf(e, 'svg:y1')), x2 = points(attrOf(e, 'svg:x2')), y2 = points(attrOf(e, 'svg:y2'));
     return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1), rot: 0, flipH: x2 < x1, flipV: y2 < y1 };
   }
   if (e.tag === 'draw:g') {
-    const boxes = elements(e).filter((k) => SHAPE_TAGS.has(k.tag)).map(placeOf).filter((b): b is Place => !!b);
-    if (!boxes.length) return undefined;
+    if (groups?.has(e)) return groups.get(e);
+    const boxes = elements(e).filter((k) => SHAPE_TAGS.has(k.tag)).map((k) => placeOf(k, groups)).filter((b): b is Place => !!b);
+    if (!boxes.length) { groups?.set(e, undefined); return undefined; }
     // One at a time: a call cannot take as many arguments as a group can hold shapes.
     const [x, y, right, low] = boxes.reduce(([l, t, r, b], s) => [Math.min(l, s.x), Math.min(t, s.y), Math.max(r, s.x + s.w), Math.max(b, s.y + s.h)], [Infinity, Infinity, -Infinity, -Infinity]);
-    return { x, y, w: right - x, h: low - y, rot: 0 };
+    const around = { x, y, w: right - x, h: low - y, rot: 0 };
+    groups?.set(e, around);
+    return around;
   }
   if (attrOf(e, 'svg:width') === undefined) return undefined;
   const w = Math.max(0, points(attrOf(e, 'svg:width'))), h = Math.max(0, points(attrOf(e, 'svg:height')));
@@ -267,7 +307,7 @@ function fillOf(props: Record<string, string>, pkg: Package): Fill | undefined {
   if (kind === 'bitmap') { const href = attrOf(named('draw:fill-image', props['draw:fill-image-name']), 'xlink:href'); return href && pkg.has(href) ? { picture: href } : undefined; }
   if (kind === 'gradient') {
     const g = named('draw:gradient', props['draw:fill-gradient-name']);
-    return g ? { stops: [{ at: 0, color: hex(attrOf(g, 'draw:start-color')) ?? '#000000' }, { at: 1, color: hex(attrOf(g, 'draw:end-color')) ?? '#ffffff' }], angle: 90 - parseFloat(attrOf(g, 'draw:angle') ?? '0') / 10 || 90 } : undefined;
+    return g ? { stops: [{ at: 0, color: hex(attrOf(g, 'draw:start-color')) ?? '#000000' }, { at: 1, color: hex(attrOf(g, 'draw:end-color')) ?? '#ffffff' }], angle: 90 - parseFloat((attrOf(g, 'draw:angle') ?? '0').slice(0, 20)) / 10 || 90 } : undefined;
   }
   return undefined;
 }
@@ -298,16 +338,18 @@ export function shapesOf(page: El): { node: El; parent: El; top: boolean; id: st
 
 const CUSTOM: Record<string, string> = { rectangle: 'rect', 'round-rectangle': 'roundRect', ellipse: 'ellipse', 'isosceles-triangle': 'triangle', diamond: 'diamond', 'right-arrow': 'rightArrow', 'left-arrow': 'leftArrow', hexagon: 'hexagon', octagon: 'octagon', pentagon: 'pentagon', star5: 'star5' };
 
-interface Where { pkg: Package; styles: Styles; ids: Map<El, string>; master?: El; count: { left: number } }
+interface Where { pkg: Package; styles: Styles; ids: Map<El, string>; master?: El; count: { left: number }; groups?: Map<El, Place | undefined> }
 
 export function readShape(node: El, where: Where): Item | undefined {
   if (--where.count.left < 0 || !SHAPE_TAGS.has(node.tag)) return undefined;
   const { pkg, styles } = where;
   const cls = attrOf(node, 'presentation:class');
-  let at = placeOf(node);
+  let at = placeOf(node, (where.groups ??= new Map()));
   if (!at && cls && where.master) {
     const master = where.master;
-    const places = pkg.memo(`places:${attrOf(master, 'style:name')}`, [STYLES], () => byName(elements(master), 'presentation:class'));
+    const all = pkg.memo('places', [STYLES], () => new Map<El, Map<string | undefined, El>>());
+    let places = all.get(master);
+    if (!places) all.set(master, (places = byName(elements(master), 'presentation:class')));
     const m = places.get(cls);
     at = m && placeOf(m);
   }
@@ -370,7 +412,7 @@ function readTable(item: Item, table: El, frame: El, where: Where): Item {
   item.canRotate = false;
   const size = (e: El, family: string, kind: string, prop: string) => points(styles.props(family, attrOf(e, 'table:style-name'), kind)[prop]);
   const columns: El[] = [];
-  for (const c of all(table, 'table:table-column')) for (let i = clamp(Number(attrOf(c, 'table:number-columns-repeated') ?? 1), 1, 200, 1); i > 0 && columns.length < 200; i--) columns.push(c);
+  for (const c of all(table, 'table:table-column')) for (let i = clamp(number(attrOf(c, 'table:number-columns-repeated'), 1), 1, 200, 1); i > 0 && columns.length < 200; i--) columns.push(c);
   const rows = all(table, 'table:table-row').slice(0, 2000);
   item.cols = columns.map((c) => size(c, 'table-column', 'table-column', 'style:column-width') || item.w / Math.max(1, columns.length));
   item.rows = rows.map((r) => size(r, 'table-row', 'table-row', 'style:row-height') || item.h / Math.max(1, rows.length));
@@ -379,7 +421,7 @@ function readTable(item: Item, table: El, frame: El, where: Where): Item {
     const props = styles.props('table-cell', attrOf(c, 'table:style-name'), 'graphic');
     return {
       text: readText(frame, c, styles), fill: fillOf(props, where.pkg),
-      colSpan: clamp(Number(attrOf(c, 'table:number-columns-spanned') ?? 1), 1, 200, 1), rowSpan: clamp(Number(attrOf(c, 'table:number-rows-spanned') ?? 1), 1, 2000, 1),
+      colSpan: clamp(number(attrOf(c, 'table:number-columns-spanned'), 1), 1, 200, 1), rowSpan: clamp(number(attrOf(c, 'table:number-rows-spanned'), 1), 1, 2000, 1),
       hidden: c.tag === 'table:covered-table-cell',
     };
   }));
@@ -403,13 +445,15 @@ export function readSlide(pkg: Package, page: El): Slide {
   const count = { left: LIMITS.items };
   const shapes = shapesOf(page);
   const ids = new Map(shapes.map((s) => [s.node, s.id]));
-  const z = (e: El) => Number(attrOf(e, 'draw:z-index') ?? 0) || 0;
+  const z = (e: El) => number(attrOf(e, 'draw:z-index'));
   const items = elements(page).filter((e) => SHAPE_TAGS.has(e.tag)).sort((a, b) => z(a) - z(b)).flatMap((e) => readShape(e, { pkg, styles, ids, master, count }) ?? []);
   // What the master draws is the same behind every one of its slides.
-  const behind = pkg.memo(`behind:${attrOf(master, 'style:name')}`, [STYLES], () => {
+  const drawn = pkg.memo('behind', [STYLES], () => new Map<El | undefined, Item[]>());
+  let behind = drawn.get(master);
+  if (!behind) {
     const own = { left: LIMITS.items };
-    return elements(master).filter((e) => SHAPE_TAGS.has(e.tag) && !attrOf(e, 'presentation:class')).flatMap((e) => readShape(e, { pkg, styles: masterStyles, ids: new Map(), count: own }) ?? []);
-  });
+    drawn.set(master, (behind = elements(master).filter((e) => SHAPE_TAGS.has(e.tag) && !attrOf(e, 'presentation:class')).flatMap((e) => readShape(e, { pkg, styles: masterStyles, ids: new Map(), count: own }) ?? [])));
+  }
   const own = styles.props('drawing-page', attrOf(page, 'draw:style-name'), 'drawing-page');
   const fill = own['draw:fill'] ? fillOf(own, pkg) : fillOf(masterStyles.props('drawing-page', attrOf(master, 'draw:style-name'), 'drawing-page'), pkg);
   const extras: Slide['extras'] = [];

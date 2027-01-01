@@ -232,3 +232,118 @@ describe('lines typed into a list', () => {
     }
   });
 });
+
+/** Twenty .odp styles of one family, each a child of the one before, each with very many properties. */
+const chain = (family: string, kind: string, stem: string) => many(20, (k) => `<style:style style:name="${stem}${k}" style:family="${family}"${k ? ` style:parent-style-name="${stem}${k - 1}"` : ''}><style:${kind}-properties ${many(495, (i) => `fo:a${k}_${i}="1"`).join(' ')}/></style:style>`).join('');
+const automatic = (p: Entries, styles: string) => edit(p, 'content.xml', '</office:automatic-styles>', `${styles}</office:automatic-styles>`);
+const LONG = 'n'.repeat(1_000_000);
+
+describe('a long value or a long chain, asked for by every line', () => {
+  it('merges a chain of .odp styles once, not for every line and span', () => {
+    const file = odp((p) => {
+      automatic(p, chain('paragraph', 'text', 'H') + chain('text', 'text', 'S'));
+      page(p, frame('l', '<text:p text:style-name="H19"><text:span text:style-name="S19">a</text:span></text:p>'.repeat(5000)));
+    });
+    expect(file.length).toBeLessThan(80_000);
+    quickly(() => { open(file).slide(1); });
+  });
+
+  it('formats .odp spans that share a long chain of styles, and keeps what is written small', () => {
+    const file = odp((p) => {
+      automatic(p, chain('text', 'text', 'S') + many(300, (i) => `<style:style style:name="k${i}" style:family="text" style:parent-style-name="S19"><style:text-properties fo:color="#010101"/></style:style>`).join(''));
+      page(p, frame('l', `<text:p>${many(300, (i) => `<text:span text:style-name="k${i}">a</text:span>`).join('')}</text:p>`));
+    });
+    const deck = open(file);
+    quickly(() => { deck.run({ type: 'format', slide: 1, id: 'l', format: { bold: true } }); });
+    expect(deck.slide(1).items[0].text![0].runs.every((r) => r.bold && r.color === '#010101')).toBe(true);
+    expect(t(readZip(save(deck))['content.xml']).length).toBeLessThan(600_000);
+  });
+
+  it('reads long .odp names, fonts and bullet marks no more often than the file holds them', () => {
+    const named = odp((p) => { page(p, frame('l', '<text:p>a</text:p>'.repeat(5000)).replace('<draw:frame ', `<draw:frame presentation:style-name="${LONG}" `)); });
+    const fonts = odp((p) => {
+      automatic(p, `<style:style style:name="F" style:family="paragraph"><style:text-properties fo:font-family="${LONG}${LONG}"/></style:style><text:list-style style:name="L"><text:list-level-style-bullet text:level="1" text:bullet-char="${'-'.repeat(200_000)}"/></text:list-style>`);
+      page(p, frame('l', `<text:list text:style-name="L">${'<text:list-item><text:p text:style-name="F">a</text:p></text:list-item>'.repeat(3000)}</text:list>`));
+    });
+    const master = odp((p) => {
+      edit(p, 'styles.xml', 'style:name="Default" ', `style:name="${LONG}${LONG}" `);
+      edit(p, 'content.xml', /draw:name="two" +draw:master-page-name="Default"/, `draw:name="two" draw:master-page-name="${LONG}${LONG}"`);
+      page(p, '<draw:frame presentation:class="title"><draw:text-box/></draw:frame>'.repeat(4900));
+    });
+    for (const file of [named, fonts, master]) quickly(() => { open(file).slide(1); });
+    expect(open(fonts).slide(1).items[0].text![0].runs[0].font).toHaveLength(100);
+    expect(open(fonts).slide(1).items[0].text![0].bullet).toBe('-');
+    const deck = open(master);
+    quickly(() => { deck.run({ type: 'addSlide', at: 2, layout: deck.layouts()[0].id }); });
+  });
+
+  it('looks a property of a .pptx run up at once, however many its inherited look has', () => {
+    const file = pptx((p) => {
+      edit(p, LAYOUT, /<p:ph idx="1"\/>.*?<a:lstStyle\/>/, `<p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr ${many(495, (i) => `a${i}="1"`).join(' ')}/></a:lvl1pPr></a:lstStyle>`);
+      edit(p, S1, BODY, `<a:p>${'<a:r><a:t>a</a:t></a:r>'.repeat(180_000)}</a:p>`);
+    });
+    quickly(() => { open(file); }, 4000);
+  });
+
+  it('reads long .pptx fonts, bullet marks and numbers no more often than the file holds them', () => {
+    const level = (inner: string, attrs = '') => pptx((p) => {
+      edit(p, LAYOUT, /<p:ph idx="1"\/>.*?<a:lstStyle\/>/, `<p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr ${attrs}>${inner}</a:lvl1pPr></a:lstStyle>`);
+      edit(p, S1, BODY, '<a:p><a:r><a:t>a</a:t></a:r></a:p>'.repeat(5000));
+    });
+    const fonts = level(`<a:defRPr><a:latin typeface="${LONG}"/><a:ea typeface="${LONG}"/></a:defRPr>`);
+    const marks = level(`<a:buChar char="${'-'.repeat(200_000)}"/>`);
+    const numbers = level('', `marL="${' '.repeat(1_000_000)}1"`);
+    for (const file of [fonts, marks, numbers]) quickly(() => { open(file); }, 3000);
+    expect(open(fonts).slide(0).items[1].text![0].runs[0].font!.length).toBeLessThan(250);
+  });
+
+  it('takes the places of a layout and a master once, however its slides map the colours', () => {
+    const n = 400;
+    const file = pptx((p) => {
+      edit(p, 'ppt/slideMasters/slideMaster1.xml', '</p:spTree>', `${many(20_000, (i) => `<p:sp><p:nvSpPr><p:nvPr><p:ph type="body" idx="${100 + i}"/></p:nvPr></p:nvSpPr></p:sp>`).join('')}</p:spTree>`);
+      for (let i = 0; i < n; i++) {
+        p[`ppt/slides/s${i}.xml`] = b(t(p[S2]).replace('</p:cSld>', `</p:cSld><p:clrMapOvr><a:overrideClrMapping accent6="x${i}"/></p:clrMapOvr>`));
+        p[`ppt/slides/_rels/s${i}.xml.rels`] = p['ppt/slides/_rels/slide2.xml.rels'];
+      }
+      edit(p, 'ppt/_rels/presentation.xml.rels', '</Relationships>', `${many(n, (i) => `<Relationship Id="s${i}" Type="a/slide" Target="slides/s${i}.xml"/>`).join('')}</Relationships>`);
+      edit(p, 'ppt/presentation.xml', '</p:sldIdLst>', `${many(n, (i) => `<p:sldId id="${300 + i}" r:id="s${i}"/>`).join('')}</p:sldIdLst>`);
+    });
+    const deck = open(file);
+    quickly(() => { expect(deck.slides).toHaveLength(n + 2); }, 4000);
+  });
+
+  it('draws the master no more than a few times, however many ways its slides map the colours', () => {
+    const n = 400, slots = ['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4'];
+    const file = pptx((p) => {
+      edit(p, 'ppt/slideMasters/slideMaster1.xml', '</p:spTree>', `${'<p:sp><p:nvSpPr><p:cNvPr id="9" name="r"/></p:nvSpPr><p:spPr><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></p:spPr></p:sp>'.repeat(3000)}</p:spTree>`);
+      for (let i = 0; i < n; i++) {
+        p[`ppt/slides/s${i}.xml`] = b(t(p[S2]).replace('</p:cSld>', `</p:cSld><p:clrMapOvr><a:overrideClrMapping accent1="${slots[i % 8]}" accent2="${slots[(i >> 3) % 8]}" accent3="${slots[(i >> 6) % 8]}"/></p:clrMapOvr>`));
+        p[`ppt/slides/_rels/s${i}.xml.rels`] = p['ppt/slides/_rels/slide2.xml.rels'];
+      }
+      edit(p, 'ppt/_rels/presentation.xml.rels', '</Relationships>', `${many(n, (i) => `<Relationship Id="s${i}" Type="a/slide" Target="slides/s${i}.xml"/>`).join('')}</Relationships>`);
+      edit(p, 'ppt/presentation.xml', '</p:sldIdLst>', `${many(n, (i) => `<p:sldId id="${300 + i}" r:id="s${i}"/>`).join('')}</p:sldIdLst>`);
+    });
+    const deck = open(file);
+    quickly(() => { expect(deck.slides).toHaveLength(n + 2); }, 5000);
+    // The first ways keep their own colours.
+    const own = (i: number) => deck.slide(i).behind.find((x) => x.name === 'r')!.fill;
+    expect(own(2)).not.toEqual(own(3));
+  });
+});
+
+describe('what an edit copies', () => {
+  it('refuses lines that would each carry a very large look, and changes nothing', () => {
+    const big = 'x'.repeat(20_000);
+    // A line break copies the look of a .pptx run; in an .odp it stays inside the one span.
+    const cases: [Uint8Array, number, string, string[]][] = [
+      [pptx((p) => { edit(p, S1, BODY, `<a:p><a:r><a:rPr x="${big}"/><a:t>a</a:t></a:r></a:p>`); }), 0, '3', ['a\n', 'a\v']],
+      [odp((p) => { page(p, frame('l', `<text:p><text:span text:style-name="${big}">a</text:span></text:p>`)); }), 1, 'l', ['a\n']],
+    ];
+    for (const [file, slide, id, lines] of cases) {
+      const deck = open(file);
+      for (const line of lines) quickly(() => { expect(() => deck.run({ type: 'text', slide, id, text: line.repeat(4999) })).toThrow(/more text than/); });
+      expect(deck.canUndo).toBe(false);
+      deck.run({ type: 'text', slide, id, text: 'a\nb' });
+    }
+  });
+});

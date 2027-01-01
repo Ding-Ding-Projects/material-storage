@@ -31,6 +31,22 @@ describe('the limit on text', () => {
     expect(() => open(master)).toThrow(MANY);
   });
 
+  it('counts what a paragraph held directly by a list shows', () => {
+    // The reader takes the paragraphs inside such a paragraph as lines of their own.
+    const inner = `<text:p>${spaces(402)}</text:p>`;
+    for (const outer of ['text:p', 'text:h']) expect(() => open(odpWith(frame(`<text:list><${outer}>${inner}</${outer}></text:list>`)))).toThrow(MANY);
+    const many = `<text:list><text:p>${`<text:p>${spaces(380)}</text:p>`.repeat(2)}</text:p></text:list>`;
+    expect(() => open(odpWith(frame(many)))).toThrow(MANY);
+  });
+
+  it('counts a placeholder inside a group of the master, which is drawn behind every slide', () => {
+    const held = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="60" name="g"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="61" name="h"/><p:cNvSpPr/><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>${'x'.repeat(190_000)}</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp>`;
+    expect(() => open(pptx((p) => {
+      p['ppt/slideMasters/slideMaster1.xml'] = b(t(p['ppt/slideMasters/slideMaster1.xml']).replace('</p:spTree>', `${held}</p:spTree>`));
+      p['ppt/presentation.xml'] = b(t(p['ppt/presentation.xml']).replace('</p:sldIdLst>', `${Array.from({ length: 12 }, (_, i) => `<p:sldId id="${300 + i}" r:id="rId3"/>`).join('')}</p:sldIdLst>`));
+    }))).toThrow(MANY);
+  });
+
   it('refuses a .pptx box and deck that hold too much', () => {
     expect(() => open(pptxWith('x'.repeat(LIMITS.boxText + 1)))).toThrow(MANY);
     expect(() => open(pptx((p) => {

@@ -155,10 +155,20 @@ export function declare(doc: Doc, ...prefixes: string[]): void {
   }
 }
 
-export const attrOf = (e: El | undefined, name: string): string | undefined => e?.attrs.find((a) => a.c === name)?.v;
+/** The long lists of attributes by name, so one that many lines ask about is not searched each time. */
+const indexed = new WeakMap<Attr[], Map<string, string>>();
+export function attrOf(e: El | undefined, name: string): string | undefined {
+  if (!e) return undefined;
+  if (e.attrs.length <= 12) return e.attrs.find((a) => a.c === name)?.v;
+  let known = indexed.get(e.attrs);
+  // Backwards, so the first of two with one name is the one kept.
+  if (!known) indexed.set(e.attrs, (known = new Map([...e.attrs].reverse().map((a) => [a.c, a.v]))));
+  return known.get(name);
+}
 export function setAttr(e: El, name: string, value: string | undefined): void {
   const i = e.attrs.findIndex((a) => a.c === name);
   if (value === undefined) { if (i < 0) return; e.attrs.splice(i, 1); } else if (i < 0) e.attrs.push({ n: name, c: name, v: value }); else if (e.attrs[i].v === value) return; else e.attrs[i] = { ...e.attrs[i], v: value };
+  indexed.delete(e.attrs);
   // The open mark has to be written again; a closed one stays closed.
   e.open = null;
 }
@@ -169,6 +179,19 @@ export const path = (e: El | undefined, ...tags: string[]): El | undefined => ta
 export function all(e: El | undefined, tag: string, found: El[] = []): El[] {
   for (const k of elements(e)) { if (k.tag === tag) found.push(k); else all(k, tag, found); }
   return found;
+}
+/** About as many characters as a node is written with, found once for each one asked about. */
+const tags = new WeakMap<El, number>(), wholes = new WeakMap<El, number>();
+export function weighTag(e: El): number {
+  let total = tags.get(e);
+  if (total === undefined) tags.set(e, (total = e.attrs.reduce((sum, a) => sum + a.n.length + a.v.length + 4, 2 * e.name.length + 5)));
+  return total;
+}
+export function weigh(n: XNode): number {
+  if (!isEl(n)) return 'other' in n ? n.other.length : n.text.length;
+  let total = wholes.get(n);
+  if (total === undefined) wholes.set(n, (total = n.kids.reduce((sum, k) => sum + weigh(k), weighTag(n))));
+  return total;
 }
 export const textOf = (n: XNode): string => (isEl(n) ? n.kids.map(textOf).join('') : 'other' in n ? '' : n.text);
 export const copy = <T extends XNode>(n: T): T => (isEl(n) ? { ...n, attrs: n.attrs.map((a) => ({ ...a })), kids: n.kids.map(copy) } : { ...n }) as T;

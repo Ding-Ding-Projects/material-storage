@@ -68,6 +68,12 @@ function check(file: Uint8Array, pieces: Piece[], slide: number, c: Case) {
     // A connector that was joined to a deleted shape is let go, and shows the same.
     expect(rest(s.items)).toEqual(rest(old.items));
     expect(s.behind).toEqual(old.behind);
+    // A new look changes what it names in the text it is put on, and nothing else about it.
+    if (c.command.type === 'format') {
+      const asked = Object.keys(c.command.format);
+      const looks = (item: Item) => item.text!.map(({ runs, ...para }) => ({ para, letters: runs.flatMap(({ text, ...look }) => [...text].map((ch) => [ch, { ...look, ...Object.fromEntries(asked.map((k) => [k, undefined])) }])) }));
+      for (const id of c.aims!) expect(looks(s.items.find((x) => x.id === id)!)).toEqual(looks(old.items.find((x) => x.id === id)!));
+    }
     if (type !== 'notes') expect(s.notes).toBe(old.notes);
     if (type !== 'background') expect(s.background).toEqual(old.background);
     expect([s.hidden, s.extras, s.layout]).toEqual([old.hidden, old.extras, old.layout]);
@@ -162,6 +168,8 @@ const ODP_PIECES: Piece[] = [
   { of: 'l', xml: '<draw:line draw:id="l" svg:x1="1cm" svg:y1="8cm" svg:x2="6cm" svg:y2="9cm"/>' },
   { of: 't', xml: `<draw:frame draw:id="t" ${place(17)}><table:table><table:table-column table:number-columns-repeated="2"/><table:table-row><table:table-cell><text:p>one</text:p></table:table-cell><table:table-cell><text:p>two</text:p></table:table-cell></table:table-row></table:table></draw:frame>` },
   { of: 'o', xml: `<draw:frame draw:id="o" ${place(21)}><draw:object xlink:href="./Object 1"/><draw:image xlink:href="./ObjectReplacements/Object 1"/></draw:frame>` },
+  { of: 'n', xml: `<draw:frame draw:id="n" ${place(23)}><draw:text-box><text:p text:style-name="Para"><text:span text:style-name="Outer">big <text:span text:style-name="Inner" text:class-names="Extra">red <text:a xlink:href="https://example.invalid/n">site</text:a></text:span> end</text:span><text:line-break/>next</text:p></draw:text-box></draw:frame>` },
+  { of: 'styles', xml: '<style:style style:name="Para" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/><style:text-properties fo:font-size="30pt"/></style:style><style:style style:name="Outer" style:family="text"><style:text-properties fo:font-size="40pt" fo:font-weight="bold"/></style:style><style:style style:name="Inner" style:family="text" style:parent-style-name="Outer"><style:text-properties fo:color="#aa0000" style:text-underline-style="solid"/></style:style>' },
   { of: 'anim', xml: '<anim:par presentation:node-type="timing-root"><anim:seq><anim:par><anim:set smil:targetElement="b"/></anim:par></anim:seq></anim:par>' },
   { of: 'notes', xml: '<text:p>say this</text:p>' },
   { of: 'part', xml: '<office:document-settings><config:config-item config:name="x">1</config:config-item></office:document-settings>' },
@@ -175,8 +183,9 @@ function fullOdp(): Uint8Array {
     const ns = ['anim', 'smil', 'table'].filter((n) => !t(p['content.xml']).includes(`xmlns:${n}=`)).map((n) => ` xmlns:${n}="urn:oasis:names:tc:opendocument:xmlns:${n === 'anim' ? 'animation' : n === 'smil' ? 'smil-compatible' : 'table'}:1.0"`).join('');
     if (ns) edit(p, 'content.xml', '<office:document-content', `<office:document-content${ns}`);
     // A third page with everything on it, after the two of the fixture.
-    const page = `<draw:page draw:name="three" draw:master-page-name="Default">${['a', 'b', 'g', 'l', 't', 'o', 'anim'].map(of).join('')}<presentation:notes><draw:frame presentation:class="notes" ${place(1)}><draw:text-box>${of('notes')}</draw:text-box></draw:frame></presentation:notes></draw:page>`;
+    const page = `<draw:page draw:name="three" draw:master-page-name="Default">${['a', 'b', 'g', 'l', 't', 'o', 'n', 'anim'].map(of).join('')}<presentation:notes><draw:frame presentation:class="notes" ${place(1)}><draw:text-box>${of('notes')}</draw:text-box></draw:frame></presentation:notes></draw:page>`;
     edit(p, 'content.xml', '</office:presentation>', `${page}</office:presentation>`);
+    edit(p, 'content.xml', '</office:automatic-styles>', `${of('styles')}</office:automatic-styles>`);
     p['settings.xml'] = b(ODP_PIECES.find((x) => x.xml.includes('document-settings'))!.xml);
     p['meta.xml'] = b(ODP_PIECES.find((x) => x.xml.includes('document-meta'))!.xml);
     p['Object 1/content.xml'] = b('<chart>office:chart</chart>');
@@ -195,6 +204,9 @@ const ODP_CASES: Case[] = [
   { name: 'format', command: { type: 'format', ...on('a'), format: { italic: true } }, parts: CONTENT, aims: ['a'] },
   { name: 'format of a range', command: { type: 'format', ...on('b'), format: { color: '#ff0000' }, range: [1, 3] }, parts: CONTENT, aims: ['b'] },
   { name: 'paragraph', command: { type: 'paragraph', ...on('b'), align: 'right' }, parts: CONTENT, aims: ['b'] },
+  { name: 'text in spans inside spans', command: { type: 'text', ...on('n'), text: 'big red site and on\vnext' }, parts: CONTENT, aims: ['n'] },
+  { name: 'format of spans inside spans', command: { type: 'format', ...on('n'), format: { italic: true } }, parts: CONTENT, aims: ['n'] },
+  { name: 'format of part of spans inside spans', command: { type: 'format', ...on('n'), format: { color: '#0000ff' }, range: [2, 10] }, parts: CONTENT, aims: ['n'] },
   { name: 'move', command: { type: 'move', ...on('a'), x: 5, y: 5 }, parts: CONTENT, aims: ['a'] },
   { name: 'resize', command: { type: 'resize', ...on('b'), w: 50, h: 60 }, parts: CONTENT, aims: ['b'] },
   { name: 'rotate', command: { type: 'rotate', ...on('b'), angle: 30 }, parts: CONTENT, aims: ['b'] },
@@ -216,8 +228,26 @@ const ODP_CASES: Case[] = [
 describe('everything else in an .odp stays', () => {
   it('starts with what the cases expect', () => {
     const deck = open(fullOdp());
-    expect(deck.slide(2).items.map((i) => i.id)).toEqual(['a', 'b', 'g', 'l', 't', 'o']);
+    expect(deck.slide(2).items.map((i) => i.id)).toEqual(['a', 'b', 'g', 'l', 't', 'o', 'n']);
     expect(plainText(deck.slide(2).items[0].text)).toContain('under');
+  });
+  it('formats the same text again and again without one span piling up on another', () => {
+    const deck = open(fullOdp());
+    const look = () => deck.slide(2).items.find((i) => i.id === 'n')!.text![0].runs;
+    const depth = () => {
+      const xml = t(parts(save(deck))['content.xml']);
+      const box = xml.slice(xml.indexOf('draw:id="n"'), xml.indexOf('next</', xml.indexOf('draw:id="n"')));
+      let now = 0, most = 0;
+      for (const [tag] of box.matchAll(/<\/?text:span\b[^>]*>/g)) most = Math.max(most, (now += tag.startsWith('</') ? -1 : 1));
+      return most;
+    };
+    deck.run({ type: 'format', slide: 2, id: 'n', format: { italic: true } });
+    const once = depth();
+    for (const format of [{ bold: false }, { color: '#00aa00' }, { italic: false }, { italic: true }]) deck.run({ type: 'format', slide: 2, id: 'n', format });
+    expect(depth()).toBe(once);
+    expect(look().every((r) => r.italic && !r.bold && r.color === '#00aa00')).toBe(true);
+    expect(look()[0].size).toBe(40);
+    expect(t(parts(save(deck))['content.xml'])).toContain('text:class-names="Extra"');
   });
   for (const c of ODP_CASES) it(c.name, () => {
     check(fullOdp(), ODP_PIECES, 'slide' in c.command ? c.command.slide : 0, c);

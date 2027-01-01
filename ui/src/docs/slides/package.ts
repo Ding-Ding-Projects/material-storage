@@ -12,6 +12,15 @@ export const tooMuchText = (): Error => fail('That is more text than a box or a 
 /** The characters of one box so far, refused once they are too many. */
 export const inBox = (n: number): number => { if (n > LIMITS.boxText) throw tooMuchText(); return n; };
 
+/**
+ * What one change copies from line to line, such as the look of a run that is broken into many. A
+ * part with more than this could not be read again, so it is refused before it is made.
+ */
+export function budget(): (size: number) => void {
+  let left = MAX_XML;
+  return (size) => { left -= size; if (left < 0) throw tooMuchText(); };
+}
+
 /** The unpacker's reasons, said in the chosen language. */
 function unpacking({ message }: Error): Error {
   if (/unsafe name/.test(message)) return fail('This file holds a part with an unsafe name.', '呢個檔案有部分用咗唔安全嘅名。');

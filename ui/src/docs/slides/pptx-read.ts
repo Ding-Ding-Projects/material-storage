@@ -2,7 +2,7 @@
 import { Package, LIMITS, inBox } from './package';
 import { El, all, attrOf, child, children, elements, find, path, textOf } from './xml';
 import { rels, relsOf, related, targetOf } from './opc';
-import { Align, Box, Cell, Fill, Item, Line, Para, Run, Slide, clamp, hex, length } from './model';
+import { Align, Box, Cell, Fill, Item, Line, Para, Run, Slide, clamp, fontName, hex, length, number } from './model';
 
 export const EMU = 12700;
 export const PRESENTATION = 'ppt/presentation.xml';
@@ -39,7 +39,7 @@ function once<T>(ctx: Ctx, e: El, key: string, make: () => T): T {
 const look = (ctx: Ctx, e: El | undefined, tag: string): El | undefined => e && once(ctx, e, tag, () => child(e, tag));
 
 const PRESET: Record<string, string> = { black: '000000', white: 'ffffff', red: 'ff0000', green: '008000', blue: '0000ff', yellow: 'ffff00', gray: '808080', grey: '808080', cyan: '00ffff', magenta: 'ff00ff', orange: 'ffa500' };
-const num = (e: El | undefined, name: string, or = 0) => { const v = Number(attrOf(e, name) ?? or); return Number.isFinite(v) ? v : or; };
+const num = (e: El | undefined, name: string, or = 0) => number(attrOf(e, name), or);
 const emu = (e: El | undefined, name: string, or = 0) => length(num(e, name, or * EMU) / EMU);
 
 export function readTheme(pkg: Package, part: string | undefined): Theme {
@@ -52,7 +52,7 @@ export function readTheme(pkg: Package, part: string | undefined): Theme {
     if (v) colors[c.tag.slice(2)] = v.slice(1);
   }
   const fonts = path(root, 'a:themeElements', 'a:fontScheme');
-  const pair = (tag: string): [string, string] => { const f = child(fonts, tag); return [attrOf(child(f, 'a:latin'), 'typeface') ?? '', attrOf(child(f, 'a:ea'), 'typeface') ?? '']; };
+  const pair = (tag: string): [string, string] => { const f = child(fonts, tag); return [fontName(attrOf(child(f, 'a:latin'), 'typeface') ?? ''), fontName(attrOf(child(f, 'a:ea'), 'typeface') ?? '')]; };
   return { colors, major: pair('a:majorFont'), minor: pair('a:minorFont') };
 }
 
@@ -135,13 +135,14 @@ const family = (type: string) => (type === 'title' || type === 'ctrTitle' ? 'tit
 export const tree = (doc: El | undefined): El | undefined => path(doc, 'p:cSld', 'p:spTree');
 
 /** The placeholders of a layout or a master, found by index, kind or family without a search. */
-export interface Places { byIdx: Map<string, El>; byType: Map<string, El>; byFamily: Map<string, El> }
+export interface Places { byIdx: Map<string, El>; byType: Map<string, El>; byFamily: Map<string, El>; kinds: Map<El, string | undefined> }
 function placesOf(doc: El | undefined): Places {
-  const out: Places = { byIdx: new Map(), byType: new Map(), byFamily: new Map() };
+  const out: Places = { byIdx: new Map(), byType: new Map(), byFamily: new Map(), kinds: new Map() };
   const first = (map: Map<string, El>, key: string, e: El) => { if (!map.has(key)) map.set(key, e); };
   for (const e of elements(tree(doc))) {
     const ph = e.tag === 'p:sp' ? phOf(e) : undefined;
     if (!ph) continue;
+    out.kinds.set(e, attrOf(ph, 'type'));
     const idx = attrOf(ph, 'idx'), type = attrOf(ph, 'type') ?? 'obj';
     if (idx !== undefined) first(out.byIdx, idx, e);
     first(out.byType, type, e);
@@ -160,7 +161,7 @@ export function inherit(sp: El, layout: Places | undefined, master: Places | und
   const idx = attrOf(ph, 'idx');
   const own = attrOf(ph, 'type');
   const fromLayout = match(layout, own ?? 'obj', idx, true);
-  const type = own ?? (fromLayout ? attrOf(phOf(fromLayout)!, 'type') : undefined) ?? 'obj';
+  const type = own ?? (fromLayout ? layout!.kinds.get(fromLayout) : undefined) ?? 'obj';
   return { type, layout: fromLayout, master: match(master, type, idx, false) };
 }
 
@@ -217,12 +218,12 @@ export function readText(body: El | undefined, src: TextSources, ctx: Ctx): Para
         name ||= src.font ? `+${src.font === 'major' ? 'mj' : 'mn'}-` : '+mn-';
         if (name.startsWith('+mj')) return ctx.theme.major[slot] || undefined;
         if (name.startsWith('+mn')) return ctx.theme.minor[slot] || undefined;
-        return name;
+        return fontName(name);
       };
       const fonts = [face('a:latin', 0), face('a:ea', 1)].filter(Boolean).join(', ');
       const under = prop('u'), strike = prop('strike');
       return {
-        text, size: clamp(Number(prop('sz') ?? 1800) / 100, 1, 4000), color: c, font: fonts || undefined,
+        text, size: clamp(number(prop('sz'), 1800) / 100, 1, 4000), color: c, font: fonts || undefined,
         bold: ['1', 'true'].includes(prop('b') ?? ''), italic: ['1', 'true'].includes(prop('i') ?? ''),
         underline: !!under && under !== 'none', strike: !!strike && strike !== 'noStrike',
       };
@@ -243,14 +244,14 @@ export function readText(body: El | undefined, src: TextSources, ctx: Ctx): Para
         const kind = attrOf(bu, 'type') ?? '';
         const mark = kind.startsWith('alphaLc') ? String.fromCharCode(97 + ((n - 1) % 26)) : kind.startsWith('alphaUc') ? String.fromCharCode(65 + ((n - 1) % 26)) : String(n);
         bullet = `${mark}${kind.endsWith('ParenR') ? ')' : '.'}`;
-      } else bullet = bu.tag === 'a:buChar' ? [...(attrOf(bu, 'char') ?? '•')].slice(0, 2).join('') : '•';
+      } else bullet = bu.tag === 'a:buChar' ? [...(attrOf(bu, 'char') ?? '•').slice(0, 4)].slice(0, 2).join('') : '•';
     } else if (!bu || bu.tag === 'a:buNone') numbers.length = level;
     const space = (tag: string) => { const s = first((e) => look(ctx, e, tag)); return { pct: look(ctx, s, 'a:spcPct'), pts: look(ctx, s, 'a:spcPts') }; };
     const line = space('a:lnSpc'), before = space('a:spcBef'), after = space('a:spcAft');
     return {
       runs, align, level, bullet,
-      margin: clamp(Number(first((e) => attrOf(e, 'marL')) ?? 0) / EMU, 0, 2000),
-      indent: clamp(Number(first((e) => attrOf(e, 'indent')) ?? 0) / EMU, -2000, 2000),
+      margin: clamp(number(first((e) => attrOf(e, 'marL'))) / EMU, 0, 2000),
+      indent: clamp(number(first((e) => attrOf(e, 'indent'))) / EMU, -2000, 2000),
       spacing: line.pct ? clamp(num(line.pct, 'val') / 100000, 0.5, 5) : undefined,
       before: before.pts ? clamp(num(before.pts, 'val') / 100, 0, 500) : undefined,
       after: after.pts ? clamp(num(after.pts, 'val') / 100, 0, 500) : undefined,
@@ -264,9 +265,10 @@ export function readText(body: El | undefined, src: TextSources, ctx: Ctx): Para
  */
 export function textSize(root: El): { all: number; drawn: number } {
   const out = { all: 0, drawn: 0 };
+  // Only a place directly on the page is left out behind a slide; one inside a group is drawn.
   const walk = (parent: El, placeholder: boolean) => {
     for (const k of elements(parent)) {
-      if (k.tag !== 'p:txBody' && k.tag !== 'a:txBody') { walk(k, placeholder || (k.tag === 'p:sp' && !!phOf(k))); continue; }
+      if (k.tag !== 'p:txBody' && k.tag !== 'a:txBody') { walk(k, placeholder || (parent.tag === 'p:spTree' && k.tag === 'p:sp' && !!phOf(k))); continue; }
       let n = 0;
       for (const p of children(k, 'a:p')) {
         n = inBox(n + 1);
@@ -304,6 +306,8 @@ function custom(geom: El): Item['path'] {
   return d.startsWith('M') && w && h ? { d, w, h } : undefined;
 }
 
+const SHAPES = new Set(['p:sp', 'p:pic', 'p:graphicFrame', 'p:grpSp', 'p:cxnSp', 'p:contentPart']);
+
 export function readNode(node: El, where: Where): Item | undefined {
   if (--where.count.left < 0) return undefined;
   const { ctx, part } = where;
@@ -314,7 +318,7 @@ export function readNode(node: El, where: Where): Item | undefined {
     const at = readXfrm(find(node, (e) => (e.tag === 'a:xfrm' || e.tag === 'p:xfrm') && !!child(e, 'a:off')));
     return { id: idOf(inner), kind: 'unknown', label: 'object', name: attrOf(find(inner, (e) => e.tag === 'p:cNvPr'), 'name') ?? '', ...(at ?? { x: 0, y: 0, w: 0, h: 0, rot: 0 }) };
   }
-  if (!['p:sp', 'p:pic', 'p:graphicFrame', 'p:grpSp', 'p:cxnSp', 'p:contentPart'].includes(node.tag)) return undefined;
+  if (!SHAPES.has(node.tag)) return undefined;
   const nv = find(node, (e) => e.tag === 'p:cNvPr');
   const from = inherit(node, where.layout, where.master);
   const chain = [node, from.layout, from.master].filter((e): e is El => !!e);
@@ -388,7 +392,7 @@ export function readNode(node: El, where: Where): Item | undefined {
     fontColor: color(fontRef, ctx),
     font: kind === 'title' || attrOf(fontRef, 'idx') === 'major' ? 'major' : 'minor',
   }, ctx);
-  const inset = (name: string, or: number) => clamp(Number(bodyPr(name) ?? or) / EMU, 0, 2000);
+  const inset = (name: string, or: number) => clamp(number(bodyPr(name), or) / EMU, 0, 2000);
   item.inset = [inset('lIns', 91440), inset('tIns', 45720), inset('rIns', 91440), inset('bIns', 45720)];
   item.anchor = bodyPr('anchor') === 'ctr' ? 'middle' : bodyPr('anchor') === 'b' ? 'bottom' : 'top';
   item.wrap = bodyPr('wrap') !== 'none';
@@ -428,36 +432,63 @@ function readTable(item: Item, table: El, where: Where): Item {
 
 /* A whole slide */
 
-interface Around {
-  layoutPart?: string; masterPart?: string; layout?: El; master?: El; ctx: Ctx;
+/** What every slide of one layout takes from it, its master and its theme. */
+interface Shared {
+  layoutPart?: string; masterPart?: string; layout?: El; master?: El; theme: Theme; defaults?: El; styles?: El;
   places: { layout: Places; master: Places };
+  /** The shapes the master and the layout put behind a slide: none of their empty places. */
+  drawn: { master: El[]; layout: El[] };
+  /** One for each different way the slides map the theme's colours. */
+  mapped: Map<string, Around>;
+}
+interface Around extends Shared {
+  ctx: Ctx;
   /** The layout's and the master's own drawings, read once, with and without the master's. */
   behind: Map<boolean, Item[]>;
 }
 
-/** What slides of one layout share. Slides that map the theme's colours alike share all of it. */
-function around(pkg: Package, layoutPart: string | undefined, slide?: El): Around {
-  const override = path(slide, 'p:clrMapOvr', 'a:overrideClrMapping');
-  const key = JSON.stringify([layoutPart, override?.attrs.map((a) => [a.c, a.v])]);
+const SLOTS = ['bg1', 'tx1', 'bg2', 'tx2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
+const SCHEME = new Set(['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink']);
+/**
+ * Real decks map the colours of a layout in one or two ways. A file that maps them in very many
+ * would have the master drawn again for each slide, so further ways are shown as the layout has them.
+ */
+const MAPS = 32;
+
+function shared(pkg: Package, layoutPart: string | undefined): Shared {
   const masterPart = layoutPart ? related(pkg, layoutPart, 'slideMaster') : undefined;
   const themePart = masterPart ? related(pkg, masterPart, 'theme') : undefined;
   const pres = presentationPart(pkg);
   const from = [layoutPart, masterPart, themePart, pres].filter((p): p is string => !!p);
-  return pkg.memo(`around:${key}`, [...from, ...from.map(relsOf)], () => {
+  return pkg.memo(`layout:${layoutPart}`, [...from, ...from.map(relsOf)], () => {
     const layout = layoutPart ? pkg.xml(layoutPart)?.root : undefined;
     const master = masterPart ? pkg.xml(masterPart)?.root : undefined;
-    const theme = readTheme(pkg, themePart);
-    const map: Record<string, string> = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
-    const apply = (e: El | undefined) => { for (const a of e?.attrs ?? []) if (!a.n.startsWith('xmlns')) map[a.c] = a.v; };
-    apply(child(master, 'p:clrMap'));
-    apply(path(layout, 'p:clrMapOvr', 'a:overrideClrMapping'));
-    apply(override);
     const root = pkg.xml(pres)?.root;
+    const drawn = (doc: El | undefined) => elements(tree(doc)).filter((n) => n.tag === 'mc:AlternateContent' || (SHAPES.has(n.tag) && !phOf(n))).slice(0, LIMITS.items);
     return {
-      layoutPart, masterPart, layout, master, places: { layout: placesOf(layout), master: placesOf(master) }, behind: new Map(),
-      ctx: { pkg, theme, map, defaults: child(root, 'p:defaultTextStyle'), styles: child(master, 'p:txStyles'), kept: new WeakMap() },
+      layoutPart, masterPart, layout, master, theme: readTheme(pkg, themePart), defaults: child(root, 'p:defaultTextStyle'), styles: child(master, 'p:txStyles'),
+      places: { layout: placesOf(layout), master: placesOf(master) }, drawn: { master: drawn(master), layout: drawn(layout) }, mapped: new Map(),
     };
   });
+}
+
+/** What slides of one layout share. Slides that map the theme's colours alike share all of it. */
+function around(pkg: Package, layoutPart: string | undefined, slide?: El): Around {
+  const base = shared(pkg, layoutPart);
+  const map: Record<string, string> = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
+  // Only the names a mapping may use are taken, so an odd value makes no new kind of slide.
+  const apply = (e: El | undefined) => { for (const slot of SLOTS) { const v = attrOf(e, slot); if (v !== undefined && SCHEME.has(v)) map[slot] = v; } };
+  apply(child(base.master, 'p:clrMap'));
+  apply(path(base.layout, 'p:clrMapOvr', 'a:overrideClrMapping'));
+  const own = JSON.stringify(SLOTS.map((slot) => map[slot]));
+  const plain = { ...map };
+  apply(path(slide, 'p:clrMapOvr', 'a:overrideClrMapping'));
+  let key = JSON.stringify(SLOTS.map((slot) => map[slot]));
+  let used = map;
+  if (!base.mapped.has(key) && key !== own && base.mapped.size >= MAPS) { key = own; used = plain; }
+  let out = base.mapped.get(key);
+  if (!out) base.mapped.set(key, (out = { ...base, behind: new Map(), ctx: { pkg, theme: base.theme, map: used, defaults: base.defaults, styles: base.styles, kept: new WeakMap() } }));
+  return out;
 }
 
 function background(pkg: Package, levels: [El | undefined, string | undefined][], ctx: Ctx): Fill {
@@ -492,16 +523,16 @@ export const readSlide = (pkg: Package, ref: SlideRef): Slide => pkg.memo(`slide
 function readPart(pkg: Package, ref: SlideRef): Slide {
   const root = pkg.xml(ref.part)!.root;
   const a = around(pkg, related(pkg, ref.part, 'slideLayout'), root);
-  const read = (doc: El | undefined, part: string, layout?: Places, master?: Places, count = { left: LIMITS.items }) => elements(tree(doc)).flatMap((n) => readNode(n, { part, layout, master, ctx: a.ctx, count }) ?? []);
-  const items = read(root, ref.part, a.places.layout, a.places.master);
+  const read = (nodes: El[], part: string, layout?: Places, master?: Places, count = { left: LIMITS.items }) => nodes.flatMap((n) => readNode(n, { part, layout, master, ctx: a.ctx, count }) ?? []);
+  const items = read(elements(tree(root)), ref.part, a.places.layout, a.places.master);
   const showMaster = attrOf(root, 'showMasterSp') !== '0';
   let behind = showMaster ? a.behind.get(attrOf(a.layout, 'showMasterSp') !== '0') : [];
   if (!behind) {
     const withMaster = attrOf(a.layout, 'showMasterSp') !== '0';
     // The layout's and the master's own drawings, never their empty places.
     const count = { left: LIMITS.items };
-    const drawings = (doc: El | undefined, part: string | undefined) => (doc && part ? read(doc, part, undefined, undefined, count).filter((i) => !i.placeholder) : []);
-    behind = [...(withMaster ? drawings(a.master, a.masterPart) : []), ...drawings(a.layout, a.layoutPart)];
+    const drawings = (nodes: El[], part: string | undefined) => (part ? read(nodes, part, undefined, undefined, count) : []);
+    behind = [...(withMaster ? drawings(a.drawn.master, a.masterPart) : []), ...drawings(a.drawn.layout, a.layoutPart)];
     a.behind.set(withMaster, behind);
   }
   const notesPart = related(pkg, ref.part, 'notesSlide');

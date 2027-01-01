@@ -1,6 +1,6 @@
 // Changing a .pptx. Every command edits the XML of the parts it is about and nothing else.
-import { Package, LIMITS, sniff, tooMuchText } from './package';
-import { El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, frag, isEl, path, remove, setAttr, textOf, Doc } from './xml';
+import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
+import { El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, frag, isEl, path, remove, setAttr, textOf, weigh, Doc } from './xml';
 import { addRel, byExtension, free, override, relative, rels, related, relsOf, setRels, typeOf, unoverride, REL } from './opc';
 import { Box, Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, Unit, clamp, fail, group, hex, length, restyle, retext, touched, unchanged } from './model';
 import { EMU, idOf, notesBody, presentationPart, properties, readSlide, readXfrm, slideRefs, textSize, tree, xfrmOf, Xfrm, phOf, SlideRef } from './pptx-read';
@@ -41,6 +41,7 @@ function reader() {
   const paragraphs = new Map<El, { units: Unit<El | null>[]; pPr?: El; end?: El }>();
   const texts = new Map<El, string>();
   return {
+    spend: budget(),
     para(p: El) {
       let known = paragraphs.get(p);
       if (!known) paragraphs.set(p, (known = { units: unitsOf(p).units, pPr: child(p, 'a:pPr'), end: child(p, 'a:endParaRPr') }));
@@ -55,21 +56,24 @@ function reader() {
 }
 function writeParagraph({ para, units }: ParaUnits<El | undefined, El | null>, read = reader()): El {
   const old = para && read.para(para);
-  if (old && unchanged(units, old.units)) return copy(para!);
+  if (old && unchanged(units, old.units)) { read.spend(weigh(para!)); return copy(para!); }
   const made = el('<a:p></a:p>');
   const pPr = old?.pPr;
-  if (pPr) made.kids.push(copy(pPr));
+  // Each copy is counted first, as one look may be asked for by very many new lines.
+  const again = (n: El) => { read.spend(weigh(n)); return copy(n); };
+  if (pPr) made.kids.push(again(pPr));
   const typed = (from: El | null) => (from ? child(from, 'a:rPr') : renamed(old?.end, 'rPr'));
   for (const { text, from } of group(units)) {
     // What is not text goes back as it was, and so does a run or a field (a slide number, a date)
     // whose words are untouched.
-    if (from && (!text || (from.tag !== 'a:br' && text === read.text(from)))) { made.kids.push(copy(from)); continue; }
+    if (from && (!text || (from.tag !== 'a:br' && text === read.text(from)))) { made.kids.push(again(from)); continue; }
+    const props = typed(from);
     text.split(BREAK).forEach((piece, i) => {
-      if (i) { const br = el('<a:br></a:br>'); const props = typed(from); if (props) br.kids.push(copy(props)); made.kids.push(br); }
-      if (piece) made.kids.push(run(typed(from), piece));
+      if (i) { const br = el('<a:br></a:br>'); if (props) br.kids.push(again(props)); made.kids.push(br); }
+      if (piece) { if (props) read.spend(weigh(props)); made.kids.push(run(props, piece)); }
     });
   }
-  if (old?.end) made.kids.push(copy(old.end));
+  if (old?.end) made.kids.push(again(old.end));
   return made;
 }
 
