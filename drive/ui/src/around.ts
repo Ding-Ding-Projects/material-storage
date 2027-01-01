@@ -21,6 +21,7 @@ import { elementMenu, installPersonal } from '../../../ui/src/personal/install';
 import { settings } from '../../../ui/src/settings';
 import { shapeVars } from '../../../ui/src/shapes';
 import '../../../ui/src/select-box';
+import { startOwnWords } from '../../../ui/src/own-words';
 import { applyTheme } from '../../../ui/src/theme';
 import { contextMenu, copy, type MenuItem } from '../../../ui/src/ui';
 
@@ -35,7 +36,7 @@ export function dress(own: string): void {
   // The plain look leaves out the sheets above, never the ones that say where things stand.
   const place = document.createElement('style'); place.textContent = [css, own].join('\n'); document.head.append(place);
   for (const [k, v] of Object.entries(shapeVars())) document.documentElement.style.setProperty(k, v);
-  applyTheme();
+  applyTheme(); startOwnWords();
 }
 export const languages = (): TemplateResult => html`<mr-select hide-label label=${tp('Language', '語言')} ?plain=${plain()} .options=${[['en', 'English'], ['yue', '廣東話'], ['both', 'English · 廣東話']]} .value=${language()} @change=${(e: Event) => speak((e.target as any).value as Language)}></mr-select>`;
 export const access = (): TemplateResult => iconBtn('accessibility_new', tp('Accessibility', '無障礙'), openAccess);
