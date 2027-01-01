@@ -35,7 +35,7 @@ const both = () => { for (const f of watchers) f(); redraw(); redrawModals(); };
 
 // ---- Folders and lists: the last answer stays on screen until the newer one is there ----
 /** Names belong to the person, so they are never said in other words. */
-function nameAll(v: any): void { if (!v || typeof v !== 'object') return; const l = Array.isArray(v) ? v : [v, v.folder, v.item, ...(v.path ?? []), ...(v.items ?? [])]; keepNames(l.map((x) => x?.name ?? x?.title)); }
+function nameAll(v: any): void { if (!v || typeof v !== 'object') return; const l = Array.isArray(v) ? v : [v, v.folder, v.item, ...(v.path ?? []), ...(v.items ?? [])]; keepNames(l.filter((x) => x?.id !== 'root').map((x) => x?.name ?? x?.title)); }
 type Slot<T> = { value?: T; error?: Error; at: number; asking: boolean };
 const slots = new Map<string, Slot<any>>();
 export function keep<T>(key: string, ask: () => Promise<T>): Slot<T> {
