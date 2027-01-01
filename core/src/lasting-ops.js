@@ -10,7 +10,7 @@ const originOf = (link) => { try { return new URL(link).origin; } catch { return
 export function lastingOps(app) {
   const { platform, now } = app; let signing = null, page = null;
   const data = () => app.need().data, kept = () => data().lasting ?? {}, keep = (o) => app.change((d) => ({ ...d, lasting: { ...d.lasting, ...(typeof o === 'function' ? o(d.lasting ?? {}) : o) } }));
-  const shares = () => data().shares ?? [], on = (s) => !!s.live && s.live.until > now(), using = (name) => shares().find((s) => s.live?.lasting === name && on(s));
+  const shares = app.shares ?? (() => data().shares ?? []), on = (s) => !!s.live && s.live.until > now(), using = (name) => shares().find((s) => s.live?.lasting === name && on(s));
   const place = () => (data().places ?? []).find((p) => p.kind === 'github' && p.token);
   const token = () => data().github?.token ?? place()?.token, door = (k = kept()) => { const t = token(); if (!t) throw new PlaceError('Sign in at GitHub first.', { code: 'sign' }); return githubPage({ owner: k.owner, repo: k.repo, token: t, fetch: app.fetch, ...(app.config.github ?? {}) }); };
   const html = async (k = kept()) => { page ??= await platform.live.page(); return page.replaceAll('{{owner}}', k.owner).replaceAll('{{repo}}', k.repo); };

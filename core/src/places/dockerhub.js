@@ -108,7 +108,7 @@ export function dockerPlace({ user, repo = DOCKER_REPO, token, fetch = (...a) =>
     async get(n, from = 0, to = Infinity, { signal } = {}) { if (!tags.has(n)) await load(signal); const p = tags.get(n); if (!p) throw new PlaceError('This part is not there.', { missing: true }); return fetchBlob(p, from, Math.min(to, p.size), signal); },
     async remove(n, { signal } = {}) { const p = tags.get(n); if (!p) return true; const ok = await forget(p.tag, signal); if (ok) tags.delete(n); return ok; },
     async readRecord({ signal } = {}) { await load(signal); return record ? JSON.parse(new TextDecoder().decode(await fetchBlob(record, 0, record.size, signal))) : null; },
-    async writeRecord(r, { signal } = {}) { const old = record; const k = await keep(`record-${r.rev}`, utf8(JSON.stringify(r)), signal); record = { rev: r.rev, ...k }; if (old && old.rev !== r.rev) await forget(old.tag, signal).catch(() => {}); },
+    async writeRecord(r, { signal } = {}) { const old = record, n = old && old.rev > r.rev ? old.rev + 1 : r.rev; /* at a new account host the count began anew, and the highest one is what is read */ const k = await keep(`record-${n}`, utf8(JSON.stringify(r)), signal); record = { rev: n, ...k }; if (old && old.rev !== n) await forget(old.tag, signal).catch(() => {}); },
     /** Whether the user name and the token belong together and may write. */
     async check({ signal } = {}) {
       // At Quay.io a new repository is private, and the free plan has public ones only, so the person makes it there first.

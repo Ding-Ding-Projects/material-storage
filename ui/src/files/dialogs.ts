@@ -11,6 +11,7 @@ import { bytes } from '../kit/format';
 import { call, inApp, Item } from './client';
 import { act, everything, folders, keep, me, places } from './state';
 import { isOpen, NOOK } from './nook';
+import { hereName } from './my-drives';
 import { FOLDER_COLORS, toneFor } from './kinds';
 import { OWN } from './tone';
 import { openPicker } from '../personal/picker';
@@ -45,7 +46,7 @@ const vaultFolders = () => keep('nook folders', async () => (await call<{ items:
 export function askFolder(title: string, not: string[], inVault = false): Promise<string | null> {
   return new Promise((ok) => {
     // In the private vault its own folders are shown, and nothing else.
-    const top = inVault ? NOOK : 'root', topName = inVault ? tp('Private vault', '私人夾萬') : tp('My files', '我的檔案');
+    const top = inVault ? NOOK : 'root', topName = inVault ? tp('Private vault', '私人夾萬') : hereName();
     let at = top, out: string | null = null; const search = newSearch(), openOnes = new Set<string>([top]);
     openModal((m) => {
       if (inVault && !isOpen()) { queueMicrotask(() => m.close()); return html``; }
