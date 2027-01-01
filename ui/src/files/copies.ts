@@ -9,7 +9,7 @@ import { formatTime } from '../ui';
 import { bytes } from '../kit/format';
 import type { Item, Place, Stand } from './client';
 import { act, copiesNow, full, me, places } from './state';
-import { bar, device, line, nameOf, named, press, safetyLine, wordFor } from './safety';
+import { bar, device, line, nameOf, named, press, resting, safetyLine, USE, wordFor } from './safety';
 import { detailsOf, placeIcon } from './details';
 import './thumb';
 
@@ -26,8 +26,8 @@ function words(x: Item, kind: 'sending' | 'waiting' | 'failed' | 'finished'): st
   return w ? tp(...w.text) : '';
 }
 function row(x: Item, kind: 'sending' | 'waiting' | 'failed' | 'finished'): TemplateResult {
-  const s = x.stand as Stand | undefined, share = s?.next ? s.next.share : s?.share, text = words(x, kind), w = wordFor(x);
-  return html`<li data-key=${x.id}><button class="up-file" aria-haspopup="dialog" @click=${() => openDetails(x.id)}>${plain() ? nothing : html`<f-thumb .file=${x}></f-thumb>`}<span class="up-text"><b data-user-text>${x.name}</b><span class="f-st ${kind === 'sending' ? 'go' : w?.tone ?? ''}">${plain() || !w ? nothing : icon(kind === 'sending' ? 'upload' : w.icon)}<span>${text}</span><small>${bytes(x.size)}</small></span>${kind === 'sending' ? bar(share ?? null, x.name) : nothing}</span></button>${kind === 'failed' ? btn(tp('Try again', '再試'), () => void act('sync'), { kind: 'text' }) : nothing}</li>`;
+  const s = x.stand as Stand | undefined, share = s?.next ? s.next.share : s?.share, text = words(x, kind), w = wordFor(x), why = kind === 'failed' ? s?.why : undefined;
+  return html`<li data-key=${x.id}><button class="up-file" aria-haspopup="dialog" @click=${() => openDetails(x.id)}>${plain() ? nothing : html`<f-thumb .file=${x}></f-thumb>`}<span class="up-text"><b data-user-text>${x.name}</b><span class="f-st ${kind === 'sending' ? 'go' : w?.tone ?? ''}">${plain() || !w ? nothing : icon(kind === 'sending' ? 'upload' : w.icon)}<span>${text}</span><small>${bytes(x.size)}</small></span>${kind === 'sending' ? bar(share ?? null, x.name) : nothing}</span></button>${resting(why?.reason) ? btn(tp(...USE), () => void act('place.off', { id: why!.place, off: false }), { kind: 'text' }) : kind === 'failed' ? btn(tp('Try again', '再試'), () => void act('sync'), { kind: 'text' }) : nothing}</li>`;
 }
 function need(p: Place): TemplateResult {
   const n = nameOf(p), l = { kind: '', tone: 'no' as const, icon: '', head: ['', ''] as const, text: ['', ''] as const };
@@ -46,7 +46,7 @@ export function copiesView(close: () => void): TemplateResult {
     ${part(tp('Waiting', '等緊'), w.count, w.items.map((x) => row(x, 'waiting')), w.count - w.items.length)}
     ${part(tp('Finished lately', '啱啱搞掂'), done.length, done.map((x) => row(x, 'finished')))}
     ${!c ? html`<p class="muted" aria-busy="true">${tp('Looking', '睇緊')}</p>` : !bad.length && !f.count && !s.count && !w.count && !done.length && !me().standing?.unknown && line().kind !== 'here' ? html`<p class="muted">${tp('Nothing is waiting.', '冇嘢等緊。')}</p>` : nothing}
-    <div class="actions row">${f.count ? btn(tp('Try all again', '全部再試'), () => void act('sync'), { kind: 'tonal', icon: 'sync' }) : nothing}${btn(tp('Storage places', '儲存地方'), () => { close(); location.hash = '#/places'; }, { kind: 'text', icon: 'dns' })}</div>`;
+    <div class="actions row">${f.items.some((x) => !resting((x.stand as Stand | undefined)?.why?.reason)) ? btn(tp('Try all again', '全部再試'), () => void act('sync'), { kind: 'tonal', icon: 'sync' }) : nothing}${btn(tp('Storage places', '儲存地方'), () => { close(); location.hash = '#/places'; }, { kind: 'text', icon: 'dns' })}</div>`;
 }
 export function openCopies(): void {
   if (document.querySelector('.up-sheet')) return;

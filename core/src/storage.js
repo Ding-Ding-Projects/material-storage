@@ -27,7 +27,10 @@ const FIRST = 2_500, REST = 60_000;
 
 export async function createStorage(platform, { emit = () => {}, now = Date.now, cost } = {}) {
   const { kv, config = {} } = platform, fetcher = platform.fetch ?? ((...a) => globalThis.fetch(...a));
-  const work = createWork({ emit: (list) => emit('work', list), now });
+  const work = createWork({ now, emit: (list) => {
+    // When files are locked in, the screens hear that they wait before they hear that the work is over. Otherwise all would look safe in between.
+    const end = Math.max(0, ...list.map((w) => w.ended ?? 0)); if (end > workEnd) { workEnd = end; if (stateTimer) tellNow(); } emit('work', list);
+  } });
   let device = await kv.get('device'); if (!device) { device = { id: newId(), name: platform.name ?? 'This device', kind: platform.kind ?? '' }; await kv.set('device', device); }
   let me = null; // { host, session, email, vk, vault, record, data }
   let vault = null, places = [], live = false, timer, code = null;
@@ -93,7 +96,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     places = (me.data.places ?? []).map((p) => { const x = makePlace(p); return x ? Object.assign(x, { id: p.id, info: p }) : { id: p.id, kind: p.kind, info: p, away: true }; });
     // A place that was taken away starts anew when it comes back.
     const mine = new Set(places.map((p) => p.id)); for (const id of Object.keys(safeAt)) if (!mine.has(id)) delete safeAt[id]; for (const id of copied.keys()) if (!mine.has(id)) copied.delete(id);
-    vault.setPlaces(places.filter((p) => !p.away && !me.data.off?.includes(p.id)), me.data.copies ?? 2);
+    const off = (p) => !!me.data.off?.includes(p.id); for (const [id, e] of trouble) if (e.code === 'lacks') trouble.delete(id);
+    vault.setPlaces(places.filter((p) => !p.away && !off(p)), me.data.copies ?? 2, places.filter((p) => !p.away && off(p)).map((p) => ({ id: p.id, extra: !!p.extra })));
   }
 
   async function begin(o, host) {
@@ -124,17 +128,21 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
   // ---- Telling the screens ----
   let filesTimer;
-  function changed() { filesTimer ??= setTimeout(() => { filesTimer = undefined; emit('files', { stamp: vault?.tree.stamp ?? 0 }); }, 60); }
+  /** What changed here also changes what is safe, so the state is told with it, and first. */
+  function changed() { tellState(); filesTimer ??= setTimeout(() => { filesTimer = undefined; emit('files', { stamp: vault?.tree.stamp ?? 0 }); }, breath() + 60); }
+  /** Files that keep coming are counted at once, but with very many files not without a pause between two counts. */
+  const breath = () => (vault && seen && seen.stamp !== vault.tree.stamp ? Math.min(2000, Math.max(0, seenAt + seenCost * 3 - performance.now())) : 0);
   // ---- How far the copies are ----
   // `batch` is everything that went out since nothing was waiting the last time. Its numbers stay true when files are added in the middle.
   let safeAt = {}, batch = null, seen = null, seenAt = 0, seenCost = 0, signedOut = false, ends = 0, lastEnd = null; const finished = [];
-  const why = ({ place, error: e }) => ({ place, reason: e.signIn ? 'signin' : e.full ? 'full' : e.code === 'part' ? 'part' : e.missing && e.status === 404 ? 'nowhere' : e.only || e.missing ? 'gone' : 'refused' });
+  const why = ({ place, error: e, rest }) => (rest ? { place: rest.place, reason: rest.sure ? 'rest' : 'maybe' } : { place, reason: e.signIn ? 'signin' : e.full ? 'full' : e.code === 'part' ? 'part' : e.missing && e.status === 404 ? 'nowhere' : e.only || e.missing ? 'gone' : 'refused' });
   const plainStand = (s) => (s?.why ? { ...s, why: why(s.why) } : s);
   function forgetCopies() { safeAt = {}; batch = seen = lastEnd = null; seenAt = 0; signedOut = false; finished.length = 0; }
-  /** What every file says together. With very many files this takes a moment, so it is not worked out for each small step. */
+  /** What every file says together. With very many files this takes a moment, so it is not worked out for each small step
+   *  of sending. A change to the files or to the places in use is never held back: an old count would call a new file safe. */
   function look(force = false) {
-    const t = performance.now(); if (!force && seen && seen.known !== vault.known && t - seenAt < seenCost * 20) return seen.v;
-    const v = vault.survey(); seenCost = performance.now() - t; seenAt = performance.now(); if (seen?.v === v) { tally(v); return v; } seen = { known: vault.known, v };
+    const t = performance.now(); if (!force && seen && seen.stamp === vault.tree.stamp && seen.places === vault.places && seen.known !== vault.known && t - seenAt < seenCost * 20) return seen.v;
+    const v = vault.survey(); seenCost = performance.now() - t; seenAt = performance.now(); const same = seen?.v === v; seen = { known: vault.known, stamp: vault.tree.stamp, places: vault.places, v }; if (same) { tally(v); return v; }
     if (v.undone.length) { batch ??= { files: new Map(), done: 0, sent: 0, parts: 0, from: 0, good: [] }; for (const it of v.undone) batch.files.set(it.id, it.version); }
     if (batch) {
       const open = new Set(v.undone.map((x) => x.id)), ready = [];
@@ -159,7 +167,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       finished: lastEnd, signedOut, mark: vault.known,
     };
   }
-  let stateTimer; const tellState = () => { stateTimer ??= setTimeout(() => { stateTimer = undefined; emit('state', state()); }, 40); };
+  let stateTimer, workEnd = 0; const tellNow = () => { clearTimeout(stateTimer); stateTimer = undefined; emit('state', state()); }, tellState = () => { stateTimer ??= setTimeout(tellNow, breath() + 40); };
   /** Google sign-in needs the shared host, the names of this build and a device that Google's page can answer to. */
   const google = !!(config.firebase && config.google?.clientId && platform.loopback), ways = () => ({ password: !!me.record.slots.password, google: !!me.record.slots.drive, folder: me.google?.folder, linked: !!me.google });
   function state() {
@@ -216,7 +224,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     const s = vault.stand(it.id), w = it.size ? vault.whereIs(it.id) : null; x.stand = plainStand(s); x.safe = s.at.length && s.s === 'safe' ? s.at.length : 0; x.here = !w || w.here >= w.packs; return x;
   };
   /** For one file: what is at each place, and since when. Where that was not seen from here, the time of the last round in which everything was right there. */
-  const eachPlace = (id) => Object.fromEntries(Object.entries(vault.standsAt(id)).map(([p, { error, since, ...x }]) => [p, { ...x, since: x.safe ? since ?? safeAt[p] : undefined, ...(error && !x.safe ? { error: plainError(error), why: why({ place: p, error }).reason } : {}) }]));
+  const eachPlace = (id) => Object.fromEntries(Object.entries(vault.standsAt(id)).map(([p, { error, rest, since, ...x }]) => { const y = error && !x.safe ? why({ place: p, error, rest }) : undefined; return [p, { ...x, since: x.safe ? since ?? safeAt[p] : undefined, ...(y ? { error: plainError(error), why: y.reason, whyAt: y.place } : {}) }]; }));
   let folderSums = { v: null, l: new Map() };
   function folderStand(id) {
     const v = look(); if (folderSums.v !== v) {

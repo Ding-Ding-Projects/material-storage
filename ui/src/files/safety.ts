@@ -49,12 +49,16 @@ const firmOf = (l: readonly Place[]) => l.filter((p) => p.kind !== 'radicle');
 const HERE_ICON = (d: Device = device()): string => (d === 'computer' ? 'computer' : 'mobile');
 const needs = (p: Place) => !!p.trouble?.signIn || !!p.trouble?.full;
 
+export const USE: Pair = ['Use again', '再用返'];
+/** What is missing is, or may be, at a place that rests. Trying again does not help there, using the place does. */
+export const resting = (why?: string): boolean => why === 'rest' || why === 'maybe';
+
 // ---- The decision ----
 export function standing(s: State, o: Around = {}): Line {
   const now = o.now ?? Date.now(), device = o.device ?? 'computer', time = o.time ?? when, all = s.places ?? [], firm = firmOf(all), c = s.standing, y = s.sync, CONNECT = { do: 'connect' as const, label: two('Connect a place', '接駁地方') };
   if (!firm.length) return c && !c.files && !all.length ? { kind: 'empty', tone: 'me', icon: 'add_link', head: two('No storage place yet', '仲未有儲存地方'), text: two('Connect one to keep a second copy.', '接駁一個，就多一份副本。'), button: CONNECT } : { kind: 'here', tone: 'me', icon: HERE_ICON(), head: two('Only on this device', '淨係喺呢部機'), text: two('If you lose it, the files are gone.', '部機唔見咗，啲檔案就冇咗。'), button: CONNECT };
   const use = firm.filter((p) => !p.off), on = use.filter((p) => !p.away);
-  if (!use.length) return { kind: 'off', tone: 'wt', icon: 'pause', head: two('Your places are resting', '啲地方暫停緊'), text: two('Nothing is sent until you use one again.', '再用返一個之前，唔會送嘢。'), button: { do: firm.length === 1 ? 'use' : 'places', label: firm.length === 1 ? two('Use again', '再用返') : two('See places', '睇吓啲地方'), place: firm[0] } };
+  if (!use.length) return { kind: 'off', tone: 'wt', icon: 'pause', head: two('Your places are resting', '啲地方暫停緊'), text: two('Nothing is sent until you use one again.', '再用返一個之前，唔會送嘢。'), button: { do: firm.length === 1 ? 'use' : 'places', label: firm.length === 1 ? USE : two('See places', '睇吓啲地方'), place: firm[0] } };
   // What another device keeps is out of reach from here, and files of this device get there over no other way.
   if (!on.length) return { kind: 'away', tone: 'me', icon: HERE_ICON(), head: two('Only on this device', '淨係喺呢部機'), text: two(`Only another device reaches ${named(use.map((p) => p.id), all)[0]}.`, `淨係另一部機先去到 ${named(use.map((p) => p.id), all)[1]}。`), button: CONNECT };
   if (!c) return { kind: 'check', tone: 'me', icon: 'search', head: two('Checking your places', '睇緊啲地方'), text: two('Looking at what is already there.', '睇吓嗰邊已經有啲乜。'), share: null };
@@ -76,8 +80,8 @@ export function standing(s: State, o: Around = {}): Line {
   if (bad.length > 1) return { kind: 'places', tone: 'no', icon: 'warning', head: two(`${bad.length} places need you`, `${bad.length} 個地方要你幫手`), text: wait(plus(two('What is safe stays safe.', '穩陣嘅照樣穩陣。'), still(bad))), button: { do: 'sheet', label: two('See', '睇吓') } };
   if (bad[0]?.trouble?.signIn) { const n = nameOf(bad[0]); return { kind: 'signin', tone: 'no', icon: 'warning', head: two(`${big(n[0])} needs you`, `${n[1]} 要你幫手`), text: wait(plus(two('It does not accept the sign-in any more.', '佢唔再收呢個登入。'), still(bad))), button: { do: 'reconnect', label: two('Connect again', '再接駁'), place: bad[0] } }; }
   if (bad[0]) { const n = nameOf(bad[0]); return { kind: 'full', tone: 'no', icon: 'warning', head: two(`${big(n[0])} is full`, `${n[1]} 滿咗`), text: wait(still(bad)), button: { do: 'places', label: two('See places', '睇吓啲地方') } }; }
-  const fails = c.fails.filter((f) => f.reason === 'refused' || f.reason === 'gone'), lost = fails.reduce((n, f) => n + f.n, 0), AGAIN = { do: 'again' as const, label: two('Try again', '再試') };
-  if (lost) { const f = fails[0], n = nameOf(all.find((p) => p.id === f.place)), gone = f.reason === 'gone'; return { kind: 'failed', tone: 'no', icon: 'warning', head: two(lost === 1 ? '1 file was not sent' : `${lost} files were not sent`, `${lost} 個檔案送唔到`), text: plus(gone ? two('A part is missing on this device and at the places.', '有一份呢部機同啲地方都冇。') : two(`${big(n[0])} did not accept ${lost === 1 ? 'it' : 'them'}.`, `${n[1]} 唔收。`), still(on.filter((p) => p.id === f.place))), button: AGAIN }; }
+  const fails = c.fails.filter((f) => ['refused', 'gone', 'rest', 'maybe'].includes(f.reason)), lost = fails.reduce((n, f) => n + f.n, 0), AGAIN = { do: 'again' as const, label: two('Try again', '再試') };
+  if (lost) { const f = fails[0], at = all.find((p) => p.id === f.place), n = nameOf(at), gone = f.reason === 'gone', rest = resting(f.reason); return { kind: 'failed', tone: 'no', icon: 'warning', head: two(lost === 1 ? '1 file was not sent' : `${lost} files were not sent`, `${lost} 個檔案送唔到`), text: plus(rest ? two(`${big(reason(f.reason, at)[0])}.`, `${reason(f.reason, at)[1]}。`) : gone ? two('A part is missing on this device and at the places.', '有一份呢部機同啲地方都冇。') : two(`${big(n[0])} did not accept ${lost === 1 ? 'it' : 'them'}.`, `${n[1]} 唔收。`), still(on.filter((p) => p.id === f.place))), button: rest ? { do: 'use', label: USE, place: at } : AGAIN }; }
   if (odd) { const n = nameOf(odd); return { kind: 'odd', tone: 'no', icon: 'warning', head: two(`${big(n[0])} has a problem`, `${n[1]} 有啲問題`), text: wait(plus(two(odd.trouble!.message, inCantonese(odd.trouble!.message)), still([odd]))), button: AGAIN }; }
 
   // Then what it waits for. While something does go out, that is said instead.
@@ -118,7 +122,7 @@ export function standing(s: State, o: Around = {}): Line {
 // ---- One file, or one folder ----
 export interface Word { tone: Tone; icon: string; text: Pair }
 const WHY: Record<string, (n: Pair) => Pair> = {
-  signin: (n) => two(`sign in at ${n[0]}`, `要再登入 ${n[1]}`), full: (n) => two(`${n[0]} is full`, `${n[1]} 滿咗`), part: (n) => two(`${n[0]} kept only a part of it`, `${n[1]} 淨係收到一部分`), gone: () => two('a part of it is missing', '有一份唔見咗'), nowhere: (n) => two(`${n[0]} was not found`, `搵唔到 ${n[1]}`), refused: (n) => two(`${n[0]} did not accept it`, `${n[1]} 唔收`),
+  signin: (n) => two(`sign in at ${n[0]}`, `要再登入 ${n[1]}`), full: (n) => two(`${n[0]} is full`, `${n[1]} 滿咗`), part: (n) => two(`${n[0]} kept only a part of it`, `${n[1]} 淨係收到一部分`), gone: () => two('a part of it is missing', '有一份唔見咗'), rest: (n) => two(`what is missing is at ${n[0]}, which is resting`, `爭嗰份喺 ${n[1]}，佢暫停緊`), maybe: (n) => two(`what is missing may be at ${n[0]}, which is resting`, `爭嗰份可能喺 ${n[1]}，佢暫停緊`), nowhere: (n) => two(`${n[0]} was not found`, `搵唔到 ${n[1]}`), refused: (n) => two(`${n[0]} did not accept it`, `${n[1]} 唔收`),
 };
 export const reason = (why: string, p?: Place): Pair => (WHY[why] ?? WHY.refused)(nameOf(p));
 const pct = (x?: number) => (x === undefined ? '' : ` ${Math.floor(Math.min(0.99, x) * 100)}%`);

@@ -7,10 +7,11 @@ export type Kind = 'file' | 'folder';
 export interface Item { id: string; kind: Kind; name: string; parent: string | null; trash: boolean; star: boolean; color: string; note: string; tags: string[]; size: number; mtime: number; version?: string; versions: number; count?: number; /** At how many places the whole file is, with the lists that name it. */ safe?: number; stand?: Stand | FolderStand; here?: boolean; path?: Crumb[] }
 /** Where one file stands. `share` is how much of it is at the place, by its finished parts. */
 export interface Stand { s: 'here' | 'check' | 'wait' | 'part' | 'send' | 'list' | 'fail' | 'spread' | 'safe'; at: string[]; place?: string; share?: number; parts?: number; of?: number; short?: boolean; done?: boolean; copies?: number; next?: { place: string; share?: number; parts: number; of: number }; why?: { place: string; reason: Why } }
-export type Why = 'signin' | 'full' | 'part' | 'gone' | 'nowhere' | 'refused';
+/** `rest`: what is missing lies at a place that rests, which is the place named then. `maybe`: nobody knows, but it may. */
+export type Why = 'signin' | 'full' | 'part' | 'gone' | 'rest' | 'maybe' | 'nowhere' | 'refused';
 export interface FolderStand { files: number; open: number; unknown: number; spread: number; at: string[] }
 /** One file at one place. */
-export interface AtPlace { parts: number; of: number; bytes: number; size: number; here: boolean; safe: boolean; known: boolean; since?: number; error?: PlaceError; why?: Why }
+export interface AtPlace { parts: number; of: number; bytes: number; size: number; here: boolean; safe: boolean; known: boolean; since?: number; error?: PlaceError; why?: Why; /** The place that `why` is about. */ whyAt?: string }
 export interface Crumb { id: string; name: string }
 export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean }
 export interface Full extends Item { path: Crumb[]; where?: { packs: number; places: Record<string, number>; here: number; each?: Record<string, AtPlace> }; inside: { size: number; files: number; folders: number }; history?: Version[] }

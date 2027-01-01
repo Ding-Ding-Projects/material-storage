@@ -16,7 +16,7 @@ Connect two, so that every file is in two places. Each place is your own account
 
 One line stands at the top of every page with files. It says what is true right now: how much is being sent, what waits and why, what needs you, or that all files are safe, at which places and since when. Press it to see every file by itself. Each file says it too.
 
-A file is called safe at a place only when the place has taken every part of it and the list that names it. Until then it says so. If a place is not there any more, the files in it are no longer called safe there, and the line names that place first.
+A file is called safe at a place only when the place has taken every part of it and the list that names it. Until then it says so. If a place is not there any more, the files in it are no longer called safe there, and the line names that place first. If what is missing is at a place that is resting, it says so and offers to use that place again.
 
 On an iPhone, sending stops when you leave the app or the screen locks, and goes on when you come back. On Android it may stop.
 

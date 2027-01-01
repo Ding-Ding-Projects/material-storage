@@ -43,7 +43,7 @@ function atPlace(p: Place, x: Full): Pair {
   if (p.away) return ['Another device sees to it', '另一部機睇住']; if (!e) return ['Checking', '睇緊'];
   if (e.safe) { const t = e.since ? when(e.since) : undefined; return t ? [`Safe since ${t[0]}`, `${t[1]} 起穩陣`] : ['Safe', '穩陣']; }
   if (p.kind === 'radicle') return e.here ? ['Its parts are there', '佢嘅份都喺度'] : ['Only for starred files', '淨係放加星嘅檔案'];
-  if (e.why && e.error && (e.error.signIn || e.error.full || !e.error.again)) { const r = reason(e.why, p); return [`Not sent: ${r[0]}`, `未送到：${r[1]}`]; }
+  if (e.why && e.error && (e.error.signIn || e.error.full || !e.error.again)) { const r = reason(e.why, places().find((y) => y.id === e.whyAt) ?? p); return [`Not sent: ${r[0]}`, `未送到：${r[1]}`]; }
   if (!e.known && s?.s === 'check') return ['Checking', '睇緊']; if (e.here && e.of) return ['All parts, file list still missing', '份份都到咗，爭張檔案清單']; if (e.parts) return PART(e);
   const first = (s?.next?.place ?? s?.place) !== p.id ? places().find((y) => y.id === (s?.next?.place ?? s?.place)) : undefined, n = nameOf(first);
   if (s?.done) return ['Not needed there', '嗰度唔使放']; return first ? [`Waiting, comes after ${n[0]}`, `等緊，${n[1]} 之後先到`] : ['Waiting', '等緊'];

@@ -11,6 +11,7 @@ import { binPage, homePage, listPage, photosPage, searchPage, sharedPage } from 
 import { placesPage } from '../src/files/places-page';
 import { due, setIdle } from '../src/files/idle';
 import { details } from '../src/files/actions';
+import { FILES_COPY } from '../src/files/copy';
 import { allWork, statusLine } from '../src/workbar';
 import * as pick from '../src/files/pick';
 import { settings } from '../src/settings';
@@ -36,6 +37,9 @@ describe('the one true thing', () => {
     ['full', state(SEND, { places: [bad(F, { full: true })] }), {}, 'The folder Box is full / 7 files wait. / See places', '資料夾 Box 滿咗 / 7 個檔案等緊。 / 睇吓啲地方'],
     ['full', state({ short: 3, used: ['g'], everywhere: ['g'], least: 1 }, { places: [G, bad(D, { full: true })] }), {}, 'Docker Hub is full / Your files are safe at GitHub. 3 wait for a further copy. / See places', 'Docker Hub 滿咗 / 啲檔案喺 GitHub 穩陣，3 個等緊多一份。 / 睇吓啲地方'],
     ['failed', state({ ...SEND, failed: 2, fails: [{ place: 'g', reason: 'refused', n: 2 }] }), {}, '2 files were not sent / GitHub did not accept them. / Try again', '2 個檔案送唔到 / GitHub 唔收。 / 再試'],
+    ['failed', state({ ...SEND, failed: 1, fails: [{ place: 'f', reason: 'rest', n: 1 }] }, { places: [G, { ...F, off: true }] }), {}, '1 file was not sent / What is missing is at the folder Box, which is resting. / Use again', '1 個檔案送唔到 / 爭嗰份喺 資料夾 Box，佢暫停緊。 / 再用返'],
+    ['failed', state({ ...SEND, failed: 2, fails: [{ place: 'd', reason: 'maybe', n: 2 }] }, { places: [G, { ...D, off: true }] }), {}, '2 files were not sent / What is missing may be at Docker Hub, which is resting. / Use again', '2 個檔案送唔到 / 爭嗰份可能喺 Docker Hub，佢暫停緊。 / 再用返'],
+    ['failed', state({ ...SEND, failed: 1, fails: [{ place: 'g', reason: 'gone', n: 1 }] }), {}, '1 file was not sent / A part is missing on this device and at the places. / Try again', '1 個檔案送唔到 / 有一份呢部機同啲地方都冇。 / 再試'],
     ['odd', state({}, { places: [bad(G, { missing: true, message: 'GitHub has nothing there.' })] }), {}, 'GitHub has a problem / GitHub has nothing there. / Try again', 'GitHub 有啲問題 / GitHub 嗰度冇嘢。 / 再試'],
     ['odd', state({}, { places: [bad(G, { message: 'GitHub did not accept that.' }), D] }), {}, 'GitHub has a problem / Your files are safe at Docker Hub. GitHub did not accept that. / Try again', 'GitHub 有啲問題 / 啲檔案喺 Docker Hub 穩陣。GitHub 唔收。 / 再試'],
     ['odd', state({ ...SEND, failed: 7, fails: [{ place: 'g', reason: 'nowhere', n: 7 }] }, { places: [bad(G, { message: 'GitHub has nothing there.' })] }), {}, 'GitHub has a problem / 7 files wait. GitHub has nothing there. / Try again', 'GitHub 有啲問題 / 7 個檔案等緊。GitHub 嗰度冇嘢。 / 再試'],
@@ -140,6 +144,10 @@ describe('the sheet', () => {
     expect(el.querySelector('li[data-key=a] [role=progressbar]')!.getAttribute('aria-valuenow')).toBe('31'); expect(t).not.toContain('Keep the app open');
     const again = [...el.querySelectorAll<HTMLElement>('li[data-key=x] md-text-button')][0]; again.click(); await settle(); expect(asked.some(([op]) => op === 'sync')).toBe(true);
   });
+  it('offers the resting place beside a file whose missing part is there, and not to try again', async () => {
+    const was = answers['sync.files'], all = state({ ...SEND, failed: 1, fails: [{ place: 'f', reason: 'rest', n: 1 }] }, { places: [G, { ...F, off: true }] }), none = { count: 0, items: [] }; answers['sync.files'] = () => ({ sending: none, waiting: none, finished: [], failed: { count: 1, items: [item('x', 'Odd.bin', { stand: { s: 'fail', at: [], why: { place: 'f', reason: 'rest' } } })] } });
+    try { tell(all); ears.get('files')!({ stamp: 2 }); await settle(); const el = await sheet(), li = el.querySelector('li[data-key=x]')!; expect(li.textContent).toContain('Not sent: what is missing is at the folder Box, which is resting'); expect(el.textContent).not.toMatch(/Try (all )?again/); const use = li.querySelector<HTMLElement>('md-text-button')!; expect(use.textContent).toContain('Use again'); use.click(); await settle(); expect(asked.find(([op]) => op === 'place.off')?.[1]).toEqual({ id: 'f', off: false }); } finally { answers['sync.files'] = was; }
+  });
   it('says on an iPhone that sending stops with the app', async () => { tell({ ...now, device: { id: 'd', name: 'iPhone', kind: 'ios' } }); const el = await sheet(); expect(el.textContent).toContain('Keep the app open. Sending stops when you leave it and goes on when you come back.'); });
   it('names a place that needs the person', async () => { tell(state(SEND, { places: [bad(G, { signIn: true }), D] })); const el = await sheet(); expect(el.textContent).toContain('Needs you'); expect(el.textContent).toContain('Does not accept the sign-in any more'); });
   it('closes with Escape and gives the focus back', async () => {
@@ -164,12 +172,11 @@ describe('news', () => {
   });
 });
 
-it('does not lock by itself in the middle of sending, but does when the app was left', () => { setIdle(1); const late = Date.now() + 3600_000; expect(due(late)).toBe(false); tell(state()); expect(due(late)).toBe(true); setIdle(0); });
+it('locks after the chosen time also in the middle of sending, and the setting says so', () => { setIdle(1); tell(state(SEND, { sync: PARTS })); expect(due(Date.now() + 30_000)).toBe(false); expect(due(Date.now() + 61_000)).toBe(true); setIdle(0); expect(FILES_COPY['files.set.idle.help'][0]).toContain('sending is not'); expect(FILES_COPY['files.set.idle.help'][1]).toContain('送緊嘅唔會等'); });
 
 it('counts the time away also when the app was left in the middle of sending, for every choice', async () => {
   const { start } = await import('../src/files/idle'); start(); const real = Date.now, hide = (v: boolean) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, locks = () => asked.filter(([op]) => op === 'lock').length; let t = real(); Date.now = () => t;
   try {
     for (const m of [1, 5, 15, 60, -1]) { asked = []; setIdle(m); t += 1000; hide(true); t += m < 0 ? 5000 : m * 30_000; hide(false); await settle(5); expect(locks(), `${m}: back soon`).toBe(0); dispatchEvent(new Event('pointerdown')); hide(true); t += 8 * 3600_000; hide(false); await settle(5); expect(locks(), `${m}: back after hours`).toBe(1); dispatchEvent(new Event('pointerdown')); }
-    asked = []; setIdle(1); t += 3600_000; expect(due(t), 'it may send on the screen for as long as it takes').toBe(false);
   } finally { Date.now = real; setIdle(0); delete (document as any).hidden; }
 });

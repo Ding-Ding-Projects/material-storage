@@ -138,3 +138,33 @@ test('a place that was taken away loses its time', async () => {
   const a = await begin(), to = tmp(); await a.call('place.folder', { dir: to }); await a.call('sync'); const { id, safeAt } = (await a.call('state')).places[0]; assert.ok(safeAt > 0);
   await a.call('place.remove', { id, now: true }); await a.call('place.folder', { dir: to }); assert.equal((await a.call('state')).places[0].safeAt, undefined);
 });
+
+// ---- What the screens are told by themselves, without asking ----
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** A full round is over and every file is safe. `last()` is the last state that was told. */
+async function calm() {
+  let told; const s = await createStorage(nodePlatform({ dir: tmp(), secret, name: 'Test' }), { cost, emit: (n, v) => { if (n === 'state') told = v; } }); open.push(s);
+  await s.call('create', { email: 'a@b.co', password: 'purple otters dance 41', host: { kind: 'device' } }); await s.call('place.folder', { dir: tmp() }); await s.call('write', { name: 'first.txt', text: 'hello' }); await s.call('sync'); await wait(120);
+  assert.deepEqual([told.standing.files, told.standing.waiting, told.standing.everywhere.length], [1, 0, 1]); return Object.assign(s, { last: () => told.standing });
+}
+test('a file that was just added is told at once, long before a round begins, also while more keep coming', async () => {
+  const s = await calm(); for (let i = 1; i <= 8; i++) { await s.call('write', { name: `${i}.txt`, text: `file ${i}` }); await wait(150); assert.deepEqual([s.last().files, s.last().waiting], [1 + i, i], `after file ${i}`); }
+});
+test('a slow count is not a reason to call a new file safe, and files that keep coming are not counted without a pause', async () => {
+  const s = await calm(), survey = s.vault.survey; let n = 0, slow = true; s.vault.survey = () => { n++; if (slow) for (const end = performance.now() + 60; performance.now() < end;); return survey(); };
+  await s.call('copies', { n: 1 }); await s.call('sync'); await wait(400); n = 0; await s.call('write', { name: 'a.txt', text: 'a' }); await wait(450); assert.equal(s.last().waiting, 1);
+  n = 0; const from = performance.now(); let i = 0; while (performance.now() - from < 1000) { await s.call('write', { name: `n${i++}.txt`, text: `${i}` }); await wait(10); } assert.ok(n <= 8, `${n} counts in a second for ${i} files`); await wait(450); assert.equal(s.last().waiting, 1 + i); slow = false;
+});
+
+// ---- What is missing lies at a place that rests ----
+test('a part that only a resting place holds is not lost: the place is named, and using it again brings the file over', async () => {
+  const s = await begin(), box = tmp(), usb = tmp(); await s.call('copies', { n: 1 }); const { id: one } = await s.call('place.folder', { dir: box }), { id } = await s.call('write', { name: 'a.txt', text: 'hello' }); await s.call('sync'); const { id: two } = await s.call('place.folder', { dir: usb }); await s.call('sync');
+  assert.ok((await s.call('makeRoom', { keep: 0 })).freed > 0); await s.call('place.off', { id: one, off: true }); await s.call('sync');
+  let n = await s.now(), it = await s.call('item', { id }); assert.deepEqual(n.fails, [{ place: one, reason: 'rest', n: 1 }]); assert.deepEqual(it.stand.why, { place: one, reason: 'rest' }); assert.deepEqual([it.where.each[two].why, it.where.each[two].whyAt], ['rest', one]);
+  await s.call('place.off', { id: one, off: false }); n = await s.now(); assert.equal(n.failed, 0, 'nobody says that it is lost while it is looked for'); assert.equal((await s.call('state')).places.find((p) => p.id === two).trouble, undefined); await s.call('sync'); it = await s.call('item', { id }); assert.equal(it.stand.s, 'safe');
+});
+test('after a start nobody knows what a resting place holds, so it is only said that it may be there', async () => {
+  const p = memoryPlace('p'), q = memoryPlace('q'), local = memoryPlace('local'), a = await make({ places: [p], local }), id = await a.add(ROOT, 'a.txt', src('hello')); await a.sync(); assert.ok(await a.makeRoom(0) > 0);
+  const b = await make({ local }); b.setPlaces([q], 1, [{ id: 'p' }]); await b.sync(); assert.deepEqual(b.stand(id).why.rest, { place: 'p', sure: false });
+  b.setPlaces([q], 1, [{ id: 'p', extra: true }]); assert.equal(b.stand(id).why.rest, undefined, 'a place for a few files only is not a guess'); b.setPlaces([q], 1); assert.equal(b.stand(id).why.rest, undefined); assert.equal(b.stand(id).why.error.only, true, 'then it is really missing');
+});
