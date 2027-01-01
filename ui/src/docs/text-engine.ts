@@ -106,10 +106,12 @@ export const textEngine: Engine = {
 
     return {
       settle: () => editor.settle(),
+      written: (run) => editor.written(run),
+      hold: () => editor.hold(),
       bytes: () => save(model),
       tasks: () => (o.readOnly ? [] : [{ id: 'write', label: tp('Write', '寫嘢'), icon: 'edit' }, { id: 'insert', label: tp('Insert', '插入'), icon: 'add' }, ...(editor.current()?.table ? [{ id: 'table', label: tp('Table', '表格'), icon: 'table' }] : [])]),
       actions,
-      find: { pieces: () => editor.texts(), mark: (hits, current, reveal) => editor.mark(hits, current, reveal), replace: (edits) => safe(() => editor.replace(edits)), leave: (hit) => editor.enter(hit) },
+      find: { pieces: () => editor.texts(), mark: (hits, current, reveal) => editor.mark(hits, current, reveal), replace: (edits) => safe(() => editor.replace(edits)), where: () => editor.where(), leave: (hit) => editor.enter(hit) },
       count: () => {
         const all = editor.texts().map((t) => t.text.replace(/\uFFFC/g, ''));
         const letters = (s: string) => [...s].length;

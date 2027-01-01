@@ -32,7 +32,12 @@ export interface Finding {
   mark(hits: Hit[], current: number, reveal?: boolean): void;
   /** One step of undo. */
   replace(edits: (Hit & { text: string })[]): void;
-  /** Goes back to writing: the caret stands behind the place given, or where the person was. */
+  /** Where on the screen the current place is, or nothing when there is none. */
+  where(): DOMRect | undefined;
+  /**
+   * Goes back to writing. The caret stands behind the place given, which the person was brought to, unless the person
+   * has gone elsewhere in the page since: then, and without a place, it stands where the person was.
+   */
   leave(hit?: Hit): void;
 }
 export interface Editing {
@@ -43,6 +48,10 @@ export interface Editing {
   printable(): HTMLElement;
   /** Takes in what is still being composed by an input method, before the document is saved or left. */
   settle(): void;
+  /** Runs this now, or as soon as the word being composed has ended, which moving the page would cut short. */
+  written(run: () => void): void;
+  /** Keeps where the caret is. Calling the result gives the page the focus again with the caret there. */
+  hold(): () => void;
   /** The whole file as it stands, in its own format. */
   bytes(): Uint8Array;
   tasks(): Task[];

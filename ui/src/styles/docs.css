@@ -51,6 +51,8 @@
 .dx-lock md-icon { font-size: 40px; color: var(--md-sys-color-primary); }
 .dx-side dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; } .dx-side dt { color: var(--md-sys-color-on-surface-variant); } .dx-side dd { margin: 0; text-align: end; }
 .dx-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; border-radius: 20px; background: light-dark(var(--md-sys-color-surface-container-high), var(--md-sys-color-surface-container-lowest)); padding: 24px 16px 40px; }
+/* Room above the page while Find is open, so that words at its very start can be moved out from behind the box. */
+.dx-scroll::before { content: ''; display: block; height: var(--dx-room, 0px); }
 .dx-paper { width: 760px; max-width: 100%; margin: 0 auto; }
 .dx-page { background: light-dark(#fff, var(--md-sys-color-surface-container)); color: var(--md-sys-color-on-surface); border-radius: 6px; padding: 56px 68px 72px; min-height: 900px; box-sizing: border-box; font-size: 15.5px; line-height: 1.65; overflow-wrap: anywhere; box-shadow: 0 1px 3px rgba(0,0,0,.25), 0 10px 30px -18px rgba(0,0,0,.5); }
 .dx.white .dx-page { background: #fff; color: #1a1b21; color-scheme: light; }

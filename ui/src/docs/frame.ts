@@ -138,20 +138,44 @@ export class View {
 
   // ---- Find and replace ----
   openFind(): void {
+    // Called up again, the page stays where it is: what was found is shown anew by another search or a step.
     this.finder ??= newFinder();
-    this.reveal = true;
     this.draw();
     const input = this.el.querySelector<HTMLInputElement>('.dx-find input');
     input?.focus(); input?.select();
   }
   closeFind(): void {
     const doc = this.finding, page = this.session.peek?.doc ?? this.session.doc;
-    // The page was brought to the match, so writing goes on behind it. With none found it goes on where it was.
+    // The page was brought to the match, so writing goes on behind it. With none found, or when the person has gone
+    // elsewhere in the page since, it goes on where they are.
     const hit = doc === page && this.found === this.wanted ? this.matches[this.at] : undefined;
     this.finder = undefined; this.matches = []; this.wanted = this.found = ''; this.finding = undefined; this.building = false; this.seq++;
     doc?.find.mark([], -1);
     this.draw();
+    this.roomFor(0);
     page?.find.leave(hit);
+  }
+  /** The box floats over the page. A place found behind it, or out of sight in a long paragraph, is moved clear of it. */
+  private uncover(): void {
+    const box = this.el.querySelector('.dx-find')?.getBoundingClientRect(), scroll = this.el.querySelector('.dx-scroll'), hit = this.finding?.find.where();
+    if (!box || !scroll || !hit?.height) return;
+    const seen = scroll.getBoundingClientRect(), gap = 12, beside = hit.right <= box.left || hit.left >= box.right;
+    const top = (beside ? seen.top : Math.max(seen.top, box.bottom)) + gap, foot = seen.bottom - gap;
+    if (foot - top < hit.height || (hit.top >= top && hit.bottom <= foot)) return;
+    const to = scroll.scrollTop + (hit.top < top ? hit.top - top : hit.bottom - foot);
+    // At the start of the page there is nothing left to scroll, so room is made above it until Find is closed.
+    if (to < 0) this.roomFor(this.room - to);
+    scroll.scrollTop = Math.max(0, to);
+  }
+  private room = 0;
+  private roomFor(px: number): void {
+    const scroll = this.el.querySelector<HTMLElement>('.dx-scroll'), by = Math.ceil(px) - this.room;
+    if (!scroll || !by) return;
+    const top = scroll.scrollTop;
+    this.room += by;
+    scroll.style.setProperty('--dx-room', `${this.room}px`);
+    // The words stay where they are on the screen.
+    scroll.scrollTop = Math.max(0, top + by);
   }
   /** Searches again whenever what is looked for, or what is looked through, has changed. */
   private look(doc: Editing): void {
@@ -175,9 +199,11 @@ export class View {
       this.at = Math.max(0, next); this.resume = undefined; this.reveal = true;
     }
     if (this.at >= this.matches.length) this.at = 0;
-    doc.find.mark(this.matches, this.at, this.reveal);
+    const reveal = this.reveal;
+    doc.find.mark(this.matches, this.at, reveal);
     this.reveal = false;
     this.draw();
+    if (reveal) this.uncover();
   }
   private step(by: number): void {
     const n = this.matches.length;
@@ -185,6 +211,7 @@ export class View {
     this.at = (this.at + by + n) % n;
     this.finding?.find.mark(this.matches, this.at, true);
     this.draw();
+    this.uncover();
   }
   private replace(all: boolean): void {
     const doc = this.session.doc, f = this.finder;
@@ -209,7 +236,7 @@ export class View {
     return html`<div class="dx-find" role="search" aria-label=${canReplace ? tp('Find and replace', '搵字同取代') : tp('Find', '搵字')}>
       <div class="dx-findrow"><label class="dx-in">${plain() || small ? nothing : icon('search')}<input type="text" autocomplete="off" spellcheck="false" data-no-draft aria-label=${tp('Find', '搵')} placeholder=${tp('Find', '搵')} aria-invalid=${String(!!error)} .value=${q.text} @input=${(e: Event) => { q.text = (e.target as HTMLInputElement).value; changed(); }} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.step(e.shiftKey ? -1 : 1); } }}>
         ${small ? nothing : tally}</label>
-        ${q.regex ? button('builder', 'build', tp('Build a regular expression', '整正則表達式'), () => { this.building = !this.building; this.draw(); }) : nothing}
+        ${q.regex ? button('builder', 'build', tp('Build a regular expression', '整正則表達式'), () => { this.building = !this.building; this.draw(); this.uncover(); }) : nothing}
         ${button('before', 'keyboard_arrow_up', tp('Previous match', '上一個'), () => this.step(-1), !n)}${button('next', 'keyboard_arrow_down', tp('Next match', '下一個'), () => this.step(1), !n)}${button('close', 'close', tp('Close find', '閂搵字'), () => this.closeFind())}</div>
       ${!canReplace ? nothing : html`<div class="dx-findrow"><label class="dx-in">${plain() || small ? nothing : icon('find_replace')}<input type="text" autocomplete="off" spellcheck="false" data-no-draft aria-label=${tp('Put in its place', '換做')} placeholder=${tp('Put in its place', '換做')} .value=${f.put} @input=${(e: Event) => { f.put = (e.target as HTMLInputElement).value; this.draw(); }} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.replace(false); } }}></label>
         <button type="button" class="dx-i named" data-find="one" aria-disabled=${n && !busy ? nothing : 'true'} @click=${() => this.replace(false)}><span>${tp('Replace', '取代')}</span></button><button type="button" class="dx-i named" data-find="all" aria-label=${tp('Replace all', '全部取代')} aria-disabled=${n && !busy ? nothing : 'true'} @click=${() => this.replace(true)}><span>${tp('All', '全部')}</span></button></div>`}
@@ -220,7 +247,7 @@ export class View {
   }
 
   /** Puts away everything that stands outside this window. */
-  dispose(): void { this.sheet?.close(); this.clearPrint(); this.finding?.find.mark([], -1); this.finder = undefined; this.seq++; }
+  dispose(): void { this.sheet?.close(); this.clearPrint(); this.finding?.find.mark([], -1); this.finder = undefined; this.roomFor(0); this.seq++; }
 
   /** For a command that reads the file from the storage: it must hold what is on screen first. */
   private async withFile(f: (x: Full) => unknown): Promise<void> {
@@ -416,6 +443,8 @@ export class View {
       <div class="row wrap">${btn(tp('Stop', '停'), () => { s.stop(); history.length > 1 ? history.back() : (location.hash = '#/files'); this.gone?.(); }, { kind: 'text' })}</div></div></div>`;
   }
   gone?: () => void;
+  /** The file its tab is named after. It follows the one the words are in, as soon as the tab can move. */
+  tab = '';
   /** Set while its tab is being closed. */
   closing?: boolean;
 

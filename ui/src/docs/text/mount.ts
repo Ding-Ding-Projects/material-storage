@@ -51,7 +51,11 @@ export interface Editor {
   redo(): void;
   /** Takes in the words an input method is still composing, before the document is saved or left. */
   settle(): void;
-  /** Gives the page the focus with the caret behind a place found, or where the person was. */
+  /** Runs this now, or as soon as no word is being composed any more. */
+  written(run: () => void): void;
+  /** Where on the screen the current place of `mark` is. */
+  where(): DOMRect | undefined;
+  /** Gives the page the focus with the caret behind a place found, or where the person has gone since it was shown. */
   enter(at?: Place): void;
   destroy(): void;
 }
@@ -106,6 +110,14 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   interface State { blocks: Block[]; at: { a: Point; b: Point } | null }
   let past: State[] = [], future: State[] = [], typing = '', typedAt = 0, composing = false;
   let settle = (_left?: boolean) => {};
+  /** What waits for the word being composed to end. */
+  let waits: (() => void)[] = [];
+  const written = (run: () => void): void => { if (composing) waits.push(run); else run(); };
+  /** After what the browser is still doing with that word. Another may have been begun by then. */
+  const wordOver = () => { for (const run of waits.splice(0)) setTimeout(() => written(run)); };
+  /** Where the person was when a place found was last brought into sight, and whether they pressed in the page since. */
+  let shownAt = '', pressedSince = false, found: Range | undefined;
+  const whereNow = () => JSON.stringify(selection());
   let last: { a: Point; b: Point } | null = null;
   /** Set while the page takes the focus for a place that is put in right after. */
   let placing = false;
@@ -808,6 +820,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     painted()?.delete('dx-find');
     painted()?.delete('dx-find-now');
     page.querySelector('[data-found]')?.removeAttribute('data-found');
+    found = undefined;
   }
   function mark(hits: Place[], current: number, reveal = false) {
     unmark();
@@ -818,12 +831,14 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       if (!box || !p) return;
       if (n === current) {
         box.setAttribute('data-found', '');
-        if (reveal) box.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+        if (reveal) { box.scrollIntoView?.({ block: 'center', inline: 'nearest' }); shownAt = whereNow(); pressedSince = false; }
       }
-      if (!store || !Paint) return;
+      if (n !== current && (!store || !Paint)) return;
       const [a, b] = stretch(p, hit.from, hit.to), range = document.createRange();
       range.setStart(...spot(box, a));
       range.setEnd(...spot(box, b));
+      if (n === current) found = range;
+      if (!store || !Paint) return;
       if (n === current) store.set('dx-find-now', new Paint(range)); else others.push(range);
     });
     if (store && Paint && others.length) store.set('dx-find', new Paint(...others));
@@ -965,13 +980,16 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     undo: () => step(past, future),
     redo: () => step(future, past),
     settle: () => settle(true),
+    written,
+    where: () => found?.getBoundingClientRect?.(),
     enter: (at) => {
-      const p = at && paragraphsOf(model).get(at.id);
+      settle();
+      const p = at && !pressedSince && whereNow() === shownAt && paragraphsOf(model).get(at.id);
       if (p) return place(p.id, stretch(p, at.from, at.to)[1]);
       enter();
     },
     // Removing the page takes the focus from it, and nothing is to be read by then.
-    destroy: () => { composing = false; unmark(); document.removeEventListener('selectionchange', watch); page.remove(); past = future = []; },
+    destroy: () => { composing = false; waits = []; unmark(); document.removeEventListener('selectionchange', watch); page.remove(); past = future = []; },
   };
 
   // A word still being composed is in the document before anything is done to it: drawing the page again would lose it.
@@ -1089,6 +1107,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       } else if (!left) draw(last?.a);
       over = undefined;
       begun = next = null;
+      wordOver();
     };
     page.addEventListener('compositionend', (e) => {
       if (composing) return settle();
@@ -1142,7 +1161,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     e.preventDefault();
     copy(e.clipboardData);
   });
-  page.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('a')) e.preventDefault(); });
+  page.addEventListener('click', (e) => { pressedSince = true; if ((e.target as HTMLElement).closest('a')) e.preventDefault(); });
   if (!model.blocks.some((b) => b.type === 'paragraph') && editable) model.blocks.push(paragraph(model));
   sheet();
   draw();

@@ -12,7 +12,7 @@ import { setRerender } from './load';
 import { jobs } from './jobs';
 import { contextMenu, copy, toast, sound, formatTime, MenuItem } from './ui';
 import { PAGES, BOTTOM_BAR, RAIL, Page } from './pages';
-import { tabKey, tabTitle, ensureTab, closeTab, reopenTab, openEveryTab } from './tabs';
+import { tabHref, tabKey, tabTitle, onRename, ensureTab, closeTab, reopenTab, openEveryTab } from './tabs';
 import { drawView } from './views/draw';
 import { syncDock, dockMenu, openLayouts, openTabSearch, resetLayout, scrollTop } from './dock';
 import { openCatalog } from './catalog';
@@ -59,7 +59,7 @@ import { html } from './words';
 import { statusLine, workBar } from './workbar';
 import { onWork } from './work-news';
 import { glideMarks, moving } from './motion/list';
-import { changeScreen, scrollFor, watchPresses } from './motion/screens';
+import { changeScreen, renameScreen, scrollFor, watchPresses } from './motion/screens';
 import { useAppMotion } from './motion/setup';
 import { appearanceView, locksView } from './personal/pages';
 import { ticketsView } from './personal/tickets';
@@ -270,6 +270,8 @@ export function startShell(el: HTMLElement): void {
   settings.subscribe(() => draw());
   narrowQuery?.addEventListener('change', draw);
   watchPresses();
+  // Not a change of page: what is on screen stays, with its focus.
+  onRename((from, to) => { renameScreen(tabHref(from), tabHref(to)); current = parse(); drawnAt = location.hash; });
   addEventListener('hashchange', () => {
     const left = current.raw;
     const from = drawnAt || `#/${left}`;

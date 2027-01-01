@@ -12,7 +12,7 @@ import { openModal } from './modal';
 import { newSearch, searchBox, filterBy } from './regex/search-box';
 import { parse, inRoute, Location } from './router';
 import { PAGES } from './pages';
-import { tabKey, tabHref, tabTitle, tabIcon, tabMenu, closeTab, pinTab, reopenTab, ensureTab, moveTo } from './tabs';
+import { tabKey, tabHref, tabTitle, tabIcon, tabMenu, closeTab, pinTab, reopenTab, ensureTab, moveTo, onRename } from './tabs';
 import { lockedRoute, promptUnlock, Lock } from './personal/locks';
 import { WorkspacePrefs, SavedLayout } from './workspace-prefs';
 
@@ -162,6 +162,22 @@ function drawBodies(): void {
 function add(key: string): void {
   const reference = api!.activeGroup ?? api!.groups[0];
   api!.addPanel({ id: key, component: 'page', tabComponent: 'tab', title: tabTitle(key), inactive: true, ...(reference ? { position: { referenceGroup: reference } } : {}) });
+}
+
+/** A tab with a new address keeps its place: the new panel is put where the old one stands before that one goes. */
+function renamed(from: string, to: string): void {
+  last.delete(from);
+  const old = api?.getPanel(from);
+  if (!api || !old || api.getPanel(to)) return;
+  during(() => {
+    const group = old.group, groupId = group.id, front = group.activePanel === old, active = api!.activePanel;
+    const named = api!.getTabGroupForPanel({ groupId, panelId: from });
+    const panel = api!.addPanel({ id: to, component: 'page', tabComponent: 'tab', title: tabTitle(to), inactive: true, position: { referenceGroup: group, index: group.panels.indexOf(old) } });
+    if (named) api!.addPanelToTabGroup({ groupId, tabGroupId: named.id, panelId: to });
+    if (front) panel.api.setActive();
+    if (front && active && active !== old) active.api.setActive();
+    api!.removePanel(old);
+  });
 }
 
 /** Makes the panels agree with the open tabs: adds, removes, and keeps the tabs' order. */
@@ -391,6 +407,7 @@ export function syncDock(element: HTMLElement, pageContent: (l: Location) => Tem
     create(element);
     removeEventListener('keydown', onKey);
     addEventListener('keydown', onKey);
+    onRename(renamed);
   }
   const key = currentKey();
   last.set(key, location.hash || '#/home');

@@ -38,17 +38,34 @@ type Editor = [typeof import('./frame'), typeof import('./session')];
 let editor: Editor | undefined;
 const pages = new Map<string, HTMLDivElement>();
 
+/** The tab follows the words into their second file. Writing goes on: the focus, the caret and the scrolling stay. */
+function follow(view: View): void {
+  const s = view.session, from = view.tab, to = s.id;
+  // Closed, locked or already there.
+  if (from === to || views.get(from) !== view) return;
+  const focus = document.activeElement as HTMLElement | null, caret = focus && s.sheet.contains(focus) ? s.doc?.hold() : undefined;
+  const scroll = view.el.querySelector('.dx-scroll'), top = scroll?.scrollTop ?? 0;
+  views.delete(from); views.set(to, view); view.tab = to;
+  renameTab(`doc/${from}`, `doc/${to}`);
+  // The page stands in another panel now, and what is moved in a page loses the focus.
+  if (caret) caret(); else if (focus?.isConnected && focus !== document.activeElement) focus.focus({ preventScroll: true });
+  if (scroll) scroll.scrollTop = top;
+  if (!view.closing) tellBoth(s);
+}
+
 function create(id: string, el: HTMLDivElement, [{ View }, { Session }]: Editor): View {
   let view: View;
   const account = me().email ?? '';
   const session: Session = new Session(id, account, {
     redraw: () => view.redraw(),
-    moved: (from, to) => { views.delete(from); views.set(to, view); renameTab(`doc/${from}`, `doc/${to}`); if (!view.closing) tellBoth(session); },
+    // A word being composed is finished first: taking the page to its new tab would cut it short.
+    moved: () => (session.doc ? session.doc.written(() => follow(view)) : follow(view)),
     ask, autosave,
     open: (): boolean => open() && (me().email ?? '') === account,
   });
   view = new View(session, el);
-  view.gone = () => close(session.id);
+  view.tab = id;
+  view.gone = () => close(view);
   views.set(id, view);
   view.draw();
   // The tab takes the name of the file once it is known.
@@ -76,12 +93,11 @@ function fetchEditor(id: string): HTMLDivElement {
   return el;
 }
 
-function close(id: string): void {
-  const v = views.get(id);
-  views.delete(id);
-  v?.dispose();
-  v?.session.destroy();
-  closeTab(`doc/${id}`);
+function close(v: View): void {
+  views.delete(v.tab);
+  v.dispose();
+  v.session.destroy();
+  closeTab(`doc/${v.tab}`);
 }
 
 /** The page of one document. The same window is handed back each time, so nothing written in it is drawn over. */
@@ -130,16 +146,16 @@ function closing(key: string): boolean {
   if (!view) return true;
   const s = view.session;
   s.settle();
-  if (!s.dirty || !mine(view)) { if (!s.dirty) { views.delete(id); view.dispose(); s.destroy(); } return true; }
+  if (!s.dirty || !mine(view)) { if (!s.dirty) { views.delete(id); view.dispose(); s.destroy(); if (view.tab !== s.id) tellBoth(s); } return true; }
   void (async () => {
     view.closing = true;
     // Told after the tab has gone, so no later message covers this one.
-    if (await s.save() && !s.dirty) { close(s.id); tellBoth(s); return; }
+    if (await s.save() && !s.dirty) { close(view); tellBoth(s); return; }
     view.closing = false;
     const safe = await s.keep();
     const yes = await confirm(safe ? tp('It is not saved yet', '未儲存到') : tp('What you wrote would be lost', '你寫嘅嘢會冇咗'),
       safe ? tp('A locked safe copy stays on this computer. It comes back when the file is opened again.', '上咗鎖嘅安全副本會留喺呢部機，再打開個檔案就返嚟。') : tp('It could not be saved, and no safe copy could be written.', '儲存唔到，安全副本亦寫唔到。'), tp('Close it anyway', '照閂'));
-    if (yes) { close(s.id); tellBoth(s); }
+    if (yes) { close(view); tellBoth(s); }
   })();
   return false;
 }

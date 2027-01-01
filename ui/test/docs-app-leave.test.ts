@@ -115,6 +115,75 @@ describe('leaving', () => {
   });
 });
 
+describe('a file changed elsewhere while it is being written in', () => {
+  /** What the app around a document does: each tab has a panel of its own, and going to another page takes the focus. */
+  async function around(): Promise<{ panel: () => HTMLElement; visits: string[]; stop: () => void }> {
+    const { render } = await import('lit'), main = document.createElement('main'); main.tabIndex = -1; document.body.append(main);
+    let panel: HTMLElement | undefined, key = '';
+    const visits: string[] = [], content = () => {
+      const now = settings.get().openTabs.find((k) => k.startsWith('doc/')); if (!now || now === key) return;
+      key = now; const next = document.createElement('section'), had = panel; main.append(next);
+      render(docPage(now.slice(4)), next); had?.remove(); panel = next;
+    };
+    const visit = () => { visits.push(location.hash); main.focus(); };
+    window.addEventListener('hashchange', visit);
+    const deaf = settings.subscribe(content); content();
+    return { panel: () => panel!, visits, stop: () => { window.removeEventListener('hashchange', visit); deaf(); } };
+  }
+  const type = (data: string) => document.activeElement?.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data, bubbles: true, cancelable: true }));
+  const save = () => document.querySelector('.dx')!.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }));
+  const second = async (id: string) => { let to = ''; await vi.waitFor(() => { to = settings.get().openTabs.find((k) => k.startsWith('doc/') && k !== `doc/${id}`)!; expect(to).toBeTruthy(); }, { timeout: 5000 }); return to.slice(4); };
+  /** Time for an address to be announced. */
+  const later = () => new Promise((ok) => setTimeout(ok, 60));
+  let app: Awaited<ReturnType<typeof around>>;
+  /** Words not saved yet, in a file that another window has saved since. */
+  async function writing(text: string): Promise<string> {
+    const id = await written(''); location.hash = `#/doc/${id}`; await later();
+    app = await around(); document.querySelector<HTMLElement>('.doc-text')!.focus();
+    const p = document.querySelector('.doc-text p')!; getSelection()!.setBaseAndExtent(p, 0, p, 0); type(text);
+    await storage.call('write', { id, bytes: emptyDocument() }); return id;
+  }
+  afterEach(() => app.stop());
+
+  it('goes on being written in: every letter typed after the move is in the second file', async () => {
+    const id = await writing('mine ');
+    save(); const to = await second(id); await later();
+    expect([location.hash, app.visits]).toEqual([`#/doc/${to}`, []]);
+    expect(document.activeElement).toBe(app.panel().querySelector('.doc-text'));
+    for (const c of 'and more') type(c);
+    save(); await vi.waitFor(async () => expect(await inFile(to)).toBe('mine and more'), { timeout: 5000 });
+  });
+
+  it('leaves the focus in the Find box when that is where it was', async () => {
+    const id = await writing('mine ');
+    document.querySelector('.dx')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+    const field = document.querySelector<HTMLInputElement>('.dx-find input')!; expect(document.activeElement).toBe(field);
+    save(); await second(id); await later();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('waits for the word being composed, and then moves with all of it', async () => {
+    const id = await writing('said ');
+    const page = document.querySelector<HTMLElement>('.doc-text')!, text = page.querySelector('p span')!.firstChild as Text;
+    getSelection()!.setBaseAndExtent(text, 5, text, 5);
+    page.dispatchEvent(new Event('compositionstart', { bubbles: true })); text.insertData(5, 'tw'); getSelection()!.setBaseAndExtent(text, 7, text, 7);
+    save(); await vi.waitFor(() => expect(document.querySelector('.dx-name')!.textContent).toContain('my changes'), { timeout: 5000 }); await later();
+    expect([isTab(id), text.isConnected]).toEqual([true, true]);
+    text.insertData(7, 'o'); getSelection()!.setBaseAndExtent(text, 8, text, 8); page.dispatchEvent(new Event('compositionend', { bubbles: true }));
+    const to = await second(id); await later(); type(' three');
+    save(); await vi.waitFor(async () => expect(await inFile(to)).toBe('said two three'), { timeout: 5000 });
+  });
+
+  it('closes for good when the tab is closed before that word has ended', async () => {
+    const id = await writing('said ');
+    const page = document.querySelector<HTMLElement>('.doc-text')!; page.dispatchEvent(new Event('compositionstart', { bubbles: true }));
+    save(); await vi.waitFor(() => expect(document.querySelector('.dx-name')!.textContent).toContain('my changes'), { timeout: 5000 });
+    const left = () => settings.get().openTabs.filter((k) => k.startsWith('doc/'));
+    app.stop(); closeTab(`doc/${id}`); await vi.waitFor(() => expect(left()).toEqual([]), { timeout: 5000 }); await later();
+    expect(left()).toEqual([]);
+  });
+});
+
 const control = (id: string) => document.querySelector<HTMLElement>(`.dx-head [data-action=${id}]`)!;
 const page = () => document.querySelector<HTMLElement>('.dx-sheet:not([hidden]) .doc-text')!;
 

@@ -61,11 +61,18 @@ export const nameDocuments = (f: typeof documentName): void => { documentName = 
 /** Asked before a tab closes. Giving false keeps it open, and the asker closes it later if it should. */
 let mayClose: (key: string) => boolean = () => true;
 export const guardTabs = (f: typeof mayClose): void => { mayClose = f; };
-/** The same tab, now showing something under another address. */
+const renames = new Set<(from: string, to: string) => void>();
+/** Told when a tab takes another address, before the tabs are drawn again. Gives back how to stop listening. */
+export const onRename = (f: (from: string, to: string) => void): (() => void) => { renames.add(f); return () => renames.delete(f); };
+/**
+ * The same tab, now showing something under another address. Nobody went anywhere, so the address is put in without a
+ * change of page being announced: that would take the focus and scroll to the top in the middle of writing.
+ */
 export function renameTab(from: string, to: string): void {
-  const s = state(), swap = (l: string[]) => l.map((k) => (k === from ? to : k));
-  apply(normalise({ openTabs: swap(s.openTabs), pinnedTabs: swap(s.pinnedTabs), closedTabs: s.closedTabs }));
-  if (current() === from) location.replace(tabHref(to));
+  const s = state(), w = settings.get().workspace, swap = (l: string[]) => l.map((k) => (k === from ? to : k));
+  if (current() === from) history.replaceState(history.state, '', tabHref(to));
+  for (const f of renames) f(from, to);
+  settings.set({ ...normalise({ openTabs: swap(s.openTabs), pinnedTabs: swap(s.pinnedTabs), closedTabs: s.closedTabs }), workspace: { ...w, locked: swap(w.locked) } });
 }
 /** The sign a tab folds into while it is not in front. */
 export const tabIcon = (key: string): string => (key.startsWith('folder/') ? 'folder' : key.startsWith('doc/') ? 'description' : PAGES.find((p) => p.id === key)?.icon ?? 'tab');

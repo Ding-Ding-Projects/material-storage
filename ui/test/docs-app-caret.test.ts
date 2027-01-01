@@ -157,6 +157,54 @@ describe('Find', () => {
     type(page, 'X');
     expect(words(d)).toEqual(['title', 'a stall', 'b stallX']);
   });
+  it.each(['a click', 'typing', 'an arrow key'])('leaves the caret where the person went in the page afterwards with %s', async (how) => {
+    const { v, d, page, find } = view('title', 'a stall', 'far away');
+    caret(page, 'title', 2); v.openFind(); await find('stall');
+    page.focus(); if (how !== 'a click') caret(page, 'far away', 3); else { caret(page, 'title', 2); page.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+    if (how === 'typing') type(page, '1');
+    v.closeFind(); type(page, 'X');
+    expect(words(d)).toEqual(how === 'a click' ? ['tiXtle', 'a stall', 'far away'] : ['title', 'a stall', how === 'typing' ? 'far1X away' : 'farX away']);
+  });
+  it('goes behind the match again when the person was brought to one since', async () => {
+    const { v, d, page, find } = view('title', 'a stall', 'far away');
+    v.openFind(); await find('stall'); page.focus(); caret(page, 'far away', 3); page.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    v.el.querySelector<HTMLElement>('[data-find="next"]')!.click(); v.closeFind(); type(page, 'X');
+    expect(words(d)).toEqual(['title', 'a stallX', 'far away']);
+  });
+  it('called up again does not take the page back to the match while the person writes elsewhere', async () => {
+    const { v, page, find } = view('title', 'a stall', 'far away');
+    let shown = 0; for (const p of page.querySelectorAll('p')) p.scrollIntoView = () => { shown++; };
+    v.openFind(); await find('stall'); const first = shown; expect(first).toBeGreaterThan(0);
+    page.focus(); caret(page, 'far away', 3); v.openFind(); page.focus(); type(page, 'X'); v.draw(); await new Promise((ok) => setTimeout(ok, 30));
+    expect(shown).toBe(first);
+  });
+  describe('over the page', () => {
+    const rect = (top: number, bottom: number, left = 0, right = 400) => ({ top, bottom, left, right, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => '' }) as DOMRect;
+    /** The page as a browser would lay it out: the words move with what is scrolled and with the room above them. */
+    function laidOut(top: number, left = 200) {
+      const t = view('title', 'a stall'), scroll = t.v.el.querySelector<HTMLElement>('.dx-scroll')!;
+      const room = () => parseFloat(scroll.style.getPropertyValue('--dx-room')) || 0;
+      const hit = () => { const y = 100 + top + room() - scroll.scrollTop; return rect(y, y + 20, left, left + 60); };
+      scroll.getBoundingClientRect = () => rect(100, 500);
+      (Range.prototype as any).getBoundingClientRect = hit;
+      t.v.openFind(); t.v.el.querySelector<HTMLElement>('.dx-find')!.getBoundingClientRect = () => rect(112, 280, 150, 390);
+      return { ...t, scroll, room, hit };
+    }
+    afterEach(() => { delete (Range.prototype as any).getBoundingClientRect; });
+    it('makes room above its very start for a match behind the box, once, and gives it back', async () => {
+      const { v, find, scroll, room, hit } = laidOut(60);
+      await find('stall'); expect(hit().top).toBeGreaterThanOrEqual(280); expect(hit().bottom).toBeLessThanOrEqual(500);
+      const once = room(); await find('a stall'); expect(room()).toBe(once);
+      v.closeFind(); expect([room(), scroll.scrollTop]).toEqual([0, 0]);
+    });
+    it('scrolls back instead where there is something to scroll', async () => {
+      const { find, scroll, room, hit } = laidOut(660); scroll.scrollTop = 600;
+      await find('stall'); expect([hit().top >= 280, room(), scroll.scrollTop < 600]).toEqual([true, 0, true]);
+    });
+    it('leaves the page alone for a match beside the box', async () => {
+      const { find, room, scroll } = laidOut(60, 20); await find('stall'); expect([room(), scroll.scrollTop]).toEqual([0, 0]);
+    });
+  });
   it('leaves the caret at the same words after replacing all', async () => {
     const { d, page } = view('a cat', 'cat and cat end');
     caret(page, 'cat and cat end', 12);
@@ -190,6 +238,9 @@ describe('the style sheets', () => {
     expect(main.slice(main.indexOf('modern.textContent'))).not.toContain('docsBothCss');
     expect(source('styles/docs-both.css')).toMatch(/::highlight\(dx-find\)[^]*::highlight\(dx-find-now\)[^]*@media print/);
     for (const f of readdirSync(join(__dirname, '../src/styles'))) if (f !== 'docs-both.css') expect(source(`styles/${f}`), f).not.toContain('::highlight(');
+  });
+  it('make the room asked for above the page as a part of it, whatever the padding of the window is', () => {
+    expect(source('styles/docs.css')).toMatch(/\.dx-scroll::before \{[^}]*display: block;[^}]*height: var\(--dx-room, 0px\)/);
   });
   it('keep every tool in sight in a window of middling width', () => {
     const rule = /@media \(max-width: 1100px\) \{ \.dx-tool \{([^\n]*)/.exec(source('styles/docs.css'))![1];
