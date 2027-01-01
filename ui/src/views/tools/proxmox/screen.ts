@@ -13,8 +13,10 @@ import { passwordForm, say, user } from './frame';
 const bytes = new TextEncoder(), words = new TextDecoder();
 type State = { at: 'opening' | 'on' | 'ended' | 'password'; why?: string };
 /** A way for bytes that looks like the WebSocket other programs expect. */
-class Line { binaryType = 'arraybuffer'; protocol = 'binary'; readyState = 1; onopen: any = null; onmessage: any = null; onclose: any = null; onerror: any = null; private held: ArrayBuffer[] = []; constructor(public id: string) {}
-  take(b: Uint8Array): void { const d = b.slice().buffer; if (this.onmessage) { for (const h of this.held.splice(0)) this.onmessage({ data: h }); this.onmessage({ data: d }); } else this.held.push(d); }
+class Line { binaryType = 'arraybuffer'; protocol = 'binary'; readyState = 1; onopen: any = null; onclose: any = null; onerror: any = null; private held: ArrayBuffer[] = []; private to: any = null; constructor(public id: string) {}
+  /** A server may speak first. What it said before anybody listened is handed over as soon as somebody does. */
+  get onmessage(): any { return this.to; } set onmessage(f: any) { this.to = f; if (f) queueMicrotask(() => { while (this.to && this.held.length) this.to({ data: this.held.shift() }); }); }
+  take(b: Uint8Array): void { const d = b.slice().buffer; if (this.to && !this.held.length) this.to({ data: d }); else this.held.push(d); }
   send(d: ArrayBuffer | Uint8Array | string): void { if (this.readyState === 1) void pve('send', { line: this.id, data: typeof d === 'string' ? d : new Uint8Array(d as ArrayBuffer).slice() }).catch(() => {}); }
   close(): void { if (this.readyState > 1) return; this.readyState = 3; void pve('close', { line: this.id }).catch(() => {}); hear(this.id, undefined); }
   ended(why?: string): void { this.readyState = 3; hear(this.id, undefined); this.onclose?.({ code: 1000, reason: why ?? '', wasClean: !why }); } }

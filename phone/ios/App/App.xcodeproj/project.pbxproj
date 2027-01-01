@@ -18,6 +18,8 @@
 		9575E8B5302683A8004C1ED7 /* StoragePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E8B4302683A6004C1ED7 /* StoragePlugin.swift */; };
 		9575E8B7302683A8004C1ED7 /* PickPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E8B6302683A6004C1ED7 /* PickPlugin.swift */; };
 		9575E8B9302683A8004C1ED7 /* WorkPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E8B8302683A6004C1ED7 /* WorkPlugin.swift */; };
+		9575E8C1302683A8004C1ED7 /* ProxmoxPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E8D1302683A6004C1ED7 /* ProxmoxPlugin.swift */; };
+		9575E8C0302683A8004C1ED7 /* PinnedLines.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E8D0302683A6004C1ED7 /* PinnedLines.swift */; };
 		9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E846302683BC004C1ED7 /* CapacitorView.swift */; };
 		9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9575E848302683D5004C1ED7 /* SceneDelegate.swift */; };
 /* End PBXBuildFile section */
@@ -35,6 +37,8 @@
 		9575E8B4302683A6004C1ED7 /* StoragePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoragePlugin.swift; sourceTree = "<group>"; };
 		9575E8B6302683A6004C1ED7 /* PickPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickPlugin.swift; sourceTree = "<group>"; };
 		9575E8B8302683A6004C1ED7 /* WorkPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkPlugin.swift; sourceTree = "<group>"; };
+		9575E8D1302683A6004C1ED7 /* ProxmoxPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProxmoxPlugin.swift; sourceTree = "<group>"; };
+		9575E8D0302683A6004C1ED7 /* PinnedLines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedLines.swift; sourceTree = "<group>"; };
 		9575E846302683BC004C1ED7 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapacitorView.swift; sourceTree = "<group>"; };
 		9575E848302683D5004C1ED7 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -75,6 +79,8 @@
 				9575E8B4302683A6004C1ED7 /* StoragePlugin.swift */,
 				9575E8B6302683A6004C1ED7 /* PickPlugin.swift */,
 				9575E8B8302683A6004C1ED7 /* WorkPlugin.swift */,
+				9575E8D1302683A6004C1ED7 /* ProxmoxPlugin.swift */,
+				9575E8D0302683A6004C1ED7 /* PinnedLines.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
@@ -171,6 +177,8 @@
 				9575E8B5302683A8004C1ED7 /* StoragePlugin.swift in Sources */,
 				9575E8B7302683A8004C1ED7 /* PickPlugin.swift in Sources */,
 				9575E8B9302683A8004C1ED7 /* WorkPlugin.swift in Sources */,
+				9575E8C1302683A8004C1ED7 /* ProxmoxPlugin.swift in Sources */,
+				9575E8C0302683A8004C1ED7 /* PinnedLines.swift in Sources */,
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
