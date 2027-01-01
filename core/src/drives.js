@@ -127,7 +127,8 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   async function begin() {
     await learn().catch((e) => emit('trouble', plainError(e))); if (!signedIn()) return;
     // An app from before this one does not know that a place may hold more than one drive, so the screens can name the devices that have it.
-    const own = main.me.data.devices?.find((x) => x.id === main.inside.device().id); if (own && !own.drives) void main.inside.change((d) => ({ ...d, devices: d.devices?.map((x) => (x.id === own.id ? { ...x, drives: 1 } : x)) })).catch(() => {});
+    const me2 = main.inside.device(), noted = (d) => d.devices?.find((x) => x.id === me2.id);
+    if (!noted(main.me.data)?.drives) void main.inside.change((d) => ({ ...d, devices: noted(d) ? d.devices.map((x) => (x.id === me2.id ? { ...x, drives: 1 } : x)) : [...(d.devices ?? []), { ...me2, seen: now(), drives: 1 }].slice(-40) })).catch(() => {});
     facts = { ...((await drawer.get('facts').catch(() => null)) ?? {}), ...facts };
     const was = (await kv.get('drive shown')) ?? ''; if (was && entry(was) && !entry(was).aside && !entry(was).leaving) { shown = was; await engine(was).catch((e) => { shown = ''; emit('trouble', plainError(e)); }); }
     tell(); void (async () => { for (const d of box.list) if (!closed && facts[d.id]?.left && !d.aside && !d.leaving) { await engine(d.id).catch(() => {}); } })();

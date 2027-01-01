@@ -195,7 +195,7 @@ test('a closed drive\u2019s place gets the newest record, and a try that failed 
 
 test('a device whose app is from before drives can be told apart, and stops being one when it is updated', async () => {
   const dir = tmp('app'), old = await single(dir); await old.call('create', local()); await until(async () => (await old.call('state')).devices.length === 1); assert.equal((await old.call('state')).devices[0].drives, undefined); await old.close();
-  const s = await many(dir); await until(async () => (await s.call('state')).devices[0].drives === 1);
+  const s = await many(dir); await until(async () => (await s.call('state')).devices[0]?.drives === 1);
 });
 
 test('back on the screen every open drive goes on, not only the one that is shown', async () => {
