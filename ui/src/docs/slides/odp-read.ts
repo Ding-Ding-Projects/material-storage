@@ -344,7 +344,11 @@ export function shapesOf(page: El): { node: El; parent: El; top: boolean; id: st
   return out;
 }
 
-const CUSTOM: Record<string, string> = { rectangle: 'rect', 'round-rectangle': 'roundRect', ellipse: 'ellipse', 'isosceles-triangle': 'triangle', diamond: 'diamond', 'right-arrow': 'rightArrow', 'left-arrow': 'leftArrow', hexagon: 'hexagon', octagon: 'octagon', pentagon: 'pentagon', star5: 'star5' };
+const CUSTOM: Record<string, string> = { rectangle: 'rect', 'round-rectangle': 'roundRect', ellipse: 'ellipse', 'isosceles-triangle': 'triangle', diamond: 'diamond', 'right-arrow': 'rightArrow', 'left-arrow': 'leftArrow', hexagon: 'hexagon', octagon: 'octagon', pentagon: 'pentagon', star5: 'star5', circle: 'ellipse', 'right-triangle': 'rtTriangle', parallelogram: 'parallelogram', chevron: 'chevron', 'pentagon-right': 'homePlate', 'up-arrow': 'upArrow', 'down-arrow': 'downArrow' };
+/** LibreOffice names a shape that came from PowerPoint after the name it had there. */
+const presetOf = (type: string) => (Object.hasOwn(CUSTOM, type) ? CUSTOM[type] : /^ooxml-([a-zA-Z0-9]{1,40})$/.exec(type)?.[1] ?? 'rect');
+
+const charted = (e: El) => !!find(e, (k) => k.tag === 'office:chart');
 
 interface Where { pkg: Package; styles: Styles; ids: Map<El, string>; master?: El; count: { left: number }; groups?: Map<El, Place | undefined> }
 
@@ -396,7 +400,6 @@ export function readShape(node: El, where: Where): Item | undefined {
     if (table) return readTable(item, table, node, where);
     if (object) {
       const folder = attrOf(object, 'xlink:href')?.replace(/^\.\//, '');
-      const charted = (e: El) => !!find(e, (k) => k.tag === 'office:chart');
       // One object may be shown by many frames; it is looked through once. One that cannot be read
       // is shown as an object and does not stop the slide.
       const part = `${folder}/content.xml`;
@@ -415,7 +418,12 @@ export function readShape(node: El, where: Where): Item | undefined {
   }
   if (node.tag === 'draw:rect') item.shape = attrOf(node, 'draw:corner-radius') ? 'roundRect' : 'rect';
   else if (node.tag === 'draw:ellipse' || node.tag === 'draw:circle') item.shape = 'ellipse';
-  else if (node.tag === 'draw:custom-shape') { const type = attrOf(child(node, 'draw:enhanced-geometry'), 'draw:type') ?? ''; item.shape = Object.hasOwn(CUSTOM, type) ? CUSTOM[type] : 'rect'; }
+  else if (node.tag === 'draw:custom-shape') {
+    const geometry = child(node, 'draw:enhanced-geometry');
+    item.shape = presetOf(attrOf(geometry, 'draw:type') ?? '');
+    item.flipH = attrOf(geometry, 'draw:mirror-horizontal') === 'true';
+    item.flipV = attrOf(geometry, 'draw:mirror-vertical') === 'true';
+  }
   else item.shape = 'rect';
   inside();
   return item;

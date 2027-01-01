@@ -27,7 +27,7 @@ const PREFIX: Record<string, string> = {
   [`${OOXML}package/2006/relationships`]: '', [`${OOXML}package/2006/content-types`]: '',
   [`${ODF}office:1.0`]: 'office', [`${ODF}style:1.0`]: 'style', [`${ODF}text:1.0`]: 'text', [`${ODF}table:1.0`]: 'table',
   [`${ODF}drawing:1.0`]: 'draw', [`${ODF}presentation:1.0`]: 'presentation', [`${ODF}xsl-fo-compatible:1.0`]: 'fo',
-  [`${ODF}svg-compatible:1.0`]: 'svg', [`${ODF}manifest:1.0`]: 'manifest', 'http://www.w3.org/1999/xlink': 'xlink',
+  [`${ODF}svg-compatible:1.0`]: 'svg', [`${ODF}animation:1.0`]: 'anim', [`${ODF}smil-compatible:1.0`]: 'smil', [`${ODF}form:1.0`]: 'form', [`${ODF}manifest:1.0`]: 'manifest', 'http://www.w3.org/1999/xlink': 'xlink',
 };
 
 export const isEl = (n: XNode): n is El => 'kids' in n;

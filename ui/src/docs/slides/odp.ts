@@ -3,7 +3,8 @@
 import { Package, LIMITS, sniff, tooMuchText, budget } from './package';
 import { Doc, El, XNode, all, attrOf, child, children, copy, declare, el, elements, escapeAttr, escapeText, find, isEl, remove, setAttr, textOf, weigh, weighTag } from './xml';
 import { Command, Format, Result, ShapeName, SHAPES, TextFormat, ParaUnits, clamp, fail, group, hex, length, number, restyle, retext, touched, unchanged } from './model';
-import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf, pageText, masterText } from './odp-read';
+import { CONTENT, STYLES, SHAPE_TAGS, From, NO_FROM, Line, Place, Styles, linesOf, masterOf, mastersOf, notesFrame, ownId, pageSize, pagesOf, placeOf, readSlide, shapesOf, textHolder, unitsOf, pageText, masterText, points } from './odp-read';
+import { forget, idsIn, rename, unshared } from './odp-ids';
 
 const cm = (pt: number) => `${Math.round(length(pt) * 25400 / 72) / 10000}cm`;
 const MANIFEST = 'META-INF/manifest.xml';
@@ -31,6 +32,8 @@ function reader() {
   const fields = new Map<El, string>();
   return {
     spend: budget(),
+    /** The ids written so far. */
+    ids: new Set<string>(),
     units(p: El) {
       let known = paragraphs.get(p);
       if (!known) paragraphs.set(p, (known = unitsOf(p).units));
@@ -44,7 +47,7 @@ function reader() {
   };
 }
 function writeParagraph({ para, units }: ParaUnits<El, From>, read = reader()): El {
-  if (unchanged(units, read.units(para), sameFrom)) { read.spend(weigh(para)); return copy(para); }
+  if (unchanged(units, read.units(para), sameFrom)) { read.spend(weigh(para)); return unshared(copy(para), read.ids); }
   // Each copy is counted first, as one look may be asked for by very many new lines.
   const again = <T extends XNode>(n: T): T => { read.spend(weigh(n)); return copy(n); };
   /** The element without what it holds. */
@@ -69,7 +72,7 @@ function writeParagraph({ para, units }: ParaUnits<El, From>, read = reader()): 
     else holder.kids.push(...el(`<text:span>${encode(text, space)}</text:span>`).kids);
     space = /[ \v]$/.test(text);
   }
-  return made;
+  return unshared(made, read.ids);
 }
 
 /** New words in place of the old lines; new paragraphs sit beside the one they grew out of. */
@@ -94,12 +97,7 @@ function setLines(holder: El, text: string): void {
       const plan = { fresh, more: [] };
       planned.set(m.para, plan);
       after = plan;
-    } else {
-      // Two paragraphs cannot share a name.
-      setAttr(fresh, 'xml:id', undefined);
-      setAttr(fresh, 'text:id', undefined);
-      after!.more.push(fresh);
-    }
+    } else after!.more.push(fresh);
   }
   rebuild(holder, old, planned);
 }
@@ -235,13 +233,29 @@ function setPlace(node: El, next: Place): void {
   setAttr(node, 'svg:y', undefined);
 }
 /** Move and stretch what is in a group along with the group. */
-function regroup(node: El, from: Place, to: Place): void {
+function regroup(node: El, from: Place, to: Place, table: (frame: El, sx: number, sy: number) => void): void {
   const sx = from.w ? to.w / from.w : 1, sy = from.h ? to.h / from.h : 1;
   for (const k of elements(node)) {
     if (!SHAPE_TAGS.has(k.tag)) continue;
-    if (k.tag === 'draw:g') { regroup(k, from, to); continue; }
+    if (k.tag === 'draw:g') { regroup(k, from, to, table); continue; }
+    table(k, sx, sy);
     const at = placeOf(k);
     if (at) setPlace(k, { ...at, x: to.x + (at.x - from.x) * sx, y: to.y + (at.y - from.y) * sy, w: at.w * sx, h: at.h * sy });
+  }
+}
+
+/** The columns and rows of a table follow its frame. */
+function sizeTable(doc: Doc, frame: El, styles: () => Styles, sx: number, sy: number): void {
+  const table = child(frame, 'table:table');
+  if (!table) return;
+  for (const [kind, prop, by] of [['table-column', 'style:column-width', sx], ['table-row', 'style:row-height', sy]] as const) {
+    if (by === 1) continue;
+    for (const e of all(table, `table:${kind}`)) {
+      const name = attrOf(e, 'table:style-name');
+      const old = points(styles().props(kind, name, kind)[prop]);
+      // One with no size of its own already takes its share of the frame.
+      if (old) setAttr(e, 'table:style-name', derive(doc, kind, name, kind, { [prop]: cm(old * by) }));
+    }
   }
 }
 
@@ -291,19 +305,32 @@ export class Odp implements Format {
     const page = this.page(command.slide);
     const shapes = shapesOf(page);
     // The names that were made up on reading are written down, so they stay with their shapes.
-    for (const s of shapes) if (!ownId(s.node)) setAttr(s.node, 'draw:id', s.id);
+    const unnamed = shapes.filter((s) => !ownId(s.node));
+    if (unnamed.length) {
+      const taken = idsIn(doc.root);
+      const fresh = this.freshIds();
+      for (const s of unnamed) setAttr(s.node, 'draw:id', taken.has(s.id) ? fresh() : s.id);
+    }
     const found = shapes.find((s) => s.id === command.id);
     if (!found) throw fail('That box is not on the slide.', '呢張投影片冇嗰個框。');
     const { node, parent, top } = found;
-    if (command.type === 'text' || command.type === 'format' || command.type === 'paragraph') this.editText(doc, node, command);
+    if (command.type === 'format' || command.type === 'paragraph') this.editText(doc, node, command);
+    else if (command.type === 'text') {
+      // A line that is taken out takes its animations with it.
+      const before = idsIn(node);
+      this.editText(doc, node, command);
+      const after = idsIn(node);
+      const gone = new Set([...before].filter((id) => !after.has(id)));
+      if (gone.size) forget(page, gone);
+    }
     else if (!top) throw fail('A box inside a group is moved and sized with its group.', '群組入面嘅框，要成個群組一齊移動同改大細。');
     else if (command.type === 'delete') {
       const inside = new Set<El>();
       const gather = (e: El) => { for (const k of elements(e)) { inside.add(k); gather(k); } };
       gather(node);
-      const gone = new Set([command.id, ...shapes.filter((s) => inside.has(s.node)).map((s) => s.id)]);
+      const gone = idsIn(node, new Set([command.id, ...shapes.filter((s) => inside.has(s.node)).map((s) => s.id)]));
       remove(parent, node);
-      this.forget(page, gone);
+      forget(page, gone);
       this.release(node);
     } else if (command.type === 'order') this.order(page, node, command.to);
     else {
@@ -316,7 +343,13 @@ export class Odp implements Format {
         if (['draw:g', 'draw:line', 'draw:connector', 'draw:measure'].includes(node.tag) || child(node, 'table:table')) throw fail('This cannot be turned.', '呢樣唔可以旋轉。');
         next = { ...now, rot: ((clamp(command.angle, -36000, 36000) % 360) + 360) % 360 };
       }
-      if (node.tag === 'draw:g') regroup(node, now, next); else setPlace(node, next);
+      let read: Styles | undefined;
+      const table = (frame: El, sx: number, sy: number) => sizeTable(doc, frame, () => (read ??= new Styles(this.pkg, CONTENT)), sx, sy);
+      if (node.tag === 'draw:g') regroup(node, now, next, table);
+      else {
+        table(node, now.w ? next.w / now.w : 1, now.h ? next.h / now.h : 1);
+        setPlace(node, next);
+      }
     }
     return { id: command.id };
   }
@@ -387,16 +420,6 @@ export class Odp implements Format {
     for (const s of sorted) setAttr(s, 'draw:z-index', undefined);
   }
 
-  /** A deleted shape takes its animations with it. */
-  private forget(e: El, ids: Set<string>): void {
-    e.kids = e.kids.filter((k) => {
-      if (!isEl(k)) return true;
-      const aim = attrOf(k, 'smil:targetElement') ?? (k.name.startsWith('presentation:') ? attrOf(k, 'draw:shape-id') : undefined);
-      if (aim && ids.has(aim)) return false;
-      this.forget(k, ids);
-      return true;
-    });
-  }
   /** Pictures and objects that only the removed part showed leave the file as well. */
   private release(node: El): void {
     const hrefs = (e: El | undefined, out = new Set<string>()): Set<string> => { const h = attrOf(e, 'xlink:href'); if (h) out.add(h.replace(/^\.\//, '').replace(/\/$/, '')); for (const k of elements(e)) hrefs(k, out); return out; };
@@ -431,10 +454,9 @@ export class Odp implements Format {
     return name;
   }
 
-  /** Names no shape has, one after another. The pages are read once for all of them. */
+  /** Ids nothing in the file has, one after another. The file is read once for all of them. */
   private freshIds(): () => string {
-    const taken = new Set<string>();
-    for (const e of pagesOf(this.pkg)) for (const s of shapesOf(e)) taken.add(s.id);
+    const taken = idsIn(this.pkg.xml(CONTENT)!.root);
     let n = 0;
     return () => {
       do n++; while (taken.has(`msnew${n}`));
@@ -520,14 +542,13 @@ export class Odp implements Format {
   }
   private copySlide(index: number): number {
     const page = copy(this.page(index));
-    setAttr(page, 'draw:name', this.freshName());
-    // Shapes get new names, and whatever in the copy pointed at the old ones follows.
-    const renamed = new Map<string, string>();
+    const from = attrOf(page, 'draw:name');
+    const name = this.freshName();
+    setAttr(page, 'draw:name', name);
+    // Everything with an id gets a new one, and whatever in the copy pointed at the old ones follows.
     const fresh = this.freshIds();
-    const ids = shapesOf(this.page(index)).map((s) => { const id = fresh(); renamed.set(s.id, id); return id; });
-    shapesOf(page).forEach((s, i) => { setAttr(s.node, 'xml:id', undefined); setAttr(s.node, 'draw:id', ids[i]); });
-    const follow = (e: El) => { for (const a of [...e.attrs]) if (['smil:targetElement', 'draw:shape-id', 'draw:start-shape', 'draw:end-shape'].includes(a.c) && renamed.has(a.v)) setAttr(e, a.c, renamed.get(a.v)); for (const k of elements(e)) follow(k); };
-    follow(page);
+    rename(page, fresh, from, name);
+    for (const s of shapesOf(page)) if (!ownId(s.node)) setAttr(s.node, 'draw:id', fresh());
     return this.insert(page, index + 1);
   }
   private moveSlide(index: number, to: number): number {

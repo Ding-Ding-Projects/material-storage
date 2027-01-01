@@ -20,6 +20,8 @@ interface Case {
   command: Command;
   /** Parts that may be changed, added or taken out. */
   parts: RegExp[];
+  /** What the slide no longer holds after it. */
+  drops?: string;
   /** Shapes of the edited slide that the command means to change. */
   aims?: string[];
 }
@@ -76,7 +78,7 @@ function check(file: Uint8Array, pieces: Piece[], slide: number, c: Case) {
     }
     if (type !== 'notes') expect(s.notes).toBe(old.notes);
     if (type !== 'background') expect(s.background).toEqual(old.background);
-    expect([s.hidden, s.extras, s.layout]).toEqual([old.hidden, old.extras, old.layout]);
+    expect([s.hidden, s.extras, s.layout]).toEqual([old.hidden, old.extras.filter((x) => x !== c.drops), old.layout]);
   });
   if (c.command.type === 'copySlide') {
     // The copy may name its shapes anew.
@@ -211,7 +213,8 @@ const ODP_CASES: Case[] = [
   { name: 'resize', command: { type: 'resize', ...on('b'), w: 50, h: 60 }, parts: CONTENT, aims: ['b'] },
   { name: 'rotate', command: { type: 'rotate', ...on('b'), angle: 30 }, parts: CONTENT, aims: ['b'] },
   { name: 'order', command: { type: 'order', ...on('a'), to: 'front' }, parts: CONTENT },
-  { name: 'delete', command: { type: 'delete', ...on('b') }, parts: CONTENT, aims: ['b', 'anim'] },
+  // The only animation was that box's.
+  { name: 'delete', command: { type: 'delete', ...on('b') }, parts: CONTENT, aims: ['b', 'anim'], drops: 'animations' },
   { name: 'delete an object', command: { type: 'delete', ...on('o') }, parts: [...CONTENT, /^Object/, /^META-INF/], aims: ['o', 'part'] },
   { name: 'add a text box', command: { type: 'addText', slide: 2, box: BOX, text: 'new' }, parts: CONTENT },
   { name: 'add a shape', command: { type: 'addShape', slide: 2, box: BOX, shape: 'ellipse', fill: '#00ff00' }, parts: CONTENT },

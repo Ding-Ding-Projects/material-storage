@@ -54,7 +54,7 @@ describe('pptx', () => {
     expect(svg.querySelector('img, script, a')).toBeNull();
     expect(svg.textContent).toContain('<img src=x onerror=alert(1)>');
     expect(svg.textContent).toContain('Chart: Sales');
-    for (const e of svg.querySelectorAll('[href]')) expect(e.getAttribute('href')).toMatch(/^data:image\/png;base64,/);
+    for (const e of svg.querySelectorAll('[href]')) expect(e.getAttribute('href')).toMatch(/^(data:image\/png;base64,|#ms-slide-)/);
     expect(svg.querySelectorAll('[data-id]')).toHaveLength(5);
   });
 

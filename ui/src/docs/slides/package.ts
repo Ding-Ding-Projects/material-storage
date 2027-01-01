@@ -41,7 +41,7 @@ class Failure {
 export class Package {
   private parts = new Map<string, Uint8Array>();
   private docs = new Map<string, Doc>();
-  private measured = new WeakMap<Uint8Array, unknown>();
+  private measured = new WeakMap<Uint8Array, Map<(root: El) => unknown, unknown>>();
   /** Bytes that could not be read, with the reason. */
   private broken = new WeakMap<Uint8Array, Failure>();
   private derived = new Map<string, unknown>();
@@ -60,7 +60,11 @@ export class Package {
     if (total > LIMITS.unpacked) throw fail('Unpacked, this file is over the 500 MB limit.', '解壓之後，呢個檔案超過 500 MB 上限。');
     let entries: ReturnType<typeof readZip>;
     try { entries = readZip(bytes); } catch (e) { throw unpacking(e as Error); }
-    for (const [name, data] of Object.entries(entries)) this.parts.set(name, data);
+    for (const [name, data] of Object.entries(entries)) {
+      // Real names are short. A long one would be gone through for every link beside it.
+      if (name.length > 1024) throw fail('This file holds a part with an unsafe name.', '呢個檔案有部分用咗唔安全嘅名。');
+      this.parts.set(name, data);
+    }
   }
 
   has(name: string): boolean { return this.parts.has(name); }
@@ -108,18 +112,20 @@ export class Package {
   }
 
   /**
-   * Something counted in a part, once for each version of its bytes. A tree read only for this is
+   * Something counted in a part, once for each way of counting and version of its bytes. A tree read only for this is
    * not kept. A part that cannot be read counts as nothing here; showing it says why.
    */
   measure<T>(name: string, count: (root: El) => T): T | undefined {
     const b = this.parts.get(name);
     if (!b) return undefined;
-    if (!this.measured.has(b)) {
+    let known = this.measured.get(b);
+    if (!known) this.measured.set(b, (known = new Map()));
+    if (!known.has(count)) {
       let doc: Doc | undefined;
       try { doc = this.docs.get(name) ?? this.parse(b); } catch { doc = undefined; }
-      this.measured.set(b, doc && count(doc.root));
+      known.set(count, doc && count(doc.root));
     }
-    return this.measured.get(b) as T;
+    return known.get(count) as T;
   }
 
   private note(name: string): void {

@@ -12,6 +12,20 @@ const emu = (pt: number) => String(Math.round(length(pt) * EMU));
 const size = (pt: number) => String(Math.round(Math.max(0, length(pt)) * EMU));
 const DRAWN = new Set(['p:sp', 'p:pic', 'p:graphicFrame', 'p:grpSp', 'p:cxnSp', 'p:contentPart', 'mc:AlternateContent']);
 
+/* What a copied slide may not share with the one it came from */
+
+const local = (e: El) => e.tag.slice(e.tag.indexOf(':') + 1);
+/** The number by which the deck knows a slide, wherever it is moved. */
+const creationIds = (root: El) => all(root, 'p14:creationId').map((e) => attrOf(e, 'val'));
+const commented = (root: El) => local(root) === 'cmLst';
+function guid(): string {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64;
+  b[8] = (b[8] & 63) | 128;
+  const h = [...b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return `{${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}}`;
+}
+
 /* Text */
 
 const BREAK = '\v';
@@ -178,12 +192,16 @@ function forget(root: El, ids: Set<string>): void {
   if (!find(timing, aims)) return;
   // The smallest step that holds one animation: a p:par whose own timing node names an effect, or a media node.
   const step = (e: El) => (e.tag === 'p:par' && attrOf(child(e, 'p:cTn'), 'presetClass') !== undefined) || e.tag === 'p:video' || e.tag === 'p:audio';
+  const clicked = (e: El) => e.tag === 'p:seq' && attrOf(child(e, 'p:cTn'), 'nodeType') === 'interactiveSeq';
+  // What starts when a deleted box is clicked can no longer start.
+  const started = (e: El) => { const when = clicked(e) && child(child(e, 'p:cTn'), 'p:stCondLst'); return !!when && !!find(when, aims); };
   const prune = (e: El) => {
     e.kids = e.kids.filter((k) => {
       if (!isEl(k)) return true;
-      if ((step(k) && find(k, aims)) || (k.tag.startsWith('p:bld') && aims(k))) return false;
+      if ((step(k) && find(k, aims)) || started(k) || (k.tag.startsWith('p:bld') && aims(k))) return false;
       prune(k);
       const empty = (k.tag === 'p:par' && !find(k, (x) => x.tag === 'p:spTgt') && child(child(k, 'p:cTn'), 'p:childTnLst') && !elements(child(child(k, 'p:cTn'), 'p:childTnLst')).length)
+        || (clicked(k) && !find(k, (x) => x.tag === 'p:cTn' && x !== child(k, 'p:cTn')))
         || (k.tag === 'p:bldLst' && !elements(k).length);
       return !empty;
     });
@@ -403,7 +421,7 @@ export class Pptx implements Format {
 
   /* Slides */
 
-  private listSlide(part: string, at: number, after?: string): number {
+  private listSlide(part: string, at: number, after?: string): { index: number; id: string } {
     const doc = this.pkg.edit(this.pres);
     declare(doc, 'p', 'r');
     let list = child(doc.root, 'p:sldIdLst');
@@ -429,7 +447,7 @@ export class Pptx implements Format {
       declare(doc, 'p14');
       home.kids.splice(i < 0 ? 0 : i + (index ? 1 : 0), 0, el(`<p14:sldId id="${id}"/>`));
     }
-    return index;
+    return { index, id };
   }
 
   private addSlide(at: number, layout?: string): number {
@@ -458,7 +476,7 @@ export class Pptx implements Format {
     this.pkg.put(part, `${HEAD}<p:sld ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`);
     override(this.pkg, part, `${CT}presentationml.slide+xml`);
     addRel(this.pkg, part, 'slideLayout', from);
-    return this.listSlide(part, at);
+    return this.listSlide(part, at).index;
   }
 
   /** A second copy of a part and of what belongs to it alone, such as a chart's numbers. */
@@ -488,7 +506,63 @@ export class Pptx implements Format {
   }
   private copySlide(index: number): number {
     const ref = this.ref(index);
-    return this.listSlide(this.twin(ref.part, new Map()), index + 1, ref.id);
+    const part = this.twin(ref.part, new Map());
+    const creation = this.recreate(part);
+    const listed = this.listSlide(part, index + 1, ref.id);
+    for (const link of rels(this.pkg, part).filter((r) => r.type === 'comments' && this.pkg.measure(r.target, commented))) this.recomment(link.target, listed.id, creation);
+    return listed.index;
+  }
+
+  /** A copied slide and its notes are numbered anew. Gives the number of the slide, if it has one. */
+  private recreate(part: string): string | undefined {
+    const parts = [part, related(this.pkg, part, 'notesSlide')].filter((p): p is string => !!p && !!this.pkg.measure(p, creationIds)?.length);
+    if (!parts.length) return undefined;
+    const taken = new Set<string | undefined>(['0']);
+    for (const s of slideRefs(this.pkg)) {
+      for (const id of this.pkg.measure(s.part, creationIds) ?? []) taken.add(id);
+      const notes = related(this.pkg, s.part, 'notesSlide');
+      for (const id of (notes && this.pkg.measure(notes, creationIds)) || []) taken.add(id);
+    }
+    let slide: string | undefined;
+    for (const p of parts) {
+      for (const e of all(this.pkg.edit(p).root, 'p14:creationId')) {
+        let next: string;
+        do next = String(crypto.getRandomValues(new Uint32Array(1))[0] >>> 1); while (taken.has(next));
+        taken.add(next);
+        setAttr(e, 'val', next);
+        if (p === part) slide ??= next;
+      }
+    }
+    return slide;
+  }
+
+  /** Comments are known across the deck, so copied ones are numbered anew. */
+  private recomment(part: string, slide: string, creation: string | undefined): void {
+    const root = this.pkg.edit(part).root;
+    const found: El[] = [];
+    const walk = (e: El) => { found.push(e); for (const k of elements(e)) walk(k); };
+    walk(root);
+    // Old comments count up for each author; the list of authors holds where each has got to.
+    const list = related(this.pkg, this.pres, 'commentAuthors');
+    const authors = list && found.some((e) => attrOf(e, 'idx') !== undefined) ? new Map(children(this.pkg.edit(list).root, 'p:cmAuthor').map((a) => [attrOf(a, 'id'), a])) : undefined;
+    const renumbered = new Map<string, string>();
+    const of = (e: El) => `${attrOf(e, 'authorId')}/${attrOf(e, 'idx')}`;
+    for (const e of found) {
+      const name = local(e);
+      const author = authors?.get(attrOf(e, 'authorId'));
+      if (name === 'cm' && attrOf(e, 'idx') !== undefined && author) {
+        const next = String((Number(attrOf(author, 'lastIdx')) || 0) + 1);
+        setAttr(author, 'lastIdx', next);
+        renumbered.set(of(e), next);
+        setAttr(e, 'idx', next);
+      } else if ((name === 'cm' || name === 'reply') && attrOf(e, 'id')?.startsWith('{')) setAttr(e, 'id', guid());
+      else if (name === 'sldMk') {
+        setAttr(e, 'sldId', slide);
+        if (creation) setAttr(e, 'cId', creation);
+      }
+    }
+    // A reply names the comment it answers.
+    for (const e of found) { const next = local(e) === 'parentCm' ? renumbered.get(of(e)) : undefined; if (next) setAttr(e, 'idx', next); }
   }
 
   private moveSlide(index: number, to: number): number {

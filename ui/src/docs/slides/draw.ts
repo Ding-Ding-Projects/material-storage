@@ -39,29 +39,51 @@ class Painter {
   private defs = node('defs');
   private prefix = `ms-slide-${++drawings}`;
   private n = 0;
+  /** What is defined once and named by all that look alike. */
+  private made = new Map<string, string>();
+  /** Outlines are written out for each box that has them, and many boxes can share a very long one. */
+  private room = 5_000_000;
   constructor(private deck: Deck, readonly svg: Element) { svg.append(this.defs); }
 
-  private paint(fill: Fill | undefined, x: number, y: number, w: number, h: number): string {
+  /** The id of one definition, made the first time it is asked for. */
+  private define(key: string, make: (id: string) => Element): string {
+    let id = this.made.get(key);
+    if (id === undefined) {
+      this.made.set(key, (id = `${this.prefix}-${++this.n}`));
+      this.defs.append(make(id));
+    }
+    return id;
+  }
+
+  private url(key: string, make: (id: string) => Element): string { return `url(#${this.define(key, make)})`; }
+
+  /** A picture filling a box of one by one. Its bytes are written once for all that show it. */
+  private image(part: string, url: string, attrs: Record<string, string | number> = {}): Element {
+    const id = this.define(`image ${part}`, (id) => node('image', { id, href: url, width: 1, height: 1, preserveAspectRatio: 'none' }));
+    return node('use', { href: `#${id}`, ...attrs });
+  }
+
+  private paint(fill: Fill | undefined): string {
     if (!fill) return 'none';
     if ('color' in fill) return fill.color;
-    const id = `${this.prefix}-${++this.n}`;
-    if ('stops' in fill) {
+    if ('stops' in fill) return this.url(JSON.stringify(fill), (id) => {
       const g = node('linearGradient', { id, x1: 0, y1: 0, x2: 1, y2: 0, gradientTransform: `rotate(${fill.angle} .5 .5)` });
       for (const s of fill.stops) g.append(node('stop', { offset: s.at, 'stop-color': s.color }));
-      this.defs.append(g);
-    } else {
-      const url = this.deck.picture(fill.picture);
-      if (!url) return 'none';
-      const p = node('pattern', { id, patternUnits: 'userSpaceOnUse', x, y, width: w || 1, height: h || 1 });
-      p.append(node('image', { href: url, width: w || 1, height: h || 1, preserveAspectRatio: 'none' }));
-      this.defs.append(p);
-    }
-    return `url(#${id})`;
+      return g;
+    });
+    const url = this.deck.picture(fill.picture);
+    if (!url) return 'none';
+    // Measured by the shape that takes it, so shapes of every size share it.
+    return this.url(`picture ${fill.picture}`, (id) => {
+      const p = node('pattern', { id, patternContentUnits: 'objectBoundingBox', width: 1, height: 1 });
+      p.append(this.image(fill.picture, url));
+      return p;
+    });
   }
 
   private outline(item: Item): Element {
     const { x, y, w, h } = item;
-    if (item.path) return node('path', { d: item.path.d, transform: `translate(${x} ${y}) scale(${w / item.path.w} ${h / item.path.h})`, 'vector-effect': 'non-scaling-stroke' });
+    if (item.path && item.path.d.length <= this.room && (this.room -= item.path.d.length) >= 0) return node('path', { d: item.path.d, transform: `translate(${x} ${y}) scale(${w / item.path.w} ${h / item.path.h})`, 'vector-effect': 'non-scaling-stroke' });
     const shape = item.shape ?? 'rect';
     if (shape === 'ellipse') return node('ellipse', { cx: x + w / 2, cy: y + h / 2, rx: w / 2, ry: h / 2 });
     const points = Object.hasOwn(POLYGONS, shape) ? POLYGONS[shape] : undefined;
@@ -117,11 +139,12 @@ class Painter {
       stroke(line);
       for (const [on, end] of [[item.line?.head, 'marker-start'], [item.line?.tail, 'marker-end']] as const) {
         if (!on) continue;
-        const id = `${this.prefix}-${++this.n}`;
-        const marker = node('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto-start-reverse' });
-        marker.append(node('path', { d: 'M0 0L10 5L0 10Z', fill: item.line!.color }));
-        this.defs.append(marker);
-        line.setAttribute(end, `url(#${id})`);
+        const colour = item.line!.color;
+        line.setAttribute(end, this.url(`arrow ${colour}`, (id) => {
+          const marker = node('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto-start-reverse' });
+          marker.append(node('path', { d: 'M0 0L10 5L0 10Z', fill: colour }));
+          return marker;
+        }));
       }
       // A wider unseen line, so a thin one can still be picked up.
       g.append(line, node('line', { x1: line.getAttribute('x1')!, y1: line.getAttribute('y1')!, x2: line.getAttribute('x2')!, y2: line.getAttribute('y2')!, stroke: 'transparent', 'stroke-width': 8 }));
@@ -131,7 +154,7 @@ class Painter {
       else {
         const [l, t, r, b] = item.crop ?? [0, 0, 0, 0];
         const inner = node('svg', { x, y, width: w, height: h, viewBox: `${l} ${t} ${Math.max(0.01, 1 - l - r)} ${Math.max(0.01, 1 - t - b)}`, preserveAspectRatio: 'none' });
-        inner.append(node('image', { href: url, width: 1, height: 1, preserveAspectRatio: 'none' }));
+        inner.append(this.image(item.picture!, url));
         const holder = node('g', flip ? { transform: flip } : {});
         holder.append(inner);
         g.append(holder);
@@ -141,11 +164,11 @@ class Painter {
     else if (item.kind === 'unknown') g.append(...this.stand(item, `${LABELS[item.label ?? 'object']()}${item.name ? `: ${item.name}` : ''}`));
     else {
       const shape = this.outline(item);
-      shape.setAttribute('fill', this.paint(item.fill, x, y, w, h));
+      shape.setAttribute('fill', this.paint(item.fill));
       stroke(shape);
       // An empty text box can still be picked up.
       if (editable) shape.setAttribute('pointer-events', 'all');
-      if (flip && !item.path) { const holder = node('g', { transform: flip }); holder.append(shape); g.append(holder); } else g.append(shape);
+      if (flip) { const holder = node('g', { transform: flip }); holder.append(shape); g.append(holder); } else g.append(shape);
       if (item.text?.some((p) => p.runs.some((r) => r.text))) g.append(this.area(x, y, w, h, this.words(item.text, item.anchor ?? 'top', item.inset ?? [7, 4, 7, 4], item.wrap !== false)));
     }
     return g;
@@ -156,7 +179,7 @@ class Painter {
     const { x, y, w, h } = item;
     const out: Element[] = [node('rect', { x, y, width: w, height: h, fill: '#80808022', stroke: '#808080', 'stroke-dasharray': '4 3' })];
     const url = item.picture ? this.deck.picture(item.picture) : undefined;
-    if (url) out.push(node('image', { href: url, x, y, width: w, height: h, opacity: 0.4 }));
+    if (url) out.push(this.image(item.picture!, url, { transform: `translate(${x} ${y}) scale(${w} ${h})`, opacity: 0.4 }));
     const box = div({ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', textAlign: 'center', font: '14px sans-serif', color: '#444444', overflow: 'hidden' });
     box.textContent = label;
     out.push(this.area(x, y, w, h, box));
@@ -166,27 +189,28 @@ class Painter {
   private table(item: Item): Element[] {
     const out: Element[] = [];
     const cols = item.cols ?? [], rows = item.rows ?? [];
-    let y = item.y;
+    // Where each column and row starts, added up once: a cell may span very many.
+    const starts = (list: number[]) => list.reduce((at, v) => { at.push(at[at.length - 1] + v); return at; }, [0]);
+    const across = starts(cols), down = starts(rows);
+    const span = (at: number[], from: number, count: number) => at[Math.min(from + count, at.length - 1)] - at[Math.min(from, at.length - 1)];
     (item.cells ?? []).forEach((row: Cell[], r) => {
-      let x = item.x;
       row.forEach((cell, c) => {
+        const x = item.x + span(across, 0, c), y = item.y + span(down, 0, r);
         if (!cell.hidden) {
-          const w = cols.slice(c, c + cell.colSpan).reduce((a, b) => a + b, 0), h = rows.slice(r, r + cell.rowSpan).reduce((a, b) => a + b, 0);
+          const w = span(across, c, cell.colSpan), h = span(down, r, cell.rowSpan);
           const rect = node('rect', { x, y, width: w, height: h, stroke: '#a0a0a0', 'stroke-width': 0.75, 'data-cell': `${r},${c}` });
-          rect.setAttribute('fill', cell.fill ? this.paint(cell.fill, x, y, w, h) : 'transparent');
+          rect.setAttribute('fill', cell.fill ? this.paint(cell.fill) : 'transparent');
           const words = this.area(x, y, w, h, this.words(cell.text, 'top', [7, 4, 7, 4], true));
           words.setAttribute('data-cell', `${r},${c}`);
           out.push(rect, words);
         }
-        x += cols[c] ?? 0;
       });
-      y += rows[r] ?? 0;
     });
     return out;
   }
 
   background(fill: Fill, width: number, height: number): Element {
-    return node('rect', { x: 0, y: 0, width, height, fill: this.paint(fill, 0, 0, width, height), 'data-background': '' });
+    return node('rect', { x: 0, y: 0, width, height, fill: this.paint(fill), 'data-background': '' });
   }
 }
 

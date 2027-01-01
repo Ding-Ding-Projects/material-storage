@@ -338,7 +338,18 @@ export function readNode(node: El, where: Where): Item | undefined {
     const x = xfrmOf(node), off = child(x, 'a:chOff'), ext = child(x, 'a:chExt');
     const cx = off ? emu(off, 'x') : item.x, cy = off ? emu(off, 'y') : item.y;
     const sx = ext && emu(ext, 'cx') ? item.w / emu(ext, 'cx') : 1, sy = ext && emu(ext, 'cy') ? item.h / emu(ext, 'cy') : 1;
-    const place = (i: Item): Item => ({ ...i, x: length(item.x + (i.x - cx) * sx), y: length(item.y + (i.y - cy) * sy), w: length(i.w * sx), h: length(i.h * sy), children: i.children?.map(place) });
+    // A flipped group has what is in it on the other side, each mirrored in its turn.
+    const across = attrOf(x, 'flipH') === '1', down = attrOf(x, 'flipV') === '1';
+    const place = (i: Item): Item => {
+      const left = item.x + (i.x - cx) * sx, top = item.y + (i.y - cy) * sy, w = length(i.w * sx), h = length(i.h * sy);
+      return {
+        ...i, w, h, x: length(across ? 2 * item.x + item.w - left - w : left), y: length(down ? 2 * item.y + item.h - top - h : top),
+        ...(across ? { flipH: !i.flipH } : {}), ...(down ? { flipV: !i.flipV } : {}), ...(across !== down ? { rot: i.rot ? -i.rot : 0 } : {}),
+        // A table has its size in its columns and rows.
+        ...(i.cols ? { cols: i.cols.map((v) => length(v * sx)) } : {}), ...(i.rows ? { rows: i.rows.map((v) => length(v * sy)) } : {}),
+        children: i.children?.map(place),
+      };
+    };
     item.children = elements(node).flatMap((n) => readNode(n, where) ?? []).map(place);
     return item;
   }
@@ -473,7 +484,7 @@ interface Layout {
   places: Places;
   drawn: El[];
   /** What is behind its slides, for each way of colouring it. */
-  behind: Map<Way, Item[]>;
+  behind: Map<Way, () => Item[]>;
 }
 
 const drawnOf = (doc: El | undefined) => elements(tree(doc)).filter((n) => n.tag === 'mc:AlternateContent' || (SHAPES.has(n.tag) && !phOf(n))).slice(0, LIMITS.items);
@@ -523,7 +534,7 @@ function around(pkg: Package, layoutPart: string | undefined, slide: El): { layo
 }
 
 /** The layout's and the master's own drawings, never their empty places. */
-function behindOf(layout: Layout, way: Way): Item[] {
+function behindOf(layout: Layout, way: Way): () => Item[] {
   let out = layout.behind.get(way);
   if (out) return out;
   const { master } = layout;
@@ -539,8 +550,10 @@ function behindOf(layout: Layout, way: Way): Item[] {
     count.left = way.behind.left;
   }
   const over = drawings(layout.drawn, layout.part, count);
-  // A layout that draws nothing of its own shows the master's list itself, not a copy of it.
-  layout.behind.set(way, (out = over.length ? under.concat(over) : under));
+  // The two are joined when asked for: a list of both kept for every layout would grow with the
+  // layouts times the drawings of the master.
+  const shared = under;
+  layout.behind.set(way, (out = !over.length ? () => shared : !shared.length ? () => over : () => shared.concat(over)));
   return out;
 }
 
@@ -578,7 +591,7 @@ function readPart(pkg: Package, ref: SlideRef): Slide {
   const { layout: a, way } = around(pkg, related(pkg, ref.part, 'slideLayout'), root);
   const count = { left: LIMITS.items };
   const items = elements(tree(root)).flatMap((n) => readNode(n, { part: ref.part, layout: a.places, master: a.master.places, ctx: way.ctx, count }) ?? []);
-  const behind = attrOf(root, 'showMasterSp') !== '0' ? behindOf(a, way) : [];
+  const behind = attrOf(root, 'showMasterSp') !== '0' ? behindOf(a, way) : () => [];
   const notesPart = related(pkg, ref.part, 'notesSlide');
   const notes = notesPart ? notesText(pkg, notesPart) : '';
   const extras: Slide['extras'] = [];
@@ -586,7 +599,7 @@ function readPart(pkg: Package, ref: SlideRef): Slide {
   if (child(root, 'p:timing')) extras.push('animations');
   const title = items.find((i) => i.placeholder === 'title' || i.placeholder === 'ctrTitle');
   return {
-    id: ref.part, items, behind, notes, extras,
+    id: ref.part, items, get behind() { return behind(); }, notes, extras,
     name: title?.text?.map((p) => p.runs.map((r) => r.text).join('')).join(' ').trim() ?? '',
     background: background(pkg, [[root, ref.part], [a.root, a.part], [a.master.root, a.master.part]], way.ctx),
     hidden: attrOf(root, 'show') === '0',

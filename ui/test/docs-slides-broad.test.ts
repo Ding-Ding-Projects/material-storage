@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { open, save, type Command, type Deck, type Item, type Slide } from '../src/docs/slides';
 import { readZip, type Entries } from '../src/tools/convert/archive';
 import { b, t, PNG, pptx, odp } from './docs-slides-fixtures';
+import { idsTwice } from './docs-slides-ids';
 
 const edit = (p: Entries, name: string, find: string | RegExp, put: string) => {
   const before = t(p[name]), after = before.replace(find, () => put);
@@ -20,7 +21,16 @@ const richPptx = () => pptx((p) => {
     psp(23, 'an oval'),
     `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="a14" xmlns:a14="u">${psp(24, 'newer')}</mc:Choice><mc:Fallback/></mc:AlternateContent>`,
     `<p:sp><p:nvSpPr><p:cNvPr id="25" name="Free"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}<a:custGeom><a:pathLst><a:path w="10" h="10"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="10" y="10"/></a:lnTo></a:path></a:pathLst></a:custGeom></p:spPr></p:sp>`,
+    // A flipped group.
+    `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="26" name="Flipped"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xfrm.replace('<a:xfrm>', '<a:xfrm flipH="1">')}</p:grpSpPr>${psp(27, 'mirrored')}</p:grpSp>`,
   ].join('')}</p:spTree>`);
+  // An effect, and one that waits for a box to be clicked.
+  const effect = '<p:par><p:cTn presetClass="entr"><p:childTnLst><p:set><p:cBhvr><p:tgtEl><p:spTgt spid="3"/></p:tgtEl></p:cBhvr></p:set></p:childTnLst></p:cTn></p:par>';
+  edit(p, 'ppt/slides/slide1.xml', '</p:sld>', `<p:timing><p:tnLst><p:par><p:cTn><p:childTnLst><p:seq><p:cTn nodeType="mainSeq"><p:childTnLst>${effect}</p:childTnLst></p:cTn></p:seq><p:seq><p:cTn nodeType="interactiveSeq"><p:stCondLst><p:cond evt="onClick"><p:tgtEl><p:spTgt spid="2"/></p:tgtEl></p:cond></p:stCondLst><p:childTnLst>${effect}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing></p:sld>`);
+  p['ppt/commentAuthors.xml'] = b('<p:cmAuthorLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cmAuthor id="0" name="A" initials="A" lastIdx="1" clrIdx="0"/></p:cmAuthorLst>');
+  p['ppt/comments/comment1.xml'] = b('<p:cmLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cm authorId="0" idx="1"><p:pos x="1" y="1"/><p:text>Hi</p:text></p:cm></p:cmLst>');
+  edit(p, 'ppt/slides/_rels/slide1.xml.rels', '</Relationships>', '<Relationship Id="cm" Type="a/comments" Target="../comments/comment1.xml"/></Relationships>');
+  edit(p, 'ppt/_rels/presentation.xml.rels', '</Relationships>', '<Relationship Id="rIdA" Type="a/commentAuthors" Target="commentAuthors.xml"/></Relationships>');
   p['ppt/notesSlides/notesSlide1.xml'] = b('<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Remember this</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>');
   edit(p, 'ppt/slides/_rels/slide1.xml.rels', '</Relationships>', '<Relationship Id="n" Type="a/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>');
   // A second layout that maps the colours its own way, and a third slide on it.
@@ -35,13 +45,19 @@ const richPptx = () => pptx((p) => {
 
 const box = (id: string, inner: string) => `<draw:frame draw:id="${id}" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm">${inner}</draw:frame>`;
 const richOdp = () => odp((p) => {
+  const ns = [['anim', 'animation'], ['smil', 'smil-compatible']].filter(([n]) => !t(p['content.xml']).includes(`xmlns:${n}=`)).map(([n, of]) => `xmlns:${n}="urn:oasis:names:tc:opendocument:xmlns:${of}:1.0" `).join('');
+  edit(p, 'content.xml', '<office:document-content ', `<office:document-content ${ns}`);
+  edit(p, 'content.xml', '</office:automatic-styles>', '<style:style style:name="co1" style:family="table-column"><style:table-column-properties style:column-width="2cm"/></style:style></office:automatic-styles>');
   edit(p, 'content.xml', '</office:automatic-styles>', '<text:list-style style:name="L"><text:list-level-style-bullet text:level="1" text:bullet-char="-"/></text:list-style></office:automatic-styles>');
   edit(p, 'content.xml', '<draw:frame draw:id="keep"', `${[
-    box('list', '<draw:text-box><text:list text:style-name="L"><text:list-item><text:p>one</text:p></text:list-item><text:list-item><text:p>two <text:span text:style-name="T1">bold</text:span></text:p></text:list-item></text:list></draw:text-box>'),
-    box('table', '<table:table><table:table-column table:number-columns-repeated="2"/><table:table-row><table:table-cell><text:p>A1</text:p></table:table-cell><table:table-cell><text:p>B1</text:p></table:table-cell></table:table-row></table:table>'),
+    box('list', '<draw:text-box><text:list text:style-name="L"><text:list-item><text:p xml:id="line1" text:id="line1">one</text:p></text:list-item><text:list-item><text:p xml:id="line2">two <text:span text:style-name="T1">bold</text:span></text:p></text:list-item></text:list></draw:text-box>'),
+    box('table', '<table:table><table:table-column table:style-name="co1" table:number-columns-repeated="2"/><table:table-row><table:table-cell><text:p>A1</text:p></table:table-cell><table:table-cell><text:p>B1</text:p></table:table-cell></table:table-row></table:table>'),
     box('chart', '<draw:object xlink:href="./Object 1"/>'),
     '<draw:g draw:id="group"><draw:rect draw:id="in" svg:x="2cm" svg:y="2cm" svg:width="1cm" svg:height="1cm"><text:p>inside</text:p></draw:rect></draw:g>',
     '<draw:line draw:id="line" svg:x1="1cm" svg:y1="1cm" svg:x2="3cm" svg:y2="2cm"/>',
+    '<draw:custom-shape draw:id="turned" svg:x="5cm" svg:y="5cm" svg:width="2cm" svg:height="1cm"><draw:enhanced-geometry draw:type="ooxml-rtTriangle" draw:mirror-horizontal="true"/></draw:custom-shape>',
+    '<draw:connector draw:id="joined" draw:start-shape="list" draw:end-shape="in" svg:x1="1cm" svg:y1="1cm" svg:x2="3cm" svg:y2="2cm"/>',
+    '<anim:par presentation:node-type="timing-root"><anim:seq><anim:par smil:begin="next"><anim:set smil:targetElement="line2"/></anim:par></anim:seq><anim:seq smil:begin="keep.click"><anim:par><anim:set smil:targetElement="line1"/></anim:par></anim:seq></anim:par>',
   ].join('')}<draw:frame draw:id="keep"`);
   edit(p, 'content.xml', '</office:presentation>', '<draw:page draw:name="three" draw:master-page-name="Other"><draw:frame presentation:class="title"><draw:text-box><text:p>Placed by the master</text:p></draw:text-box></draw:frame></draw:page></office:presentation>');
   edit(p, 'styles.xml', '</office:master-styles>', '<style:master-page style:name="Other" style:page-layout-name="PM"><draw:g presentation:class="title"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="9cm" svg:height="2cm"/></draw:g><draw:ellipse svg:x="0cm" svg:y="0cm" svg:width="1cm" svg:height="1cm"/></style:master-page></office:master-styles>');
@@ -108,6 +124,7 @@ function check(file: Uint8Array, kind: 'pptx' | 'odp', { command, boxes = [], fi
     for (const [name, markup] of own) if (name !== edited) expect(next.get(name), `${what}: page ${name}`).toBe(markup);
   }
 
+  expect(idsTwice(save(deck)), `${what}: ids used twice`).toEqual([]);
   // What is saved reads as what is shown, and taking the edit back gives every byte again.
   expect(plain(open(save(deck)).slides), `${what}: saved and opened`).toEqual(after);
   expect(deck.undo()).toBe(true);
@@ -122,7 +139,7 @@ const here = { x: 10, y: 10, w: 100, h: 50 };
 
 describe('every kind of edit leaves everything else as it was', () => {
   const S1 = /^ppt\/slides\/slide1\.xml$/;
-  const SLIDES = /^(\[Content_Types\]\.xml|ppt\/presentation\.xml|ppt\/_rels\/presentation\.xml\.rels|ppt\/(slides|notesSlides|charts)\/.*)$/;
+  const SLIDES = /^(\[Content_Types\]\.xml|ppt\/presentation\.xml|ppt\/_rels\/presentation\.xml\.rels|ppt\/(slides|notesSlides|charts|comments)\/.*|ppt\/commentAuthors\.xml)$/;
   const one = { slide: 0 };
   const edits: Edit[] = [
     { command: { type: 'text', ...one, id: '23', text: 'new words' }, boxes: ['23'], parts: S1 },
@@ -166,6 +183,7 @@ describe('every kind of edit leaves everything else as it was', () => {
     { command: { type: 'resize', ...two, id: 'line', w: 50, h: 5 }, boxes: ['line'], parts: NONE },
     { command: { type: 'rotate', ...two, id: 'keep', angle: 30 }, boxes: ['keep'], parts: NONE },
     { command: { type: 'order', ...two, id: 'keep', to: 'back' }, parts: NONE },
+    { command: { type: 'resize', ...two, id: 'table', w: 300, h: 60 }, boxes: ['table'], parts: NONE },
     { command: { type: 'delete', ...two, id: 'chart' }, boxes: ['chart'], parts: /^(META-INF\/manifest\.xml|Object 1\/.*)$/ },
     { command: { type: 'addText', ...two, box: here, text: 'added' }, parts: NONE },
     { command: { type: 'addShape', ...two, box: here, shape: 'rightArrow' }, parts: NONE },
