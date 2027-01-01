@@ -2,6 +2,7 @@
   "Your account": "你嘅戶口",
   "Everything running": "行緊嘅所有嘢",
   "Ask a model anything": "有咩都可以問個模型",
+  "This works in Material Storage, the main app. The drive does not start other programs on this computer.": "呢樣要用主程式 Material Storage。磁碟程式唔會開呢部電腦嘅其他程式。",
   "This works in the desktop app. A browser page cannot reach the programs on this computer.": "桌面版先用到。瀏覽器版面掂唔到呢部電腦嘅程式。",
   "In use": "使用中",
   "{} (Ctrl+Shift+F)": "{}（Ctrl+Shift+F）",
@@ -2698,6 +2699,8 @@
   "That is not a console.": "呢個唔係控制台。",
   "The list of commands of this server is cut short.": "呢部伺服器張指令清單唔齊。",
   "The server did not open the screen.": "伺服器冇開到個畫面。",
+  "The app on an iPhone": "iPhone 上面嘅程式",
+  "The lock screen of the iPhone": "iPhone 嘅鎖機畫面",
   "This is not a certificate.": "呢個唔係證書。",
   "The server closed the connection.": "伺服器截咗線。",
   "The server gave no answer that fits.": "伺服器答咗啲睇唔明嘅嘢。",
@@ -2744,5 +2747,6 @@
   "This server has no way to hand over files.": "呢部伺服器冇方法傳檔案。",
   "Something else on this device uses that port already.": "呢部機有第二樣嘢用緊嗰個埠。",
   "This computer does not let the app do that.": "呢部電腦唔俾個 app 咁做。",
-  "Somebody changed this file since you opened it.": "你開咗之後有人改過呢個檔案。"
+  "Somebody changed this file since you opened it.": "你開咗之後有人改過呢個檔案。",
+  "Look for them first.": "請先搵下有啲乜。"
 }

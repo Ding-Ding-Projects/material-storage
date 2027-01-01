@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, connect } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { linesNode } from '../src/platform/lines-node.js';
 import { readConfig } from '../src/ssh/config.js';
@@ -30,6 +31,13 @@ test('addresses and settings people already have are understood', () => {
   const r = readConfig('Include extra\nHost *\n  ServerAliveInterval 1m\n  User pat\nHost nas "my box" !bad\n  HostName 10.0.0.2 # home\n  Port=2222\n  IdentityFile "~/.ssh/id 1"\n  LocalForward 8080 localhost:80\n  DynamicForward 1080\n  RemoteForward [::1]:9000 db:5432\nHost deep\n  HostName %h.example.com\n  ProxyJump nas,pat@mid:23\n  ForwardAgent yes\n  ProxyCommand nc %h %p\nMatch user x\n  Port 9\n');
   assert.deepEqual(r.hosts.map((h) => h.name), ['nas', 'my box', 'deep']); const [nas, , deep] = r.hosts; assert.deepEqual([nas.host, nas.port, nas.user, nas.keyFiles[0], nas.keepalive], ['10.0.0.2', 2222, 'pat', '~/.ssh/id 1', 60]);
   assert.deepEqual(nas.doors.map((d) => [d.kind, d.from.port, d.to?.port]), [['here', 8080, 80], ['there', 9000, 5432], ['socks', 1080, undefined]]); assert.deepEqual([deep.host, deep.jumps, deep.forwardAgent], ['deep.example.com', ['nas', 'pat@mid:23'], true]); assert.deepEqual(r.left.sort(), ['Include extra', 'Match', 'ProxyCommand']);
+});
+test('servers, keys and fingerprints of other programs come along, and what cannot is said', { skip: !existsSync('/usr/bin/ssh-keygen') }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-home-')), at = (x) => join(dir, x); t.after(() => rmSync(dir, { recursive: true, force: true })); for (const [n, p] of [['id_ed25519', ''], ['shut', 'open sesame']]) execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', p, '-f', at(n)]);
+  writeFileSync(at('config'), `Host nas\n  HostName 10.0.0.2\n  User pat\n  IdentityFile ${at('id_ed25519')}\n  LocalForward 8080 localhost:80\nHost deep\n  HostName 10.0.0.3\n  ProxyJump nas,sam@mid:23\n  IdentityFile ~/.ssh/shut\n`); writeFileSync(at('known_hosts'), `10.0.0.2 ${readFileSync(at('id_ed25519.pub'), 'utf8')}|1|abc=|def= ${readFileSync(at('shut.pub'), 'utf8')}`);
+  const own = linesNode({ agentAt: undefined }), a = await app(t, undefined, { lines: { ...own, home: () => own.home(dir) } }), r = await a.call('find'); assert.deepEqual(r.hosts.map((h) => h.name), ['nas', 'deep']); assert.deepEqual(r.keys.map((k) => [k.name, k.locked]).sort(), [['id_ed25519', false], ['shut', true]]); assert.deepEqual([r.known, r.hidden], [1, 1]); assert.ok(!JSON.stringify(r).includes('PRIVATE'));
+  const d = await a.call('take', { hosts: ['nas', 'deep'], keys: ['id_ed25519', 'shut'], known: true, me: 'me' }); assert.deepEqual([d.hosts, d.keys, d.known, d.not.map((x) => x.code)], [2, 1, 1, ['ssh-locked']]); const { hosts, doors } = a.data.ssh, one = (n) => hosts.find((h) => h.name === n); assert.equal(one('nas').keys.length, 1); assert.equal(one('deep').user, 'me'); assert.equal(one('deep').jump, one('sam@mid:23').id); assert.equal(one('sam@mid:23').jump, one('nas').id); assert.equal(doors[0].host, one('nas').id);
+  assert.equal((await a.call('take', { keys: ['shut'], pass: { shut: 'open sesame' } })).keys, 1); assert.equal((await a.call('find')).keys.every((k) => k.have || k.locked), true);
 });
 test('a server is looked at first, then known, and a changed one is never taken without a word', real, async (t) => {
   const s = await startServer(); t.after(() => s.close()); const a = await app(t, s, { answer: (q) => (q.kind === 'new' ? 'yes' : undefined) }), { id } = await a.host(), r = await a.call('run', { host: id, command: 'echo hi; echo no >&2; exit 3' });

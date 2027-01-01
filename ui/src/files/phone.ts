@@ -51,9 +51,9 @@ async function picked(op: string, o: any): Promise<unknown> {
 }
 export interface Picked { id: string; name: string; path: string[]; size?: number }
 /** The phone's own picker, where it has one that is better than the one of a page. Undefined when it has none. */
-export async function pickHere(what: 'files' | 'folder' | 'photo'): Promise<Picked[] | undefined> {
+export async function pickHere(what: 'files' | 'folder' | 'photo' | 'photos'): Promise<Picked[] | undefined> {
   if (cap().getPlatform() !== 'ios' || !cap().isPluginAvailable?.('Pick')) return undefined;
-  return (await picker('pick', { what: what === 'files' ? 'ask' : what === 'photo' ? 'camera' : 'folder', words: spoken({ photos: tp('Photos and videos', '相同影片'), camera: tp('Take a photo or video', '影相或者拍片'), files: tp('Files', '檔案'), cancel: tp('Cancel', '取消') }) })).items;
+  return (await picker('pick', { what: what === 'files' ? 'ask' : what === 'photo' ? 'camera' : what, words: spoken({ photos: tp('Photos and videos', '相同影片'), camera: tp('Take a photo or video', '影相或者拍片'), files: tp('Files', '檔案'), cancel: tp('Cancel', '取消') }) })).items;
 }
 type Answer = [{ value?: unknown; failed?: string }, Transferable[]];
 /** What the worker needs from the phone. */

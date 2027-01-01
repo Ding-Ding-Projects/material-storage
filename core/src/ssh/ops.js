@@ -13,7 +13,7 @@ export function whereOf(text) {
 }
 
 export function sshOps({ platform, now, need, change, emit, vault }) {
-  const conns = new Map(), asks = new Map(), lines = new Map(), rooms = new Map(), doors = new Map(); let n = 0;
+  const conns = new Map(), asks = new Map(), lines = new Map(), rooms = new Map(), doors = new Map(); let n = 0, held;
   const all = () => need().data.ssh ?? {}, set = (f) => change((d) => ({ ...d, ssh: { ...d.ssh, ...f(d.ssh ?? {}) } })), id = (p) => `${p}${now().toString(36)}${(++n).toString(36)}`;
   const find = (k, x, what) => { const v = (all()[k] ?? []).find((y) => y.id === x); if (!v) throw new Error(what); return v; }, hostOf = (x) => (typeof x === 'object' ? { id: `at ${x.user}@${x.host}:${x.port}`, name: x.host, ...x } : find('hosts', x, 'That server is no longer on your list.')), keyOf = (x) => find('keys', x, 'That key is no longer on your list.');
   const net = () => { if (!platform.lines) throw fail('This way of using the app cannot reach a server of your own.', 'ssh-none'); return platform.lines; }, engine = () => platform.ssh();
@@ -149,12 +149,32 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
     'ssh.snippet.save': async ({ snippet: d }) => { const x = { ...d, id: d.id ?? id('c') }; await set((s) => ({ snippets: [...(s.snippets ?? []).filter((y) => y.id !== x.id), x] })); return { id: x.id }; },
     'ssh.snippet.remove': async ({ id: x }) => { await set((s) => ({ snippets: (s.snippets ?? []).filter((d) => d.id !== x) })); return {}; },
     'ssh.config.read': async ({ text }) => readConfig(text),
+    /** Looks through what a person has from other programs, and says what is in it. Secret halves of keys stay in here. */
+    'ssh.find': async ({ files } = {}) => {
+      const l = files ?? (await platform.lines?.home?.()) ?? [], e = await engine(), out = { config: '', known: '', keys: [] }, base = (x) => x.split(/[\\/]/).pop();
+      for (const { name, text } of l) {
+        if (/^-----BEGIN [A-Z ]*PRIVATE KEY-----|^PuTTY-User-Key-File/m.test(text)) { const k = await e.readKey({ private: text }).catch((x) => ({ locked: x.code === 'ssh-locked', bad: x.code === 'ssh-locked' ? undefined : x.message })), twin = l.find((x) => x.name === `${name}-cert.pub`)?.text; out.keys.push({ name: base(name), text, certificate: twin, print: k.print, type: k.type, locked: !!k.locked, bad: k.bad, have: (all().keys ?? []).some((x) => x.print === k.print) }); } else if (/^known_hosts/.test(base(name))) out.known += `${text}\n`; else if (/^\s*(Host|Match)\s/im.test(text)) out.config += `${text}\n`;
+      }
+      const seen = out.known.trim() ? await e.readPublic({ hosts: out.known }).catch(() => []) : [], c = readConfig(out.config), have = new Set((all().hosts ?? []).map((h) => h.name)); held = { ...out, hosts: c.hosts };
+      return { files: l.length, hosts: c.hosts.map((h) => ({ name: h.name, host: h.host, port: h.port, user: h.user, have: have.has(h.name) })), left: c.left, keys: out.keys.map(({ text: _t, certificate, ...k }) => ({ ...k, certificate: !!certificate })), known: seen.filter((k) => k.names.some((n) => !n.startsWith('|'))).length, hidden: seen.filter((k) => k.names.every((n) => n.startsWith('|'))).length };
+    },
+    /** Takes over what was picked of it. What cannot come along is said. */
+    'ssh.take': async ({ hosts = [], keys = [], known: k, pass = {}, me = '' }) => {
+      if (!held) throw new Error('Look for them first.'); const ids = new Map(), not = [], did = { hosts: 0, keys: 0, known: 0 };
+      for (const x of held.keys) { const same2 = x.print && (all().keys ?? []).find((y) => y.print === x.print); if (same2) { ids.set(x.name, same2.id); continue; } if (!keys.includes(x.name)) continue; try { const r = await ops['ssh.key.add']({ name: x.name, text: x.text, passphrase: pass[x.name], keep: false, ...(x.certificate ? { certificate: x.certificate } : {}) }); ids.set(x.name, r.id); did.keys++; } catch (e) { not.push({ name: x.name, why: e.message, code: e.code }); } }
+      if (k && held.known.trim()) did.known = (await ops['ssh.known.add']({ text: held.known })).added;
+      const named = new Map((all().hosts ?? []).map((h) => [h.name, h.id])), base = (x) => x.split(/[\\/]/).pop(), take = held.hosts.filter((h) => hosts.includes(h.name) && !named.has(h.name));
+      for (const h of take) { named.set(h.name, (await ops['ssh.save']({ host: { name: h.name, host: h.host, port: h.port, user: h.user || me, keys: h.keyFiles.map((f) => ids.get(base(f))).filter(Boolean), ...(h.keyFiles.length ? {} : { agent: true }), ...(h.forwardAgent ? { forwardAgent: 'ask' } : {}), ...(h.keepalive ? { keepalive: h.keepalive } : {}) } })).id); did.hosts++; }
+      // The way through other servers, once all of them are there. One that has no entry of its own gets one.
+      for (const h of take) { let before; for (const j of h.jumps) { let x = named.get(j); if (!x) { const w = whereOf(j); x = (await ops['ssh.save']({ host: { ...w, name: j, user: w.user || h.user || me } })).id; named.set(j, x); } if (before && !hostOf(x).jump) await set((s) => ({ hosts: s.hosts.map((y) => (y.id === x ? { ...y, jump: before } : y)) })); before = x; } if (before) await set((s) => ({ hosts: s.hosts.map((y) => (y.id === named.get(h.name) ? { ...y, jump: before } : y)) })); for (const d of h.doors) await ops['ssh.door.save']({ door: { ...d, host: named.get(h.name) } }); }
+      return { ...did, not };
+    },
     'ssh.algorithms': async () => (await engine()).algorithms(),
   };
   const once = (b) => { let sent = false; return () => (sent ? null : ((sent = true), b)); };
   async function checkCert(text, print) { const [c] = await (await engine()).readPublic({ text }); if (!c?.certificate) throw new Error('That is not a certificate for a key.'); if (c.certificate.key !== print) throw new Error('That certificate belongs to another key.'); }
   return {
     ops, run, command, /** Leaving: everything that is open ends with the files being locked. */
-    stop() { for (const a of asks.values()) a.ok(undefined); asks.clear(); for (const x of [...doors.keys()]) shutDoor(x); for (const l of lines.values()) Promise.resolve(l.close()).catch(() => {}); lines.clear(); rooms.clear(); for (const c of conns.values()) if (c.ready) { c.wanted = true; void platform.ssh().then((e) => e.close({ conn: c.conn })); } },
+    stop() { for (const a of asks.values()) a.ok(undefined); asks.clear(); held = undefined; for (const x of [...doors.keys()]) shutDoor(x); for (const l of lines.values()) Promise.resolve(l.close()).catch(() => {}); lines.clear(); rooms.clear(); for (const c of conns.values()) if (c.ready) { c.wanted = true; void platform.ssh().then((e) => e.close({ conn: c.conn })); } },
   };
 }

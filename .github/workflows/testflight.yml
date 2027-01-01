@@ -67,6 +67,8 @@ jobs:
           # algorithms; the French form is for France only). This answers Apple's question for each build. Ask the owner again before offering it in
           # another country. docs/TESTFLIGHT.md says more.
           /usr/libexec/PlistBuddy -c 'Add :ITSAppUsesNonExemptEncryption bool false' "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/Info.plist"
+          # The part for the lock screen goes along once the new look of the iPhone is on (LookPlugin.on).
+          rm -rf "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/PlugIns/Live.appex"
           app="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"; [ "$(lipo -archs "$app/App")" = arm64 ]
           for k in ITSAppUsesNonExemptEncryption CFBundleIdentifier CFBundleShortVersionString CFBundleVersion DTXcode DTSDKName; do echo "$k $(/usr/libexec/PlistBuddy -c "Print :$k" "$app/Info.plist")"; done
           /usr/libexec/PlistBuddy -c 'Print :ApplicationProperties' "$RUNNER_TEMP/App.xcarchive/Info.plist"

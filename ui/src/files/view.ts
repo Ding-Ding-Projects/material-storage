@@ -18,12 +18,12 @@ import { door, hrefOf, inside as inVault } from './nook';
 import { detailsPanel, placeIcon, placeName } from './details';
 import './thumb';
 
-type Mode = 'grid' | 'list'; type Sort = 'name' | 'mtime' | 'size' | 'type';
-interface Look { mode: Mode; sort: Sort; down: boolean }
+export type Mode = 'grid' | 'list'; export type Sort = 'name' | 'mtime' | 'size' | 'type';
+export interface Look { mode: Mode; sort: Sort; down: boolean }
 const KEY = 'material-storage.look.v1';
-const look: Look = { mode: 'grid', sort: 'name', down: false, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
-const setLook = (p: Partial<Look>) => { Object.assign(look, p); try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* no storage */ } redraw(); };
-const filter = { type: '' as '' | 'folder' | Group, place: '', when: '' };
+export const look: Look = { mode: 'grid', sort: 'name', down: false, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
+export const setLook = (p: Partial<Look>) => { Object.assign(look, p); try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* no storage */ } redraw(); };
+export const filter = { type: '' as '' | 'folder' | Group, place: '', when: '' };
 export const clearFilters = (): void => { Object.assign(filter, { type: '', place: '', when: '' }); };
 const DAY = 86_400_000;
 const words = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
