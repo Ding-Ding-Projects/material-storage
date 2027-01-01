@@ -10,7 +10,7 @@ const KEPT = 'material-storage.drafts.v1', inApp = () => !!(globalThis as { mate
 const store = new Map<string, Draft>();
 const seen = new WeakSet<Element>();
 const SKIP_TYPES = ['search', 'password', 'checkbox', 'radio', 'range', 'color', 'file', 'time', 'button', 'submit'];
-const NO_DRAFT_PAGES = ['settings', 'history', 'notifications'];
+const NO_DRAFT_PAGES = ['settings', 'history', 'notifications', 'vault'];
 
 const route = () => location.hash.replace(/^#\/?/, '') || 'home';
 
