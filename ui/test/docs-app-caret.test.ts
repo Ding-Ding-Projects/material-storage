@@ -201,6 +201,16 @@ describe('Find', () => {
       const { find, scroll, room, hit } = laidOut(660); scroll.scrollTop = 600;
       await find('stall'); expect([hit().top >= 280, room(), scroll.scrollTop < 600]).toEqual([true, 0, true]);
     });
+    it('shows the beginning of a match that is taller than what is left under the box', async () => {
+      const { find, scroll, hit } = laidOut(60); scroll.getBoundingClientRect = () => rect(100, 318);
+      await find('stall'); expect([hit().top >= 280, hit().top < 318]).toEqual([true, true]);
+    });
+    it('leaves a strip of the page under the box, and in a low window the tools make way for it until Find is closed', () => {
+      const css = readFileSync(join(__dirname, '../src/styles/docs.css'), 'utf8'), { v } = view('title'), root = () => v.el.querySelector('.dx')!.classList.contains('finding');
+      expect(css).toMatch(/\n\.dx-find \{[^}]*max-height: calc\(100% - 84px\)/);
+      expect(css).toMatch(/@media \(max-width: 1100px\) and \(max-height: 760px\) \{ \.dx\.finding:not\(\.phone\) :is\(\.dx-tool, \.dx-foot\) \{ display: none; \} \}/);
+      expect(root()).toBe(false); v.openFind(); expect(root()).toBe(true); v.closeFind(); expect(root()).toBe(false);
+    });
     it('leaves the page alone for a match beside the box', async () => {
       const { find, room, scroll } = laidOut(60, 20); await find('stall'); expect([room(), scroll.scrollTop]).toEqual([0, 0]);
     });

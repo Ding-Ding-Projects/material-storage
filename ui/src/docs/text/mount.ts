@@ -1155,6 +1155,15 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       if (at) { last = { a: at, b: at }; getSelection()?.removeAllRanges(); }
       words(text);
     });
+    // The browser puts no caret in a part that cannot be changed, so a press on one goes to the side of it that is nearer.
+    page.addEventListener('click', (e) => {
+      const part = (e.target as HTMLElement).closest<HTMLElement>('[contenteditable=false]'), s = getSelection();
+      if (!part || !page.contains(part) || e.button || e.shiftKey || composing || (s?.rangeCount && !s.isCollapsed)) return;
+      const inline = part.dataset.atom !== undefined, rects = Array.from(part.getClientRects()), r = rects.find((x) => e.clientY >= x.top && e.clientY <= x.bottom) ?? part.getBoundingClientRect();
+      const after = inline || part.tagName === 'TD' ? (e.clientX > (r.left + r.right) / 2) !== (getComputedStyle(part).direction === 'rtl') : e.clientY > (r.top + r.bottom) / 2;
+      const at = point(part.parentNode!, Array.prototype.indexOf.call(part.parentNode!.childNodes, part) + (after ? 1 : 0), !inline && !after);
+      if (at) place(at.id, at.offset);
+    });
   }
   page.addEventListener('copy', (e) => {
     if (collapsed() || !e.clipboardData) return;

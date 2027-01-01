@@ -225,3 +225,29 @@ describe('selecting across a table in the page', () => {
     expect(out).toContain('<w:sdt>');
   });
 });
+
+describe('a press on a part that cannot be changed', () => {
+  const COMMENT = '<w:r><w:t>ab</w:t></w:r><w:r><w:commentReference w:id="1"/></w:r><w:r><w:t>cd</w:t></w:r>';
+  const DATE = '<w:r><w:t>ab</w:t></w:r><w:sdt><w:sdtPr><w:date/></w:sdtPr><w:sdtContent><w:r><w:t>2026-12-31</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t>cd</w:t></w:r>';
+  const press = (body: string, pick: string, x: number, y: number) => {
+    const host = document.body.appendChild(document.createElement('div')), m = open(docx(body), 'a.docx'), ed = mount(host, m), page = host.querySelector<HTMLElement>('.doc-text')!;
+    const kept = page.querySelector<HTMLElement>(pick)!, r = { left: 100, right: 200, top: 10, bottom: 30, width: 100, height: 20 } as DOMRect;
+    kept.getClientRects = () => [r] as unknown as DOMRectList; kept.getBoundingClientRect = () => r;
+    page.focus(); getSelection()!.setBaseAndExtent(kept.firstChild ?? kept, 0, kept.firstChild ?? kept, 0);
+    kept.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+    // A browser tells the page of typing only where its caret can stand.
+    const at = getSelection()!.anchorNode!, held = (at.nodeType === 3 ? at.parentElement! : at as HTMLElement).closest('[contenteditable]')!.getAttribute('contenteditable') === 'false';
+    if (!held) page.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'Z', bubbles: true, cancelable: true }));
+    const out = paras(m).map((p) => p.inlines.map((i) => (i.type === 'text' ? i.text : '#')).join('')); ed.destroy(); host.remove();
+    return out;
+  };
+  it.each([['a comment', COMMENT], ['a date', DATE]])('puts the caret at the nearer side of %s', (_, inner) => {
+    expect(press(`<w:p>${inner}</w:p>`, '[data-atom]', 110, 20)).toEqual(['abZ#cd']);
+    expect(press(`<w:p>${inner}</w:p>`, '[data-atom]', 190, 20)).toEqual(['ab#Zcd']);
+  });
+  it('goes to the line before or after one that is a block of its own', () => {
+    const body = '<w:p><w:r><w:t>up</w:t></w:r></w:p><w:customXml w:element="x"><w:p><w:r><w:t>kept</w:t></w:r></w:p></w:customXml><w:p><w:r><w:t>down</w:t></w:r></w:p>';
+    expect(press(body, 'div.doc-kept', 150, 12)).toEqual(['upZ', 'down']);
+    expect(press(body, 'div.doc-kept', 150, 28)).toEqual(['up', 'Zdown']);
+  });
+});

@@ -218,7 +218,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     forget: (ids) => inLine(async () => { for (const id of [].concat(ids)) for (const n of [...tree.under(id), id]) op({ o: 'forget', n, t: tree.tick() }); await commit(); }),
 
     async read(id, from = 0, length = Infinity, ver) {
-      const v = tree.version(id, ver); if (!v) return new Uint8Array(0);
+      const v = tree.version(id, ver); if (!v) { if (ver && tree.version(id)) throw new Error('That version is not there.'); return new Uint8Array(0); }
       const end = Math.min(v.size, from + length); if (from >= end) return new Uint8Array(0);
       const out = new Uint8Array(end - from), a = Math.floor(from / v.cs), b = Math.floor((end - 1) / v.cs);
       for (let i = a; i <= b; i++) { const c = await readChunk(v.c[i]), s = i * v.cs, x = Math.max(from, s), y = Math.min(end, s + c.length); out.set(c.subarray(x - s, y - s), x - from); }

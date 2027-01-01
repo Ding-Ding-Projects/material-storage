@@ -93,6 +93,7 @@ test('bin, versions, copies and paths', async () => {
   const v = await make(), d = await v.folders(ROOT, ['a', 'b']), id = await v.add(d, 'n.txt', src('1')); await v.write(id, src('22'));
   assert.equal(await v.folders(ROOT, ['A', 'B']), d);
   await v.bringBack(id, v.versions(id)[1].id); assert.equal(text(await v.read(id)), '1');
+  await assert.rejects(v.read(id, 0, Infinity, 'x'.repeat(8)), /That version is not there/);
   const top = v.find('a'), c = await v.copy(top, ROOT, 'copy'); assert.equal(text(await v.read(v.find('copy/b/n.txt'))), '1');
   await v.trash(top); assert.equal(v.find('a'), null); assert.ok(v.tree.inTrash(id)); assert.equal(v.list(ROOT, { trash: true }).length, 1);
   await v.trash(top, false); assert.deepEqual(v.tree.path(id), ['a', 'b', 'n.txt']);

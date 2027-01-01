@@ -99,9 +99,9 @@
 .dx-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 6px; overflow: auto; min-height: 0; }
 .dx-all .dx-i.big { flex-direction: column; height: auto; min-height: 78px; min-width: 0; padding: 10px 4px 6px; border-radius: 16px; white-space: normal; text-align: center; font-size: .75rem; line-height: 1.2; background: var(--md-sys-color-surface-container-highest); }
 .dx-all .dx-i.big.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
-/* Find and replace floats over the page, so the words stay in view. */
+/* Find and replace floats over the page, so the words stay in view. A strip of the page is always left under it. */
 .dx-desk { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.dx-find { position: absolute; z-index: 3; inset-inline-end: 16px; top: 12px; width: min(500px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; box-sizing: border-box; border-radius: 24px; background: color-mix(in srgb, var(--md-sys-color-surface-container-high) 82%, transparent); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 8px 28px -10px rgba(0,0,0,.5); animation: dx-in calc(var(--m-sheets-dur) * var(--motion-scale, 1)) var(--m-sheets-ease); }
+.dx-find { position: absolute; z-index: 3; inset-inline-end: 16px; top: 12px; width: min(500px, calc(100% - 32px)); max-height: calc(100% - 84px); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; box-sizing: border-box; border-radius: 24px; background: color-mix(in srgb, var(--md-sys-color-surface-container-high) 82%, transparent); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 8px 28px -10px rgba(0,0,0,.5); animation: dx-in calc(var(--m-sheets-dur) * var(--motion-scale, 1)) var(--m-sheets-ease); }
 :root[data-glass="solid"] .dx-find { background: var(--md-sys-color-surface-container-high); backdrop-filter: none; }
 .dx-find > * { flex: none; }
 .dx-find .dx-i.named { background: var(--md-sys-color-surface-container-highest); border-radius: 20px; padding: 0 14px; min-height: 36px; }
@@ -156,4 +156,6 @@
   .dx:not(.phone) .dx-foot { min-height: 32px; }
   .dx:not(.phone) .dx-scroll { padding-top: 12px; }
 }
+/* A low window whose tools need several rows has no room for them and for Find over the page: they are back when Find closes. */
+@media (max-width: 1100px) and (max-height: 760px) { .dx.finding:not(.phone) :is(.dx-tool, .dx-foot) { display: none; } }
 @media (prefers-reduced-motion: reduce) { .dx *, .dx { transition: none !important; animation: none !important; } }

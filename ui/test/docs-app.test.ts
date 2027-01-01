@@ -182,6 +182,28 @@ describe('after a crash or a closed tab', () => {
     const s = await session(id); expect([s.dirty, await drafts()]).toEqual([false, []]);
   });
 
+  /** Another window of the same browser: its own program, with the same storage and the same locks. */
+  async function window2(): Promise<typeof Session> {
+    vi.resetModules(); (await import('../src/files/client')).useDoor(door);
+    return (await import('../src/docs/session')).Session;
+  }
+  it.each(['locks', 'no locks, over plain http'])('leaves the copy of a document that is open in another window alone: %s', async (how) => {
+    if (how !== 'locks') vi.stubGlobal('navigator', {});
+    try {
+      const id = await newFile(), Other = await window2(), b = new Other(id, 'a@b.co', hooks());
+      await b.load(); document.body.append(b.sheet); type(b as unknown as Session, 'still writing'); await b.keep();
+      const a = await session(id);
+      expect([page(a).textContent, a.recovered]).toEqual(['', undefined]);
+      type(a, 'mine'); await a.keep(); await a.discard();
+      expect([b.exposed, await draftText()]).toEqual([false, ['still writing']]); a.destroy();
+      // Its window goes without a word, and then the words are for the next one.
+      b.destroy();
+      if (how === 'locks') await vi.waitFor(async () => expect((await navigator.locks.query()).held!.filter((l) => l.name!.includes('copy'))).toEqual([]));
+      const c = await session(id); expect(page(c).textContent).toBe('still writing');
+      await c.discard(); expect(await drafts()).toEqual([]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('drops unsaved words only when told to', async () => {
     const id = await newFile(), s = await session(id);
     type(s, 'unwanted'); await s.keep(); await s.reload(); expect(page(s).textContent).toBe('unwanted');
@@ -198,6 +220,22 @@ describe('versions', () => {
     const one = (await s.versions())[1];
     expect(await s.bringBack(one.id)).toBe(true); expect(page(s).textContent).toBe('one');
     expect(await s.bringBack(s.broughtBack!)).toBe(true); expect(page(s).textContent).toBe('one two');
+  });
+
+  it('shows, copies and brings back a version of the first file after the words went to a second one', async () => {
+    const id = await newFile(), s = await session(id);
+    type(s, 'one'); await s.save(); const [, oldest] = await s.versions(), one = (await s.versions())[0];
+    await call('write', { id, bytes: emptyDocument() });
+    type(s, ' and mine'); await s.show(one);
+    expect([s.id === id, s.peek?.sheet.textContent, await inFile(s.id)]).toEqual([false, 'one', 'one and mine']);
+    expect(await inFile(await s.copyVersion(one, 'copy.docx'))).toBe('one');
+    expect(await s.bringBack(one.id, one.file)).toBe(true);
+    expect([page(s).textContent, await inFile(s.id), await inFile(id)]).toEqual(['one', 'one', '']);
+    expect(await s.bringBack(s.broughtBack!)).toBe(true); expect(page(s).textContent).toBe('one and mine');
+    // Also when it is the bringing back itself that moves the words.
+    const first = s.id; await call('write', { id: first, bytes: emptyDocument() });
+    type(s, ' again'); expect(await s.bringBack(oldest.id, oldest.file)).toBe(true);
+    expect([s.id === first, page(s).textContent]).toEqual([false, '']);
   });
 
   it('brings nothing back over words that cannot be saved', async () => {

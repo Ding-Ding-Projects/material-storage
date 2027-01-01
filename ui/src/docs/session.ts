@@ -7,10 +7,13 @@ import { tp } from '../i18n';
 import { call, Full } from '../files/client';
 import type { Asks, Editing, Engine } from './engine';
 import { engineFor } from './engine';
+import { claim, letGo, waiting } from './alive';
 
 export type Phase = 'opening' | 'ready' | 'failed';
 export interface Draft { key: string; id: string; parent?: string; name: string; base?: string; at: number }
-export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean }
+export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean;
+  /** The file it is a version of. A save can move the document to another file while the list is on screen. */
+  file: string }
 export interface Why { message: string; got: boolean; size: number }
 export interface Hooks {
   /** Something that is shown has changed. */
@@ -72,8 +75,10 @@ export class Session {
     this.readOnly = readOnly; this.phase = 'opening'; this.why = undefined; this.steps = { fetched: 0, size: 0, read: false }; this.draw();
     let bytes: Uint8Array | undefined;
     try {
+      // Before there is anything to keep, as a page that is going away cannot wait for it.
+      if (!readOnly) { await claim(this.key); if (this.stopped) { letGo(this.key); return; } }
       const item = await call<Full | null>('item', { id: this.id });
-      const drafts = readOnly ? [] : (await call<Draft[]>('draft.list') ?? []).filter((d) => d.id === this.id).sort((a, b) => b.at - a.at);
+      const drafts = readOnly ? [] : (await waiting()).filter((d) => d.id === this.id).sort((a, b) => b.at - a.at);
       if ((!item || item.trash) && !drafts.length) throw new Error(item ? tp('This file is in the bin.', '呢個檔案喺垃圾桶。') : tp('This file is not there any more.', '呢個檔案唔喺度嘞。'));
       this.name = item?.name ?? drafts[0].name; this.parent = item?.parent ?? drafts[0].parent ?? 'root'; this.base = item?.version ?? '';
       this.engine = await engineFor(this.name);
@@ -230,8 +235,8 @@ export class Session {
   }
 
   // ---- Versions ----
-  async versions(): Promise<Version[]> { return ((await call<Full | null>('item', { id: this.id }))?.history ?? []) as Version[]; }
-  private async readVersion(v: Version): Promise<Uint8Array> { return new Uint8Array(await call<Uint8Array>('read', { id: this.id, version: v.id })); }
+  async versions(): Promise<Version[]> { const file = this.id; return ((await call<Full | null>('item', { id: file }))?.history ?? []).map((v) => ({ ...v, file })); }
+  private async readVersion(v: Pick<Version, 'id' | 'file'>): Promise<Uint8Array> { return new Uint8Array(await call<Uint8Array>('read', { id: v.file, version: v.id })); }
 
   /** Shows an earlier version, read only. What is being written stays as it is behind it. */
   async show(v: Version): Promise<void> {
@@ -243,10 +248,12 @@ export class Session {
   back(): void { this.peek?.doc.destroy(); this.peek = undefined; this.sheet.hidden = false; this.draw(); }
 
   /** Makes an earlier version the current one. Refused while there are words that could not be saved. */
-  async bringBack(version: string): Promise<boolean> {
+  async bringBack(version: string, file = this.id): Promise<boolean> {
     if (!(await this.save()) || this.dirty) return false;
     const was = this.base;
-    await call('bringBack', { id: this.id, version });
+    // The words may live in a second file by now. That one gets what the version of the first one says.
+    if (file === this.id) await call('bringBack', { id: this.id, version });
+    else await call('write', { id: this.id, name: this.name, bytes: await this.readVersion({ id: version, file }) });
     this.back(); await this.reload(); this.broughtBack = was; this.draw();
     return true;
   }
@@ -264,6 +271,7 @@ export class Session {
 
   destroy(): void {
     this.stopped = true; clearTimeout(this.keepTimer); clearTimeout(this.saveTimer);
+    letGo(this.key);
     this.back(); this.doc?.destroy(); this.doc = undefined; this.sheet.replaceChildren();
   }
 }

@@ -161,8 +161,9 @@ export class View {
     if (!box || !scroll || !hit?.height) return;
     const seen = scroll.getBoundingClientRect(), gap = 12, beside = hit.right <= box.left || hit.left >= box.right;
     const top = (beside ? seen.top : Math.max(seen.top, box.bottom)) + gap, foot = seen.bottom - gap;
-    if (foot - top < hit.height || (hit.top >= top && hit.bottom <= foot)) return;
-    const to = scroll.scrollTop + (hit.top < top ? hit.top - top : hit.bottom - foot);
+    if (top >= foot || (hit.top >= top && hit.bottom <= foot)) return;
+    // Where there is less room than the place needs, its beginning is what is seen.
+    const to = scroll.scrollTop + (hit.top < top || foot - top < hit.height ? hit.top - top : hit.bottom - foot);
     // At the start of the page there is nothing left to scroll, so room is made above it until Find is closed.
     if (to < 0) this.roomFor(this.room - to);
     scroll.scrollTop = Math.max(0, to);
@@ -387,13 +388,13 @@ export class View {
     if (s.bothKept) { const from = s.bothKept; out.push(this.banner('warn', 'call_split', tp('This file was changed elsewhere, so both are kept', '呢個檔案喺第二度改過，兩份都留低'), tp(`What you write is now in “${s.name}”. “${from.name}” was left as it is.`, `你寫嘅嘢而家喺「${s.name}」。「${from.name}」原封不動。`), html`<a class="dx-link" href=${`#/doc/${from.id}`}>${tp('Open the other one', '打開另一份')}</a>`, btn(tp('OK', '好'), () => { s.bothKept = undefined; this.draw(); }, { kind: 'text' }))); }
     if (s.recovered) out.push(this.banner('warn', 'restore_page', tp('Your unsaved changes are back', '你未儲存嘅改動返嚟咗'), s.recovered.older ? tp(`They were kept at ${when(s.recovered.at)}. The file has changed since, so saving makes a second file.`, `喺 ${when(s.recovered.at)} 留低。之後個檔案改過，所以儲存會另開一份。`) : tp(`They were kept at ${when(s.recovered.at)}.`, `喺 ${when(s.recovered.at)} 留低。`), btn(tp('Save now', '即刻儲存'), () => void s.save(), { kind: 'tonal' }), btn(tp('Discard them', '唔要'), async () => { if (await confirm(tp('Discard the unsaved changes?', '唔要啲未儲存嘅改動？'), tp('They cannot be brought back.', '之後攞唔返。'), tp('Discard them', '唔要'))) await s.discard(); }, { kind: 'text' })));
     else if (s.elsewhere && !s.bothKept) out.push(this.banner('warn', 'sync_problem', tp('This file was changed elsewhere', '呢個檔案喺第二度改過'), s.dirty ? tp('Saving keeps both: yours goes into a second file.', '儲存會兩份都留：你嗰份另開檔案。') : nothing, s.dirty ? nothing : btn(tp('Show the newer one', '睇新嗰份'), () => void s.reload(), { kind: 'tonal' })));
-    if (s.peek) out.push(this.banner('', 'history', tp('You are looking at an earlier version', '你睇緊舊版本'), `${when(s.peek.version.at)}${s.peek.version.device ? `, ${s.peek.version.device}` : ''}`, s.peek.version.now ? nothing : btn(tp('Bring this version back', '攞返呢個版本'), () => void this.bring(s.peek!.version.id), { kind: 'tonal' }), btn(tp('Back to now', '返去而家'), () => { s.back(); }, { kind: 'text' })));
+    if (s.peek) out.push(this.banner('', 'history', tp('You are looking at an earlier version', '你睇緊舊版本'), `${when(s.peek.version.at)}${s.peek.version.device ? `, ${s.peek.version.device}` : ''}`, s.peek.version.now ? nothing : btn(tp('Bring this version back', '攞返呢個版本'), () => void this.bring(s.peek!.version.id, s.peek!.version.file), { kind: 'tonal' }), btn(tp('Back to now', '返去而家'), () => { s.back(); }, { kind: 'text' })));
     if (s.broughtBack) { const was = s.broughtBack; out.push(this.banner('good', 'check_circle', tp('This version is back', '呢個版本返咗嚟'), tp('The one before is kept in the history.', '之前嗰個喺紀錄度。'), btn(tp('Undo', '復原'), () => void this.bring(was), { kind: 'tonal' }))); }
     if (kept.length && !s.peek) { const n = kept.reduce((sum, k) => sum + k.count, 0); out.push(this.banner('', 'inventory_2', tp(n === 1 ? '1 part of this file cannot be edited here' : `${n} parts of this file cannot be edited here`, `呢個檔案有 ${n} 個部分喺呢度改唔到`), tp('They are kept and written back unchanged. Everything else can be edited.', '會原封寫返入去，其他嘢照改。'), btn(tp('Show them', '睇下'), () => this.open('kept'), { kind: 'text' }))); }
     return out;
   }
-  private async bring(version: string): Promise<void> {
-    try { if (!(await this.session.bringBack(version))) toast(tp('Save what you wrote first.', '先儲存你寫嘅嘢。'), { tone: 'error' }); this.asked = -1; this.draw(); }
+  private async bring(version: string, file?: string): Promise<void> {
+    try { if (!(await this.session.bringBack(version, file))) toast(tp('Save what you wrote first.', '先儲存你寫嘅嘢。'), { tone: 'error' }); this.asked = -1; this.draw(); }
     catch (e) { toast((e as Error).message, { tone: 'error' }); }
   }
   private copyOut(): void {
@@ -490,7 +491,7 @@ export class View {
     this.askVersions();
     this.look(doc);
     const white = this.white ?? doc.coloured;
-    return html`<div class="dx ${small ? 'phone' : ''} ${white ? 'white' : ''}">${this.head()}
+    return html`<div class="dx ${small ? 'phone' : ''} ${white ? 'white' : ''} ${this.finder ? 'finding' : ''}">${this.head()}
       ${small ? nothing : html`<div class="dx-tool" role="toolbar" aria-label=${tp('Tools', '工具')} @keydown=${(e: KeyboardEvent) => this.rove(e)}>${below(1100) ? this.taskBar(this.tasks()) : nothing}${this.tools()}</div>`}
       <div class="dx-bans">${this.banners(kept)}</div>
       <div class="dx-main">

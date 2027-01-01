@@ -275,6 +275,8 @@ export function startShell(el: HTMLElement): void {
   addEventListener('hashchange', () => {
     const left = current.raw;
     const from = drawnAt || `#/${left}`;
+    // Another panel that was on screen already, and not another page in the same one.
+    const beside = frontPage();
     changeScreen(from, location.hash || '#/home', {
       page: frontPage,
       tabs: { from: tabKey(current), to: tabKey(parse()), order: settings.get().openTabs },
@@ -282,14 +284,16 @@ export function startShell(el: HTMLElement): void {
         arrive();
         draw();
         if (!authenticatorOnScreen()) stopCamera();
-        settle(left, way, from);
+        settle(left, way, from, beside);
       },
     });
   });
-  function settle(left: string, way: 'back' | 'other', from: string): void {
+  function settle(left: string, way: 'back' | 'other', from: string, beside?: HTMLElement): void {
     // Nothing to say while the page with the unsent text is still on screen in another panel.
     const onScreen = [...root.querySelectorAll<HTMLElement>('.dock-page')].some((p) => p.dataset.route === left);
     if (left !== current.raw && !onScreen && drafts.has(`${left}::`)) toast(t('draft.kept'));
+    // Someone who pressed in a panel beside is there already: the keyboard and the page stay where they pressed.
+    if (beside?.isConnected && beside === frontPage() && beside.contains(document.activeElement)) return;
     // Going back puts the page where it was left, with the keyboard on the row that was opened.
     const opened = way === 'back' ? [...(frontPage()?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])].find((a) => a.getAttribute('href') === from) : undefined;
     (opened ?? document.getElementById('content'))?.focus({ preventScroll: true });

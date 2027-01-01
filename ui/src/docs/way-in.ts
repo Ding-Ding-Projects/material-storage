@@ -9,7 +9,8 @@ import { act, me, open, stampNow, watch } from '../files/state';
 import { askLine, askName } from '../files/dialogs';
 import { closeTab, guardTabs, nameDocuments, renameTab } from '../tabs';
 import type { Asks } from './engine';
-import type { Draft, Session } from './session';
+import type { Session } from './session';
+import { waiting } from './alive';
 import type { View } from './frame';
 import { autosave } from './autosave';
 
@@ -224,9 +225,8 @@ export function startDocuments(): void {
 
 /** After a start or an unlock, says which documents hold words that never reached their file. */
 async function remind(): Promise<void> {
-  const drafts = await call<Draft[]>('draft.list').catch(() => undefined);
-  const waiting = (Array.isArray(drafts) ? drafts : []).filter((d) => !views.has(d.id));
-  if (!waiting.length) return;
-  const d = waiting[0];
-  toast(tp(waiting.length === 1 ? `Unsaved changes in ${d.name} were kept.` : `Unsaved changes in ${waiting.length} documents were kept.`, waiting.length === 1 ? `${d.name} 未儲存嘅改動留低咗。` : `${waiting.length} 份文件未儲存嘅改動留低咗。`), { timeout: 12_000, action: tp('Open', '打開'), onAction: () => { location.hash = `#/doc/${d.id}`; } });
+  const left = (await waiting().catch(() => [])).filter((d) => !views.has(d.id));
+  if (!left.length) return;
+  const d = left[0];
+  toast(tp(left.length === 1 ? `Unsaved changes in ${d.name} were kept.` : `Unsaved changes in ${left.length} documents were kept.`, left.length === 1 ? `${d.name} 未儲存嘅改動留低咗。` : `${left.length} 份文件未儲存嘅改動留低咗。`), { timeout: 12_000, action: tp('Open', '打開'), onAction: () => { location.hash = `#/doc/${d.id}`; } });
 }
