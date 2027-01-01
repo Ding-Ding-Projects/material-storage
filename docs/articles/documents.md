@@ -12,4 +12,4 @@
 - **Unsaved work** is kept as a locked safe copy and comes back after a crash or a closed tab.
 - **On a phone** the tools used most stay at the foot of the screen, and Tools opens all of them.
 - **Parts the editor cannot change**, such as comments and text boxes, are listed and written back unchanged.
-- **Not here yet:** comments, spelling, page set-up, headers and footers, charts and shapes. Spreadsheets and slides have no editor yet.
+- **Not here yet:** comments, spelling, page set-up, headers and footers, charts and shapes. Spreadsheets have no editor yet. Slides have one of their own.

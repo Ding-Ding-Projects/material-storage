@@ -102,5 +102,6 @@
   "Universal local Ollama suite manager": "ui/src/views/tools/models/view.ts#Models on this computer",
   "Browser-extension download hand-off surfaces": "desktop/src/handoff.mjs#export function createHandoff",
   "Checked-in design-reference parity": "scripts/compare-designs.mjs#missing(k, text)",
-  "Material Docs: documents (docx, odt, rtf)": "ui/src/docs/engine.ts#export const canEdit"
+  "Material Docs: documents (docx, odt, rtf)": "ui/src/docs/engine.ts#export const canEdit",
+  "Material Docs: slides (pptx, odp)": "ui/src/docs/slides-engine.ts#export const slidesEngine"
 }
