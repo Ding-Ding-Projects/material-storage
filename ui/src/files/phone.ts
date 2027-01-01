@@ -12,9 +12,9 @@ const ask = (what: string, o: object = {}): Promise<any> => cap().nativePromise(
 const PIECE = 768 * 1024; // a multiple of three, so every piece is whole base64
 export const base64 = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 /** Bytes of the page into a file of the phone, piece by piece, so a big one never has to fit in one message. */
-export async function put(from: Blob | Uint8Array): Promise<string> {
+export async function put(from: Blob | Uint8Array, net = false): Promise<string> {
   const id = crypto.randomUUID(), size = from instanceof Uint8Array ? from.length : from.size;
-  for (let at = 0; at < size || !at; at += PIECE) await ask('append', { id, data: base64(from instanceof Uint8Array ? from.subarray(at, at + PIECE) : new Uint8Array(await from.slice(at, at + PIECE).arrayBuffer())) });
+  for (let at = 0; at < size || !at; at += PIECE) await ask('append', { id, net, data: base64(from instanceof Uint8Array ? from.subarray(at, at + PIECE) : new Uint8Array(await from.slice(at, at + PIECE).arrayBuffer())) });
   return id;
 }
 const bytesOf = async (path: string, size: number): Promise<Blob> => (size ? (await fetch(cap().convertFileSrc(path))).blob() : new Blob([]));
@@ -35,15 +35,34 @@ async function keep(op: string, o: any): Promise<unknown> {
   const end = Math.min(o.to ?? Infinity, first.size), out = new Uint8Array(Math.max(0, end - at)); let r = first, n = 0;
   for (;;) { const b = unbase64(r.data); out.set(b.subarray(0, out.length - n), n); n += b.length; at += b.length; if (n >= out.length) return out.buffer; if (!b.length) throw new Error('The file changed while it was read.'); r = await ask('keepRead', { dir, name, at, length: Math.min(PIECE, end - at) }); }
 }
+/** Words that the phone itself shows never pass the page, so a person's own words are put in here. */
+const spoken = (o: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, applyVocabulary(v)]));
+const picker = (what: string, o: object = {}): Promise<any> => cap().nativePromise('Pick', what, o);
+/** Bytes of a file that was picked, piece by piece, straight from where the phone has it. */
+async function picked(op: string, o: any): Promise<unknown> {
+  if (op === 'pick.open') return picker('open', { id: o.id });
+  if (op === 'pick.close') return picker('close', { id: o.id });
+  if (op === 'pick.done') return picker('done', { ids: o.ids });
+  const out = new Uint8Array(o.to - o.from); let n = 0;
+  while (n < out.length) { const b = unbase64((await picker('read', { id: o.id, at: o.from + n, length: Math.min(PIECE, out.length - n) })).data); if (!b.length) throw new Error('The file changed while it was read.'); out.set(b, n); n += b.length; }
+  return out.buffer;
+}
+export interface Picked { id: string; name: string; path: string[]; size?: number }
+/** The phone's own picker, where it has one that is better than the one of a page. Undefined when it has none. */
+export async function pickHere(what: 'files' | 'folder' | 'photo'): Promise<Picked[] | undefined> {
+  if (cap().getPlatform() !== 'ios' || !cap().isPluginAvailable?.('Pick')) return undefined;
+  return (await picker('pick', { what: what === 'files' ? 'ask' : what === 'photo' ? 'camera' : 'folder', words: spoken({ photos: tp('Photos and videos', '相同影片'), camera: tp('Take a photo or video', '影相或者拍片'), files: tp('Files', '檔案'), cancel: tp('Cancel', '取消') }) })).items;
+}
 type Answer = [{ value?: unknown; failed?: string }, Transferable[]];
 /** What the worker needs from the phone. */
 export async function answer(_n: number, op: string, o: any): Promise<Answer> {
   try {
     if (op === 'seal') return [{ value: (await ask('seal', o)).box }, []];
     if (op === 'open') return [{ value: (await ask('open', o)).text }, []];
+    if (op.startsWith('pick.')) { const v = await picked(op, o); return [{ value: v }, v instanceof ArrayBuffer ? [v] : []]; }
     if (op.startsWith('keep.')) { const v = await keep(op, o); return [{ value: v }, v instanceof ArrayBuffer ? [v] : []]; }
     if (op !== 'request') throw new Error('Unknown question.');
-    const body = o.body ? await put(o.body) : undefined; let r: any;
+    const body = o.body ? await put(o.body, true) : undefined; let r: any;
     try { r = await ask('request', { url: o.url, method: o.method, headers: o.headers, body }); } finally { if (body) void ask('drop', { id: body }).catch(() => {}); }
     try { const b = await (await bytesOf(r.path, r.size)).arrayBuffer(); return [{ value: { status: r.status, headers: r.headers, body: b } }, [b]]; } finally { void ask('drop', { id: r.id }).catch(() => {}); }
   } catch (e) { return [{ failed: (e as Error).message || 'The phone could not do that.' }, []]; }
@@ -69,6 +88,7 @@ async function take(): Promise<void> {
 export function start(): void {
   if (import.meta.env.VITE_TRY) void import('./try-phone').then((x) => x.start());
   document.documentElement.dataset.phone = cap().getPlatform();
+  void import('./away').then((a) => a.start());
   cap().addListener?.('Storage', 'arrived', () => void take()); void take();
   // The back button closes what is on top, then goes back a page, then leaves the app.
   cap().addListener?.('App', 'backButton', ({ canGoBack }: { canGoBack: boolean }) => {

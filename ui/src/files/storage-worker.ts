@@ -6,7 +6,7 @@ import { createDrives } from '../../../core/src/drives.js';
 // @ts-ignore plain JavaScript, shared by every app
 import { webPlatform } from '../../../core/src/platform/web.js';
 // @ts-ignore plain JavaScript, shared by every app
-import { moveIn, phoneStore } from '../../../core/src/platform/phone.js';
+import { lookPicked, moveIn, phoneStore } from '../../../core/src/platform/phone.js';
 // @ts-ignore plain JavaScript, shared by every app
 import config from '../../../core/src/config.js';
 
@@ -38,7 +38,8 @@ const viaHost = (input: any, o: RequestInit = {}): Promise<Response> => {
 async function ownStore(): Promise<any> { const s = phoneStore((op: string, o: any) => need(op, o)); try { await moveIn(s); return s; } catch (e) { post({ news: 'trouble', value: packError(e) }); return undefined; } }
 const ready = (async () => {
   const store = phone ? await ownStore() : undefined, platform = await webPlatform({ store, name: about?.name || (phone ? os : `${browser}, ${os}`), kind: phone || 'web', config, can: { share: !!phone, biometric: !!about?.biometric }, save: (file: any) => need('save', file) /* the page says whether it was saved */, load: async (what: string) => { if (what === '7z') { const [{ default: make }, { default: wasm }] = await Promise.all([import('7z-wasm'), import('7z-wasm/7zz.wasm?url')]); return (o: any) => (make as any)({ ...o, locateFile: () => wasm }); } throw new Error('This format is made in the desktop app.'); } });
-  return (mine = await createDrives({ ...platform, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) } } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
+  const picked = lookPicked((op: string, o: unknown) => need(op, o)), look = (from: any) => (from.picked ? picked(from.picked) : platform.look(from));
+  return (mine = await createDrives({ ...platform, look, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) } } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
 })();
 self.onmessage = async (e: MessageEvent) => {
   if (e.data.answer) { const w = open.get(e.data.answer); open.delete(e.data.answer); if (e.data.failed) w?.no(new Error(e.data.failed)); else w?.ok(e.data.value); return; }

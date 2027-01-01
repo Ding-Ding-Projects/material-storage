@@ -147,7 +147,7 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   // With hundreds of drives the list is large and mostly the same, so it is told apart from the rest and only when it changed.
   let telling, toldRows = ''; const tell = () => { telling ??= setTimeout(() => { telling = undefined; if (!main || closed) return; const { drives, ...rest } = state(), t = JSON.stringify(drives ?? []); emit('state', rest); if (t !== toldRows) { toldRows = t; emit('drives', drives ?? []); } }, 10); };
   function row(d, one, used) {
-    const s = one ? main : open.get(d.id)?.s, live = s?.vault && !s.me?.hold, f = facts[d.id] ?? {}, x = live ? { files: f.files, size: f.size, waiting: s.vault.alone(), trouble: s.inside.trouble.size || undefined, busy: s.inside.busy() || undefined } : { files: f.files, size: f.size, waiting: f.left || 0 };
+    const s = one ? main : open.get(d.id)?.s, live = s?.vault && !s.me?.hold, f = facts[d.id] ?? {}, x = live ? { files: f.files, size: f.size, waiting: s.vault.alone(), trouble: s.inside.trouble.size || undefined, busy: s.inside.busy() || undefined, ...(s.inside.sync.state === 'working' && s.inside.sync.total ? { sending: [s.inside.sync.done, s.inside.sync.total] } : {}) } : { files: f.files, size: f.size, waiting: f.left || 0 };
     return { id: d.id, name: d.name ?? '', color: d.color ?? '', icon: d.icon ?? '', ...(one ? { first: true } : {}), open: !!live, ...(d.aside ? { aside: true } : {}), ...(d.leaving ? { leaving: true } : {}), at: d.at, last: f.last, ...x,
       places: (d.data.places ?? []).map((p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, shared: used.get(p.id) > 1 })) };
   }
@@ -243,6 +243,8 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     },
 
     // ---- The whole account ----
+    /** The app is on the screen again, so every drive goes on with what was cut off. */
+    async wake() { for (const s of [main, ...[...open.values()].map((e) => e.s)]) if (s) await s.call('wake'); return {}; },
     async lock() { for (const e of open.values()) { const s = await e.ready.catch(() => null); if (s?.vault && !s.me.hold) await s.call('lock'); } await keepFacts(); const r = await main.call('lock'); inn = ''; box = NONE; seen = undefined; keys.clear(); pool.clear(); tell(); return r; },
     unlock: async (o) => { const r = await main.call('unlock', o); await enter(); return r; },
     unlockHere: async (o) => { const r = await main.call('unlockHere', o); await enter(); return r; },

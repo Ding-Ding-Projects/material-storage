@@ -112,7 +112,7 @@ function atDrive(was?: string): void {
   driveColour(open() ? SEED[now.drives?.find((d) => d.id === now.drive)?.color ?? ''] ?? '' : '');
 }
 export function start(): void {
-  on('drives', (l) => { keepNames(l.map((d) => d.name)); now = { ...now, drives: l }; atDrive(); both(); });
+  on('drives', (l) => { keepNames(l.map((d) => d.name)); now = { ...now, drives: l }; atDrive(); workChanged(); both(); });
   on('state', (s) => { keepNames([...(s.devices ?? []), s.device].map((d) => d?.name)); const was = now; now = { ...s, drives: s.signedIn && !s.locked ? s.drives ?? was.drives : undefined }; atDrive(was.drive); known = true; cutShort(); if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) slots.clear(); workChanged(); both(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);

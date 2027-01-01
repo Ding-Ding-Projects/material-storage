@@ -15,7 +15,7 @@ export interface VpnFile { id: string; name: string; kind: 'wireguard' | 'openvp
 export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stopped'; why: string; code: string; server: string; since: number; sent: number; got: number }
 export interface Vpn { can: boolean; use: string | null; up: boolean; down: boolean; list: VpnFile[]; now: VpnNow }
 /** One drive of the account. What is not known on this device yet is left out. */
-export interface DriveRow { id: string; name: string; color: string; icon: string; first?: boolean; open: boolean; aside?: boolean; leaving?: boolean; at?: number; last?: number; files?: number; size?: number; waiting: number; trouble?: number; busy?: boolean; places: { id: string; kind: Place['kind']; name?: string; repo?: string; owner?: string; user?: string; shared: boolean }[] }
+export interface DriveRow { id: string; name: string; color: string; icon: string; first?: boolean; open: boolean; aside?: boolean; leaving?: boolean; at?: number; last?: number; files?: number; size?: number; waiting: number; trouble?: number; busy?: boolean; /** Parts sent, and how many there are. */ sending?: [number, number]; places: { id: string; kind: Place['kind']; name?: string; repo?: string; owner?: string; user?: string; shared: boolean }[] }
 /** The private vault, as far as the engine tells: a hidden one that nobody asked for says only that it is hidden. */
 export interface Nook {
   made: boolean; hidden?: boolean; face: boolean; open?: boolean; busy?: boolean; kind?: 'password' | 'pin'; /** Whether the password or PIN opens it on this device. */ here?: boolean; faceOn?: boolean; word?: boolean;
