@@ -47,7 +47,12 @@ export class Desk {
   cell?: Cell;
   typing?: Typing;
   private where?: { id: string; cell?: Cell };
-  grid = false; zoom = 100; side = true; tab: 'slide' | 'thing' = 'slide';
+  grid = false; zoom = 100; tab: 'slide' | 'thing' = 'slide';
+  /** The panel stands beside the stage in a wide window. In a narrow one it lies over it, and only when asked for. */
+  private open = { wide: true, narrow: false };
+  private get width(): 'wide' | 'narrow' { return typeof matchMedia === 'function' && matchMedia('(max-width: 1100px)').matches ? 'narrow' : 'wide'; }
+  get side(): boolean { return this.open[this.width]; }
+  set side(on: boolean) { this.open[this.width] = on; }
   /** Set when more than the slide in front may look different. */
   stale = true;
   /** Changes whenever parts that are kept, or the slides themselves, may have changed. */

@@ -53,7 +53,7 @@ export interface Workplace {
   /** What the numbers of `count` leave out. */
   countNote: string;
   /** Groups of actions in the menu of the place the pointer is at. */
-  menu(): string[];
+  menu(at: MouseEvent): string[];
   /** Names and icons for groups of actions the frame does not know. */
   groups: Record<string, [label: string, icon: string]>;
   /** Keys that have no button. */

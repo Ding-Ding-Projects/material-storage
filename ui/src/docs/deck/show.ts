@@ -38,7 +38,8 @@ export class Show {
     e.addEventListener('keydown', (x) => this.key(x));
     e.addEventListener('pointermove', (x) => { this.wake(); this.point(x); });
     e.addEventListener('focusin', () => this.wake());
-    e.addEventListener('contextmenu', (x) => x.preventDefault());
+    // No menu over the slides, neither ours nor the one of the browser.
+    e.addEventListener('contextmenu', (x) => { x.preventDefault(); x.stopPropagation(); });
     this.stage.addEventListener('pointerdown', (x) => this.down(x));
     this.stage.addEventListener('pointerup', (x) => this.up(x));
     this.stage.addEventListener('pointercancel', () => { this.swipe = undefined; this.line = undefined; });
@@ -131,7 +132,7 @@ export class Show {
     }
   }
   private openAway(): void {
-    const w = window.open('', '', 'popup,width=960,height=540');
+    const w = window.open('', 'slides-for-the-audience', 'popup,width=960,height=540');
     this.blocked = !w;
     if (w) {
       this.away = w; this.notes = true;

@@ -128,7 +128,8 @@ export class Typing {
   constructor(private o: Writes, label: string) {
     const e = this.el;
     e.className = 'deck-words';
-    e.contentEditable = 'true'; e.tabIndex = 0;
+    // As on the page of a document: every change goes through the deck, and the browser decides no look.
+    e.setAttribute('contenteditable', 'true'); e.tabIndex = 0;
     e.spellcheck = true;
     e.setAttribute('role', 'textbox'); e.setAttribute('aria-multiline', 'true'); e.setAttribute('aria-label', label);
     e.addEventListener('beforeinput', (x) => this.beforeInput(x as InputEvent));
@@ -151,7 +152,7 @@ export class Typing {
     this.el.replaceChildren();
     write(this.el, paras.length ? paras : [{ runs: [], level: 0 }], this.o.wrap);
     for (const line of lines(this.el)) {
-      for (const m of Array.from(line.querySelectorAll<HTMLElement>('[data-mark]'))) m.contentEditable = 'false';
+      for (const m of Array.from(line.querySelectorAll<HTMLElement>('[data-mark]'))) m.setAttribute('contenteditable', 'false');
       const words = readLine(line);
       // A line with nothing in it, or ending in a break, needs something for the caret to stand before.
       if (!words || words.endsWith('\v')) { const br = document.createElement('br'); br.dataset.fill = ''; line.append(br); }

@@ -66,6 +66,12 @@ export class Screen {
     else if (k === 'g' && !e.shiftKey && desk.chosen.length > 1) { take(); desk.together(); }
   }
 
+  /** The menu is asked for here. */
+  point(e: MouseEvent): void {
+    const at = e.target as Element, row = at.closest?.('.deck-row');
+    if (row) this.list.point([...this.host.querySelectorAll('.deck-row')].indexOf(row)); else if (this.stage.el.contains(at)) this.stage.ask(e);
+  }
+
   /** The slide in front was changed by a command. */
   changed(): void { this.list.changed(); }
 

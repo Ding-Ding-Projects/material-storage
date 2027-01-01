@@ -48,6 +48,8 @@ export class SlideList {
     if (more) this.soon(16);
   }
 
+  /** The menu is asked for on slide `i`: for all that are chosen when it is one of them, otherwise for it alone. */
+  point(i: number): void { const { desk } = this; this.stop(); if (!desk.slides.has(i)) this.pick(i, { shiftKey: false, ctrlKey: false, metaKey: false }); else if (desk.chosen.length) desk.choose([]); }
   private pick(i: number, e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): void {
     const { desk } = this;
     if (e.shiftKey) { const a = Math.min(this.end, i), b = Math.max(this.end, i); desk.slides = new Set(Array.from({ length: b - a + 1 }, (_, n) => a + n)); desk.go(i, true); return; }
@@ -111,7 +113,7 @@ export class SlideList {
         ${this.rows.map((r, i) => html`<div role="option" class="deck-row ${desk.slides.has(i) ? 'on' : ''} ${i === desk.at ? 'now' : ''} ${r.hidden ? 'out' : ''} ${d?.to === i ? 'before' : ''} ${d && d.to === this.rows.length && i === this.rows.length - 1 ? 'after' : ''}"
           tabindex=${i === desk.at ? 0 : -1} aria-selected=${String(desk.slides.has(i))} aria-current=${i === desk.at ? 'true' : nothing} aria-setsize=${this.rows.length} aria-posinset=${i + 1}
           aria-label=${`${tp('Slide', '投影片')} ${i + 1}${r.label ? `: ${r.label}` : ''}${r.hidden ? `, ${tp('left out of the show', '播放嗰陣唔出')}` : ''}`}
-          @pointerdown=${(e: PointerEvent) => this.down(e, i)} @click=${(e: MouseEvent) => { if (Date.now() - this.dropped > 300) this.pick(i, e); }} @contextmenu=${() => { this.stop(); if (!desk.slides.has(i)) this.pick(i, { shiftKey: false, ctrlKey: false, metaKey: false }); else if (desk.chosen.length) desk.choose([]); }}>
+          @pointerdown=${(e: PointerEvent) => this.down(e, i)} @click=${(e: MouseEvent) => { if (Date.now() - this.dropped > 300) this.pick(i, e); }}>
           <span class="deck-n">${i + 1}</span><div class="deck-pic" style="aspect-ratio:${shape}">${r.thumb}</div></div>`)}
       </div>
       ${desk.readOnly ? nothing : btn(tp('New slide', '新投影片'), () => { desk.addSlide(); this.show(); }, { kind: 'tonal', icon: 'add' })}

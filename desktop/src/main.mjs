@@ -18,6 +18,7 @@ import { createRunnerPack } from './machines/runner-pack.mjs';
 import { run } from './records/run.mjs';
 import { setUpDataFolders, registerRecords } from './records/register.mjs';
 import { answerMenus, giveMenus } from './menus.mjs';
+import { audienceWindow, mayAsk } from './window-rules.mjs';
 import { takeFirstValues } from './first-values.mjs';
 import { createEngine } from './engine-door.mjs';
 import { serveFile } from './serve-file.mjs';
@@ -43,7 +44,12 @@ function createWindow() {
   });
   win.once('ready-to-show', () => win.show());
   giveMenus(win, { bar: true });
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler((asked) => { if (/^https?:/.test(asked.url)) void shell.openExternal(asked.url); return audienceWindow(asked) ?? { action: 'deny' }; });
+  // The window for the audience stays empty but for what the show draws in it, and goes with the window it came from.
+  win.webContents.on('did-create-window', (made) => {
+    made.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); made.webContents.on('will-navigate', (e) => e.preventDefault());
+    win.once('closed', () => { if (!made.isDestroyed()) made.destroy(); });
+  });
   // The window keeps the preload bridge, so it never leaves the app's own pages.
   win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('app://ui/')) event.preventDefault(); });
   void win.loadURL('app://ui/index.html');
@@ -78,8 +84,7 @@ async function start() {
     if (/\.wasm$/.test(u.pathname)) headers.set('content-type', 'application/wasm');
     return new Response(res.body, { status: res.status, headers });
   });
-  // The page may copy text, and nothing else that needs a permission.
-  session.defaultSession.setPermissionRequestHandler((_contents, permission, allow) => allow(permission === 'clipboard-sanitized-write'));
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, allow, about) => allow(mayAsk(permission, about?.requestingUrl)));
 
   void retryCommand(process.execPath);
   const profile = app.getPath('userData');

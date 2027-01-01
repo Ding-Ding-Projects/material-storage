@@ -37,10 +37,11 @@ export class Stage {
     e.addEventListener('pointerup', (x) => this.up(x));
     e.addEventListener('pointercancel', () => this.cancel());
     e.addEventListener('dblclick', (x) => { const at = this.hit(x.clientX, x.clientY); if (at && !this.desk.typing) { x.preventDefault(); this.writeAt(at.id, at.cell, x.clientX, x.clientY); } });
-    e.addEventListener('contextmenu', (x) => { const at = this.hit(x.clientX, x.clientY); this.cancel(); if (at && !this.desk.typing && !this.desk.chosen.includes(at.id)) this.desk.choose([at.id], at.cell); else if (at?.cell && !this.desk.typing) this.desk.choose([at.id], at.cell); });
     e.addEventListener('keydown', (x) => this.key(x));
     if (typeof ResizeObserver === 'function') (this.sized = new ResizeObserver(() => this.fit())).observe(e);
   }
+  /** The menu is asked for here: what lies under the pointer is what it is about. */
+  ask(x: MouseEvent): void { const at = this.hit(x.clientX, x.clientY); this.cancel(); if (at && !this.desk.typing && !this.desk.chosen.includes(at.id)) this.desk.choose([at.id], at.cell); else if (at?.cell && !this.desk.typing) this.desk.choose([at.id], at.cell); }
   destroy(): void { this.sized?.disconnect(); }
 
   /** The slide takes the room there is; the zoom is measured from that. */

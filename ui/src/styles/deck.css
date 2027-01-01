@@ -66,6 +66,7 @@ div:has(> .dx-host > .dx.own) { padding: 8px 12px 8px !important; }
 
 .deck-side { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px; border-radius: 20px; background: var(--low); animation: dx-in calc(var(--m-sheets-dur, 0s) * var(--motion-scale, 1)) var(--m-sheets-ease, ease); }
 :root[data-m-off~="sheets"] .deck-side { animation: none; }
+:root[data-m-off~="sheets"] .deck-show-bar { transition: none; }
 .deck-side > * { flex: none; }
 .deck-side-head { display: flex; align-items: center; justify-content: space-between; }
 .deck-seg { display: flex; padding: 4px; gap: 2px; border-radius: 22px; background: var(--high); }
@@ -85,9 +86,10 @@ div:has(> .dx-host > .dx.own) { padding: 8px 12px 8px !important; }
 /* In a window of middling width the panel lies over the stage and the list is narrower. */
 @media (max-width: 1100px) {
   .deck, .deck.sided, .dx-main:has(> .dx-side) .deck.sided { grid-template-columns: 150px minmax(0, 1fr); }
+  .deck-side-list { padding: 8px; } .deck-side-list md-filled-tonal-button { --md-filled-tonal-button-with-leading-icon-leading-space: 8px; --md-filled-tonal-button-with-leading-icon-trailing-space: 12px; }
   .deck-side { position: absolute; z-index: 2; inset-block: 0; inset-inline-end: 0; width: min(320px, 100%); box-sizing: border-box; box-shadow: 0 10px 40px rgba(0, 0, 0, .35); }
 }
-@media (max-height: 950px) { .deck-notes { padding-block: 4px 8px; } .deck-notes textarea { min-height: 40px; height: 48px; } }
+@media (max-height: 950px) { .dx.own:not(.phone) .dx-ban { padding-block: 0; } .dx.own:not(.phone) .dx-ban:not(.warn):not(.bad) span { display: none; } .deck-notes { padding-block: 4px 8px; } .deck-notes textarea { min-height: 40px; height: 48px; } }
 /* On a phone: the slide, the way to the next one, all slides as small pictures, and the notes. */
 .dx.phone .deck, .dx.phone .deck.sided { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; padding: 0 8px; box-sizing: border-box; }
 .dx.phone .deck-mid { flex: none; order: 1; display: contents; }
@@ -97,7 +99,8 @@ div:has(> .dx-host > .dx.own) { padding: 8px 12px 8px !important; }
 .dx.phone .deck-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; }
 .dx.phone .deck-row { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 6px; } .dx.phone .deck-n { order: 2; }
 .dx.phone .deck-row.before::before { inset-block: 4px; inset-inline: -4px auto; width: 4px; height: auto; } .dx.phone .deck-row.after::after { inset-block: 4px; inset-inline: auto -4px; width: 4px; height: auto; }
-.dx.phone .deck-side { position: fixed; z-index: 6; inset: auto 0 0 0; width: auto; max-height: 62dvh; border-radius: 28px 28px 0 0; padding-bottom: calc(16px + var(--dx-keyboard, 0px)); }
+.deck-host { position: relative; } .dx.phone .deck { position: static; }
+.dx.phone .deck-side { position: absolute; z-index: 6; inset: auto 0 0 0; width: auto; max-height: 78%; border-radius: 28px 28px 0 0; }
 .dx.phone .deck-side :is(button, input:not([type="color"])), .dx.phone .deck-dot { min-height: 48px; } .dx.phone .deck-dot { width: 48px; height: 48px; }
 /* While a box is written in on a phone, the slide and the keys have the room. */
 .dx.phone .deck:has(.deck-words:focus) .deck-side-list, .dx.phone .deck:has(.deck-words:focus) .deck-notes, .dx.phone .deck:has(.deck-words:focus) .deck-turner { display: none; }
@@ -110,7 +113,7 @@ div:has(> .dx-host > .dx.own) { padding: 8px 12px 8px !important; }
 .deck-show.pointing .deck-show-slide { cursor: none; } .deck-show.pointing:has([data-show="pen"].on) .deck-show-slide { cursor: crosshair; }
 .deck-show.quiet .deck-show-slide { cursor: none; }
 .deck-show-black { position: absolute; inset: 0; background: #000; display: grid; place-items: center; }
-.deck-show-bar { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 30px; background: rgba(32, 34, 42, .92); max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; transition: opacity calc(.25s * var(--motion-scale, 1)); }
+.deck-show-bar { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 30px; background: rgba(32, 34, 42, .92); max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; transition: opacity calc(var(--m-sheets-dur, 0s) * var(--motion-scale, 1)); }
 .deck-show.quiet .deck-show-bar:not(:focus-within) { opacity: 0; } .deck-show.quiet .deck-show-bar:hover { opacity: 1; }
 .deck-show-b { min-width: 48px; height: 48px; padding: 0 12px; border: 0; border-radius: 24px; background: none; color: #fff; font: inherit; cursor: pointer; } .deck-show-b:hover { background: rgba(255, 255, 255, .14); } .deck-show-b.on { background: #d6e2fb; color: #10264f; } .deck-show-b:disabled { opacity: .4; cursor: default; }
 .deck-show-end { display: inline-flex; align-items: center; gap: 8px; background: #454a5c; } .deck-show button:focus-visible { outline: 3px solid #ffc400; outline-offset: 1px; }

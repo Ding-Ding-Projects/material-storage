@@ -7,6 +7,7 @@ import type { Align } from './deck/geometry';
 import { inks, pages } from './deck/panel';
 import { Screen } from './deck/screen';
 import { Show } from './deck/show';
+import { settings } from '../settings';
 import css from '../styles/deck.css?inline';
 
 /** The look of the slides comes with their code, so that a start without them carries neither. */
@@ -30,9 +31,11 @@ export const slidesEngine: Engine = {
     dress();
     let screen: Screen;
     const desk = new Desk(deck, o.readOnly, () => { screen.changed(); o.onChange(); }, o.ask);
-    desk.side = !(typeof matchMedia === 'function' && matchMedia('(max-width: 1100px)').matches);
     screen = new Screen(desk, host, () => o.onLook?.(), String(++screens));
     screen.render();
+    // Another look, another language and another width of the window change what stands around the slide.
+    const deaf = settings.subscribe((_s, what) => { if (what.some((k) => ['look', 'language', 'schoolMode'].includes(k))) desk.draw(); });
+    const width = typeof matchMedia === 'function' ? matchMedia('(max-width: 1100px)') : undefined, turned = () => desk.draw(); width?.addEventListener?.('change', turned);
     let show: Show | undefined, places: Place[] = [], keptAt = -1, kept: Kept[] = [];
 
     /** Every stretch of words of the deck that can be searched: boxes, cells and notes, slide by slide. */
@@ -146,7 +149,7 @@ export const slidesEngine: Engine = {
         ...shows,
         a('hide', 'show', 'notes', 'visibility_off', tp('Leave out of the show', '播放嗰陣唔出'), () => desk.hideSlides(!here?.hidden), { named: true, on: !!here?.hidden }),
         a('notes', 'show', 'notes', 'sticky_note_2', tp('Notes', '備註'), () => { const t = host.querySelector<HTMLTextAreaElement>('.deck-notes textarea'); t?.focus(); t?.scrollIntoView?.({ block: 'nearest' }); }, { named: true }),
-        a('props', 'design', 'panel', 'tune', tp('Properties', '屬性'), () => { desk.side = !desk.side; desk.draw(); }, { named: true, on: desk.side }),
+        a('props', 'design', 'panel', 'tune', tp('Properties', '屬性'), () => { desk.side = !desk.side; desk.tab = desk.chosen.length ? 'thing' : 'slide'; desk.draw(); }, { named: true, on: desk.side }),
       ];
     }
 
@@ -200,14 +203,14 @@ export const slidesEngine: Engine = {
         ...(deck.hasMacros ? [tp('This file carries macros. They are kept as they are and are never run here.', '呢個檔案有巨集。會原封留低，喺呢度唔會執行。')] : []),
       ],
       coloured: false,
-      destroy: () => { show?.end(); desk.stop(); screen.destroy(); },
+      destroy: () => { deaf(); width?.removeEventListener?.('change', turned); show?.end(); desk.stop(); screen.destroy(); },
       place: {
         quick: ['slide-new', 'bold', 'picture', 'props', 'notes'],
         lead: () => { const all = actions(), by = (id: string) => all.filter((x) => x.id === id); return [...by('props').map((x) => ({ ...x, named: false })), ...by('show')]; },
         zoom: (percent) => { desk.zoom = percent; screen.stage.fit(); },
-        countNote: tp('Words in groups, charts and other kept parts are not counted.', '成組嘢、圖表同其他保留部分入面嘅字唔計。'),
-        menu: () => (desk.typing ? ['clip', 'font', 'look', 'colour', 'align', 'lists', 'rows', 'columns'] : desk.chosen.length ? ['clip', 'order', 'place', 'turn', 'rows', 'columns', 'colour', 'align', 'lists', 'panel'] : ['slides', 'things', 'design', 'show', 'notes', 'panel']),
-        groups: { order: [tp('Front and back', '前後次序'), 'layers'], place: [tp('Size and place', '大細同位置'), 'align_horizontal_center'], turn: [tp('Turn and keep together', '轉同綁埋'), 'rotate_right'], slides: [tp('Slides', '投影片'), 'slideshow'], design: [tp('Design', '設計'), 'palette'] },
+        get countNote() { return tp('Words in groups, charts and other kept parts are not counted.', '成組嘢、圖表同其他保留部分入面嘅字唔計。'); },
+        menu: (e) => { screen.point(e); return desk.typing ? ['clip', 'font', 'look', 'colour', 'align', 'lists', 'rows', 'columns'] : desk.chosen.length ? ['clip', 'order', 'place', 'turn', 'rows', 'columns', 'colour', 'align', 'lists', 'panel'] : ['slides', 'things', 'design', 'show', 'notes', 'panel']; },
+        get groups(): Record<string, [string, string]> { return { order: [tp('Front and back', '前後次序'), 'layers'], place: [tp('Size and place', '大細同位置'), 'align_horizontal_center'], turn: [tp('Turn and keep together', '轉同綁埋'), 'rotate_right'], slides: [tp('Slides', '投影片'), 'slideshow'], design: [tp('Design', '設計'), 'palette'] }; },
         keys: () => [['Tab, Shift+Tab', tp('Next thing on the slide, or the one before', '投影片上面下一樣嘢，或者上一樣')], [tp('Arrows', '箭咀'), tp('Move what is chosen; with Ctrl in small steps', '移動揀咗嘅嘢，加 Ctrl 就細步啲')], [tp('Shift + arrows', 'Shift + 箭咀'), tp('Make it larger or smaller', '整大或者整細')], [tp('Alt + arrows', 'Alt + 箭咀'), tp('Turn it', '轉佢')], ['Enter, F2', tp('Write in what is chosen', '喺揀咗嘅嘢寫字')], ['Esc', tp('Stop writing, then choose nothing', '停止寫字，再撳就乜都唔揀')], ['PageUp, PageDown', tp('Slide before, next slide', '上一張，下一張')], ['Tab', tp('While writing in a table: the next cell', '喺表格寫字嗰陣：下一格')], [tp('Alt while moving', '移動嗰陣撳 Alt'), tp('Do not line up by itself', '唔好自動對齊')]],
         rest: () => show?.end(),
         key: (e) => {

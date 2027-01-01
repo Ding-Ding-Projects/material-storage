@@ -210,6 +210,10 @@ describe.each([['pptx', pptx()], ['odp', odp()]] as const)('a file from elsewher
 });
 
 describe('what the frame asks', () => {
+  it('gives the menu of what is under the pointer, and chooses it first', () => {
+    const d = edit(); d.act('slide-new'); const row = d.rows()[0]; let asked: string[] = []; row.addEventListener('contextmenu', (e) => { asked = d.e.place!.menu(e as MouseEvent); });
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); expect(asked).toContain('slides'); expect(d.rows().map((r) => r.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+  });
   it('says which parts are kept, where they are, and that macros never run', () => {
     const d = edit(pptx()), kept = d.e.kept(); expect(kept.map((k) => k.label)).toEqual(['Transition, not played here', 'Chart']);
     kept[1].show(); expect(d.e.facts()).toContain('Slide 1 of 2'); expect(d.e.notes![0]).toContain('macros');
