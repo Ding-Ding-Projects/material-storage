@@ -252,7 +252,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   // ---- Telegram ----
   const extraOnly = () => { if (!places.some((p) => !p.extra && !p.away)) throw new PlaceError('Connect another place first. This one only takes an extra copy.', { code: 'extra' }); };
-  const telegram = telegramOps({ need: () => { need(); extraOnly(); }, config, keep: drawer('telegram'), places: () => me?.data?.places ?? [], wasm: platform.telegramWasm, load: platform.telegram, device: 'Material Storage', socket: () => vpn.socket(), way: () => vpn.way, tell: () => tellState(),
+  const telegram = telegramOps({ need: () => { need(); extraOnly(); }, config, keep: drawer('telegram'), places: () => me?.data?.places ?? [], wasm: platform.telegramWasm, load: platform.telegram, device: 'Material Storage', system: { windows: 'Windows', linux: 'Linux', iPhone: 'iPhone', Android: 'Android' }[platform.kind] ?? 'browser', socket: () => vpn.socket(), way: () => vpn.way, tell: () => tellState(),
     addPlace: async ({ instead, ...p }) => { if (instead) await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== instead) })); return addPlace(p); } });
   const chat = drawer('chat'), chatList = async () => (await chat.get('list')) ?? [];
 

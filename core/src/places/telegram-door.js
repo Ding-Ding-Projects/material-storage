@@ -6,8 +6,8 @@ import { ABOUT, TITLE } from './telegram.js';
 
 const CHUNK = 512 << 10, bad = (code, text) => Object.assign(new Error(text), { code });
 const is = (e, ...l) => l.some((t) => String(e?.text ?? e?.message).includes(t));
-export async function openTelegram({ app, session, wasm, socket, device = 'Material Storage', client }) {
-  const c = client ?? new TelegramClient({ client: new BaseTelegramClient({ apiId: Number(app.id), apiHash: app.hash, storage: new MemoryStorage(), crypto: new WebCryptoProvider(wasm ? { wasmInput: await wasm() } : undefined), transport: new WebSocketTransport(socket ? { ws: socket } : undefined), logLevel: 0, updates: false, initConnectionOptions: { deviceModel: device, appVersion: 'Material Storage', systemVersion: '', systemLangCode: 'en', langCode: 'en', langPack: '' } }), disableUpdates: true });
+export async function openTelegram({ app, session, wasm, socket, device = 'Material Storage', system = 'computer', client }) {
+  const c = client ?? new TelegramClient({ client: new BaseTelegramClient({ apiId: Number(app.id), apiHash: app.hash, storage: new MemoryStorage(), crypto: new WebCryptoProvider(wasm ? { wasmInput: await wasm() } : undefined), transport: new WebSocketTransport(socket ? { ws: socket } : undefined), logLevel: 0, updates: false, initConnectionOptions: { deviceModel: device, appVersion: 'Material Storage', systemVersion: system, systemLangCode: 'en', langCode: 'en', langPack: '' } }), disableUpdates: true });
   if (session) await c.importSession(session, true);
   const call = (o, signal) => c.call(o, { abortSignal: signal, floodSleepThreshold: 5000 });
   async function finished() { const me = await c.getMe(); return { session: await c.exportSession(), user: [me.firstName, me.lastName].filter(Boolean).join(' ') || me.username || 'Telegram' }; }
