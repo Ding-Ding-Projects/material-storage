@@ -30,7 +30,7 @@ jobs:
       - name: Get the newest published app
         shell: bash
         run: |
-          want=$([ "$RUNNER_OS" = Windows ] && echo '-full\.nupkg$' || echo '-linux-x64-portable\.tar\.gz$'); mkdir app
+          want=$([ "$RUNNER_OS" = Windows ] && echo '-full[.]nupkg$' || echo '-linux-x64-portable[.]tar[.]gz$'); mkdir app
           read -r tag name < <(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" --jq "[.[]|select(.draft or .prerelease|not)|.tag_name as \$t|.assets[]|select(.name|test(\"$want\"))|\"\(\$t) \(.name)\"][0]")
           echo "$tag: $name"; gh release download "$tag" --pattern "$name" --dir got
           if [ "$RUNNER_OS" = Windows ]; then 7z x -y -oapp "got/$name" > /dev/null; echo "APP=$(cygpath -w "$(find "$PWD/app" -name 'Material Storage.exe' | head -1)")" >> "$GITHUB_ENV"; else tar -xzf "got/$name" -C app; echo "APP=$(find "$PWD/app" -name material-storage -type f -perm -u+x | head -1)" >> "$GITHUB_ENV"; fi
