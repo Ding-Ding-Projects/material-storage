@@ -1,0 +1,120 @@
+/* The sheet editor: the grid, the formula bar, the row of sheets, the charts on it and the panels beside it. Fetched
+   with the editor. Every colour has a stand-in, for the plain look has none of the app's own. */
+:root { --sx-c1: #c98500; --sx-c2: #0f8f62; --sx-c3: #2a78d6; --sx-c4: #d9553c; --sx-c5: #8a5bd0; --sx-c6: #6b7280; }
+:root[data-dark="true"] { --sx-c2: #199e70; --sx-c3: #3987e5; --sx-c4: #e66767; --sx-c5: #a583e6; --sx-c6: #9aa1ad; }
+.sx {
+  --sx-on: var(--md-sys-color-on-surface, CanvasText); --sx-soft: var(--md-sys-color-on-surface-variant, CanvasText); --sx-p: var(--md-sys-color-primary, var(--blue, Highlight));
+  --sx-paper: light-dark(#fff, var(--md-sys-color-surface-container-low, Canvas)); --sx-heads: var(--md-sys-color-surface-container, Canvas); --sx-tint: var(--md-sys-color-surface-container-highest, Canvas);
+  --sx-rule: var(--md-sys-color-outline-variant, color-mix(in srgb, CanvasText 25%, Canvas)); --sx-hold: var(--md-sys-color-outline, CanvasText);
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; color: var(--sx-on);
+}
+.dx-fill > .dx-sheet, .dx-fill > .dx-page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; } .dx-fill > .dx-sheet[hidden] { display: none; }
+.dx-page:has(> .sx), .dx.phone .dx-page:has(> .sx) { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0; border-radius: 0; background: none; box-shadow: none; line-height: 1.4; font-size: 14px; overflow-wrap: normal; }
+.dx-fill { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+/* Plain: nothing gives the page a height there, so the grid has one of its own. */
+:root[data-look="plain"] .dx-fill { flex: 1 1 320px; min-height: 260px; } :root[data-look="plain"] :is(.sx-name, .sx-fx, .sx-tab) { border-radius: 0; }
+.dx-desk.full { border-radius: 20px; overflow: hidden; } :root[data-look="plain"] .dx-desk.full, :root[data-look="plain"] .sx-field :is(input, textarea) { border-radius: 0; }
+.dx.phone .dx-desk.full { border-radius: 0; }
+/* Finding stands above the grid, never over its first rows. */
+.dx-desk.full .dx-find { position: static; width: auto; max-height: 50%; flex: none; margin: 0 0 8px; }
+
+.sx-bar { display: flex; align-items: flex-start; gap: 8px; padding: 0 0 8px; flex: none; }
+.sx-name { width: 84px; height: 40px; flex: none; box-sizing: border-box; border: 0; border-radius: 12px; background: var(--sx-heads); color: var(--sx-on); font: 600 13px 'Google Sans Code Variable', monospace; text-align: center; }
+.sx-fx { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; min-height: 40px; box-sizing: border-box; padding: 0 12px; border-radius: 12px; background: var(--sx-heads); }
+.sx-sign { font: italic 600 13px/40px 'Google Sans Code Variable', monospace; color: var(--sx-soft); }
+.sx-fx textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; margin: 0; padding: 10px 0; background: none; color: inherit; font: 500 13.5px/20px 'Google Sans Code Variable', monospace; overflow: auto; min-height: 0; }
+.sx-fx:focus-within, .sx-name:focus { outline: 2px solid var(--sx-p); outline-offset: -2px; }
+
+.sx-desk { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.sx-scroll { position: absolute; inset: 0; overflow: auto; background: var(--sx-paper); outline: 0; font-size: var(--sx-size, 13.5px); overscroll-behavior: contain; cursor: cell; user-select: none; -webkit-user-select: none; }
+.sx-space { position: relative; min-width: 100%; }
+.sx-over { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 9; }
+.sx-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sx-layer { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; z-index: 0; }
+.sx-layer.top, .sx-layer.left, .sx-layer.corner { position: sticky; }
+.sx-layer.top { top: 0; left: auto; z-index: 6; } .sx-layer.left { left: 0; top: auto; z-index: 6; } .sx-layer.corner { top: 0; left: 0; z-index: 8; }
+.sx-row { position: absolute; left: 0; width: 0; }
+.sx-cell, .sx-head { position: absolute; top: 0; box-sizing: border-box; border: 0 solid var(--sx-rule); border-width: 0 1px 1px 0; }
+.sx-cell { display: flex; align-items: center; padding: 0 10px; background: var(--sx-paper); white-space: pre; overflow: hidden; }
+.sx-cell > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-decoration: inherit; }
+.sx-cell[style*="right"] { font-variant-numeric: tabular-nums; }
+.sx-cell.tight { padding-inline: 3px; } .sx-cell.tight > span { overflow: visible; text-overflow: clip; }
+.sx-cell.joined { z-index: 1; } .sx-cell.long { overflow: visible; z-index: 1; } .sx-cell.long > span { flex: none; background: inherit; position: relative; }
+.sx-cell.wrap { white-space: pre-wrap; align-items: flex-start; padding-block: 6px; line-height: 1.45; } .sx-cell.wrap > span { overflow: visible; overflow-wrap: anywhere; }
+.sx-cell.held { background: var(--sx-tint); }
+.sx-cell.headed { gap: 6px; padding-inline-end: 3px; }
+.sx-cell.stale > span { border-bottom: 1px dotted var(--sx-soft); }
+.sx-cell.noted::after { content: ''; position: absolute; top: 0; right: 0; border: 4px solid; border-color: var(--md-sys-color-tertiary, var(--sx-p)) var(--md-sys-color-tertiary, var(--sx-p)) transparent transparent; }
+.sx-cell.cut { opacity: .5; }
+.sx-cell.found { background: light-dark(#ffe9a8, #5c4a10) !important; color: var(--sx-on) !important; } .sx-cell.found.this { background: light-dark(#ffc53d, #a47800) !important; outline: 2px solid var(--sx-on); outline-offset: -3px; }
+:root[data-dark="true"] .sx-cell.inked > span { background: #fff; border-radius: 4px; padding-inline: 3px; }
+.sx-head { display: flex; align-items: center; justify-content: center; height: 100%; background: var(--sx-heads); color: var(--sx-soft); font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.sx-head.on { background: var(--md-sys-color-primary-container, Highlight); color: var(--md-sys-color-on-primary-container, HighlightText); }
+.sx-heads { z-index: 2; }
+.sx-head.all::after { content: ''; border: 5px solid transparent; border-right-color: var(--sx-soft); border-bottom-color: var(--sx-soft); }
+.sx-grip { position: absolute; z-index: 2; touch-action: none; }
+.sx-heads .sx-grip { top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; } .sx-head.n .sx-grip { left: 0; right: 0; bottom: -4px; height: 8px; cursor: row-resize; }
+.sx-grip:hover { background: var(--sx-p); opacity: .5; }
+/* A finger needs a wide place to hold, and sees only a thin line of it. */
+.sx.touch .sx-heads .sx-grip { width: 20px; right: 0; } .sx.touch .sx-head.n .sx-grip { height: 16px; bottom: 0; } .sx.touch .sx-grip:hover { background: none; opacity: 1; }
+.sx.touch .sx-head.on .sx-grip::after { content: ''; position: absolute; border-radius: 2px; background: var(--sx-p); } .sx.touch .sx-heads .sx-head.on .sx-grip::after { right: 3px; top: 25%; bottom: 25%; width: 4px; } .sx.touch .sx-head.n.on .sx-grip::after { bottom: 2px; left: 30%; right: 30%; height: 4px; }
+/* What is held is marked by a line: below the rows, and after the columns. */
+.sx-layer.top.held > .sx-row:last-of-type .sx-cell, .sx-layer.corner.held > .sx-row:last-of-type .sx-cell { border-bottom-color: var(--sx-hold); }
+.sx-layer.left.held > .sx-row > .sx-cell:last-child, .sx-layer.corner.held > .sx-row > .sx-cell:last-child { border-right: 2px solid var(--sx-hold); }
+.sx-area { position: absolute; z-index: 2; pointer-events: none; box-sizing: border-box; border: 1px solid var(--sx-p); background: color-mix(in srgb, var(--sx-p) 12%, transparent); } .sx-area.filling { border-style: dashed; border-width: 2px; }
+.sx-now { position: absolute; z-index: 3; pointer-events: none; box-sizing: border-box; border: 2px solid var(--sx-p); background: color-mix(in srgb, var(--sx-p) 6%, transparent); }
+.sx-area[hidden], .sx-now[hidden], .sx-handle[hidden] { display: none; }
+.sx-handle { position: absolute; z-index: 4; width: 10px; height: 10px; margin: -6px 0 0 -6px; border-radius: 3px; background: var(--sx-p); border: 1.5px solid var(--sx-paper); cursor: crosshair; touch-action: none; }
+.sx.touch .sx-handle { width: 20px; height: 20px; margin: -11px 0 0 -11px; border-radius: 10px; } .sx.touch .sx-handle::before { content: ''; position: absolute; inset: -12px; }
+.sx-funnel { flex: none; position: relative; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 9px; background: none; cursor: pointer; } .sx.touch .sx-funnel { width: 36px; height: 40px; }
+.sx-funnel::before { content: ''; position: absolute; left: 50%; top: 50%; width: 12px; height: 10px; transform: translate(-50%, -45%); background: var(--sx-soft); clip-path: polygon(0 0, 100% 0, 60% 50%, 60% 100%, 40% 100%, 40% 50%); }
+.sx-funnel:hover { background: color-mix(in srgb, var(--sx-on) 12%, transparent); } .sx-funnel.on { background: var(--sx-p); } .sx-funnel.on::before { background: var(--md-sys-color-on-primary, Canvas); }
+.sx-pen { position: absolute; top: 0; left: 0; box-sizing: border-box; margin: 0; padding: .3em 8px; border: 2px solid transparent; outline: 0; resize: none; overflow: hidden; scrollbar-width: none; background: transparent; color: transparent; caret-color: transparent; font: inherit; font-size: var(--sx-size, 13.5px); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; opacity: 0; min-height: 0; }
+.sx.typing .sx-pen { opacity: 1; pointer-events: auto; border-color: var(--sx-p); background: var(--sx-paper); color: var(--sx-on); caret-color: currentColor; overflow: auto; box-shadow: 0 6px 20px -8px rgba(0, 0, 0, .5); }
+.sx:not(.in):not(.typing) .sx-now { border-color: color-mix(in srgb, var(--sx-p) 65%, transparent); }
+.sx-guide { position: absolute; z-index: 1; background: var(--sx-p); }
+
+/* The row of sheets. */
+.sx-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 0 0; flex: none; }
+.sx-list { display: flex; gap: 4px; overflow-x: auto; min-width: 0; flex: 1; scrollbar-width: none; padding: 2px; }
+.sx-tab { flex: none; height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: var(--sx-heads); color: var(--sx-soft); font: inherit; font-size: .82rem; font-weight: 520; cursor: pointer; white-space: pre; max-width: 220px; overflow: hidden; text-overflow: ellipsis; transition: background var(--m-hover-dur, .2s); }
+.sx-tab:hover { background: var(--sx-tint); } .sx-tab[aria-pressed="true"] { background: var(--md-sys-color-secondary-container, Highlight); color: var(--md-sys-color-on-secondary-container, HighlightText); }
+.sx-tab:focus-visible { outline: 2px solid var(--sx-p); outline-offset: 1px; }
+:root[data-m-off~="hover"] .sx-tab { transition: none; }
+.dx.phone .sx-tab { height: 48px; border-radius: 24px; } .dx.phone .sx-bar { padding: 0 8px 8px; } .dx.phone .sx-tabs { padding: 4px 8px; }
+.dx.phone .sx-name { height: 48px; width: 76px; font-size: 16px; } .dx.phone .sx-fx { min-height: 48px; } .dx.phone .sx-sign { line-height: 48px; } .dx.phone .sx-fx textarea { font-size: 16px; padding: 14px 0; }
+
+/* Charts. */
+.sx-chart { position: absolute; z-index: 5; box-sizing: border-box; margin: 0; padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 8px; border-radius: 20px; background: var(--md-sys-color-surface-container-low, Canvas); color: var(--sx-on); box-shadow: 0 1px 3px rgba(0, 0, 0, .28), 0 12px 28px -18px rgba(0, 0, 0, .6); cursor: default; overflow: hidden; outline-offset: 3px; }
+:root[data-look="plain"] .sx-chart { border: 1px solid; border-radius: 0; }
+.sx-chart.on, .sx-chart:focus-visible { outline: 2px solid var(--sx-p); }
+.sx-chart figcaption { display: flex; align-items: baseline; gap: 10px; height: 24px; flex: none; font-size: 15px; font-weight: 580; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sx-chart small { font-weight: 450; font-size: 12px; color: var(--sx-soft); }
+.sx-chart svg { display: block; flex: none; max-width: 100%; }
+.sx-words, .sx-number { font-size: 12px; fill: var(--sx-soft); font-family: inherit; } .sx-number { fill: var(--sx-on); font-variant-numeric: tabular-nums; } .sx-onink { font-size: 12px; font-weight: 600; fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, .55); stroke-width: 2.5px; }
+.sx-rule { stroke: var(--sx-rule); stroke-width: 1; } .sx-axis { stroke: var(--sx-hold); stroke-width: 1; }
+.sx-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .sx-under { fill-opacity: .22; } .sx-ring { fill: none; }
+.sx-dot, .sx-slice { stroke: var(--md-sys-color-surface-container-low, Canvas); stroke-width: 2; }
+.sx-mark:hover, .sx-slice:hover, .sx-dot:hover { filter: brightness(1.15); }
+.sx-chart.fresh .sx-mark.x { animation: sx-x calc(.6s * var(--motion-scale, 1)) var(--m-sheets-ease, ease) backwards; } .sx-chart.fresh .sx-mark.y { animation: sx-y calc(.6s * var(--motion-scale, 1)) var(--m-sheets-ease, ease) backwards; }
+@keyframes sx-x { from { transform: scaleX(0); } } @keyframes sx-y { from { transform: scaleY(0); } }
+:root[data-m-off~="sheets"] .sx-chart *, :root[data-look="plain"] .sx-chart * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .sx-chart * { animation: none !important; } }
+.sx-size { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; display: none; } .sx-size::after { content: ''; position: absolute; right: 7px; bottom: 7px; width: 8px; height: 8px; border: 2px solid var(--sx-p); border-width: 0 2px 2px 0; border-radius: 0 0 4px 0; }
+.sx-chart.on .sx-size { display: block; } .sx.touch .sx-size { width: 44px; height: 44px; }
+
+/* Beside the grid. */
+.sx-group { display: flex; flex-direction: column; gap: 10px; }
+.sx-seg { display: flex; gap: 2px; padding: 4px; border-radius: 22px; background: var(--md-sys-color-surface-container-high, Canvas); } .sx-seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border: 0; border-radius: 20px; background: none; color: inherit; font: inherit; font-weight: 520; cursor: pointer; } .sx-seg md-icon { font-size: 18px; }
+.sx-seg [aria-pressed="true"] { background: var(--md-sys-color-secondary-container, Highlight); color: var(--md-sys-color-on-secondary-container, HighlightText); }
+.sx-values { display: flex; flex-direction: column; max-height: 320px; overflow: auto; }
+.sx-field { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; } .sx-field > span { color: var(--md-sys-color-on-surface-variant, inherit); }
+.sx-field :is(input, textarea) { box-sizing: border-box; width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--md-sys-color-outline, currentColor); border-radius: 12px; background: var(--md-sys-color-surface-container-lowest, Canvas); color: inherit; font: inherit; font-size: .95rem; resize: vertical; } .sx-field :is(input, textarea):focus { outline: 2px solid var(--md-sys-color-primary, Highlight); outline-offset: -1px; }
+.dx-side:has(.sx-group, .sx-field) { width: clamp(268px, 30%, 328px); } .dx-side p { margin: 0; } .dx.phone .dx-side:has(.sx-group, .sx-field) { width: auto; }
+
+/* On paper: black on white, with a heading that comes back on each page. */
+.sx-paper { min-height: 0; } .sx-paper h1 { font-size: 16pt; margin: 0 0 10pt; }
+.sx-paper table { border-collapse: collapse; font-size: 9.5pt; line-height: 1.35; } .sx-paper :is(td, th) { border: .5pt solid #999; padding: 3pt 5pt; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; } .sx-paper tr { break-inside: avoid; } .sx-paper th { background: #eee; }
+.sx-paper figure { margin: 14pt 0 0; break-inside: avoid; } .sx-paper figcaption { font-weight: 600; margin-bottom: 6pt; } .sx-paper svg { --sx-on: #111; --sx-soft: #444; --sx-rule: #ccc; --sx-hold: #777; max-width: 100%; height: auto; }
+
+/* Nothing in a panel is wider than the panel. */
+.dx-side:has(.sx-group, .sx-field) { overflow-x: hidden; } .sx-field { min-width: 0; }
