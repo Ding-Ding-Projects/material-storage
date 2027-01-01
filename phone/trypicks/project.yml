@@ -1,0 +1,16 @@
+name: Picks
+options: { bundleIdPrefix: dev.dingding.picks, deploymentTarget: { iOS: "16.0" } }
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+    settings: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO }
+  PicksUI:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Host }]
+    settings: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGNING_ALLOWED: NO }
+schemes:
+  Picks: { build: { targets: { Host: all, PicksUI: [test] } }, test: { targets: [PicksUI] } }

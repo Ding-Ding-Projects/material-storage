@@ -1,0 +1,24 @@
+name: Try the picker
+on: { push: { branches: [try/picker2] } }
+permissions: { contents: read }
+jobs:
+  picks:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: |
+          npm ci --no-audit --no-fund; (cd phone && npm ci --no-audit --no-fund); node scripts/config.mjs
+          VITE_TRY=1 npm run build --workspace ui; (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" build
+      - run: |
+          brew install xcodegen > /dev/null; cd phone/trypicks && xcodegen
+          phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.entries(d).filter(([k])=>/iOS/.test(k)).sort().reverse().flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name));console.log(l[0].udid)')
+          xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" > /dev/null; xcrun simctl install "$phone" "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)"
+          node -e '
+            const z=require("zlib"),fs=require("fs"),crc=(b)=>{let c,t=[];for(let n=0;n<256;n++){c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}c=~0;for(const x of b)c=t[(c^x)&255]^(c>>>8);return(~c)>>>0},ch=(t,d)=>{const l=Buffer.alloc(4),e=Buffer.alloc(4),b=Buffer.concat([Buffer.from(t),d]);l.writeUInt32BE(d.length);e.writeUInt32BE(crc(b));return Buffer.concat([l,b,e])};
+            for(let i=0;i<30;i++){const w=900,h=900,r=Buffer.alloc((w*3+1)*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=y*(w*3+1)+1+x*3;r[o]=(x*i)&255;r[o+1]=(y*7+i*40)&255;r[o+2]=(x*y+i)&255}const H=Buffer.alloc(13);H.writeUInt32BE(w,0);H.writeUInt32BE(h,4);H[8]=8;H[9]=2;fs.writeFileSync(`/tmp/q${i}.png`,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),ch("IHDR",H),ch("IDAT",z.deflateSync(r)),ch("IEND",Buffer.alloc(0))]))}'
+          xcrun simctl addmedia "$phone" /tmp/q*.png
+          xcodebuild test -project Picks.xcodeproj -scheme Picks -destination "id=$phone" -derivedDataPath /tmp/dd 2>&1 | grep -E "PICKS|error:|Test Case|Application|Button|Image|StaticText" | cut -c1-240 | head -900

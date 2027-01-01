@@ -83,7 +83,7 @@ async function take(): Promise<void> {
   } finally { taking = false; }
 }
 export function start(): void {
-  if (import.meta.env.VITE_TRY) void import('./try-phone').then((x) => x.start());
+  if (import.meta.env.VITE_TRY) void import('./try-picks').then((x) => x.start());
   document.documentElement.dataset.phone = cap().getPlatform();
   cap().addListener?.('Storage', 'arrived', () => void take()); void take();
   // The back button closes what is on top, then goes back a page, then leaves the app.
