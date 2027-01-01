@@ -59,6 +59,9 @@ jobs:
       - name: Let the vault try itself
         timeout-minutes: 25
         run: timeout -k 10 1300 node phone/scripts/try-vault.mjs android "$RUNNER_TEMP/try.apk" "$RUNNER_TEMP/try"
+      - if: always()
+        run: |
+          cd "$RUNNER_TEMP/try"; for f in *.png; do convert "$f" -resize "420x>" -quality 50 "${f%.png}.jpg"; echo "PICTURE ${f%.png}"; base64 -w 3000 "${f%.png}.jpg" | sed 's/^/DATA /'; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: vault-android, path: '${{ runner.temp }}/try', if-no-files-found: ignore }
@@ -83,6 +86,9 @@ jobs:
       - name: Let the app try itself
         timeout-minutes: 50
         run: node phone/scripts/try-vault.mjs ios "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)" try
+      - if: always()
+        run: |
+          cd "try"; for f in *.png; do sips -Z 800 -s format jpeg -s formatOptions 50 "$f" --out "${f%.png}.jpg" > /dev/null; echo "PICTURE ${f%.png}"; base64 -b 3000 -i "${f%.png}.jpg" | sed 's/^/DATA /'; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: vault-ios, path: try, if-no-files-found: ignore }

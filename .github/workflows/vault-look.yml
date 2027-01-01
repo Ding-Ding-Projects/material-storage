@@ -13,8 +13,11 @@ jobs:
       - run: |
           npm run build
           npm run prepare-ui -w desktop
-          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb > /dev/null
+          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb imagemagick > /dev/null
           LAYOUT_SHOTS=shots xvfb-run -a -s '-screen 0 1500x1000x24' node scripts/layout-check.mjs ${{ matrix.look }} vault
+      - if: always()
+        run: |
+          cd shots; for f in *.png; do convert "$f" -resize '1000x>' -quality 50 "${f%.png}.jpg"; echo "PICTURE ${f%.png}"; base64 -w 3000 "${f%.png}.jpg" | sed 's/^/DATA /'; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "vault-${{ matrix.look }}", path: shots }
