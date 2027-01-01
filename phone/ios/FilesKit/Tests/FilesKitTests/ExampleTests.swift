@@ -41,20 +41,23 @@ final class ExampleTests: PlaceCase {
     }
     func testNeighboursAreFetchedTogether() async throws {
         try await open { [self.server.file("ok", $0.name)] }
-        XCTAssertEqual(try await asked().map(\.range), ["bytes=0-1048663"])
+        let requests = try await asked()
+        XCTAssertEqual(requests.map(\.range), ["bytes=0-1048663"])
     }
     func testAPieceThatComesAgainIsNotFetchedAgain() async throws {
         let p = examples.files[0].chunks[1], file = Examples.File(name: "same", size: p.plain * 50, sha256: "", chunks: Array(repeating: p, count: 50))
         let index = try examples.index([file], in: folder) { [self.server.file("ok", $0.name)] }
         try await Opener(index, fetcher).open(index.item("0"), to: out)
-        XCTAssertEqual(try await asked().count, 1)
+        let requests = try await asked()
+        XCTAssertEqual(requests.count, 1)
     }
     /// A piece that begins behind the first frame needs the salt, and that is asked for once.
     func testTheSaltIsFetchedOnce() async throws {
         let c = examples.files[0].chunks, file = Examples.File(name: "two", size: c[6].plain * 2 + c[1].plain, sha256: "", chunks: [c[6], c[1], c[6]])
         let index = try examples.index([file], in: folder) { [self.server.file("ok", $0.name)] }
         try await Opener(index, fetcher).open(index.item("0"), to: out)
-        XCTAssertEqual(try await asked().map(\.range).filter { $0 == "bytes=0-23" }.count, 1)
+        let requests = try await asked()
+        XCTAssertEqual(requests.map(\.range).filter { $0 == "bytes=0-23" }.count, 1)
     }
     func testAWrongSizeIsNoObject() {
         for n in [0, 23, 24, 25, 65_576 - 1, 65_576 + 1, 65_576 + 4096, 1 << 27, Int.max] { XCTAssertThrowsError(try Layout(size: n)) }

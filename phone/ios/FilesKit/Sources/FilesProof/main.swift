@@ -23,7 +23,7 @@ func prepare(_ s: StandIn) throws -> (Index, [(id: String, size: Int, sha: Strin
     try autoreleasepool {
         let all = try Examples.read(folder.appendingPathComponent("plan.json"))
         let index = try all.index(all.files, in: out) { [s.file("ok", $0.name)] }
-        return (index, try (["small.bin"] + names).map { n in
+        return (index, (["small.bin"] + names).map { n in
             guard let i = all.files.firstIndex(where: { $0.name == n }) else { stop("There is no \(n).") }
             return (String(i), all.files[i].size, all.files[i].sha256)
         })

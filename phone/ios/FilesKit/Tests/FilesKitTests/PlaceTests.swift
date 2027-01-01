@@ -48,17 +48,20 @@ final class PlaceTests: PlaceCase {
     func testRoundInCircles() async throws { await refuses(.damaged, at: at("round")) }
     func testNoSignInIsEverSent() async throws {
         await refuses(.missing, at: at("sign-in"))
-        XCTAssertTrue(try await asked().allSatisfy { $0.authorization.isEmpty })
+        let requests = try await asked()
+        XCTAssertTrue(requests.allSatisfy { $0.authorization.isEmpty })
     }
     func testAnAddressWithoutProtectionIsNotAsked() async throws {
         let strict = Fetcher()
         defer { strict.close() }
         await refuses(.missing, with: strict, at: at("ok"))
-        XCTAssertEqual(try await asked().count, 0)
+        let requests = try await asked()
+        XCTAssertEqual(requests.count, 0)
     }
     func testAnAddressWithAPasswordIsNotAsked() async throws {
         await refuses(.missing) { o in [.file(URL(string: "http://me:word@127.0.0.1:\(self.server.place.port!)/ok/\(o.name)")!)] }
-        XCTAssertEqual(try await asked().count, 0)
+        let requests = try await asked()
+        XCTAssertEqual(requests.count, 0)
     }
 
     // MARK: Docker Hub and Radicle
@@ -77,8 +80,9 @@ final class PlaceTests: PlaceCase {
     func testRadicleHandsOutPieces() async throws {
         let nobody = URL(string: "http://127.0.0.1:1")!
         try await open { _ in [.radicle(servers: [nobody, self.server.place], repo: "rad:zExample")] }
-        XCTAssertEqual(try await asked().map(\.path), (0 ... 3).map { "/raw/rad:zExample/head/parts/\(examples.objects[0].name)/\($0)" })
-        XCTAssertTrue(try await asked().allSatisfy { $0.range.isEmpty })
+        let requests = try await asked()
+        XCTAssertEqual(requests.map(\.path), (0 ... 3).map { "/raw/rad:zExample/head/parts/\(examples.objects[0].name)/\($0)" })
+        XCTAssertTrue(requests.allSatisfy { $0.range.isEmpty })
     }
     private func objectDigests() throws -> [String: String] {
         struct Raw: Decodable { struct One: Decodable { let name: String, b64: String?, hurt: Hurt? }; struct Hurt: Decodable { let flip: Int? }; let objects: [One] }
