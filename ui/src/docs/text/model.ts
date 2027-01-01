@@ -84,7 +84,8 @@ export function listMarks(blocks: Block[], kind: Kind = 'odt'): Map<number, stri
   const out = new Map<number, string>(), counts = new Map<string, (number | undefined)[]>(), begun = new Set<string>();
   let runs = 0;
   const walk = (list: Block[]) => {
-    let prev: { key: string; num?: Numbers; mark?: string } | undefined;
+    // `top` is the kind of the list's last item of the first level.
+    let prev: { key: string; num?: Numbers; mark?: string; top?: List['kind'] } | undefined;
     for (const b of list) {
       if (b.type !== 'paragraph' || !b.list) {
         prev = undefined;
@@ -97,9 +98,12 @@ export function listMarks(blocks: Block[], kind: Kind = 'odt'): Map<number, stri
       const fits = (n?: Numbers) => (n?.levels[level] && (n.levels[level].as === 'blt') === dot ? n : undefined);
       // A paragraph put into a list is written with the one above it; Word gives it a list of its own.
       const num = fits(b.keep?.num) ?? (kind === 'odt' ? fits(prev?.num) : undefined);
-      const sign = mark ? `${mark.as} ${mark.before} ${mark.after}` : '';
-      const key = num ? num.key : kind === 'docx' ? `new ${b.list.kind}` : prev && !prev.num && prev.mark === sign ? prev.key : `run ${++runs}`;
-      prev = { key, num, mark: sign };
+      // A list without a mark of its own counts on as the file written from it will. Rich text writes a mark on each
+      // item, so a change of kind starts again; OpenDocument only does so for a top item of the other kind.
+      const sign = mark ? `${mark.as} ${mark.before} ${mark.after}` : kind === 'rtf' ? (dot ? 'blt \u00b7 ' : 'dec  .') : '';
+      const other = kind === 'odt' && !level && !!prev?.top && prev.top !== b.list.kind;
+      const key = num ? num.key : kind === 'docx' ? `new ${b.list.kind}` : prev && !prev.num && prev.mark === sign && !other ? prev.key : `run ${++runs}`;
+      prev = { key, num, mark: sign, top: level ? (prev?.key === key ? prev.top : undefined) : b.list.kind };
       let held = counts.get(key);
       if (!held) counts.set(key, (held = []));
       // Rich text's continuation has no number and is not counted.
@@ -107,13 +111,15 @@ export function listMarks(blocks: Block[], kind: Kind = 'odt'): Map<number, stri
       const from = num?.from, once = from && `${from.id} ${level}`;
       if (from && Object.prototype.hasOwnProperty.call(from.starts, level) && !begun.has(once!)) { begun.add(once!); held[level] = from.starts[level] - 1; }
       if (b.keep?.start !== undefined) held[level] = b.keep.start - 1;
-      if (num) for (let i = 0; i < level; i++) held[i] ??= num.levels[i]?.start ?? 1;
+      // A level that is skipped over has counted once. Rich text's marks on each item say nothing of the levels above.
+      if (num || (!mark && kind !== 'rtf')) for (let i = 0; i < level; i++) held[i] ??= num?.levels[i]?.start ?? 1;
       const n = (held[level] = (held[level] ?? (num?.levels[level].start ?? mark?.start ?? 1) - 1) + 1);
       for (let d = level + 1; d < held.length; d++) { const r = num?.levels[d]?.restart; if (r === undefined || level < r) held[d] = undefined; }
       const own = num?.levels[level];
       const text = own
         ? dot ? bullet(own.text) : own.text.replace(/%([1-9])/g, (_, k) => { const l = num!.levels[k - 1]; return l ? numeral(own.legal ? 'dec' : l.as, held![k - 1] ?? l.start) : ''; })
-        : dot ? bullet(mark?.before) : mark ? `${mark.before}${numeral(mark.as, n)}${mark.after}` : `${n}.`;
+        // The lists a save makes in Word count in figures, letters and Roman numerals by level.
+        : dot ? bullet(mark?.before) : mark ? `${mark.before}${numeral(mark.as, n)}${mark.after}` : `${numeral(kind === 'docx' ? (['dec', 'lcltr', 'lcrm'] as const)[level % 3] : 'dec', n)}.`;
       out.set(b.id, text && `${text} `);
     }
   };

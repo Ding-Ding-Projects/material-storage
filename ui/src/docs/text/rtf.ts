@@ -204,7 +204,7 @@ export function openRtf(bytes: Uint8Array, name: string): DocModel {
   const source: Source = { raw, head: '', tail: '', restores: [], colors: [], fonts: new Map(), page: 1252, headings: new Map(), lists: new Map() };
   tables(source, root);
   const model: DocModel = { kind: 'rtf', name, blocks: [], notes: notes(raw), nextId: 1, source };
-  const starts = root.kids.findIndex((k) => (k.t === 'text') || ['pn', 'pntext', 'listtext'].includes(destinationName(k)) || (k.t === 'sym' && k.name !== '*') || (k.t === 'word' && (['pard', 'par', 'trowd', 'tab', 'line', 'page', 'u'].includes(k.name) || Object.hasOwn(CHARS, k.name))) || (k.t === 'group' && !destination(k)));
+  const starts = root.kids.findIndex((k) => (k.t === 'text') || ['pn', 'pntext', 'listtext', 'field', 'pict', 'shppict'].includes(destinationName(k)) || (k.t === 'sym' && k.name !== '*') || (k.t === 'word' && (['pard', 'par', 'trowd', 'tab', 'line', 'page', 'u'].includes(k.name) || Object.hasOwn(CHARS, k.name))) || (k.t === 'group' && !destination(k)));
   const body = starts < 0 ? root.kids.length : starts;
   const state = fresh();
   for (const k of root.kids.slice(0, body)) if (k.t === 'word') { if (k.name === 'uc') state.uc = k.arg ?? 1; else if (!DOCUMENT.test(k.name)) apply(state, k.name, raw.slice(k.start, k.end)); }
@@ -348,11 +348,15 @@ function walk(src: Source, list: Tok[], state: State, out: Inline[], props: Numb
   };
   const push = (i: Inline) => { flush(); out.push(i); };
   const byte = (b: number) => { if (skip.n > 0) skip.n--; else bytes.push(b); };
-  // A field shows the result it was last given; it is never worked out again.
-  const shown = (g: Tok): string => g.kids.map((k) => (k.t === 'text' ? s.slice(k.start, k.end) : k.t === 'group' && !destination(k) ? shown(k) : '')).join('');
+  // A field shows the result it was last given; it is never worked out again. Its words are read as any others are.
+  const shown = (result: Tok): string => {
+    const found: Inline[] = [];
+    group(state, () => walk(src, result.kids.slice(1), state, found, {}, () => {}));
+    return found.map((i) => (i.type === 'text' || i.type === 'kept' ? i.text : i.type === 'tab' ? '\t' : i.type === 'break' ? '\n' : '')).join('');
+  };
   const kept = (g: Tok, label: string) => {
     const result = g.kids.find((k) => k.name === 'fldrslt');
-    push({ type: 'kept', label, text: result ? shown({ ...result, kids: result.kids.slice(1) }) : '', keep: { xml: s.slice(g.start, g.end) } });
+    push({ type: 'kept', label, text: result ? shown(result) : '', keep: { xml: s.slice(g.start, g.end) } });
   };
   for (const k of list) {
     if (k.t === 'text') { for (let i = k.start; i < k.end; i++) byte(s.charCodeAt(i)); continue; }
@@ -388,7 +392,7 @@ function walk(src: Source, list: Tok[], state: State, out: Inline[], props: Numb
   flush();
 }
 
-/** A web link with nothing but words inside becomes ordinary text with a link. */
+/** A web link with words, tabs, line breaks and pictures inside becomes those, each with the link. */
 function link(src: Source, field: Tok, state: State, out: Inline[], props: Numbering): boolean {
   const s = src.raw;
   const textIn = (g: Tok): string => g.kids.map((k) => (k.t === 'text' ? s.slice(k.start, k.end) : k.t === 'group' ? textIn(k) : k.t === 'sym' && '\\{}'.includes(k.name) ? k.name : '')).join('');
@@ -398,7 +402,7 @@ function link(src: Source, field: Tok, state: State, out: Inline[], props: Numbe
   const found: Inline[] = [];
   // The first word of the result opens it; it is no setting of the letters.
   group(state, () => walk(src, result.kids.slice(1), state, found, props, () => {}));
-  if (!found.length || found.some((i) => i.type !== 'text')) return false;
+  if (!found.length || found.some((i) => i.type === 'kept')) return false;
   const href = m[1] ? `#${m[2]}` : m[2];
   // The field as it was written, cut around its instruction and its result.
   const held = { key: field.start, before: s.slice(field.start, inst.start), inst: s.slice(inst.start, inst.end), between: s.slice(inst.end, result.start), after: s.slice(result.end, field.end) };

@@ -382,6 +382,8 @@ class Extra {
   opened = new Set<string>();
   private made = 0;
   private cache = new Map<string, string>();
+  /** The kind of each list style made here. */
+  private kinds = new Map<string, 'bullet' | 'number'>();
   private headings = new Set<number>();
   private sheet = '';
   private manifest = '';
@@ -419,12 +421,16 @@ class Extra {
     if (this.styles.length > LIMITS.copied) throw tooBig('the copying of styles', '要複製嘅樣式');
     return name;
   }
-  list(kind: 'bullet' | 'number', old: string): string {
-    if (old && (this.s.lists.get(old)?.[0]?.as ?? 'blt') === 'blt' === (kind === 'bullet')) return old;
+  /** Whether a list of this style shows, at this depth, bullets or numbers as wanted. No style shows bullets. */
+  reads(style: string, depth: number, kind: 'bullet' | 'number'): boolean {
+    return (this.kinds.get(style) ?? ((this.s.lists.get(style)?.[depth]?.as ?? 'blt') === 'blt' ? 'bullet' : 'number')) === kind;
+  }
+  list(kind: 'bullet' | 'number'): string {
     let name = this.cache.get(`list|${kind}`);
     if (!name) {
       name = this.fresh('MsL');
       this.cache.set(`list|${kind}`, name);
+      this.kinds.set(name, kind);
       const levels = Array.from({ length: 9 }, (_, i) => {
         const where = `<style:list-level-properties text:space-before="${(i + 1) * 0.63}cm" text:min-label-width="0.63cm"/>`;
         return kind === 'bullet' ? `<text:list-level-style-bullet text:level="${i + 1}" text:bullet-char="•">${where}</text:list-level-style-bullet>` : `<text:list-level-style-number text:level="${i + 1}" style:num-format="1" style:num-suffix=".">${where}</text:list-level-style-number>`;
@@ -636,18 +642,26 @@ function listXml(run: Paragraph[], extra: Extra): string {
   let at = 0;
   const level = (p: Paragraph) => Math.min(8, Math.max(0, p.list!.level));
   const xml = (p: Paragraph) => (p.keep?.src && unchanged(p) ? p.keep.src : paragraphXml(p, extra));
-  const nest = (depth: number, style: string): string => {
+  // Each list element has one style, so it says one kind for its depth: an item of the other kind opens another list.
+  const nest = (depth: number, inherited: string, wanted?: string): string => {
+    let own = at;
+    while (own < run.length && level(run[own]) > depth) own++;
+    const kind = (own < run.length && level(run[own]) === depth ? run[own] : run[at]).list!.kind;
     // The list and item tags as they were read, so numbering and the like stay.
     let open: string = run[at].keep?.lists?.[depth] ?? '<text:list>';
-    if (style && !open.includes(` text:style-name="${esc(style)}"`)) open = open.replace(/\stext:style-name="[^"]*"/, '').replace(/>$/, ` text:style-name="${esc(style)}">`);
+    const said = /\stext:style-name="([^"]*)"/.exec(open)?.[1];
+    let style = wanted ?? said ?? inherited;
+    // A list made here always names a style: without one other programs may show no bullets.
+    if (!extra.reads(style, depth, kind) || (!style && !unit)) style = extra.list(kind);
+    if (style && (said !== undefined || style !== inherited) && said !== esc(style)) open = open.replace(/\stext:style-name="[^"]*"/, '').replace(/>$/, ` text:style-name="${esc(style)}">`);
     if (extra.opened.has(open)) open = open.replace(/\sxml:id="[^"]*"/, '');
     extra.opened.add(open);
     let items = '';
-    while (at < run.length && level(run[at]) >= depth) {
+    while (at < run.length && level(run[at]) >= depth && !(level(run[at]) === depth && run[at].list!.kind !== kind)) {
       let item = '', tag = '<text:list-item>';
       if (level(run[at]) === depth) { const p = run[at++]; tag = p.keep?.item ?? tag; item = xml(p); }
       while (at < run.length) {
-        if (level(run[at]) > depth) item += nest(depth + 1, '');
+        if (level(run[at]) > depth) item += nest(depth + 1, style);
         else if (level(run[at]) === depth && run[at].keep?.cont) item += xml(run[at++]);
         else break;
       }
@@ -655,10 +669,10 @@ function listXml(run: Paragraph[], extra: Extra): string {
     }
     return `${open}${items}</text:list>`;
   };
-  const kind = run[0].list!.kind;
-  // A list that already reads as the kind wanted keeps its style, or its lack of one.
-  const style = unit && (kind === 'bullet') === ((extra.s.lists.get(unit.style)?.[0]?.as ?? 'blt') === 'blt') ? unit.style : extra.list(kind, unit?.style ?? '');
-  return (unit?.before ?? '') + nest(0, style);
+  // A list that was read keeps its style at the top, as far as that shows the kind wanted.
+  let out = unit?.before ?? '';
+  while (at < run.length) out += nest(0, '', unit?.style);
+  return out;
 }
 
 export function saveOdt(model: DocModel): Uint8Array {
@@ -674,7 +688,8 @@ export function saveOdt(model: DocModel): Uint8Array {
       if (next.type !== 'paragraph' || !next.list) break;
       const u = next.keep?.unit;
       if (u !== undefined && unit !== undefined && u !== unit) break;
-      if (u === undefined && next.list.level === 0 && next.list.kind !== first.list.kind) break;
+      // A new list of the other kind is one of its own; `listXml` splits one that was read.
+      if (u === undefined && unit === undefined && next.list.level === 0 && next.list.kind !== first.list.kind) break;
       unit ??= u;
       run.push(next);
     }

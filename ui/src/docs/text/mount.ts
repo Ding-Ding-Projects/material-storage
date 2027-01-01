@@ -280,8 +280,9 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   const collapsed = () => { const s = selection(); return !s || (s.a.id === s.b.id && s.a.offset === s.b.offset); };
 
   const inside = (t: Table): number[] => t.rows.flatMap((r) => r.cells.flatMap((c) => c.blocks.flatMap((b) => (b.type === 'paragraph' ? [b.id] : b.type === 'table' ? inside(b) : []))));
-  /** Takes out the tables that the selection covers from end to end. */
-  function dropTables(list: Block[], all: ReturnType<typeof touched>, whole: number) {
+  /** Takes out the tables that the selection covers from end to end. Gives where the first of them stood. */
+  function dropTables(list: Block[], all: ReturnType<typeof touched>, whole: number): { list: Block[]; index: number } | undefined {
+    let first: { list: Block[]; index: number } | undefined;
     const ids = new Set(all.map((t) => t.id)), a = all[0], z = all[all.length - 1], there = new Set(order());
     for (let i = list.length - 1; i >= 0; i--) {
       const b = list[i];
@@ -289,8 +290,11 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       const own = holds(b) ? [] : inside(b).filter((id) => there.has(id)), hasA = own.includes(a.id), hasB = own.includes(z.id);
       const covered = own.length && own.every((id) => ids.has(id)) && !(hasA && hasB)
         && (!hasA || (own[0] === a.id && a.from === 0)) && (!hasB || (own[own.length - 1] === z.id && z.to === whole));
-      if (covered) drop(model, list, i); else for (const r of b.rows) for (const c of r.cells) dropTables(c.blocks, all, whole);
+      // From the end, so the last one found here stands first.
+      if (covered) { drop(model, list, i); first = { list, index: i }; }
+      else for (let r = b.rows.length - 1; r >= 0; r--) for (let c = b.rows[r].cells.length - 1; c >= 0; c--) first = dropTables(b.rows[r].cells[c].blocks, all, whole) ?? first;
     }
+    return first;
   }
 
   /** Takes the selected words out and gives the place left behind. */
@@ -301,22 +305,41 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     let paras = paragraphsOf(model);
     for (const t of all) if (t.to > t.from) remove(model, paras.get(t.id)!, t.from, t.to);
     if (all.length === 1) return { id: a.id, offset: a.from };
-    dropTables(model.blocks, all, whole);
+    const gone = dropTables(model.blocks, all, whole);
     paras = paragraphsOf(model);
     const left = all.map((t) => t.id).filter((id) => paras.has(id));
-    const at: Point | null = paras.has(a.id) ? { id: a.id, offset: a.from } : null;
+    // Where the selection began, or the first of its paragraphs that stays when the first table went. Joining may take
+    // that one away in turn (an emptied one simply goes), and the place is then moved along with the join.
+    const at: Point | null = paras.has(a.id) ? { id: a.id, offset: a.from } : left.length ? { id: left[0], offset: 0 } : null;
     joinAll(model, new Set(left), at);
-    if (!model.blocks.some((b) => b.type === 'paragraph') && !left.length) model.blocks.push(paragraph(model));
-    return at ?? (left.length ? { id: left[0], offset: 0 } : { id: model.blocks.find((b) => b.type === 'paragraph')!.id, offset: 0 });
+    if (at) return at;
+    // Every selected paragraph went with its table: a new one takes the place where the first table stood.
+    const only = gone!.list[0];
+    if (gone!.list.length === 1 && only.type === 'paragraph' && !only.inlines.length) return { id: only.id, offset: 0 };
+    const held = paragraph(model);
+    gone!.list.splice(gone!.index, 0, held);
+    return { id: held.id, offset: 0 };
+  }
+
+  /** A change that failed half way is taken back whole, so the document never holds less than the page shows. */
+  function takeBack(was: State, fault: unknown) {
+    console.error(fault);
+    model.blocks = was.blocks;
+    typing = '';
+    draw(was.at?.a);
+    options.say?.(tp('That change could not be made. Nothing was changed.', '呢個改動做唔到，冇改到任何嘢。'));
   }
 
   /** Makes a change that can be undone. `work` gives the new place of the caret, or false when it did nothing. */
   function run(work: () => Point | null | void | false, large = false) {
     if (!editable) return;
     const was = state();
-    const caret = work();
-    if (caret === false) return;
-    const wrong = large ? options.check?.(model) : undefined;
+    let caret: Point | null | void | false, wrong: string | undefined;
+    try {
+      caret = work();
+      if (caret === false) return;
+      wrong = large ? options.check?.(model) : undefined;
+    } catch (e) { return takeBack(was, e); }
     if (wrong) { model.blocks = was.blocks; typing = ''; draw(was.at?.a); options.say?.(wrong); return; }
     remember(was);
     draw(caret ?? was.at?.a);
@@ -440,11 +463,15 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     if (!plain || lines.length > 1 || large) return run(work, large);
     // Plain typing: one step of undo for a burst of letters, and only its own paragraph drawn again.
     const burst = typing === `${s.a.id}` && Date.now() - typedAt < 1000;
-    if (!burst) remember(state());
+    // The copy is taken once for a burst: a whole document for every letter would be too slow.
+    const was = burst ? undefined : state();
+    let caret: Point;
+    try { caret = work(); } catch (e) { if (was) return takeBack(was, e); throw e; }
+    if (was) remember(was);
     typing = `${s.a.id}`;
     typedAt = Date.now();
     future = [];
-    refresh(work());
+    refresh(caret);
     changed();
   }
 
@@ -554,6 +581,9 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     }).join('');
   }).join('\n'); };
 
+  /** OpenDocument reads a list inside a table cell only as a kept part, so none is made there. */
+  const listless = (id: number) => model.kind === 'odt' && !!find(model, id)?.table;
+
   const tableAt = (): { table: Table; row: number; column: number } | null => {
     const s = selection(), hit = s && find(model, s.a.id);
     return hit?.table ? { table: hit.table, row: hit.row, column: gridColumn(hit.table, hit.row, hit.cell) } : null;
@@ -619,7 +649,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     const was = state();
     const all = paragraphsOf(model);
     // From the end, so the places in front stay where they were.
-    for (const edit of [...edits].sort((a, b) => (a.id === b.id ? b.from - a.from : 0))) {
+    try { for (const edit of [...edits].sort((a, b) => (a.id === b.id ? b.from - a.from : 0))) {
       const p = all.get(edit.id);
       if (!p) continue;
       const [from, to] = stretch(p, edit.from, edit.to), like = letterAt(p, from);
@@ -632,7 +662,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
         else type({ id: p.id, offset }, piece, like);
         offset += piece.length;
       }
-    }
+    } } catch (e) { return takeBack(was, e); }
     const wrong = edits.reduce((n, e) => n + e.text.length, 0) > LARGE ? options.check?.(model) : undefined;
     if (wrong) { model.blocks = was.blocks; typing = ''; draw(was.at?.a); options.say?.(wrong); return; }
     remember(was);
@@ -690,7 +720,10 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       // A list that stays of its kind keeps the way the file writes it.
       const list = props.list && p.list && props.list.kind === p.list.kind ? { ...p.list, ...props.list } : undefined;
       if (list && list.level !== p.list!.level) delete list.indent;
+      const was = p.list;
       Object.assign(p, props, list && { list });
+      // See `listless`: a list put into an OpenDocument table would not open again as words that can be edited.
+      if (props.list && listless(p.id)) p.list = was;
     } return selection()?.a; }),
     link: (href) => {
       if (href && !safeLink(href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
@@ -719,6 +752,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       }, true);
     },
     table: (rows, cols) => run(() => {
+      // See the note on the Table action: rich text keeps no table that could be edited again.
+      if (model.kind === 'rtf') return false;
       const s = selection(), id = s?.a.id ?? model.blocks[model.blocks.length - 1]?.id ?? 0;
       const table = newTable(model, rows, cols), after = paragraph(model);
       insertAfter(model, id, table);
@@ -805,7 +840,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       begun = look ? { at: { ...selection()!.a }, look } : null;
       // Words over a selection: it is taken out first, so the input method starts in one paragraph.
       over = collapsed() ? undefined : first();
-      if (!collapsed()) { draw(cutSelection()); }
+      if (!collapsed()) { try { draw(cutSelection()); } catch (e) { takeBack(was, e); } }
       before = was;
       composing = true;
     });

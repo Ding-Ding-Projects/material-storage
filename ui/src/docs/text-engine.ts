@@ -65,6 +65,8 @@ export const textEngine: Engine = {
       // A look chosen with only a caret is given to what is typed next. Clearing and links need words.
       const pick = now?.selected ? {} : { off: tp('Select some words first.', '先揀啲字。') };
       const paste = !navigator.clipboard?.readText ? [] : [a('paste', 'write', 'clip', 'content_paste', tp('Paste', '貼上'), () => { void navigator.clipboard.readText().then((text) => safe(() => editor.words(text)), () => o.ask.say(tp('Press Ctrl+V to paste here.', '喺呢度請撳 Ctrl+V 貼上。'))); }, { shortcut: 'Ctrl+V' })];
+      // OpenDocument reads a list in a table cell only as a kept part, so the editor makes none there.
+      const listed = model.kind === 'odt' && now?.table ? { off: tp('A list cannot be made inside an OpenDocument table here.', '呢度唔可以喺 OpenDocument 表格入面整清單。') } : {};
       const out: DocAction[] = [
         ...paste, clip('cut', 'content_cut', tp('Cut', '剪下'), 'Ctrl+X'), clip('copy', 'content_copy', tp('Copy', '複製'), 'Ctrl+C'),
         a('style', 'write', 'style', 'format_paragraph', tp('Paragraph style', '段落樣式'), (v) => editor.paragraph({ heading: Number(v) }), { named: true, value: String(para?.heading ?? 0), choices: [['0', tp('Body text', '內文')], ['1', tp('Title', '大標題')], ['2', tp('Heading 1', '標題 1')], ['3', tp('Heading 2', '標題 2')], ['4', tp('Heading 3', '標題 3')]] }),
@@ -80,12 +82,13 @@ export const textEngine: Engine = {
         a('marker', 'write', 'colour', 'format_ink_highlighter', tp('Marker', '螢光筆'), (v) => editor.format({ highlight: v }), { value: look.highlight ?? '', choices: marks() }),
         a('clear', 'write', 'colour', 'format_clear', tp('Clear the look', '清除格式'), () => editor.format(NONE), pick),
         ...([['left', 'format_align_left', tp('Left', '靠左')], ['center', 'format_align_center', tp('Centre', '置中')], ['right', 'format_align_right', tp('Right', '靠右')], ['justify', 'format_align_justify', tp('Both sides', '兩邊對齊')]] as const).map(([v, icon, label]) => a(`align-${v}`, 'write', 'align', icon, label, () => editor.paragraph({ align: v }), { on: (para?.align || 'left') === v })),
-        a('bullets', 'write', 'lists', 'format_list_bulleted', tp('Bullets', '項目符號'), () => editor.paragraph({ list: list?.kind === 'bullet' ? null : { kind: 'bullet', level: list?.level ?? 0 } }), { on: list?.kind === 'bullet' }),
-        a('numbers', 'write', 'lists', 'format_list_numbered', tp('Numbers', '編號'), () => editor.paragraph({ list: list?.kind === 'number' ? null : { kind: 'number', level: list?.level ?? 0 } }), { on: list?.kind === 'number' }),
+        a('bullets', 'write', 'lists', 'format_list_bulleted', tp('Bullets', '項目符號'), () => editor.paragraph({ list: list?.kind === 'bullet' ? null : { kind: 'bullet', level: list?.level ?? 0 } }), { on: list?.kind === 'bullet', ...listed }),
+        a('numbers', 'write', 'lists', 'format_list_numbered', tp('Numbers', '編號'), () => editor.paragraph({ list: list?.kind === 'number' ? null : { kind: 'number', level: list?.level ?? 0 } }), { on: list?.kind === 'number', ...listed }),
         // Only a list item has levels the three formats all keep.
         ...(list ? [a('outdent', 'write', 'lists', 'format_indent_decrease', tp('Less indent', '減少縮排'), () => editor.paragraph({ list: { kind: list.kind, level: Math.max(0, list.level - 1) } })), a('indent', 'write', 'lists', 'format_indent_increase', tp('More indent', '增加縮排'), () => editor.paragraph({ list: { kind: list.kind, level: Math.min(8, list.level + 1) } }))] : []),
 
-        a('table', 'insert', 'things', 'table', tp('Table', '表格'), (v) => { const [r, c] = v!.split('x').map(Number); editor.table(r, c); }, { named: true, choices: [['2x2', '2 × 2'], ['3x3', '3 × 3'], ['4x3', '4 × 3'], ['5x4', '5 × 4'], ['8x5', '8 × 5']] }),
+        // A table put into rich text would open again only as a part that is kept and cannot be edited, so none is offered.
+        ...(model.kind === 'rtf' ? [] : [a('table', 'insert', 'things', 'table', tp('Table', '表格'), (v) => { const [r, c] = v!.split('x').map(Number); editor.table(r, c); }, { named: true, choices: [['2x2', '2 × 2'], ['3x3', '3 × 3'], ['4x3', '4 × 3'], ['5x4', '5 × 4'], ['8x5', '8 × 5']] })]),
         a('picture', 'insert', 'things', 'image', tp('Picture', '圖片'), () => { const back = editor.hold(); void o.ask.picture().then((data) => { back(); if (data) safe(() => editor.picture(data)); }); }, { named: true }),
         a('link', 'insert', 'things', 'link', tp('Link', '連結'), () => { const back = editor.hold(); void o.ask.text(tp('Link address', '連結網址'), look.link ?? 'https://', address).then((href) => { back(); if (href !== null) safe(() => editor.link(href)); }); }, { named: true, shortcut: 'Ctrl+K', ...(look.link ? {} : pick) }),
         ...(look.link ? [a('unlink', 'insert', 'things', 'link_off', tp('Take the link off', '攞走連結'), () => editor.link(''), { named: true })] : []),
