@@ -1,0 +1,204 @@
+# Material Storage in the Files app: plan for step 1 (see, open, download)
+
+Nothing was built or run for this plan. Paths are relative to the checkout. "Proposed" marks names and numbers chosen here.
+
+## 1. The decision
+
+| Part | Choice |
+|---|---|
+| Reading engine | Native Swift, with libsodium's C library. No JavaScriptCore. |
+| What the extension knows | A sealed index written by the app. It never sees the vault key, the password, the account session or a storage sign-in. |
+| Where bytes come from | Public addresses only: GitHub release files, Docker Hub blobs, Radicle. |
+| Files already on the phone | Stay where they are. Nothing is moved or deleted. |
+| Paid build only | A second Xcode project, `phone/ios/TestFlight/`. `App.xcodeproj` is not edited. |
+
+**Why not JavaScript in the extension.** An Apple engineer states a 20 MB limit (https://developer.apple.com/forums/thread/739839). A WebKit engineer says JSContext on iOS cannot run WebAssembly (https://bugs.webkit.org/show_bug.cgi?id=265151, from 2023). JavaScript would only save rewriting small read requests. The existing GitHub client also deletes unfinished uploads when it lists with a token (`core/src/places/github.js:27-30`), so it must not run there.
+
+**Why public addresses are enough.**
+- GitHub: private repositories are refused (`github.js:104`), and a public address already exists (`github.js:63`).
+- Docker Hub: parts are meant to be in a public repository (`core/src/places/dockerhub.js:2-3`), and it also has `publicAt`. The app tests each place once without a sign-in before listing its files as openable.
+- Radicle: read without a sign-in (`core/src/places/radicle.js:25-33`).
+
+**What the owner gets.** A location "Material Storage" in Files with folders, names, sizes and dates. Any file whose parts are at a public place opens and downloads.
+
+**What step 1 does not do.**
+- Files that exist only on this phone or only on an own host are shown but cannot be opened.
+- Files already on the phone are downloaded again when opened in Files.
+- Changes from other devices appear after the app has run.
+- Opening always fetches the whole file (https://developer.apple.com/forums/thread/776780).
+
+## 2. How it works
+
+**Index**
+- One read-only SQLite file in `group.dev.dingding.materialstorage`. Every row is sealed with AES-GCM, which the app already uses (`StoragePlugin.swift:85`).
+- Item row: random id, parent, change number, sealed name, size, date and version.
+- Chunk blocks of 256 entries: every copy of each chunk as object, offset, stored length, plain length, compressed yes or no, and chunk name.
+- Object row: that object's own key (`core/src/object.js:16`), its size and its public addresses. The chunk-check key is stored once.
+- Rules: use `tree.where()` for every chunk, not `vault.lies` (`core/src/vault.js:187-192` skips many objects). Leave out everything for which `tree.inTrash` is true.
+- The app keeps a private working copy and compares it with the tree. It then publishes a complete new file by rename. The extension opens it as unchangeable, so no database lock is shared.
+
+**Key**
+- A new random key at every unlock, in a new keychain item whose access group is the App Group. Apple allows an App Group name for this (https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps).
+- Readable only while the phone is unlocked. The existing `box` item (`StoragePlugin.swift:71`) is untouched and unshared.
+- Key, index file name and Files location all carry the same random run id. If they do not match, the answer is "try again", never "file deleted".
+- This key opens every file in the index. It protects the account and sign-ins, not the files, if the extension itself were broken into.
+
+**End time**
+- While open, the app keeps renewing an end time. Proposed: 1 hour after the app was last used, or the app's own lock time if that is shorter.
+- Afterwards the extension answers `notAuthenticated`, which makes the system show an alert (https://developer.apple.com/documentation/fileprovider/nsfileproviderreplicatedextension/fetchcontents(for:version:request:completionhandler:)).
+
+**Lock and sign-out**
+1. Delete the shared key.
+2. Delete the index.
+3. Remove the location with `removeAll`, described as "Deletes all items in the domain" (https://developer.apple.com/documentation/fileprovider/nsfileprovidermanager/domainremovalmode).
+
+**Opening a file**
+1. Join neighbouring chunks into ranges of at most 16 MiB (proposed), one range at a time, each downloaded to disk.
+2. Unlock one 256 KiB frame at a time, inflate, check the hash and append.
+3. Each object's first 24 bytes hold its salt (`object.js:53`). They are fetched once per object.
+4. Accept status 206 only with the right `Content-Range`. If a server sends the whole object, cut out the right part, as `github.js:60` does.
+5. If a copy is damaged, try the next copy, as `vault.js:113-121` does.
+
+## 3. Steps
+
+Each step can be merged by itself. Steps 1 to 6 change nothing a user can see.
+
+### Step 1. Shared test examples
+- **Files:** `core/test/make-vectors.mjs`, new `core/test/reader-vectors.json`, new `core/test/reader-vectors.test.mjs`.
+- **Content:** an object with several frames, a chunk across a frame edge, a chunk in the last frame, one compressed and one plain chunk, an empty file, and two copies with the first one damaged. Wrong cases: changed byte, swapped frames, wrong last-frame mark, short answer, wrong key, wrong chunk name.
+- **Proof:** the existing "Checks" workflow. The test fails if the core's output changes.
+
+### Step 2. The Swift reader
+- **Files:** new package `phone/ios/FilesKit/` (frames, chunks, index reader, downloader, tests), new `.github/workflows/files-engine.yml` on `macos-latest` without secrets, and the licence list.
+- **Library:** swift-sodium 0.12.0, commit 19d6edbb70bce36891993518cd399a043153007a, product Clibsodium only (https://github.com/jedisct1/swift-sodium). Inflate with Apple's `COMPRESSION_ZLIB` (https://developer.apple.com/documentation/compression/compression_zlib).
+- **Proof on GitHub's Mac:**
+  - Every example opens byte for byte, and every wrong one is refused.
+  - A local test server covers: range ignored, 404, 429, a cut connection, and a redirect to another host. No sign-in is ever sent.
+  - A 300 MiB and a 4 GiB output have the right SHA-256. Memory growth stays under 4 MB and does not rise with file size.
+  - Cancel and a full disk leave no partial file.
+
+### Step 3. The second Xcode project, with an example vault only
+- **New in `phone/ios/TestFlight/`:** `TestFlight.xcodeproj` with a shared scheme, two entitlements files that contain only the App Group, `FilesPlacePlugin.swift`, `Files/` (the extension), one privacy manifest for the app and one for the extension, and the example vault.
+- **Targets:** `AppTestFlight` uses the same source files as the normal app by relative path, with bundle ID `dev.dingding.materialstorage`, product name `App` and the flag `FILES_PLACE`. `Files` has bundle ID `dev.dingding.materialstorage.files`.
+- **Extension Info.plist:** extension point `com.apple.fileprovider-nonui`, `NSExtensionFileProviderDocumentGroup`, and `NSExtensionFileProviderSupportsEnumeration` = true (https://developer.apple.com/documentation/bundleresources/information-property-list/nsextension/nsextensionfileprovidersupportsenumeration).
+- **Privacy reasons:** C617.1 for file details and E174.1 for free space (https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons).
+- **Shared file changed:** `phone/ios/App/App/CapacitorView.swift` only, with one plugin registration inside `#if FILES_PLACE`.
+- **New guard, `scripts/check-ios-targets.mjs`:** fails if the two apps' sources, resources or settings differ, or if `App.xcodeproj` mentions the flag, the group, libsodium or the extension.
+- **Free .ipa:** keep the PlugIns check (`phone-release.yml:127`). Add a search of the finished app for the group name and libsodium.
+- **Proof on GitHub's Mac:** both apps build. `phone/scripts/try-ios.sh` passes on both, so its personal re-signing is also tried on the new app. In the simulator, tests call the extension's classes directly. Adding the location in the simulator is tried and reported but does not decide the result, because one developer saw it refused there (https://developer.apple.com/forums/thread/710116).
+
+### Step 4. Signing and sending
+- **Files:** `.github/workflows/testflight.yml`, `docs/TESTFLIGHT.md` (line 10 now says to leave the capabilities alone).
+- **New choice when starting it:** `release` (default, exactly today's path) or `files-test` (builds `AppTestFlight` from main). This is needed because the workflow otherwise builds only the newest release tag (`testflight.yml:31-36`).
+- **Archive job, no secrets:** check that the extension is there, is arm64 and has the same version numbers. Then sign ad hoc with the entitlements, extension first, app second. Other projects report that the group is otherwise lost silently (https://github.com/Nicolapps/let-it-go/pull/5, not an Apple source).
+- **Send job:** export once to a file. Read the entitlements and the profile of the app and the extension. Stop if the group is missing. Upload that same file with `altool`, which Apple lists as an upload tool (https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/). The key options for `altool` come from its manual page, not that page, so the first run has to confirm them.
+- **Proof on GitHub's Mac:** the ad hoc signing and the "group missing" stop run in `files-engine.yml` on every change. Real signing is proved only by the first `files-test` run.
+
+### Step 5. First proof on the iPhone: a gate
+No account, vault, real key or moved file is involved. A hidden switch adds "Material Storage (example)" with:
+- `hello.txt` with known words
+- `big.bin`, 1 GiB, made from a few locked example objects read many times
+- a folder with 5,000 entries
+- one 16 MiB range downloaded from an existing public release file of this project
+- `report.txt`: iOS version, whether the group and the shared key can be read, the extension's own measured memory (idle, listing, peak) and times. It does not use `os_proc_available_memory`, which returns 0 outside an app (https://developer.apple.com/documentation/os/os_proc_available_memory).
+
+**Pass:** everything opens, the hash is right, the peak is at most 14 MB (proposed margin) also with two files opening at once, removing the key stops new files, and removing the location removes its copies.
+
+**If signing fails,** fix that first. **If memory fails,** make ranges and pages smaller and measure again. Steps 6 to 8 do not start before this passes.
+
+### Step 6. The app works out the index
+- **Files:** new `core/src/files-index.js` and `core/test/files-index.test.mjs`; small read-only calls in `core/src/storage.js`. Nothing uses them yet.
+- **Rules:** runs only after a finished sync, because public addresses are known only then. Leaves out places that are off, away, behind a VPN or on an own host. A file counts as openable only if every chunk has a public address.
+- **Proof:** Node tests compare the index with `tree.list` for a vault with binned folders, twin names, parts marked idle, several copies and files not yet sent. The Swift reader opens an index built this way.
+
+### Step 7. Writing the index, the switch and locking
+- **Files:** `FilesPlacePlugin.swift`; `ui/src/files/phone.ts`, `storage-worker.ts`, `idle.ts`; the settings page; `core/src/storage.js` at `lock` (:313), `signOut` (:306), `reopen` (:267) and `wake` (:498).
+- **Switch:** "Show in the Files app", off at first, visible only when the plugin and the group exist. The text says: "While your files are open, iOS can read names and keeps normal copies of files you open there. Locking the app removes them."
+- **Writing:** rows arrive in pieces in a private file. One native call then finishes and publishes the index, inside a background task. An interruption leaves the old index in place.
+- **In the background:** native code writes the end time itself, because the page's clock stops (`idle.ts:14`). "Lock when the app is left" and Files cannot be used together, and the switch says so.
+- **Proof on GitHub's Mac:** lock, sign-out, a stop between any two calls, a second start, a wrong run id, and 50,000 items with time and memory printed. The normal app behaves as before when the plugin is missing.
+
+### Step 8. Real files in the extension
+- **Files:** `phone/ios/TestFlight/Files/`, `FilesKit`.
+- **Behaviour:**
+  - Listing in pages of at most 200. The change number is the sync anchor, and a foreign or too old anchor gives `syncAnchorExpired`.
+  - Create, change and delete are refused.
+  - Files that cannot be fetched have no reading right.
+  - `noSuchItem` only when the matching index opened and the item is really not in it.
+  - Partial files are protected with "complete unless open". They are deleted on failure, and at every extension start without a valid key.
+  - After the end time, the extension also tries to evict opened copies.
+- **Proof on GitHub's Mac:** rename, move, delete, changed file, old anchor, no key, expired key, phone-locked answer from the keychain, unopenable row, no connection.
+- **Then** a `files-test` build for the iPhone list in section 4.
+
+### Step 9. Make it the normal TestFlight version
+- **Files:** `testflight.yml`, `docs/TESTFLIGHT.md`, `docs/VAULT-FORMAT.md` (a note that the stored format is unchanged), a feature page, `ROADMAP.md`.
+- **Order:** publish a release that contains the project, then let `release` use `AppTestFlight`. If a tag does not contain it, use the old scheme. Remove the example vault and the hidden switch.
+- **Proof:** the free .ipa of that release passes all its checks, and the exported TestFlight app shows the group in both parts.
+
+**Later, separately:** copies (never moves) of files that are only on the phone, a read-only sign-in for own hosts, and saving back.
+
+## 4. What only a real iPhone can prove
+
+- That signing keeps the App Group and the shared key works.
+- That the location appears and behaves in Files.
+- The real memory limit. Mac numbers do not prove it.
+- Which answer iOS shows for "phone locked", "time is over" and "cannot be opened yet".
+- Whether the extension may evict copies after the end time.
+- How long iOS keeps names, and whether they appear in search.
+- How iOS protects the finished copy while the phone is locked.
+- Whether a very long download is stopped. No documented time limit was found.
+- Opening 1 KB, 300 MB and 4 GB files; locking the phone during a download; locking the app; signing out; airplane mode; restart; an update over the present TestFlight version; then the free version over it.
+
+## 5. What the owner does at Apple, from the phone
+
+Use the browser on the phone. Apple does not say these pages are made for phones; if a button is missing, choose "Request Desktop Website". The role Account Holder or Admin is needed.
+
+**A. Make the group** (https://developer.apple.com/help/account/identifiers/register-an-app-group/)
+1. Open https://developer.apple.com/account/resources/identifiers/list and sign in.
+2. Tap **+**, choose **App Groups**, tap **Continue**.
+3. Description: `Material Storage Files`. Identifier: `group.dev.dingding.materialstorage`.
+4. Tap **Continue**, then **Register**.
+
+**B. Register the extension** (https://developer.apple.com/help/account/identifiers/register-an-app-id/)
+1. Same page: **+**, **App IDs**, **Continue**, type **App**, **Continue**.
+2. Description: `Material Storage Files`. Choose **Explicit**. Bundle ID: `dev.dingding.materialstorage.files`.
+3. Tick **App Groups**. Tap **Continue**, then **Register**.
+4. Open the new entry, tap **Configure** beside App Groups, tick the group from A, then **Continue**, **Assign**, **Done**. Tap **Save** if it is offered.
+
+**C. Add the group to the existing app** (https://developer.apple.com/help/account/identifiers/enable-app-capabilities/)
+1. In the list, open `dev.dingding.materialstorage`.
+2. Tick **App Groups**, tap **Configure**, tick the same group, then **Continue**, **Assign**, **Done**.
+3. Tap **Save**, then **Confirm**.
+
+Old signing profiles become invalid. The workflow is expected to make new ones; the first run shows whether it does. Nothing new is needed in App Store Connect or in GitHub's secrets.
+
+**D. Send and try the test version** (after step 4 is merged)
+1. GitHub, **Actions**, **TestFlight**, **Run workflow**, choose `files-test`.
+2. In App Store Connect, **TestFlight**, answer the encryption question if it is asked.
+3. Install it, turn on the example location, and look in **Files**, **Browse**. If it is missing, look for a switch for it in the list of locations.
+4. Open both files and the large folder, then send back `report.txt`.
+
+## 6. Answers to the attack
+
+| Problem | Answer |
+|---|---|
+| Vault opens empty when the group is missing | Cannot happen. No file is moved, so every version finds them where they are today. |
+| Object missed during the move | No move. |
+| Mover brings deleted files back | No mover. |
+| GitHub client deletes another upload | It does not run in the extension. The Swift reader can only send GET requests. |
+| Sign-ins in the shared container | None are stored there. Own hosts are left out until they can give a read-only sign-in. |
+| Key never changes | New random key at each unlock. Lock and sign-out delete the key and the index. |
+| Readable after the lock | New files: stopped by the end time. **Partly open:** copies already opened stay until the app or the extension runs again. The switch says so. |
+| Plain partial files | "Complete unless open", deleted on failure and at starts without a key. **Open:** the class iOS gives the finished copy. |
+| Database left open during a pause | Private collection, one native call, a complete new file. |
+| Memory limit too generous | At most 4 MB growth on the Mac. The phone proof includes the network, a large folder and two files at once. |
+| JavaScriptCore is a likely dead end | Not used. |
+| Range ignored, salt fetched twice | Both handled and tested in step 2. |
+| Missing privacy manifest | Added for both parts in step 3. |
+| Risk to the free version | Separate project, one line behind a flag, and a check of the finished .ipa. **Remaining:** steps 6 and 7 touch shared JavaScript, covered by the existing tests and self-test. |
+| Checked file is not the uploaded file | Exported once, checked, and that same file uploaded. |
+| Binned files shown | `tree.inTrash` for every item, with a test. |
+| Items vanish when the key changes | Shared run id. Anything that does not open is a temporary error. |
+| Signing is unproven | **Open until step 5.** The run stops before upload if the group is missing. |
+
+If step 5 fails for good, the cost is an unused project folder. The app people use today is not changed.
