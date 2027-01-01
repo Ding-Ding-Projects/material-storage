@@ -2673,5 +2673,6 @@
   "A key looks like name@pam!phone=12345678-1234-1234-1234-123456789abc.": "條鎖匙似 name@pam!phone=12345678-1234-1234-1234-123456789abc 咁。",
   "This server does not show its list of commands.": "呢部伺服器唔畀人睇佢張指令清單。",
   "That is not a console.": "呢個唔係控制台。",
-  "The list of commands of this server is cut short.": "呢部伺服器張指令清單唔齊。"
+  "The list of commands of this server is cut short.": "呢部伺服器張指令清單唔齊。",
+  "The server did not open the screen.": "伺服器冇開到個畫面。"
 }
