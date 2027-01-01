@@ -36,6 +36,11 @@ describe('the one true thing', () => {
     ['full', state(SEND, { places: [bad(F, { full: true })] }), {}, 'The folder Box is full / 7 files wait. / See places', '資料夾 Box 滿咗 / 7 個檔案等緊。 / 睇吓啲地方'],
     ['full', state({ short: 3, used: ['g'], everywhere: ['g'], least: 1 }, { places: [G, bad(D, { full: true })] }), {}, 'Docker Hub is full / Your files are safe at GitHub. 3 wait for a further copy. / See places', 'Docker Hub 滿咗 / 啲檔案喺 GitHub 穩陣，3 個等緊多一份。 / 睇吓啲地方'],
     ['failed', state({ ...SEND, failed: 2, fails: [{ place: 'g', reason: 'refused', n: 2 }] }), {}, '2 files were not sent / GitHub did not accept them. / Try again', '2 個檔案送唔到 / GitHub 唔收。 / 再試'],
+    ['odd', state({}, { places: [bad(G, { missing: true, message: 'GitHub has nothing there.' })] }), {}, 'GitHub has a problem / GitHub has nothing there. / Try again', 'GitHub 有啲問題 / GitHub 嗰度冇嘢。 / 再試'],
+    ['odd', state({}, { places: [bad(G, { message: 'GitHub did not accept that.' }), D] }), {}, 'GitHub has a problem / Your files are safe at Docker Hub. GitHub did not accept that. / Try again', 'GitHub 有啲問題 / 啲檔案喺 Docker Hub 穩陣。GitHub 唔收。 / 再試'],
+    ['odd', state({ ...SEND, failed: 7, fails: [{ place: 'g', reason: 'nowhere', n: 7 }] }, { places: [bad(G, { message: 'GitHub has nothing there.' })] }), {}, 'GitHub has a problem / 7 files wait. GitHub has nothing there. / Try again', 'GitHub 有啲問題 / 7 個檔案等緊。GitHub 嗰度冇嘢。 / 再試'],
+    ['odd', state(SEND, { places: [G, bad(D, { message: 'Docker Hub did not accept that.' })], sync: PARTS }), {}, 'Docker Hub has a problem / 7 files wait. Docker Hub did not accept that. Still sending to GitHub, 41%. / Try again', 'Docker Hub 有啲問題 / 7 個檔案等緊。Docker Hub 唔接受。仲送緊去 GitHub，41%。 / 再試'],
+    ['send', state({ ...SEND, batch: { ...batch, files: 1, done: 0 } }, { places: [bad(G, {}), D], sync: PARTS }), {}, 'Sending 1 file / 310 MB of 740 MB, to GitHub.', '送緊 1 個檔案 / 740 MB 送咗 310 MB，送去 GitHub。'],
     ['offline', state({ ...SEND, waiting: 1 }), { online: false }, 'Waiting for the internet / 1 file left, 430 MB. It goes on by itself.', '等緊網絡 / 仲有 1 個檔案，430 MB。有返網會自己繼續。'],
     ['offline', state(SEND, { places: [bad(G, { again: true, code: 'reach' }), bad(D, { again: true, code: 'reach' })] }), {}, 'Waiting for the internet / 7 files left, 430 MB. It goes on by itself.', '等緊網絡 / 仲有 7 個檔案，430 MB。有返網會自己繼續。'],
     ['offline', state({ unknown: 128, checked: false, everywhere: [], used: [] }), { online: false }, 'Waiting for the internet / It goes on by itself.', '等緊網絡 / 有返網會自己繼續。'],
@@ -83,7 +88,7 @@ describe('a word on each file', () => {
     expect(w({ s: 'send', at: [], share: 0.319 })).toEqual(['Sending 31%', '送緊 31%']); expect(w({ s: 'send', at: [] })![0]).toBe('Sending'); expect(w({ s: 'part', at: [], share: 0.31 })).toEqual(['Waiting, 31% is there', '等緊，31% 已經到咗']);
     expect(w({ s: 'list', at: [] })![0]).toBe('Almost done, not safe yet'); expect(w({ s: 'safe', at: ['g', 'd'] })).toEqual(['Safe at GitHub and Docker Hub', '穩陣，喺 GitHub 同 Docker Hub']);
     expect(w({ s: 'safe', at: ['g'], next: { place: 'd', share: 0.31 } })).toEqual(['Safe at GitHub, second copy 31%', '喺 GitHub 穩陣，第二份 31%']); expect(w({ s: 'check', at: [] })![0]).toBe('Checking');
-    expect(w({ s: 'fail', at: [], why: { place: 'g', reason: 'signin' } })![0]).toBe('Not sent: sign in at GitHub'); expect(w({ s: 'fail', at: [], why: { place: 'g', reason: 'full' } })![1]).toBe('未送到：GitHub 滿咗');
+    expect(w({ s: 'fail', at: [], why: { place: 'g', reason: 'signin' } })![0]).toBe('Not sent: sign in at GitHub'); expect(w({ s: 'fail', at: [], why: { place: 'g', reason: 'full' } })![1]).toBe('未送到：GitHub 滿咗'); expect(w({ s: 'fail', at: [], why: { place: 'g', reason: 'nowhere' } })).toEqual(['Not safe now: GitHub was not found', '而家唔穩陣：搵唔到 GitHub']);
   });
   it('counts for a folder', () => { expect(w({ files: 8, open: 3, unknown: 0, spread: 0, at: [] }, on, 'folder')).toEqual(['3 of 8 not safe yet', '8 個有 3 個未穩陣']); expect(w({ files: 8, open: 0, unknown: 0, spread: 0, at: ['g'] }, on, 'folder')![0]).toBe('Safe at GitHub'); expect(w({ files: 0, open: 0, unknown: 0, spread: 0, at: [] }, on, 'folder')).toBeUndefined(); });
 });
@@ -155,7 +160,16 @@ describe('news', () => {
   it('tells once for each cause that files were not sent', () => {
     news(state(), { ...state(), locked: true }); const s = (place: string) => state({ ...SEND, failed: 3, fails: [{ place, reason: 'refused', n: 3 }] }), n = () => toasts().filter((t) => t!.includes('3 files were not sent.')).length;
     news(state(), s('g')); news(s('g'), state(SEND)); news(state(SEND), s('g')); expect(n()).toBe(1); news(s('g'), s('d')); expect(n()).toBe(2);
+    news(s('d'), state({ ...SEND, failed: 3, fails: [{ place: 'g', reason: 'nowhere', n: 3 }] })); expect(n(), 'the line says it when a whole place is gone').toBe(2);
   });
 });
 
 it('does not lock by itself in the middle of sending, but does when the app was left', () => { setIdle(1); const late = Date.now() + 3600_000; expect(due(late)).toBe(false); tell(state()); expect(due(late)).toBe(true); setIdle(0); });
+
+it('counts the time away also when the app was left in the middle of sending, for every choice', async () => {
+  const { start } = await import('../src/files/idle'); start(); const real = Date.now, hide = (v: boolean) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, locks = () => asked.filter(([op]) => op === 'lock').length; let t = real(); Date.now = () => t;
+  try {
+    for (const m of [1, 5, 15, 60, -1]) { asked = []; setIdle(m); t += 1000; hide(true); t += m < 0 ? 5000 : m * 30_000; hide(false); await settle(5); expect(locks(), `${m}: back soon`).toBe(0); dispatchEvent(new Event('pointerdown')); hide(true); t += 8 * 3600_000; hide(false); await settle(5); expect(locks(), `${m}: back after hours`).toBe(1); dispatchEvent(new Event('pointerdown')); }
+    asked = []; setIdle(1); t += 3600_000; expect(due(t), 'it may send on the screen for as long as it takes').toBe(false);
+  } finally { Date.now = real; setIdle(0); delete (document as any).hidden; }
+});

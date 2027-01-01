@@ -60,7 +60,9 @@ export function standing(s: State, o: Around = {}): Line {
   if (!c) return { kind: 'check', tone: 'me', icon: 'search', head: two('Checking your places', '睇緊啲地方'), text: two('Looking at what is already there.', '睇吓嗰邊已經有啲乜。'), share: null };
 
   const at = y?.stage === 'parts' ? on.find((p) => p.id === y.now?.place) : undefined, b = c.batch, share = b && b.of >= 2 && b.total > 0 ? Math.min(0.99, b.bytes / b.total) : null, percent = share === null ? '' : `, ${Math.floor(share * 100)}%`;
-  const P = (l: Place[]) => named(l.map((p) => p.id), all), safeAt = P(all.filter((p) => c.used.includes(p.id)));
+  // A place that refuses for good, and is not being sent to right now. Nothing is called safe there while that lasts.
+  const busyAt = y?.stage === 'parts' ? y.now?.place : y?.stage === 'list' ? y.place : undefined, odds = on.filter((p) => p.trouble && !needs(p) && !p.trouble.again && p.trouble.code !== 'vpn' && p.trouble.code !== 'part' && p.id !== busyAt), odd = odds[0];
+  const P = (l: Place[]) => named(l.map((p) => p.id), all), safeAt = P(all.filter((p) => (odd ? c.everywhere.includes(p.id) && !odds.includes(p) : c.used.includes(p.id))));
   const size = b ? Math.max(0, b.total - b.bytes) : 0, mb: Pair = size ? two(`, ${bytes(size)}`, `，${bytes(size)}`) : two('', '');
   /** What waits, said only as far as it is known: right after a start nobody has looked at the places yet. */
   const wait = (tail: Pair, count: (n: number) => Pair = (n) => two(`${files(n)[0]} ${n === 1 ? 'waits' : 'wait'}.`, `${files(n)[1]}等緊。`)): Pair => {
@@ -76,8 +78,7 @@ export function standing(s: State, o: Around = {}): Line {
   if (bad[0]) { const n = nameOf(bad[0]); return { kind: 'full', tone: 'no', icon: 'warning', head: two(`${big(n[0])} is full`, `${n[1]} 滿咗`), text: wait(still(bad)), button: { do: 'places', label: two('See places', '睇吓啲地方') } }; }
   const fails = c.fails.filter((f) => f.reason === 'refused' || f.reason === 'gone'), lost = fails.reduce((n, f) => n + f.n, 0), AGAIN = { do: 'again' as const, label: two('Try again', '再試') };
   if (lost) { const f = fails[0], n = nameOf(all.find((p) => p.id === f.place)), gone = f.reason === 'gone'; return { kind: 'failed', tone: 'no', icon: 'warning', head: two(lost === 1 ? '1 file was not sent' : `${lost} files were not sent`, `${lost} 個檔案送唔到`), text: plus(gone ? two('A part is missing on this device and at the places.', '有一份呢部機同啲地方都冇。') : two(`${big(n[0])} did not accept ${lost === 1 ? 'it' : 'them'}.`, `${n[1]} 唔收。`), still(on.filter((p) => p.id === f.place))), button: AGAIN }; }
-  const odd = on.find((p) => p.trouble && !p.trouble.again && p.trouble.code !== 'vpn' && p.trouble.code !== 'part' && !at);
-  if (odd && (c.open || c.unknown || c.short)) { const n = nameOf(odd); return { kind: 'odd', tone: 'no', icon: 'warning', head: two(`${big(n[0])} has a problem`, `${n[1]} 有啲問題`), text: wait(two(odd.trouble!.message, inCantonese(odd.trouble!.message))), button: AGAIN }; }
+  if (odd) { const n = nameOf(odd); return { kind: 'odd', tone: 'no', icon: 'warning', head: two(`${big(n[0])} has a problem`, `${n[1]} 有啲問題`), text: wait(plus(two(odd.trouble!.message, inCantonese(odd.trouble!.message)), still([odd]))), button: AGAIN }; }
 
   // Then what it waits for. While something does go out, that is said instead.
   const busy = !!at && !!b, due = c.open > 0 || c.unknown > 0 || c.short > 0, count = (n: number): Pair => two(`${files(n)[0]} left${mb[0]}.`, `仲有 ${files(n)[1]}${mb[1]}。`), plainCount = (n: number): Pair => two(`${files(n)[0]} left.`, `仲有 ${files(n)[1]}。`);
@@ -117,7 +118,7 @@ export function standing(s: State, o: Around = {}): Line {
 // ---- One file, or one folder ----
 export interface Word { tone: Tone; icon: string; text: Pair }
 const WHY: Record<string, (n: Pair) => Pair> = {
-  signin: (n) => two(`sign in at ${n[0]}`, `要再登入 ${n[1]}`), full: (n) => two(`${n[0]} is full`, `${n[1]} 滿咗`), part: (n) => two(`${n[0]} kept only a part of it`, `${n[1]} 淨係收到一部分`), gone: () => two('a part of it is missing', '有一份唔見咗'), refused: (n) => two(`${n[0]} did not accept it`, `${n[1]} 唔收`),
+  signin: (n) => two(`sign in at ${n[0]}`, `要再登入 ${n[1]}`), full: (n) => two(`${n[0]} is full`, `${n[1]} 滿咗`), part: (n) => two(`${n[0]} kept only a part of it`, `${n[1]} 淨係收到一部分`), gone: () => two('a part of it is missing', '有一份唔見咗'), nowhere: (n) => two(`${n[0]} was not found`, `搵唔到 ${n[1]}`), refused: (n) => two(`${n[0]} did not accept it`, `${n[1]} 唔收`),
 };
 export const reason = (why: string, p?: Place): Pair => (WHY[why] ?? WHY.refused)(nameOf(p));
 const pct = (x?: number) => (x === undefined ? '' : ` ${Math.floor(Math.min(0.99, x) * 100)}%`);
@@ -137,7 +138,7 @@ export function wordFor(x: Item, all: readonly Place[] = me().places ?? []): Wor
     case 'send': return { tone: 'go', icon: 'upload', text: two(`Sending${pct(f.share)}`, `送緊${pct(f.share)}`) };
     case 'part': return { tone: 'wt', icon: 'schedule', text: f.share === undefined ? two('Waiting, a part is there', '等緊，有一部分到咗') : two(`Waiting,${pct(f.share)} is there`, `等緊，${pct(f.share).trim()} 已經到咗`) };
     case 'list': return { tone: 'go', icon: 'upload', text: two('Almost done, not safe yet', '就快搞掂，仲未穩陣') };
-    case 'fail': { const w = reason(f.why!.reason, all.find((p) => p.id === f.why!.place)); return { tone: 'no', icon: 'warning', text: two(`Not sent: ${w[0]}`, `未送到：${w[1]}`) }; }
+    case 'fail': { const w = reason(f.why!.reason, all.find((p) => p.id === f.why!.place)); return { tone: 'no', icon: 'warning', text: f.why!.reason === 'nowhere' ? two(`Not safe now: ${w[0]}`, `而家唔穩陣：${w[1]}`) : two(`Not sent: ${w[0]}`, `未送到：${w[1]}`) }; }
     case 'spread': return { tone: 'ok', icon: 'check', text: two(`Safe in parts at ${named(f.at, all)[0]}`, `穩陣，分開放喺 ${named(f.at, all)[1]}`) };
     case 'safe': { const at = named(f.at, all), nth = f.at.length === 1 ? two('second copy', '第二份') : two('next copy', '下一份'); return { tone: 'ok', icon: 'check', text: f.next ? two(`Safe at ${at[0]}, ${nth[0]}${pct(f.next.share) || ' on its way'}`, `喺 ${at[1]} 穩陣，${nth[1]}${pct(f.next.share) || '送緊'}`) : two(`Safe at ${at[0]}`, `穩陣，喺 ${at[1]}`) }; }
     default: return { tone: 'wt', icon: 'schedule', text: two('Only on this device, waiting', '淨係喺呢部機，等緊送') };
@@ -182,7 +183,8 @@ export function news(was: State, s: State): void {
     ended = f.no; const at = named(f.places, all), one = f.files === 1 && f.name;
     toast(f.each ? tp(`${f.files} files are safe.`, `${f.files} 個檔案穩陣喇。`) : one ? tp(`${f.name} is safe at ${at[0]}.`, `${f.name} 喺 ${at[1]} 穩陣喇。`) : tp(`${files(f.files)[0]} ${f.files === 1 ? 'is' : 'are'} safe at ${at[0]}.`, `${files(f.files)[1]}喺 ${at[1]} 穩陣喇。`), see);
   }
-  const why = c.fails.map((x) => `${x.place} ${x.reason}`).sort().join(); if (why && why !== cause) toast(tp(c.failed === 1 ? '1 file was not sent.' : `${c.failed} files were not sent.`, `${c.failed} 個檔案送唔到。`), { ...see, tone: 'error' });
+  // A place that is not there any more is said by the line. Its files were sent once, so nobody is told that they were not.
+  const fails = c.fails.filter((x) => x.reason !== 'nowhere'), failed = c.failed - c.fails.reduce((n, x) => n + (x.reason === 'nowhere' ? x.n : 0), 0), why = fails.map((x) => `${x.place} ${x.reason}`).sort().join(); if (why && why !== cause) toast(tp(failed === 1 ? '1 file was not sent.' : `${failed} files were not sent.`, `${failed} 個檔案送唔到。`), { ...see, tone: 'error' });
   if (why || !c.open) cause = why;
 }
 export function start(): void {

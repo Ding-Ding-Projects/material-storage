@@ -91,6 +91,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   function usePlaces() {
     places = (me.data.places ?? []).map((p) => { const x = makePlace(p); return x ? Object.assign(x, { id: p.id, info: p }) : { id: p.id, kind: p.kind, info: p, away: true }; });
+    // A place that was taken away starts anew when it comes back.
+    const mine = new Set(places.map((p) => p.id)); for (const id of Object.keys(safeAt)) if (!mine.has(id)) delete safeAt[id]; for (const id of copied.keys()) if (!mine.has(id)) copied.delete(id);
     vault.setPlaces(places.filter((p) => !p.away && !me.data.off?.includes(p.id)), me.data.copies ?? 2);
   }
 
@@ -107,7 +109,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   async function openIt() {
     vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, emit: (e) => { if (e.type === 'changed') { changed(); soon(FIRST); } } });
-    forgetCopies(); safeAt = (await kv.get('safe-at')) ?? {}; usePlaces(); live = true; vpn.start(); tellState(); changed();
+    forgetCopies(); safeAt = (await seenSafe.get('places', true).catch(() => null)) ?? {}; usePlaces(); live = true; vpn.start(); tellState(); changed();
   }
   /** Changes the locked record at the host. Works again by itself when another device was first. */
   let writing = Promise.resolve();
@@ -126,13 +128,13 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- How far the copies are ----
   // `batch` is everything that went out since nothing was waiting the last time. Its numbers stay true when files are added in the middle.
   let safeAt = {}, batch = null, seen = null, seenAt = 0, seenCost = 0, signedOut = false, ends = 0, lastEnd = null; const finished = [];
-  const why = ({ place, error: e }) => ({ place, reason: e.signIn ? 'signin' : e.full ? 'full' : e.code === 'part' ? 'part' : e.only || e.missing ? 'gone' : 'refused' });
+  const why = ({ place, error: e }) => ({ place, reason: e.signIn ? 'signin' : e.full ? 'full' : e.code === 'part' ? 'part' : e.missing && e.status === 404 ? 'nowhere' : e.only || e.missing ? 'gone' : 'refused' });
   const plainStand = (s) => (s?.why ? { ...s, why: why(s.why) } : s);
   function forgetCopies() { safeAt = {}; batch = seen = lastEnd = null; seenAt = 0; signedOut = false; finished.length = 0; }
   /** What every file says together. With very many files this takes a moment, so it is not worked out for each small step. */
   function look(force = false) {
     const t = performance.now(); if (!force && seen && seen.known !== vault.known && t - seenAt < seenCost * 20) return seen.v;
-    const v = vault.survey(); seenCost = performance.now() - t; seenAt = performance.now(); if (seen?.v === v) return v; seen = { known: vault.known, v };
+    const v = vault.survey(); seenCost = performance.now() - t; seenAt = performance.now(); if (seen?.v === v) { tally(v); return v; } seen = { known: vault.known, v };
     if (v.undone.length) { batch ??= { files: new Map(), done: 0, sent: 0, parts: 0, from: 0, good: [] }; for (const it of v.undone) batch.files.set(it.id, it.version); }
     if (batch) {
       const open = new Set(v.undone.map((x) => x.id)), ready = [];
@@ -143,15 +145,17 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
         if (ids.length) lastEnd = { no: ++ends, files: ids.length, name: ids.length === 1 ? vault.item(ids[0])?.name : undefined, places: common.length ? common : [...new Set(all.flat())], each: !common.length, at: now() }; batch = null;
       }
     }
-    return v;
+    tally(v); return v;
   }
+  /** What went out and what is left are taken at the same moment, so the whole does not grow only because one of them is older. */
+  function tally(v) { if (batch) { batch.total = batch.sent + v.left; batch.of = batch.parts + v.parts; } }
   function copiesNow() {
     const v = look(), good = batch?.good ?? [], ms = good.reduce((n, x) => n + x.ms, 0), size = good.reduce((n, x) => n + x.size, 0), enough = batch && batch.parts >= 3 && now() - batch.from >= 20_000 && ms > 0;
     const firm = vault.places.filter((p) => !p.extra), times = (v.everywhere.length ? v.everywhere : v.used).map((p) => safeAt[p]);
     return {
       files: v.files, waiting: v.waiting, short: v.short, failed: v.failed, fails: v.fails.slice(0, 5).map((f) => ({ ...why(f), n: f.n })), unknown: v.unknown, spread: v.spread, open: v.undone.length, least: Number.isFinite(v.least) ? v.least : 0, checked: v.checked, places: firm.map((p) => p.id),
       everywhere: v.everywhere, used: v.used, spreadAt: v.spreadAt, since: times.length && times.every(Boolean) ? Math.min(...times) : 0,
-      batch: batch && { files: batch.files.size + batch.done, done: batch.done, bytes: batch.sent, total: batch.sent + v.left, parts: batch.parts, of: batch.parts + v.parts, rate: enough ? size / (ms / 1000) : undefined, last: batch.last ?? 0 },
+      batch: batch && { files: batch.files.size + batch.done, done: batch.done, bytes: batch.sent, total: Math.max(batch.sent, batch.total), parts: batch.parts, of: Math.max(batch.parts, batch.of), rate: enough ? size / (ms / 1000) : undefined, last: batch.last ?? 0 },
       finished: lastEnd, signedOut, mark: vault.known,
     };
   }
@@ -182,12 +186,12 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
         await fresh().then(() => { signedOut = false; }, async (e) => { if (e.code === 'open') await toHttps(); if (e.code === 'signed-out') signedOut = true; });
         const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total, stage, place, now: at, sent }) => {
           Object.assign(sync, { done, total, stage, place, now: at ?? undefined });
-          if (sent) { look(); if (batch) { batch.sent += sent.size; batch.parts++; batch.last = now(); batch.good = [...batch.good, sent].slice(-12); } } else if (at && batch) batch.from ||= at.at;
+          if (sent) { if (!batch) look(); if (batch) { batch.sent += sent.size; batch.parts++; batch.last = now(); batch.good = [...batch.good, sent].slice(-12); } } else if (at && batch) batch.from ||= at.at;
           tellState();
         } });
         trouble.clear(); for (const e of r.errors) if (!trouble.has(e.place)) trouble.set(e.place, plainError(e.error));
         Object.assign(sync, { at: now(), errors: r.errors.map((e) => ({ place: e.place, ...plainError(e.error) })), holes: r.holes.length, state: r.errors.length ? 'trouble' : 'idle' });
-        if (vault.places.some((p) => !trouble.has(p.id))) { for (const p of vault.places) if (!trouble.has(p.id)) safeAt[p.id] = now(); await kv.set('safe-at', safeAt); }
+        if (vault.places.some((p) => !trouble.has(p.id))) { for (const p of vault.places) if (!trouble.has(p.id)) safeAt[p.id] = now(); await seenSafe.put('places', safeAt).catch(() => {}); }
         for (const p of vault.places) if (!trouble.has(p.id)) await copyRecord(p).catch(() => {});
         if (!r.errors.length) await vault.tidy().catch(() => {});
         for (const p of vault.places) if (p.settle && !trouble.has(p.id)) try { await p.settle({ signal: stop.signal }); } catch (e) { stop.signal.throwIfAborted(); trouble.set(p.id, plainError(e)); sync.errors = [...sync.errors, { place: p.id, ...plainError(e) }]; sync.state = 'trouble'; }
@@ -288,15 +292,19 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   function dockerSignIn(user, token, repo) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: String(repo ?? '').trim().toLowerCase() || DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); if (p.repo.length > 200 || !/^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/.test(p.repo)) throw new PlaceError('That is not the name of a repository. Use letters, digits, dots and dashes.'); return p; }
   const cleanSettings = (s) => { if (!s || typeof s !== 'object' || JSON.stringify(s).length > 200_000) throw new Error('Those settings are too large to keep.'); return s; };
 
-  // ---- What stays on this device alone, locked with a key of the vault: chats with a model here, and the list of downloads ----
+  // ---- What stays on this device alone, locked with a key of the vault: chats with a model here, the list of downloads, and when each place was right ----
   function drawer(kind) {
-    const key = () => { need(); if (!me.vk) throw new AccountError('signed-out', 'Sign in first.'); return hash(32, me.vk, utf8(`ms1 ${kind}s`)); }, at = (id) => `${kind} ${me.vault} ${id}`; let line = Promise.resolve();
+    const key = (opening) => { if (!opening) need(); if (!me.vk) throw new AccountError('signed-out', 'Sign in first.'); return hash(32, me.vk, utf8(`ms1 ${kind}s`)); }, at = (id, v = me.vault) => `${kind} ${v} ${id}`; let line = Promise.resolve();
     return {
+      at,
       async put(id, value) { const nonce = random(24), k = key(); await kv.set(at(id), b64(concat(nonce, lock(k, nonce, utf8(`ms1 ${kind} ${id}`), utf8(JSON.stringify(value)))))); },
-      async get(id) { const k = key(), t = await kv.get(at(id)); if (!t) return undefined; const b = unb64(t), v = unlock(k, b.subarray(0, 24), utf8(`ms1 ${kind} ${id}`), b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; },
+      /** `opening`: while the files are being opened they still count as locked. */
+      async get(id, opening) { const k = key(opening), t = await kv.get(at(id)); if (!t) return undefined; const b = unb64(t), v = unlock(k, b.subarray(0, 24), utf8(`ms1 ${kind} ${id}`), b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; },
       forget: (id) => { key(); return kv.delete(at(id)); }, inLine: (f) => { const r = line.then(f); line = r.catch(() => {}); return r; },
     };
   }
+  // The names of the places say whose accounts and folders they are, so this is locked like the rest.
+  const seenSafe = drawer('safe-at');
   const chat = drawer('chat'), chatList = async () => (await chat.get('list')) ?? [];
 
   // ---- Downloads from websites, straight into the locked files ----
@@ -366,7 +374,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async signOut({ wipe = true } = {}) {
       if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
       const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
-      await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear(); forgetCopies(); await kv.delete('safe-at');
+      await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear(); forgetCopies(); await kv.delete(seenSafe.at('places', v));
       vpn.stop(); await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */

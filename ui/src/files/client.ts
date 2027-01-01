@@ -7,7 +7,7 @@ export type Kind = 'file' | 'folder';
 export interface Item { id: string; kind: Kind; name: string; parent: string | null; trash: boolean; star: boolean; color: string; note: string; tags: string[]; size: number; mtime: number; version?: string; versions: number; count?: number; /** At how many places the whole file is, with the lists that name it. */ safe?: number; stand?: Stand | FolderStand; here?: boolean; path?: Crumb[] }
 /** Where one file stands. `share` is how much of it is at the place, by its finished parts. */
 export interface Stand { s: 'here' | 'check' | 'wait' | 'part' | 'send' | 'list' | 'fail' | 'spread' | 'safe'; at: string[]; place?: string; share?: number; parts?: number; of?: number; short?: boolean; done?: boolean; copies?: number; next?: { place: string; share?: number; parts: number; of: number }; why?: { place: string; reason: Why } }
-export type Why = 'signin' | 'full' | 'part' | 'gone' | 'refused';
+export type Why = 'signin' | 'full' | 'part' | 'gone' | 'nowhere' | 'refused';
 export interface FolderStand { files: number; open: number; unknown: number; spread: number; at: string[] }
 /** One file at one place. */
 export interface AtPlace { parts: number; of: number; bytes: number; size: number; here: boolean; safe: boolean; known: boolean; since?: number; error?: PlaceError; why?: Why }

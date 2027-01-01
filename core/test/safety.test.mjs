@@ -1,7 +1,7 @@
 // What may be called safe. A file is safe at a place only when the place has said yes to every part of it and to the lists that name it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bytesSource, memoryPlace, newVaultKey, openVault, ROOT, utf8 } from '../src/index.js';
@@ -100,4 +100,41 @@ test('the time at a place stays as it was after a round that went wrong there, a
 test('a folder counts what is in it, also deeper down', async () => {
   const a = await begin(), { id: out } = await a.call('folder', { name: 'Trip' }), { id: deep } = await a.call('folder', { parent: out, name: 'Day 1' }); await a.call('write', { parent: deep, name: 'a.txt', text: 'x' }); await a.call('place.folder', { dir: tmp() });
   const one = async () => (await a.call('list')).items.find((x) => x.id === out).stand; assert.deepEqual([(await one()).files, (await one()).open], [1, 1]); await a.call('sync'); const s = await one(); assert.deepEqual([s.files, s.open, s.at.length], [1, 0, 1]);
+});
+
+// ---- A place that is gone, one that comes back with nothing, and numbers that hold ----
+const nowhere = () => new PlaceError('GitHub has nothing there.', { missing: true, status: 404 });
+test('a place that is not there any more takes the word safe with it, and gives it back when it is there again', async () => {
+  const p = memoryPlace('p'), v = await make({ places: [p] }), id = await v.add(ROOT, 'a.txt', src('hello')); await v.sync(); assert.equal(v.stand(id).s, 'safe');
+  const list = p.list; p.list = async () => { throw nowhere(); }; for (let i = 0; i < 2; i++) { await v.sync(); const s = v.survey(); assert.equal(v.stand(id).s, 'fail'); assert.equal(v.stand(id).why.error.status, 404); assert.deepEqual([s.everywhere, s.safe, s.unknown, s.checked], [[], 0, 0, true]); }
+  assert.equal(await v.makeRoom(0), 0, 'what is here now is the only one'); p.list = list; await v.sync(); assert.equal(v.stand(id).s, 'safe');
+});
+test('a file that is read asks a place again that was not there', async () => {
+  const p = memoryPlace('p'), v = await make({ places: [p] }), id = await v.add(ROOT, 'a.bin', src(random(MB))); await v.sync(); assert.ok(await v.makeRoom(0) > 0);
+  const list = p.list; p.list = async () => { throw nowhere(); }; await v.sync(); p.list = list; assert.equal((await v.read(id)).length, MB);
+});
+test('a place that was taken away and comes back is not known, and nothing here is deleted for it', async () => {
+  const p = memoryPlace('p'), v = await make({ places: [p] }), id = await v.add(ROOT, 'a.bin', src(random(MB))); await v.sync(); assert.equal(v.stand(id).s, 'safe');
+  const q = memoryPlace('p'); q.down = true; v.setPlaces([]); v.setPlaces([q]); assert.equal(v.stand(id).s === 'safe', false); await v.sync(); assert.equal(v.stand(id).s === 'safe', false); assert.deepEqual(v.survey().everywhere, []); assert.equal(v.standsAt(id).p.known, false);
+  assert.equal(await v.makeRoom(0), 0); assert.equal((await v.read(id)).length, MB); q.down = false; await v.sync(); assert.equal(v.stand(id).s, 'safe'); assert.ok(q.m.size > 0);
+});
+test('a round that still talks to a place that was taken away says nothing about the new one', async () => {
+  const p = memoryPlace('p'), q = memoryPlace('p'), v = await make({ places: [p] }), id = await v.add(ROOT, 'big.bin', src(random(40 * MB))), put = p.put.bind(p); let n = 0;
+  p.put = async (name, b) => { await put(name, b); if (++n === 1) { v.setPlaces([]); v.setPlaces([q]); } }; const r = await v.sync();
+  assert.deepEqual(r.errors, []); assert.equal(n, 1, 'the old one gets nothing more'); assert.equal(v.standsAt(id).p.parts, 0); assert.equal(v.stand(id).s === 'safe', false); await v.sync(); assert.equal(v.stand(id).s, 'safe');
+});
+test('what lies in the bin and older versions count for how much is left, so the whole stays the same while it sends', async () => {
+  const a = await begin(), big = await a.vault.add(ROOT, 'old.bin', src(random(40 * MB))); await a.vault.trash(big); const two = await a.vault.add(ROOT, 'two.bin', src(random(3 * MB))); await a.vault.write(two, src(random(MB))); const to = tmp(); await a.call('place.folder', { dir: to });
+  const sync = a.vault.sync, seen = []; a.vault.sync = (o) => sync({ ...o, onPart: (x) => { o.onPart(x); seen.push(a.call('state').then((s) => s.standing.batch)); } }); await a.call('sync');
+  const l = (await Promise.all(seen)).filter(Boolean), total = Math.max(...l.map((b) => b.total)); assert.ok(l.length > 3); assert.ok(total > 43 * MB, `${total}`);
+  const during = l.filter((b) => b.parts < b.of); assert.ok(during.length > 2); for (const b of during) { assert.equal(b.total, total); assert.equal(b.of, l.at(-1).of); } assert.ok(during[0].bytes / total < 0.5);
+});
+test('the names of the places do not lie open on this device, and the time is there again after a lock', async () => {
+  const a = await begin(), to = tmp(); await a.call('place.folder', { dir: to }); await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('sync'); const was = (await a.call('state')).places[0].safeAt; assert.ok(was > 0);
+  const every = () => readdirSync(a.dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => readFileSync(join(f.parentPath, f.name), 'latin1')).join('\n'), name = to.split(/[\\/]/).pop();
+  await a.call('lock'); assert.equal(every().includes(name), false); await a.call('unlock', { password: 'purple otters dance 41' }); assert.equal((await a.call('state')).places[0].safeAt, was);
+});
+test('a place that was taken away loses its time', async () => {
+  const a = await begin(), to = tmp(); await a.call('place.folder', { dir: to }); await a.call('sync'); const { id, safeAt } = (await a.call('state')).places[0]; assert.ok(safeAt > 0);
+  await a.call('place.remove', { id, now: true }); await a.call('place.folder', { dir: to }); assert.equal((await a.call('state')).places[0].safeAt, undefined);
 });
