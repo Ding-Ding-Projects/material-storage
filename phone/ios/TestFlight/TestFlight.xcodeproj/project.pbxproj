@@ -10,6 +10,7 @@
 		F11E5A000000000000000020 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000001 /* App.swift */; };
 		F11E5A000000000000000021 /* StoragePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000002 /* StoragePlugin.swift */; };
 		F11E5A0000000000000000B2 /* PickPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A0000000000000000B1 /* PickPlugin.swift */; };
+		F11E5A0000000000000000B4 /* WorkPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A0000000000000000B3 /* WorkPlugin.swift */; };
 		F11E5A000000000000000022 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000003 /* AppDelegate.swift */; };
 		F11E5A000000000000000023 /* CapacitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000004 /* CapacitorView.swift */; };
 		F11E5A000000000000000024 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E5A000000000000000005 /* SceneDelegate.swift */; };
@@ -82,6 +83,7 @@
 		F11E5A000000000000000001 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = App.swift; path = ../App/App/App.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000002 /* StoragePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoragePlugin.swift; path = ../App/App/StoragePlugin.swift; sourceTree = "<group>"; };
 		F11E5A0000000000000000B1 /* PickPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PickPlugin.swift; path = ../App/App/PickPlugin.swift; sourceTree = "<group>"; };
+		F11E5A0000000000000000B3 /* WorkPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WorkPlugin.swift; path = ../App/App/WorkPlugin.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000003 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = ../App/App/AppDelegate.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000004 /* CapacitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CapacitorView.swift; path = ../App/App/CapacitorView.swift; sourceTree = "<group>"; };
 		F11E5A000000000000000005 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = ../App/App/SceneDelegate.swift; sourceTree = "<group>"; };
@@ -157,6 +159,7 @@
 				F11E5A000000000000000001 /* App.swift */,
 				F11E5A000000000000000002 /* StoragePlugin.swift */,
 				F11E5A0000000000000000B1 /* PickPlugin.swift */,
+				F11E5A0000000000000000B3 /* WorkPlugin.swift */,
 				F11E5A000000000000000003 /* AppDelegate.swift */,
 				F11E5A000000000000000004 /* CapacitorView.swift */,
 				F11E5A000000000000000005 /* SceneDelegate.swift */,
@@ -368,6 +371,7 @@
 				F11E5A000000000000000020 /* App.swift in Sources */,
 				F11E5A000000000000000021 /* StoragePlugin.swift in Sources */,
 				F11E5A0000000000000000B2 /* PickPlugin.swift in Sources */,
+				F11E5A0000000000000000B4 /* WorkPlugin.swift in Sources */,
 				F11E5A000000000000000022 /* AppDelegate.swift in Sources */,
 				F11E5A000000000000000023 /* CapacitorView.swift in Sources */,
 				F11E5A000000000000000024 /* SceneDelegate.swift in Sources */,

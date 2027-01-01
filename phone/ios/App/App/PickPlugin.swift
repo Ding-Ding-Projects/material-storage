@@ -199,9 +199,10 @@ public class PickPlugin: CAPPlugin, CAPBridgedPlugin, PHPickerViewControllerDele
                             try? FileManager.default.removeItem(at: to)
                             // What was given is gone as soon as this ends.
                             do { try FileManager.default.moveItem(at: given, to: to) } catch { try FileManager.default.copyItem(at: given, to: to) }
-                            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: to.path)
                             p.made = to
+                            // Opened first: then it can be read to its end when the phone is locked in the middle.
                             try self.opened(p, to, call)
+                            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: to.path)
                         } catch { call.reject(error.localizedDescription) }
                     }
                     return
