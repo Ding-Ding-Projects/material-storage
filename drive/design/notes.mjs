@@ -51,5 +51,7 @@ export const NOTES = {
   VpnOn: ['By the clock: through a VPN', 'Which file the transfers go through, and how much went. One press opens the page about it.'],
   VpnWait: ['By the clock: waiting for the VPN', 'It says why nothing moves. The files stay here and go on by themselves.'],
   VpnWrong: ['By the clock: the VPN said no', 'What is wrong, in one sentence, and the button that mends it.'],
+  SmallDrives: ['By the clock: which drive', 'Only an account with more than one drive has this line. It names the one you see, and says when another needs you.'],
+  SmallPick: ['By the clock: change the drive', 'Every drive with its own picture and how it stands. One press and the window is about that one.'],
   VpnPage: ['Transfers through a VPN', 'The page both apps share. The files travel with the account, the choice is for this computer.'],
 };

@@ -29,6 +29,7 @@ import { bytesSource } from './vault.js';
 import { concat } from './bytes.js';
 import { lastingOps } from './lasting-ops.js';
 import { proxmoxOps } from './proxmox/ops.js';
+import { sshOps } from './ssh/ops.js';
 import { createVpn, near, newVpn, readVpnFile, vpnFacts } from './vpn.js';
 
 const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
@@ -578,6 +579,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     webNow.set(r.id, w.id); emit('web', shown({ ...r, state: 'waiting' })); const turn = webTurn;
     w.ended.then(() => webNow.delete(r.id), (e) => { webNow.delete(r.id); if (turn !== webTurn || !me?.vk) return; return webPut({ id: r.id, state: endOf(e), at: now(), ...(endOf(e) === 'failed' ? { error: e.message, code: e.code } : { error: undefined, code: undefined }) }); }).catch(() => {}); return w.id;
   }
+  const ssh = sshOps({ platform, now, need: () => need(), change: (f) => change(f), emit, vault: () => vaultNow() });
   const proxmox = proxmoxOps({ platform, now, need: () => need(), change: (f) => change(f), emit, vault: () => vaultNow() });
   const lasting = lastingOps({ platform, config, now, fetch: (u, o) => carried(u, o), need: () => need(), change: (f) => change(f), tell: () => tellState() });
   const shareOf = (id) => (me?.data?.shares ?? []).find((x) => x.id === id), setLive = (id, f) => change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? f(x) : x)) }));
@@ -602,7 +604,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     ...googleOps({ platform, config, fetch: fetcher, emit, now, cost, hostOf, need, begin, reopen, me: () => me, inLine: (f) => { const r = writing.then(f); writing = r.catch(() => {}); return r; }, took: async (o) => { me.record = o.record; if (o.google !== undefined) me.google = o.google ?? undefined; await remember(); tellState(); } }),
     ...faceOps,
     ...kept.ops,
-    ...lasting.ops, ...proxmox.ops, ...nook.ops,
+    ...lasting.ops, ...proxmox.ops, ...ssh.ops, ...nook.ops,
     ...telegram.ops,
     state,
     formats: () => FORMATS,
@@ -651,7 +653,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     /** On a phone that opens with a face the account stays, locked: the phone opens it again, and what waits to be sent goes on then. `forget` takes all of it away. */
     async signOut({ wipe = true, forget = false } = {}) {
       // Only who leaves for good leaves the account at Telegram too. What is put away keeps that sign-in, locked like the rest.
-      if (me && !me.hold && wipe && (forget || !me.face || !platform.guard) && (me.data.places ?? []).some((p) => p.kind === 'telegram')) await Promise.race([telegram.forget().catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))]); telegram.stop(); proxmox.stop();
+      if (me && !me.hold && wipe && (forget || !me.face || !platform.guard) && (me.data.places ?? []).some((p) => p.kind === 'telegram')) await Promise.race([telegram.forget().catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))]); telegram.stop(); proxmox.stop(); ssh.stop();
       // A round that has just begun asks the places once more. They get a moment for it, or a Yes from just now would be lost to it.
       for (let i = 0; i < 30 && going && vault && me?.safe?.good.some((id) => !vault.answers(id)); i++) await new Promise((ok) => setTimeout(ok, 50));
       if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await vault?.settled(); if (!me) return {};
@@ -665,7 +667,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       vpn.stop(); await who.binding; await noteLeft(v, gone ? null : { at: safe, chats: left?.chats, downloads: left?.downloads }).catch(() => {}); await forgetMe(); if (!stays) { if (!kept.bound()) await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (gone) { await platform.wipe(v); await forgetDamaged(v); } } tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); const closing = nook.drop(); leaving = true; telegram.stop(); proxmox.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await vault?.settled(); await bagged; await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); const left = await countLeft().catch(() => undefined); need(); holdCopies(); await closing; me.hold = true; me.left = left; me.safe = undefined; vpn.stop(); await remember(); if (me.face === 'bound') me.google = undefined; me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); const closing = nook.drop(); leaving = true; telegram.stop(); proxmox.stop(); ssh.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await vault?.settled(); await bagged; await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); const left = await countLeft().catch(() => undefined); need(); holdCopies(); await closing; me.hold = true; me.left = left; me.safe = undefined; vpn.stop(); await remember(); if (me.face === 'bound') me.google = undefined; me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js');
       // The host said that the password is another one now, so the old one opens nothing here any more. When it only refused this
@@ -933,7 +935,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     asks: Object.keys(ops),
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    follow, async close() { leaving = true; const closing = nook.drop(); webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); proxmox.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); let late; await Promise.race([Promise.all([writing, vault?.settled(), bagged]), new Promise((ok) => { late = setTimeout(ok, 5000); })]); clearTimeout(late); await closing; await platform.drive?.unmount().catch(() => {}); }, // what is being saved is finished first, but a host that never answers does not hold it up
+    follow, async close() { leaving = true; const closing = nook.drop(); webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); proxmox.stop(); ssh.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); let late; await Promise.race([Promise.all([writing, vault?.settled(), bagged]), new Promise((ok) => { late = setTimeout(ok, 5000); })]); clearTimeout(late); await closing; await platform.drive?.unmount().catch(() => {}); }, // what is being saved is finished first, but a host that never answers does not hold it up
   };
 }
 /** Errors keep their plain words on the way to the page. */
