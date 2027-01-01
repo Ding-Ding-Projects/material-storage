@@ -18,6 +18,7 @@ import { watchFrames } from './glass';
 import { settings } from './settings';
 import { startShell, initTabs } from './shell';
 import { saveVocabulary } from './vocab';
+import { startOwnWords } from './own-words';
 import { celebrate } from './celebrate';
 import { sound, toast } from './ui';
 import { maybeDimSum } from './dimsum';
@@ -57,6 +58,7 @@ watchSliders();
 let shade = themeKey();
 settings.subscribe(() => { const now = themeKey(); if (now === shade) applyTheme(); else { shade = now; spread(() => applyTheme()); } });
 setInterval(() => applyTheme(), 60_000); // schedules can switch looks while the app is open
+startOwnWords();
 initTabs();
 // The iPhone app draws its own frame when its new look is switched on.
 const phone = (globalThis as any).Capacitor?.getPlatform?.() === 'ios' ? await import('./ios') : undefined;

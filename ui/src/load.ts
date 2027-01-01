@@ -38,7 +38,7 @@ export function load<T>(key: string, fetcher: () => Promise<T>, view: (v: T) => 
       (error) => { cache.set(key, { state: 'error', error }); arrived(); },
     );
   }
-  if (e.state === 'loading') return loadingView ? loadingView() : html`<div class="loading" aria-busy="true" data-loading>${carriedTitle() ? html`<h2 class="carried" data-hero data-user-text>${carriedTitle()}</h2>` : ''}${progress()}<p>${t('loading')}…</p><div class="outlines" aria-hidden="true"><i></i><i></i><i></i></div></div>`;
+  if (e.state === 'loading') return loadingView ? loadingView() : html`<div class="loading" aria-busy="true" data-loading>${carriedTitle() ? html`<h2 class="carried" data-hero>${carriedTitle()}</h2>` : ''}${progress()}<p>${t('loading')}…</p><div class="outlines" aria-hidden="true"><i></i><i></i><i></i></div></div>`;
   if (e.state === 'error') return errorView(e.error, () => { cache.delete(key); arrived(); });
   return view(e.value);
 }

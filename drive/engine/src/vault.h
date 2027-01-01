@@ -69,7 +69,8 @@ class Vault {
   /// (docs/PRIVATE-VAULT.md, section 2), so nothing here deletes them or speaks of them. Before a place is let go they are
   /// copied as they are to as many others as everything else. Gives the names that no other place could take.
   std::vector<std::string> carryOn(const PlacePtr& from, const Stop* stop = nullptr);
-  json usage() const;
+  /** With `own`, only what the lists here name. */
+  json usage(bool own = false) const;
   size_t waitingParts() const;  // contents that no place holds yet
   json share(const std::string& id, const std::string& page, const Stop* stop = nullptr);
   const VaultKeys& keys() const { return keys_; }

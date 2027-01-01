@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('materialStorage', {
   // Machine tools: virtual disks and virtual machines on this computer.
   machines: { run: invoke('machines:run') },
   notice: { show: invoke('notice:show') },
+  /** What the computer itself shows, such as the menu beside the clock, in the words of the page. */
+  words: (o) => ipcRenderer.send('words', o),
   updates: group('updates', { status: 'status', download: 'download', cancel: 'cancel', restart: 'restart' }),
   records: { history: invoke('records:history') },
   // The GitHub sign-in is held by the GitHub CLI; no token passes through the page.

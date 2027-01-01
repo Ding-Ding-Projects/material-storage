@@ -1,7 +1,6 @@
 // Copy for English and Hong Kong Cantonese. Each entry may carry several wordings, ordered from
 // fully serious (funny level 1) to most playful (level 5). The facts in every wording are the same.
 import { settings } from './settings';
-import { applyVocabulary } from './vocab';
 import { SHELL } from './i18n-shell';
 import { SETTINGS_COPY } from './i18n-settings';
 import { RECORDS_COPY } from './i18n-records';
@@ -85,11 +84,12 @@ function renamed(text: string): string {
   return name === 'School mode' ? text : text.replace(/School mode|學校模式/g, () => name);
 }
 
+/* A person's own words for things are put in by own-words.ts, where a text reaches the screen, and not here. */
 /** Text written where it is used, as an English and a Cantonese wording (or five of each). */
 export function tp(en: Variants, yue: Variants): string {
   const s = settings.effective();
   const mode = s.schoolMode ? 'en' : s.language;
-  const english = renamed(applyVocabulary(pickVariant(en, level('en'))));
+  const english = renamed(pickVariant(en, level('en')));
   if (mode === 'en') return english;
   const cantonese = renamed(pickVariant(yue, level('yue')));
   return mode === 'yue' ? cantonese : `${english} · ${cantonese}`;
@@ -99,7 +99,7 @@ export function tp(en: Variants, yue: Variants): string {
 export function t(key: string): string {
   const s = settings.effective();
   const mode = s.schoolMode ? 'en' : s.language;
-  const en = renamed(applyVocabulary(tr(key, 'en')));
+  const en = renamed(tr(key, 'en'));
   if (mode === 'en') return en;
   const yue = renamed(tr(key, 'yue'));
   if (mode === 'yue') return yue;
@@ -115,9 +115,9 @@ export function tf(key: string, vars: Record<string, string | number>): string {
 export function tParts(key: string): { primary: string; secondary?: string } {
   const s = settings.effective();
   const mode = s.schoolMode ? 'en' : s.language;
-  if (mode === 'en') return { primary: applyVocabulary(tr(key, 'en')) };
+  if (mode === 'en') return { primary: tr(key, 'en') };
   if (mode === 'yue') return { primary: tr(key, 'yue') };
-  return { primary: applyVocabulary(tr(key, 'en')), secondary: tr(key, 'yue') };
+  return { primary: tr(key, 'en'), secondary: tr(key, 'yue') };
 }
 
 export function hasKey(key: string): boolean {
