@@ -83,6 +83,14 @@ PlacePtr Drive::raw(const json& p, std::string& at_) {
   if (first_) return first_->raw(p, at_); L mine_(m_); json same = p; same.erase("added"); auto mark = same.dump(); std::lock_guard one(pool_); for (auto i = pooled_.begin(); i != pooled_.end();) i = i->second.expired() ? pooled_.erase(i) : std::next(i);
   std::string k = p.value("kind", ""), id = p.at("id"); PlacePtr r; auto s = [&](const char* n) { return p.value(n, std::string()); }; json at = pc_.config.value("github", json());
   if (k == "github") { GithubAt a; if (at.is_object()) { a.api = at.value("api", a.api); a.uploads = at.value("uploads", a.uploads); a.site = at.value("site", a.site); a.gap = at.value("gap", a.gap); } r = githubPlace(http_, s("owner"), s("repo"), s("token"), a); }
+  else if (k == "telegramBot") {
+    if (!me_ || hold_) return nullptr;
+    auto local = get(botDrawer(me_->vault, id));
+    if (!local.is_string()) return nullptr;
+    mark += hex(view(sha256(view(local.get<std::string>())))) + me_->vault;
+    if (auto had = pooled_[mark].lock()) return had;
+    r = botPlace(http_, p, local.get<std::string>(), view(me_->vk), pc_.config);
+  }
   else if (k == "quay") r = dockerPlace(http_, s("user"), s("repo"), s("token"), quayAt(pc_.config));
   else if (k == "huggingface") r = hfPlace(http_, p, pc_.config);
   else if (k == "dockerhub") { DockerAt a; json d = pc_.config.value("docker", json()); if (d.is_object()) { a.registry = d.value("registry", a.registry); a.hub = d.value("hub", a.hub); a.gap = d.value("gap", a.gap); } r = dockerPlace(http_, s("user"), p.value("repo", "material-storage-files"), s("token"), a); }

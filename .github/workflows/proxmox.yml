@@ -1,9 +1,10 @@
 name: Proxmox
-# Tries the Proxmox manager: the connections of both phones against a pretend server, and every page in the real app.
+# Tries the Proxmox manager and SSH: the connection of the Android app against a pretend server (that of the iPhone is in
+# proxmox-iphone.yml), and every page in the real app.
 on:
   push:
     branches: [main]
-    paths: ['core/src/proxmox/**', 'core/src/platform/pinned-*', 'core/test/proxmox*', 'core/test/proxmox/**', 'phone/**/PinnedLines.*', 'phone/**/ProxmoxPlugin.*', 'phone/line-check/**', 'host/src/proxmox.js', 'ssh/**', 'core/src/ssh/**', 'core/test/ssh*', 'core/test/ssh/**', 'core/src/platform/lines-*', 'ui/src/views/tools/proxmox/**', 'ui/src/views/tools/ssh/**', 'ui/test/proxmox*', 'ui/test/ssh*', 'scripts/proxmox-*', '.github/workflows/proxmox.yml']
+    paths: ['core/src/proxmox/**', 'core/src/platform/pinned-*', 'core/test/proxmox*', 'core/test/proxmox/**', 'phone/**/PinnedLines.*', 'phone/**/ProxmoxPlugin.*', 'phone/line-check/**', 'host/src/proxmox.js', 'ssh/**', 'core/src/ssh/**', 'core/test/ssh*', 'core/test/ssh/**', 'core/src/platform/lines-*', 'ui/src/views/tools/proxmox/**', 'ui/src/views/tools/ssh/**', 'ui/test/proxmox*', 'ui/test/ssh*', 'ui/test/real-disks*', 'scripts/proxmox-*', '.github/workflows/proxmox.yml']
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: 'proxmox-${{ github.ref }}', cancel-in-progress: true }
@@ -11,19 +12,6 @@ env:
   # The server's own list of commands, from the source of its documentation. It is only read, and is no part of the app.
   LISTING: https://raw.githubusercontent.com/proxmox/pve-docs/master/api-viewer/apidata.js
 jobs:
-  iphone:
-    name: The connection of the iPhone app
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci --ignore-scripts --workspace core
-      - run: mkdir -p out && swiftc -O -swift-version 5 -o out/try phone/ios/App/App/PinnedLines.swift phone/line-check/main.swift
-      - run: node --test core/test/proxmox.test.mjs core/test/ssh.test.mjs
-        env: { PVE_PHONE: out/try }
-      - run: node phone/line-check/trust.mjs out/try
   android:
     name: The connection of the Android app
     runs-on: ubuntu-24.04
@@ -54,6 +42,28 @@ jobs:
       - run: node --test core/test/ssh.test.mjs
       - run: node --test core/test/ssh.test.mjs
         env: { PVE_PHONE: played }
+  windows:
+    name: SSH on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --workspace core
+      - run: node --test core/test/ssh.test.mjs
+  disks:
+    name: The jobs for disks, on real ones
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      - run: sudo apt-get update && sudo apt-get install -y zfsutils-linux lvm2 thin-provisioning-tools btrfs-progs xfsprogs gdisk parted psmisc "linux-modules-extra-$(uname -r)"
+      - run: sudo modprobe -a zfs dm_thin_pool dm_cache btrfs xfs
+      - run: cd ui && sudo REAL_DISKS=yes-erase-them "PATH=$PATH" npx vitest run test/real-disks.test.ts
   pages:
     name: 'Every page, ${{ matrix.look }}'
     runs-on: ubuntu-24.04

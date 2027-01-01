@@ -92,3 +92,43 @@ test('the drive accepts both provider requests and keeps sign-ins out of state',
     assert.ok(!('key' in p || 'token' in p));
   }
 });
+
+import { botServer } from './bot-server.mjs';
+test('Telegram pairs a dedicated private bot, keeps the token local and reopens its encrypted index', async (t) => {
+  const bot = await botServer(t);
+  const { d, put, h, other } = await begin(t, { telegramBot: bot.config });
+  const token = bot.token;
+  const call = (name, extra = {}) => d.say('place.telegram' + name, { token, ...extra });
+  assert.equal((await d.say('state')).ready.telegramBot, true);
+  await assert.rejects(call('.begin', { token: 'wrong' }), /BotFather/);
+  bot.webhook = 'https://example.invalid/';
+  await assert.rejects(call('.begin'), /webhook/);
+  bot.webhook = '';
+  const old = await call('.begin');
+  await call('.stop');
+  await assert.rejects(call('', old), /new Telegram link/);
+  const { challenge, url } = await call('.begin');
+  assert.equal(url, 'https://t.me/sample_test_bot?start=' + challenge);
+  bot.start(challenge, 'group');
+  await assert.rejects(call('', { challenge }), /Waiting/);
+  bot.start('wrong');
+  await assert.rejects(call('', { challenge }), /Waiting/);
+  assert.equal(bot.files.size, 0);
+  bot.start(challenge);
+  const { id } = await call('', { challenge });
+  assert.equal(id, 'telegramBot 123456/99');
+  await assert.rejects(call('', { challenge }), /new Telegram link/);
+  const state = await d.say('state');
+  assert.equal(state.places.find(p => p.id === id).away, false);
+  assert.ok(!JSON.stringify(state).includes(token));
+  assert.ok(!JSON.stringify(readData(await h.load(other.session), other.vk)).includes(token));
+  await put(join(d.home, 'Material Storage', 'private-note.txt'), 'only a synthetic test message');
+  await until('the bot receives a part and a list', () => bot.methods.filter(m => m === 'sendDocument').length >= 3);
+  for (const b of bot.files.values()) {
+    assert.ok(!b.includes('private-note.txt') && !b.includes('only a synthetic test message') && !b.includes(token));
+  }
+  await d.say('@again');
+  await d.say('sync');
+  await until('the pinned index opens after a restart', () => bot.methods.includes('getFile'));
+  assert.equal((await d.say('state')).places.find(p => p.id === id).away, false);
+});

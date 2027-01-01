@@ -2,7 +2,10 @@
 // and passwords lie in the locked account record and never travel to the page. What a person has to answer on the way is
 // asked as news, and the page answers with `ssh.answer`.
 import { readConfig } from './config.js';
+import { through } from './proxy.js';
+import { readPutty } from './putty.js';
 import { command, quote } from './quote.js';
+import { greet } from './screen.js';
 
 const BEAT = 20_000, utf8 = new TextEncoder(), words = new TextDecoder(), KINDS = { 'ssh-ed25519': ['ssh-ed25519'], 'ssh-rsa': ['rsa-sha2-512', 'rsa-sha2-256'] };
 const fail = (message, code) => Object.assign(new Error(message), { code });
@@ -17,7 +20,7 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
   const all = () => need().data.ssh ?? {}, set = (f) => change((d) => ({ ...d, ssh: { ...d.ssh, ...f(d.ssh ?? {}) } })), id = (p) => `${p}${now().toString(36)}${(++n).toString(36)}`;
   const find = (k, x, what) => { const v = (all()[k] ?? []).find((y) => y.id === x); if (!v) throw new Error(what); return v; }, hostOf = (x) => (typeof x === 'object' ? { id: `at ${x.user}@${x.host}:${x.port}`, name: x.host, ...x } : find('hosts', x, 'That server is no longer on your list.')), keyOf = (x) => find('keys', x, 'That key is no longer on your list.');
   const net = () => { if (!platform.lines) throw fail('This way of using the app cannot reach a server of your own.', 'ssh-none'); return platform.lines; }, engine = () => platform.ssh();
-  const shownHost = ({ password, ...h }) => ({ ...h, secret: !!password, open: conns.get(h.id)?.ready === true }), shownKey = ({ private: _p, passphrase, ...k }) => ({ ...k, locked: k.locked && !passphrase, kept: !!passphrase });
+  const shownHost = ({ password, proxyPassword, ...h }) => ({ ...h, secret: !!password, proxySecret: !!proxyPassword || undefined, open: conns.get(h.id)?.ready === true }), shownKey = ({ private: _p, passphrase, ...k }) => ({ ...k, locked: k.locked && !passphrase, kept: !!passphrase });
   /** Puts something to the person. Undefined means they called it off. */
   const put = (job, what) => new Promise((ok) => { const ask = ++n; asks.set(ask, { ok, job }); emit('ssh', { ask, job, ...what }); });
   const same = (a, h) => a.host.toLowerCase() === h.host.toLowerCase() && a.port === h.port;
@@ -35,15 +38,16 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
   }
   async function join(h, job, seen = []) {
     if (seen.includes(h.id)) throw new Error('These servers lead to each other in a circle.'); const e = await engine(); let via, line, clock;
-    if (h.jump) via = await use(h.jump, job, [...seen, h.id]); else line = await net().dial({ host: h.host, port: h.port });
+    if (h.jump) via = await use(h.jump, job, [...seen, h.id]); else if (h.proxy?.host) { const p = h.proxy, far = await net().dial({ host: p.host, port: p.port }); try { line = await through(far, { ...p, password: h.proxyPassword }, h); } catch (x) { far.close(); throw x; } } else line = await net().dial({ host: h.host, port: h.port });
     const busy = (f) => async (...a) => { clearTimeout(clock); try { return await f(...a); } finally { watch(); } }, watch = () => { clearTimeout(clock); clock = setTimeout(() => line?.close(), 30_000); };
-    const mine = (all().known ?? []).filter((x) => !x.authority && same(x, h)).map((x) => x.type), c = { host: h.id, ready: false, misses: 0 }; let keep;
+    const mine = (all().known ?? []).filter((x) => !x.authority && same(x, h)).map((x) => x.type), c = { host: h.id, ready: false, misses: 0, word: h.x11 && net().screen ? crypto.getRandomValues(new Uint8Array(16)) : undefined }; let keep;
     try {
       const keys = await keysFor(h, job), agent = h.agent ? await net().agent?.() : undefined; watch();
       const r = await e.connect({
         host: h.host, port: h.port, user: h.user, line, via: via?.conn, keys, old: !!h.old, forwardAgent: !!h.forwardAgent, ...(agent ? { agent } : {}),
         // The kind of key that is known already is asked for, so that another kind never looks like another server.
         ...(mine.length ? { hostKeys: [...new Set(mine.flatMap((t) => KINDS[t] ?? [t]))] } : {}),
+        ...(c.word ? { window: (far) => { void (async () => { let s; try { const first = await greet(far, c.word, (s = await net().screen())?.word); if (!s) throw new Error('No screen for windows is running on this computer.'); await s.line.write(first); await bridge(far, s.line); } catch (x) { s?.line.close(); far.close(); emit('ssh', { host: h.id, window: x.message }); } })(); } } : {}),
         known: busy((k) => known(h, k, job)), banner: (text) => { emit('ssh', { job, host: h.id, banner: text }); },
         ask: busy(async (q) => {
           if (q.round === 1 && h.password && (q.kind === 'password' || (q.questions.length === 1 && !q.questions[0].shown && /pass(word|phrase)|密碼/i.test(q.questions[0].text)))) return q.kind === 'password' ? h.password : [h.password];
@@ -84,7 +88,7 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
   const shutDoor = (x) => { const d = doors.get(x); doors.delete(x); if (d) { d.state = 'closed'; d.close(); emit('ssh', { door: x, state: 'closed' }); } };
 
   const ops = {
-    'ssh.list': async () => { const s = all(); return { can: !!platform.lines, doorsHere: !!platform.lines?.listen, agentHere: !!platform.lines?.agent && !!(await platform.lines.agent().then((a) => { a?.close(); return a; }, () => null)), hosts: (s.hosts ?? []).map(shownHost), keys: (s.keys ?? []).map(shownKey), known: s.known ?? [], snippets: s.snippets ?? [], doors: (s.doors ?? []).map((d) => ({ ...d, ...(doors.has(d.id) ? (({ state, port, uses, now: open }) => ({ state, port, uses, now: open }))(doors.get(d.id)) : { state: 'closed' }) })), up: [...conns].filter(([, c]) => c.ready).map(([host, c]) => ({ host, server: c.server, kex: c.kex, cipher: c.cipher, delay: c.delay })) }; },
+    'ssh.list': async () => { const s = all(); return { can: !!platform.lines, doorsHere: !!platform.lines?.listen, windowsHere: !!platform.lines?.screen, agentHere: !!platform.lines?.agent && !!(await platform.lines.agent().then((a) => { a?.close(); return a; }, () => null)), hosts: (s.hosts ?? []).map(shownHost), keys: (s.keys ?? []).map(shownKey), known: s.known ?? [], snippets: s.snippets ?? [], doors: (s.doors ?? []).map((d) => ({ ...d, ...(doors.has(d.id) ? (({ state, port, uses, now: open }) => ({ state, port, uses, now: open }))(doors.get(d.id)) : { state: 'closed' }) })), up: [...conns].filter(([, c]) => c.ready).map(([host, c]) => ({ host, server: c.server, kex: c.kex, cipher: c.cipher, delay: c.delay })) }; },
     /** In the web version the host carries the lines, and only to servers its owner allowed. */
     'ssh.blocked': async () => ({ ...net().blocked, owner: !!(await net().state?.())?.owner }),
     'ssh.allow': async ({ host, port }) => net().allow({ host, port }),
@@ -92,7 +96,7 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
     'ssh.awake': async ({ wait = 4000 } = {}) => { const e = await engine(); await Promise.all([...conns.values()].filter((c) => c.ready).map(async (c) => { let late; const ok = await Promise.race([Promise.resolve(c.asking ? undefined : e.ping({ conn: c.conn })).then((x) => x !== undefined, () => true), new Promise((r) => { late = setTimeout(() => r(false), wait); })]); clearTimeout(late); if (!ok) e.close({ conn: c.conn }); })); return {}; },
     'ssh.answer': async ({ ask, value }) => { asks.get(ask)?.ok(value); asks.delete(ask); return {}; },
     /** Adds a server or changes one. A password that is not given stays; null takes it away. */
-    'ssh.save': async ({ host: h }) => { const was = h.id && (all().hosts ?? []).find((x) => x.id === h.id), { secret: _s, open: _o, password, ...rest } = h; if (!String(rest.host ?? '').trim()) throw new Error('An address is missing.'); const x = { ...was, ...rest, id: was?.id ?? h.id ?? id('h'), name: String(rest.name || rest.host).slice(0, 80), port: Number(rest.port) || 22, added: was?.added ?? now(), ...(password === undefined ? {} : { password: password || undefined }) }; await set((s) => ({ hosts: was ? s.hosts.map((y) => (y.id === x.id ? x : y)) : [...(s.hosts ?? []), x] })); return { id: x.id }; },
+    'ssh.save': async ({ host: h }) => { const was = h.id && (all().hosts ?? []).find((x) => x.id === h.id), { secret: _s, proxySecret: _p, open: _o, password, proxyPassword, ...rest } = h; if (!String(rest.host ?? '').trim()) throw new Error('An address is missing.'); const x = { ...was, ...rest, id: was?.id ?? h.id ?? id('h'), name: String(rest.name || rest.host).slice(0, 80), port: Number(rest.port) || 22, added: was?.added ?? now(), ...(password === undefined ? {} : { password: password || undefined }), ...(proxyPassword === undefined ? {} : { proxyPassword: proxyPassword || undefined }) }; await set((s) => ({ hosts: was ? s.hosts.map((y) => (y.id === x.id ? x : y)) : [...(s.hosts ?? []), x] })); return { id: x.id }; },
     'ssh.remove': async ({ id: x }) => { await ops['ssh.leave']({ host: x }); await set((s) => ({ hosts: (s.hosts ?? []).filter((h) => h.id !== x).map((h) => (h.jump === x ? { ...h, jump: undefined } : h)), doors: (s.doors ?? []).filter((d) => d.host !== x) })); return {}; },
     'ssh.join': async ({ host, job }) => { const c = await use(host, job); return { server: c.server, kex: c.kex, cipher: c.cipher }; },
     'ssh.leave': async ({ host }) => { for (const [k, a] of asks) if (a.job && a.job === host) { a.ok(undefined); asks.delete(k); } const h = hostOf(host).id, c = conns.get(h); if (c?.ready) { c.wanted = true; c.ready = false; conns.delete(h); await (await engine()).close({ conn: c.conn }); } return {}; },
@@ -101,7 +105,7 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
     'ssh.run': async ({ host, command: c, input, job, most }) => { const stop = new AbortController(); if (job) lines.set(`run ${job}`, { close: () => stop.abort() }); try { return await run(host, c, { input, job, most, stop: stop.signal, hear: job ? (b) => emit('ssh', { job, said: words.decode(b) }) : undefined }); } finally { lines.delete(`run ${job}`); } },
     'ssh.stop': async ({ job }) => { lines.get(`run ${job}`)?.close(); return {}; },
     'ssh.shell': async ({ host, job, cols, rows, command: c, env, term }) => {
-      const k = await use(host, job), line = id('s'), h = hostOf(host), s = await (await engine()).shell({ conn: k.conn, cols, rows, term, command: c ?? h.start, env: [...(h.env ?? []), ...(env ?? [])], data: (b) => emit('ssh', { line, data: b }), closed: (r) => { lines.delete(line); emit('ssh', { line, closed: true, ...r }); } }); lines.set(line, s); return { line };
+      const k = await use(host, job), line = id('s'), h = hostOf(host), s = await (await engine()).shell({ conn: k.conn, cols, rows, term, command: c ?? h.start, ...(k.word ? { x11: [...k.word].map((b) => b.toString(16).padStart(2, '0')).join('') } : {}), env: [...(h.env ?? []), ...(env ?? [])], data: (b) => emit('ssh', { line, data: b }), closed: (r) => { lines.delete(line); emit('ssh', { line, closed: true, ...r }); } }); lines.set(line, s); return { line, ...(k.word && !s.shows ? { noWindows: true } : {}) };
     },
     'ssh.type': async ({ line, data }) => { lines.get(line)?.send(typeof data === 'string' ? utf8.encode(data) : data); return {}; },
     'ssh.size': async ({ line, cols, rows }) => { await lines.get(line)?.size({ cols, rows }); return {}; },
@@ -156,11 +160,11 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
     'ssh.config.read': async ({ text }) => readConfig(text),
     /** Looks through what a person has from other programs, and says what is in it. Secret halves of keys stay in here. */
     'ssh.find': async ({ files } = {}) => {
-      const l = files ?? (await platform.lines?.home?.()) ?? [], e = await engine(), out = { config: '', known: '', keys: [] }, base = (x) => x.split(/[\\/]/).pop();
+      const l = files ?? (await platform.lines?.home?.()) ?? [], e = await engine(), out = { config: '', known: '', keys: [], putty: '' }, base = (x) => x.split(/[\\/]/).pop();
       for (const { name, text } of l) {
-        if (/^-----BEGIN [A-Z ]*PRIVATE KEY-----|^PuTTY-User-Key-File/m.test(text)) { const k = await e.readKey({ private: text }).catch((x) => ({ locked: x.code === 'ssh-locked', bad: x.code === 'ssh-locked' ? undefined : x.message })), twin = l.find((x) => x.name === `${name}-cert.pub`)?.text; out.keys.push({ name: base(name), text, certificate: twin, print: k.print, type: k.type, locked: !!k.locked, bad: k.bad, have: (all().keys ?? []).some((x) => x.print === k.print) }); } else if (/^known_hosts/.test(base(name))) out.known += `${text}\n`; else if (/^\s*(Host|Match)\s/im.test(text)) out.config += `${text}\n`;
+        if (/^-----BEGIN [A-Z ]*PRIVATE KEY-----|^PuTTY-User-Key-File/m.test(text)) { const k = await e.readKey({ private: text }).catch((x) => ({ locked: x.code === 'ssh-locked', bad: x.code === 'ssh-locked' ? undefined : x.message })), twin = l.find((x) => x.name === `${name}-cert.pub`)?.text; out.keys.push({ name: base(name), text, certificate: twin, print: k.print, type: k.type, locked: !!k.locked, bad: k.bad, have: (all().keys ?? []).some((x) => x.print === k.print) }); } else if (/^known_hosts/.test(base(name))) out.known += `${text}\n`; else if (/\\PuTTY\\Sessions\\/i.test(text)) out.putty += `${text}\n`; else if (/^\s*(Host|Match)\s/im.test(text)) out.config += `${text}\n`;
       }
-      const seen = out.known.trim() ? await e.readPublic({ hosts: out.known }).catch(() => []) : [], c = readConfig(out.config), have = new Set((all().hosts ?? []).map((h) => h.name)); held = { ...out, hosts: c.hosts };
+      const seen = out.known.trim() ? await e.readPublic({ hosts: out.known }).catch(() => []) : [], c = readConfig(out.config), p = readPutty(out.putty), have = new Set((all().hosts ?? []).map((h) => h.name)); c.hosts.push(...p.hosts.filter((h) => !c.hosts.some((x) => x.name === h.name))); c.left.push(...p.left); held = { ...out, hosts: c.hosts };
       return { files: l.length, hosts: c.hosts.map((h) => ({ name: h.name, host: h.host, port: h.port, user: h.user, have: have.has(h.name) })), left: c.left, keys: out.keys.map(({ text: _t, certificate, ...k }) => ({ ...k, certificate: !!certificate })), known: seen.filter((k) => k.names.some((n) => !n.startsWith('|'))).length, hidden: seen.filter((k) => k.names.every((n) => n.startsWith('|'))).length };
     },
     /** Takes over what was picked of it. What cannot come along is said. */
@@ -169,7 +173,7 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
       for (const x of held.keys) { const same2 = x.print && (all().keys ?? []).find((y) => y.print === x.print); if (same2) { ids.set(x.name, same2.id); continue; } if (!keys.includes(x.name)) continue; try { const r = await ops['ssh.key.add']({ name: x.name, text: x.text, passphrase: pass[x.name], keep: false, ...(x.certificate ? { certificate: x.certificate } : {}) }); ids.set(x.name, r.id); did.keys++; } catch (e) { not.push({ name: x.name, why: e.message, code: e.code }); } }
       if (k && held.known.trim()) did.known = (await ops['ssh.known.add']({ text: held.known })).added;
       const named = new Map((all().hosts ?? []).map((h) => [h.name, h.id])), base = (x) => x.split(/[\\/]/).pop(), take = held.hosts.filter((h) => hosts.includes(h.name) && !named.has(h.name));
-      for (const h of take) { named.set(h.name, (await ops['ssh.save']({ host: { name: h.name, host: h.host, port: h.port, user: h.user || me, keys: h.keyFiles.map((f) => ids.get(base(f))).filter(Boolean), ...(h.keyFiles.length ? {} : { agent: true }), ...(h.forwardAgent ? { forwardAgent: 'ask' } : {}), ...(h.keepalive ? { keepalive: h.keepalive } : {}) } })).id); did.hosts++; }
+      for (const h of take) { named.set(h.name, (await ops['ssh.save']({ host: { name: h.name, host: h.host, port: h.port, user: h.user || me, keys: h.keyFiles.map((f) => ids.get(base(f))).filter(Boolean), ...(h.keyFiles.length ? {} : { agent: true }), ...(h.forwardAgent ? { forwardAgent: 'ask' } : {}), ...(h.keepalive ? { keepalive: h.keepalive } : {}), ...(h.x11 ? { x11: true } : {}), ...(h.start ? { start: h.start } : {}), ...(h.env?.length ? { env: h.env } : {}), ...(h.proxy ? { proxy: h.proxy } : {}) } })).id); did.hosts++; }
       // The way through other servers, once all of them are there. One that has no entry of its own gets one.
       for (const h of take) { let before; for (const j of h.jumps) { let x = named.get(j); if (!x) { const w = whereOf(j); x = (await ops['ssh.save']({ host: { ...w, name: j, user: w.user || h.user || me } })).id; named.set(j, x); } if (before && !hostOf(x).jump) await set((s) => ({ hosts: s.hosts.map((y) => (y.id === x ? { ...y, jump: before } : y)) })); before = x; } if (before) await set((s) => ({ hosts: s.hosts.map((y) => (y.id === named.get(h.name) ? { ...y, jump: before } : y)) })); for (const d of h.doors) await ops['ssh.door.save']({ door: { ...d, host: named.get(h.name) } }); }
       return { ...did, not };
