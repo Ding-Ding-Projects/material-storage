@@ -85,7 +85,7 @@ test('a PIN has ten tries on a device, with waits, and then only the recovery co
 
 test('the count goes down before a try, so ending the app in the middle wins nothing', async () => {
   const dir = tmp('app'); let slow = null; const a = await app(dir, { secret: { ...secret, get: async (t) => { if (slow) await slow; return secret.get(t); } } }); await a.call('create', local()); await make(a); await shut(a);
-  let go; slow = new Promise((ok) => { go = ok; }); const t = a.call('nook.open', { code: '555444' }).catch(() => {}); await until(() => files(dir).some((f) => /nook/.test(f) && JSON.parse(readFileSync(f, 'utf8')).left === TRIES - 1), 'the count is written'); go(); await t;
+  let go; slow = new Promise((ok) => { go = ok; }); const t = a.call('nook.open', { code: '555444' }).catch(() => {}); await until(() => files(dir).some((f) => { /* the next one is being written beside it */ if (!/nook/.test(f)) return false; try { return JSON.parse(readFileSync(f, 'utf8')).left === TRIES - 1; } catch { return false; } }), 'the count is written'); go(); await t;
 });
 
 test('a password opens it on a second device, a PIN needs the recovery code there once', async () => {
