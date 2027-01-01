@@ -43,6 +43,10 @@ public final class Try {
                         case "pve.read": { byte[] b = lines.read(line); say(n, b == null ? ",\"end\":true" : text("data", Base64.getEncoder().encodeToString(b))); break; }
                         case "pve.write": lines.write(line, Base64.getDecoder().decode(word(j, "data"))); say(n, ""); break;
                         case "pve.find": { List<String> h = lines.find(Integer.parseInt(word(j, "port"))); say(n, ",\"hosts\":[" + (h.isEmpty() ? "" : "\"" + String.join("\",\"", h) + "\"") + "]"); break; }
+                        case "pve.plain": say(n, seen(lines.plain(word(j, "host"), Integer.parseInt(word(j, "port"))))); break;
+                        case "pve.door": { PinnedLines.Seen d = lines.door(word(j, "host"), Integer.parseInt(word(j, "port"))); say(n, seen(d) + ",\"port\":" + d.port); break; }
+                        case "pve.came": say(n, text("line", lines.came(line))); break;
+                        case "pve.finish": lines.finish(line); say(n, ""); break;
                         case "pve.clear": lines.shutAll(); say(n, ""); break;
                         default: lines.shut(line); say(n, "");
                     }

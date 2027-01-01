@@ -7,7 +7,7 @@ import { tp } from '../../../i18n';
 import { copy } from '../../../ui';
 import { note, panel, seg } from '../parts';
 import { more, rows, say, tag, title } from '../proxmox/frame';
-import { All, Door, fresh, tell } from './client';
+import { All, Door, fresh, onPhone, ssh, tell } from './client';
 import { yesNo } from './shared';
 
 const end = (x?: { host?: string; port: number; path?: string }, or = 'localhost'): string => (x?.path ? x.path : `${x?.host || or}:${x?.port ?? ''}`);
@@ -19,12 +19,12 @@ export function doorRow(d: Door, all: All, own = false): TemplateResult {
   return html`<li class="pv-row">${plain() ? nothing : icon('swap_horiz')}<div class="pv-what"><strong class="ssh-ends" data-user-text>${a}${plain() ? ' → ' : icon('arrow_forward')}${b}</strong><small>${d.name ? html`<span data-user-text>${d.name}</span>` : nothing}${d.why ? html` <span class="pv-wrong" data-user-text>${d.why}</span>` : nothing}</small></div><div class="pv-end">${on && d.now ? tag(tp(`${d.now} open`, `${d.now} 條開住`), 'good') : nothing}${toggle('', on, (x) => turn(d, x), undefined, `door-${d.id}`)}${own ? more(a, menu) : nothing}</div></li>`;
 }
 let f: Partial<Door> & { from?: Door['from']; to?: Door['to'] } = {}; let wrong = '';
-const empty = (host = ''): typeof f => ({ host, kind: 'here', from: { port: 8080 }, to: { host: 'localhost', port: 80 }, auto: false });
+const empty = (host = ''): typeof f => ({ host, kind: ssh.all?.doorsHere === false ? 'there' : 'here', from: { port: 8080 }, to: { host: 'localhost', port: 80 }, auto: false });
 export const newDoor = (host: string): void => { f = empty(host); };
 export function doors(all: All): TemplateResult {
   if (!f.kind) f = empty(all.hosts[0]?.id); if (!f.host) f.host = all.hosts[0]?.id ?? ''; const k = f.kind!, name = all.hosts.find((h) => h.id === f.host)?.name ?? tp('the server', '伺服器'), wide = !!f.from?.host && !/^(127\.|localhost|::1)/.test(f.from.host), here = k === 'here' || k === 'socks', any = k === 'socks' || k === 'socks-there', num = (x: string) => Math.max(0, Math.min(65535, Number(x) || 0));
   const save = async (): Promise<void> => { wrong = ''; const d = { ...f, from: { ...f.from! }, ...(any ? { to: undefined } : {}) }; if (!d.host) { wrong = tp('Pick a server first.', '請先揀伺服器。'); redraw(); return; } try { if (f.id) await tell('door.shut', { id: f.id }); const { id } = await tell<{ id: string }>('door.save', { door: d }); f = empty(d.host); await tell('door.open', { id, job: `door ${id}` }); } catch (e) { wrong = (e as Error).message; } await fresh(); };
-  return html`${title(tp('Doors', '門'), tp('Reach something behind a server as if it was here.', '用到伺服器後面嘅嘢，好似喺度咁。'))}<div class="pv-two wide-left">${panel(tp('Yours', '你嘅'), rows(all.doors.map((d) => doorRow(d, all, true)), tp('None yet. Make one beside.', '未有，喺隔籬整。')))}
+  return html`${title(tp('Doors', '門'), tp('Reach something behind a server as if it was here.', '用到伺服器後面嘅嘢，好似喺度咁。'))}${onPhone() ? note('plain', tp('On a phone a door is open while the app is. Once you leave the app, the phone may close it after a moment.', '喺手機，個 app 開住道門先開住。離開個 app 之後，手機可能好快會閂咗佢。')) : nothing}<div class="pv-two wide-left">${panel(tp('Yours', '你嘅'), rows(all.doors.map((d) => doorRow(d, all, true)), tp('None yet. Make one beside.', '未有，喺隔籬整。')))}
     ${panel(f.id ? tp('Change it', '改') : tp('A new one', '新嘅'), html`${seg(tp('Which way', '邊個方向'), k === 'socks-there' ? 'there' : k, [['here', tp('To there', '去嗰邊')], ['there', tp('To here', '嚟呢邊')], ['socks', tp('Anywhere', '任何地方')]], (x) => { f.kind = x as Door['kind']; if (x === 'socks') f.from = { port: 1080 }; else if (!f.to?.port) f.to = { host: 'localhost', port: 80 }; redraw(); })}
       <p class="muted">${k === 'here' ? tp(`A program here opens a port of this device and lands at something ${name} can reach.`, `呢度嘅程式開呢部機一個埠，就會去到 ${name} 搵到嘅嘢。`) : k === 'there' ? tp(`Somebody at ${name} opens a port there and lands at something here.`, `喺 ${name} 開嗰邊一個埠，就會嚟到呢度嘅嘢。`) : k === 'socks' ? tp(`A browser that uses this port as its SOCKS proxy sees everything ${name} can reach.`, `瀏覽器用呢個埠做 SOCKS 代理，就見到 ${name} 搵到嘅所有嘢。`) : tp(`Programs at ${name} go out through this device.`, `${name} 上面嘅程式會經呢部機出去。`)}</p>
       ${select(tp('Server', '伺服器'), f.host ?? '', all.hosts.map((h): [string, string] => [h.id, h.name]), (x) => { f.host = x; redraw(); })}<div class="pv-form">${textField(here ? tp('Port here', '呢度嘅埠') : tp(`Port at ${name}`, `${name} 嘅埠`), String(f.from?.port ?? ''), (x) => { f.from = { ...f.from!, port: num(x) }; }, { type: 'number', id: 'door-port' })}${any ? nothing : html`${textField(tp('Leads to', '去'), f.to?.host ?? '', (x) => { f.to = { ...f.to!, host: x.trim() }; }, { placeholder: 'localhost', id: 'door-to' })}${textField(tp('Port there', '嗰邊嘅埠'), String(f.to?.port ?? ''), (x) => { f.to = { ...f.to!, port: num(x) }; }, { type: 'number', id: 'door-to-port' })}`}${textField(tp('What it is for', '做乜用'), f.name ?? '', (x) => { f.name = x; }, { placeholder: tp('The page of the garden camera', '花園鏡頭嘅網頁') })}</div>
@@ -34,5 +34,5 @@ export function doors(all: All): TemplateResult {
 }
 let once = false;
 /** Doors that open by themselves, the first time the SSH pages are looked at. */
-export function openOwn(all: All): void { if (once) return; once = true; for (const d of all.doors) if (d.auto && d.state !== 'open') turn(d, true); }
+export function openOwn(all: All): void { if (once) return; once = true; for (const d of all.doors) if (d.auto && d.state !== 'open' && (all.doorsHere || d.kind === 'there' || d.kind === 'socks-there')) turn(d, true); }
 export const closeOwn = (): void => { once = false; f = {}; wrong = ''; };
