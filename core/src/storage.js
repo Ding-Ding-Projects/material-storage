@@ -29,24 +29,28 @@ import { createVpn, near, newVpn, readVpnFile, vpnFacts } from './vpn.js';
 const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
 const FIRST = 2_500, REST = 60_000;
 
-export async function createStorage(platform, { emit = () => {}, now = Date.now, cost } = {}) {
+/**
+ * `pool` keeps the storage places that several drives use together. `inner` makes this the engine of one more drive of an
+ * account that another engine has open (drives.js): its key, and the few things that belong to the account and not to a drive.
+ */
+export async function createStorage(platform, { emit = () => {}, now = Date.now, cost, inner, pool, kin = {} } = {}) {
   const { kv, config = {} } = platform, fetcher = platform.fetch ?? ((...a) => globalThis.fetch(...a));
-  const work = createWork({ emit: (list) => emit('work', list), now });
-  let device = await kv.get('device'); if (!device) { device = { id: newId(), name: platform.name ?? 'This device', kind: platform.kind ?? '' }; await kv.set('device', device); }
+  const work = createWork({ emit: (list) => emit('work', list), now, mark: inner?.mark });
+  let device = inner ? inner.device() : await kv.get('device'); if (!device) { device = { id: newId(), name: platform.name ?? 'This device', kind: platform.kind ?? '' }; await kv.set('device', device); }
   let me = null; // { host, session, email, vk, vault, record, data }
   let vault = null, places = [], live = false, timer, code = null;
   const sync = { state: 'idle', at: 0, done: 0, total: 0, errors: [], left: 0, holes: 0 }, trouble = new Map(); // place id -> error
 
   // ---- Through a VPN: everything about files goes this way when the person added a connection file. The sign-in at the account host does not. ----
-  const vpn = createVpn({ run: platform.vpn, home: platform.home, kv, now, direct: fetcher, list: () => me?.data?.vpns ?? [], changed: () => tellState(), counts: (n) => emit('vpn', n), back: () => soon(50) });
-  await vpn.load();
+  const vpn = inner?.vpn ?? createVpn({ run: platform.vpn, home: platform.home, kv, now, direct: fetcher, list: () => me?.data?.vpns ?? [], changed: () => tellState(), counts: (n) => emit('vpn', n), back: () => soon(50) });
+  if (!inner) await vpn.load();
   /** For links that were opened here: it waits until the way is open. */
   const patient = async (url, o) => { await vpn.ready(url, 'any', o?.signal); return carried(url, o); };
   const carried = (url, o) => vpn.fetch(url, o);
   const setVpns = (f) => change((d) => ({ ...d, vpns: f(d.vpns ?? []) })), vpnState = () => ({ can: vpn.can, ...vpn.set, list: (me.data.vpns ?? []).map(vpnFacts), now: vpn.now });
 
   // ---- Hosts ----
-  const DEVICE = deviceHost({ kv });
+  const DEVICE = inner ? null : deviceHost({ kv });
   function hostOf(h) {
     if (h?.kind === 'own') return ownHost({ base: h.base, fetch: safely(fetcher, platform.home) });
     if (h?.kind === 'device') return DEVICE;
@@ -72,7 +76,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
   // ---- What this device remembers ----
   async function remember() {
-    if (!me) return; const { email, vault: v, session, vk, record } = me;
+    if (!me || inner) return; const { email, vault: v, session, vk, record } = me;
     // A key store that refuses (an app signed anew, a locked key ring) must not cost the account: the password is asked for after the next start.
     const secret = await Promise.resolve().then(() => platform.secret.put(JSON.stringify({ session, vk: b64(vk), google: me.google }))).catch(() => null);
     await kv.set('me', { email, vault: v, host: hostFacts(me.host), hostId: me.hostId, record, locked: !!me.hold, secret });
@@ -83,14 +87,16 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const show = (p) => ({ id: p.id, kind: p.kind, name: p.name, repo: p.repo, owner: p.owner, user: p.user, base: me?.hostId && p.host === me.hostId ? me.session?.base ?? p.base : p.base, dir: p.dir, added: p.added, web: p.web });
   const idOf = (p) => (p.kind === 'github' ? `github ${p.owner}/${p.repo}` : p.kind === 'dockerhub' ? `docker ${p.user.toLowerCase()}/${p.repo ?? DOCKER_REPO}` : p.kind === 'quay' ? `quay ${p.user.split('+')[0]}/${p.repo}` : p.kind === 'huggingface' ? `huggingface ${p.user.toLowerCase()}/${p.repo}` : p.kind === 'telegram' ? `telegram ${p.group}` : p.kind === 'host' ? `host ${p.base}` : p.kind === 'folder' ? `folder ${p.device} ${p.dir}` : p.kind === 'radicle' ? `radicle ${p.rid}` : p.kind);
   /** null for a place that only another device can reach. */
-  const makePlace = (p) => { const x = rawPlace(p); return x && vpn.guard(x); };
+  const makePlace = (p) => { const x = sharedPlace(p); return x && vpn.guard(inner ? inner.hide(x) : x); };
+  /** One object for each repository and sign-in, whichever drive asks. */
+  const sharedPlace = (p) => (inner ? inner.place(p) : pool ? pool.get(JSON.stringify([idOf(p), p.token, p.key, p.device, p.base, me?.session?.base]), () => rawPlace(p)) : rawPlace(p)), lane = (p) => (pool ? { lane: pool.lane(`${p.kind} ${String(p.owner ?? p.user ?? '').split('+')[0].toLowerCase()}`) } : {});
   function rawPlace(p) {
     if (platform.makePlace) { const own = platform.makePlace(p, { fetch: carried, device }); if (own !== undefined) return own; }
-    if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: carried, ...(config.github ?? {}) });
-    if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.docker ?? {}) });
-    if (p.kind === 'quay') return quayPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...(config.quay ?? {}) });
+    if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: carried, ...lane(p), ...(config.github ?? {}) });
+    if (p.kind === 'dockerhub') return dockerPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...lane(p), ...(config.docker ?? {}) });
+    if (p.kind === 'quay') return quayPlace({ user: p.user, repo: p.repo, token: p.token, fetch: carried, ...lane(p), ...(config.quay ?? {}) });
     if (p.kind === 'telegram') return telegramPlace({ group: p.group, name: p.name, door: () => telegram.door(p) });
-    if (p.kind === 'huggingface') return hfPlace({ user: p.user, bucket: p.repo, keyId: p.key, secret: p.token, fetch: carried, ...(config.huggingface ?? {}) });
+    if (p.kind === 'huggingface') return hfPlace({ user: p.user, bucket: p.repo, keyId: p.key, secret: p.token, fetch: carried, ...lane(p), ...(config.huggingface ?? {}) });
     // The host of the account may be known by another address from here, such as the one of the home network.
     if (p.kind === 'host') { const mine = me.session?.kind === 'own' && (me.session.base === p.base || (me.hostId && p.host === me.hostId)); return hostPlace({ base: mine ? me.session.base : p.base, token: () => (mine ? me.session.token : p.token), fetch: safely(carried, platform.home) }); }
     if (p.kind === 'radicle') return radiclePlace({ rid: p.rid, fetch: carried, writer: p.device === device.id ? platform.radicle?.writer(p) : undefined, ...(config.radicle ?? {}) });
@@ -113,16 +119,17 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     soon(200);
   }
   async function openIt() {
-    vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, emit: (e) => { if (e.type === 'changed') { changed(); if (!e.heard) soon(FIRST); } } });
+    vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, ...(inner ? { newName: inner.newName } : {}), emit: (e) => { if (e.type === 'changed') { changed(); if (!e.heard) soon(FIRST); } } });
     usePlaces(); live = true; vpn.start(); tellState(); changed(); void goOn();
   }
   /** Changes the locked record at the host. Works again by itself when another device was first. */
   let writing = Promise.resolve();
   function change(f) {
-    const r = writing.then(async () => { const n = await saveData(me.host, me.session, me.vk, f, me.record); me.record = n; me.data = readData(n, me.vk); await remember(); tellState(); return n; });
+    const r = writing.then(async () => { if (inner) { me.data = await inner.change(f); tellState(); return me.record; } const n = await saveData(me.host, me.session, me.vk, f, me.record); me.record = n; me.data = readData(n, me.vk); await remember(); tellState(); return n; });
     writing = r.catch(() => {}); return r;
   }
   async function fresh() {
+    if (inner) return;
     const r = await me.host.load(me.session); if (!r || r.rev <= me.record.rev) return;
     const vpnWas = JSON.stringify(me.data.vpns ?? []); me.record = r; me.data = readData(r, me.vk); usePlaces(); if (JSON.stringify(me.data.vpns ?? []) !== vpnWas) vpn.start(); await remember(); emit('settings', me.data.settings ?? null); tellState();
   }
@@ -132,13 +139,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   function changed() { filesTimer ??= setTimeout(() => { filesTimer = undefined; emit('files', { stamp: vault?.tree.stamp ?? 0 }); }, 60); }
   let stateTimer; const tellState = () => { stateTimer ??= setTimeout(() => { stateTimer = undefined; emit('state', state()); }, 40); };
   /** Google sign-in needs the shared host, the names of this build and a device that Google's page can answer to. */
+  const devices = () => inner?.devices() ?? me.data.devices ?? [];
   const google = !!(config.firebase && config.google?.clientId && platform.loopback), ways = () => ({ password: !!me.record.slots.password, google: !!me.record.slots.drive, folder: me.google?.folder, linked: !!me.google });
   function state() {
     if (!me) return { signedIn: false, device, ready: { firebase: !!config.firebase, github: !!config.githubClient, google, telegram: !!config.telegram }, can: platform.can ?? {} };
     if (me.hold || !vault) return { signedIn: true, locked: !!me.hold, opening: !me.hold, email: me.email, device, can: platform.can ?? {}, ready: { google }, ways: ways() };
     const u = vault.usage(), off = me.data.off ?? [];
     return {
-      signedIn: true, locked: false, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
+      signedIn: true, locked: false, ways: ways(), email: me.email, host: inner ? undefined : hostFacts(me.host), device, devices: devices(), copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
       can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google, telegram: !!config.telegram },
       places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
       here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5), told: vault.told(), open: vault.alone() }, ...(cut.length ? { cut } : {}), code: code && { code: code.code, page: code.page, minutes: code.minutes },
@@ -154,13 +162,14 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     going = (async () => {
       Object.assign(sync, { state: 'working', done: 0, total: 0 }); tellState();
       try {
-        await fresh().catch(async (e) => { if (e.code === 'open') await toHttps(); if (e.code === 'signed-out') trouble.set('account', plainError(e)); });
+        let newest = true; await fresh().catch(async (e) => { newest = false; if (e.code === 'open') await toHttps(); if (e.code === 'signed-out') trouble.set('account', plainError(e)); });
         const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total }) => { if (done > sync.done) show2(); Object.assign(sync, { done, total }); tellState(); } });
         // The files carry a mark for what no place has yet, so they are shown anew once the places have said what they hold.
         changed();
         trouble.clear(); for (const e of r.errors) if (!trouble.has(e.place)) trouble.set(e.place, plainError(e.error));
         Object.assign(sync, { at: now(), errors: r.errors.map((e) => ({ place: e.place, ...plainError(e.error) })), holes: r.holes.length, state: r.errors.length ? 'trouble' : 'idle' });
-        for (const p of vault.places) if (!trouble.has(p.id)) await copyRecord(p).catch(() => {});
+        // Only the newest record goes to the places: an older one could lack the key of a drive that another device added.
+        if (newest) for (const p of vault.places) if (!trouble.has(p.id)) await copyRecord(p).catch(() => {});
         if (!r.errors.length) await vault.tidy().catch(() => {});
         for (const p of vault.places) if (p.settle && !trouble.has(p.id)) try { await p.settle({ signal: stop.signal }); } catch (e) { stop.signal.throwIfAborted(); trouble.set(p.id, plainError(e)); sync.errors = [...sync.errors, { place: p.id, ...plainError(e) }]; sync.state = 'trouble'; }
         // Images from before the restaurant get it a few at a time. It is a nicety, so trouble with it is nobody's trouble.
@@ -173,6 +182,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   /** Each place also gets the copy that opens with the recovery key, for the day the host is gone. */
   async function copyRecord(p) {
+    if (inner) return inner.copyRecord(p);
     if (p.kind === 'host' || p.reads || me.data.copied?.[p.id] === me.record.rev || copied.get(p.id) === me.record.rev) return;
     await p.writeRecord(publicCopy(me.record, me.vk)); copied.set(p.id, me.record.rev);
   }
@@ -196,7 +206,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
    *  each place without the sign-in first, so a private one never counts. */
   async function lying(list, signal) {
     const large = list.filter((e) => e.size > FAR), open = [], far = {}; if (!large.length) return { list, far };
-    for (const p of places) if (p.publicAt && !p.away && !trouble.has(p.id)) try { const n = vault.tree.packs().find((x) => p.publicAt(x)); if (!n) continue; const at = p.publicAt(n), q = at.url ? null : p.kind === 'quay' ? quayPlace({ user: p.user, repo: p.repo, fetch: carried, ...(config.quay ?? {}) }) : dockerPlace({ user: p.user, repo: p.repo, fetch: carried, ...(config.docker ?? {}) }); if (q) { await q.list({ signal }); await q.get(n, 0, 1, { signal }); } else { const r = await carried(at.url, { headers: { range: 'bytes=0-0' }, signal }); await r.body?.cancel?.(); if (!r.ok) continue; } open.push(p); } catch { signal.throwIfAborted(); }
+    for (const p of places) if (p.publicAt && !p.away && !trouble.has(p.id)) try { const n = vault.tree.packs().find((x) => p.publicAt(x)); if (!n) continue; const at = p.publicAt(n), q = at.url ? null : p.kind === 'quay' ? quayPlace({ user: p.user, repo: p.repo, fetch: carried, ...(config.quay ?? {}) }) : dockerPlace({ user: p.user, repo: p.repo, fetch: carried, ...(config.docker ?? {}) }); if (q) { await q.list({ signal }); await q.get(inner ? inner.out(n) : n, 0, 1, { signal }); } else { const r = await carried(at.url, { headers: { range: 'bytes=0-0' }, signal }); await r.body?.cancel?.(); if (!r.ok) continue; } open.push(p); } catch { signal.throwIfAborted(); }
     if (!open.length) return { list, far }; open.sort((a, b) => (a.kind === 'github' ? 0 : 1) - (b.kind === 'github' ? 0 : 1));
     const lies = vault.lies(large.map((e) => e.id), (n) => open.some((p) => p.publicAt(n))), of = new Map(large.map((e, i) => [e, lies[i]]));
     for (const l of lies) for (const c of l) if (typeof c !== 'number') far[c.name] ??= { size: c.size, from: open.map((p) => p.publicAt(c.name)).filter(Boolean) };
@@ -289,15 +299,15 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
   // ---- Telegram ----
   const extraOnly = () => { if (!places.some((p) => !p.extra && !p.away)) throw new PlaceError('Connect another place first. This one only takes an extra copy.', { code: 'extra' }); };
-  const telegram = telegramOps({ need: () => { need(); extraOnly(); }, config, keep: drawer('telegram'), places: () => me?.data?.places ?? [], wasm: platform.telegramWasm, load: platform.telegram, device: 'Material Storage', system: { windows: 'Windows', linux: 'Linux', iPhone: 'iPhone', Android: 'Android' }[platform.kind] ?? 'browser', socket: () => vpn.socket(), way: () => vpn.way, tell: () => tellState(),
+  const telegram = inner?.telegram ?? telegramOps({ need: () => { need(); extraOnly(); }, config, keep: drawer('telegram'), places: () => me?.data?.places ?? [], wasm: platform.telegramWasm, load: platform.telegram, device: 'Material Storage', system: { windows: 'Windows', linux: 'Linux', iPhone: 'iPhone', Android: 'Android' }[platform.kind] ?? 'browser', socket: () => vpn.socket(), way: () => vpn.way, tell: () => tellState(),
     addPlace: async ({ instead, ...p }) => { if (instead) await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== instead) })); return addPlace(p); } });
   const chat = drawer('chat'), chatList = async () => (await chat.get('list')) ?? [];
 
   // ---- Safe copies of documents being written: what is not saved yet, locked on this device until it is ----
   const draft = drawer('draft'), draftList = async () => (await draft.get('list')) ?? [];
   const draftOps = {
-    'draft.keep': ({ key, id, parent, name, base, bytes }) => draft.inLine(async () => {
-      const k = String(key), entry = { key: k, id, parent, name: String(name).slice(0, 240), base, at: now() };
+    'draft.keep': ({ key, id, parent, name, base, bytes, drive }) => draft.inLine(async () => {
+      const k = String(key), entry = { key: k, id, parent, name: String(name).slice(0, 240), base, at: now(), ...(drive ? { drive } : {}) };
       // The copy first, then the list: a copy that is listed is always there.
       await draft.put(k, { ...entry, data: b64(new Uint8Array(bytes)) });
       await draft.put('list', [entry, ...(await draftList()).filter((x) => x.key !== k)]); return { at: entry.at };
@@ -329,7 +339,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     webNow.set(r.id, w.id); emit('web', shown({ ...r, state: 'waiting' })); const turn = webTurn;
     w.ended.then(() => webNow.delete(r.id), (e) => { webNow.delete(r.id); if (turn !== webTurn || !me?.vk) return; return webPut({ id: r.id, state: endOf(e), at: now(), ...(endOf(e) === 'failed' ? { error: e.message, code: e.code } : { error: undefined, code: undefined }) }); }).catch(() => {}); return w.id;
   }
-  const lasting = lastingOps({ platform, config, now, fetch: (u, o) => carried(u, o), need: () => need(), change: (f) => change(f), tell: () => tellState() });
+  const lasting = lastingOps({ platform, config, now, fetch: (u, o) => carried(u, o), need: () => { need(); return inner ? inner.account() : me; }, shares: kin.shares, change: (f) => (inner ? inner.changeAccount(f) : change(f)), tell: () => tellState() });
   const shareOf = (id) => (me?.data?.shares ?? []).find((x) => x.id === id), setLive = (id, f) => change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? f(x) : x)) }));
   /** What is seen at a running share is kept: a later end, and a new address of the tunnel. A lasting link is told of both. */
   async function noteLook(s, v) {
@@ -349,7 +359,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
   async function reopen(o) { me.vk = o.vk; me.data = o.data; await openIt(); me.hold = false; tellState(); await remember(); soon(200); }
   const ops = {
-    ...googleOps({ platform, config, fetch: fetcher, emit, now, cost, hostOf, need, begin, reopen, me: () => me, inLine: (f) => { const r = writing.then(f); writing = r.catch(() => {}); return r; }, took: async (o) => { me.record = o.record; if (o.google !== undefined) me.google = o.google ?? undefined; await remember(); tellState(); } }),
+    ...googleOps({ platform, config, fetch: fetcher, emit, now, cost, hostOf, need, begin, reopen, me: () => me, inLine: (f) => { const r = writing.then(f); writing = r.catch(() => {}); return r; }, took: async (o) => { me.record = o.record; me.data = readData(o.record, me.vk); if (o.google !== undefined) me.google = o.google ?? undefined; await remember(); tellState(); } }),
     ...lasting.ops,
     ...telegram.ops,
     state,
@@ -383,10 +393,13 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       await begin({ ...o, vk, vault: copy.vault, data: next, email }, h); return {};
     },
     askMail: async ({ email, host }) => { const h = hostOf(host); if (h.needsMail) await h.askMail(email); return { mail: !!h.needsMail }; },
-    async changePassword({ old, password }) { need(); const r = await changePassword(me.host, me.session, { email: me.email, old, password, cost }).catch((e) => { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; }); me.session = r.session; me.record = r.record; await remember(); return {}; },
+    async changePassword({ old, password }) { need(); const r = await changePassword(me.host, me.session, { email: me.email, old, password, cost }).catch((e) => { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; }); me.session = r.session; me.record = r.record; me.data = readData(r.record, me.vk); await remember(); tellState(); return {}; },
     /** The same files and keys at another host. */
-    async rehost({ email, password, host, invite }) {
-      need(); const h = hostOf(host), old = me.host, was = me.session;
+    async rehost({ email, password, host, invite, anyway = false }) {
+      need(); const h = hostOf(host);
+      // What another device changed a moment ago moves along. A host that is gone for good cannot be asked, so then the person says it.
+      if (!anyway) await fresh().catch((e) => { throw new AccountError('old-host', 'The account host of today could not be reached. Something that another device changed since may stay behind.', { cause: e }); });
+      const old = me.host, was = me.session;
       // A slip here would become the password at the new host, so it has to be the one of today. An account with Google alone chooses its first one.
       if (me.record.slots.password) { const { openWithPassword } = await import('./record.js'); try { openWithPassword(me.record, password); } catch (e) { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; } }
       const r = await moveAccount(h, { email: email ?? me.email, password, vk: me.vk, vault: me.vault, data: me.data, invite, cost }).catch((e) => { throw e.code === 'taken' ? new AccountError('taken', 'That email has an account at that host already, so nothing was moved. Use another email here.') : e; });
@@ -416,7 +429,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     // ---- Looking ----
     list: ({ id = ROOT } = {}) => { need(); if (!vault.item(id)) throw new Error('That folder is not there any more.'); return { folder: dress(vault.item(id)), path: path(id), items: vault.list(id).map(dress) }; },
     /** With `fresh`, as it is now, also when another window saved it a moment ago. */
-    item: async ({ id, fresh: now }) => { need(); if (now) await vault.fresh().catch(() => {}); need(); const it = vault.item(id); if (!it) return null; return { ...dress(it), path: path(id), where: it.kind === 'file' ? vault.whereIs(id) : undefined, inside: sizeOf(id), history: it.kind === 'file' ? vault.versions(id).map((v) => ({ id: v.id, size: v.size, mtime: v.mtime, at: v.t[0], device: (me.data.devices ?? []).find((d) => d.id === v.t[2])?.name, now: v.id === it.version })) : undefined }; },
+    item: async ({ id, fresh: now }) => { need(); if (now) await vault.fresh().catch(() => {}); need(); const it = vault.item(id); if (!it) return null; return { ...dress(it), path: path(id), where: it.kind === 'file' ? vault.whereIs(id) : undefined, inside: sizeOf(id), history: it.kind === 'file' ? vault.versions(id).map((v) => ({ id: v.id, size: v.size, mtime: v.mtime, at: v.t[0], device: devices().find((d) => d.id === v.t[2])?.name, now: v.id === it.version })) : undefined }; },
     recent: ({ limit = 200 } = {}) => { need(); return all().filter((x) => x.kind === 'file').sort((a, b) => b.mtime - a.mtime).slice(0, limit).map((x) => ({ ...dress(x), path: path(x.parent) })); },
     starred: () => { need(); return all().filter((x) => x.star).map((x) => ({ ...dress(x), path: path(x.parent) })); },
     bin: () => { need(); return vault.tree.all().filter((x) => x.trash && !vault.tree.inTrash(x.parent)).map((x) => ({ ...dress(x), path: path(x.parent) })); },
@@ -475,8 +488,10 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'place.remove': async ({ id, clear = false, now: atOnce = false }) => {
       need(); const p = places.find((x) => x.id === id); if (!p) return {};
       if (!atOnce) { await change((d) => ({ ...d, off: [...new Set([...(d.off ?? []), id])] })); usePlaces(); const r = await syncNow(); if (r.errors?.length) throw new PlaceError('The copies at the other places are not finished, so this one stays for now.'); if (!safeWithout()) throw new PlaceError('Some files are only there. Add another place first, or keep them on this device.', { only: true }); }
-      if (clear && !p.away) for (const n of (await p.list()).keys()) await p.remove(n);
-      await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== id), off: (d.off ?? []).filter((x) => x !== id) })); trouble.delete(id); if (p.kind === 'telegram') await telegram.forget().catch(() => {}); usePlaces(); tellState(); return {};
+      // Parts that no list here names are of the private vault, or of something else with a key of its own. They go to another place first, and are never erased.
+      if (!inner && !p.away) try { const lost = await vault.rescue(p, (await vault.strangers(p)).filter((n) => !kin.owns?.(id, n))); if (lost.length && !atOnce) throw new PlaceError('This place also keeps locked parts that no other place has yet. Add another place first.', { only: true }); } catch (e) { if (!atOnce) throw e; }
+      if (clear && !p.away) await erase(p);
+      await change((d) => ({ ...d, places: (d.places ?? []).filter((x) => x.id !== id), off: (d.off ?? []).filter((x) => x !== id) })); trouble.delete(id); if (p.kind === 'telegram' && !kin.shared?.(id, me.vault)) await telegram.forget().catch(() => {}); usePlaces(); tellState(); return {};
     },
     check: ({ deep = true } = {}) => { need(); const w = work.start('check', 'Checking every part', async (h) => { let last = Promise.resolve(); const bad = await vault.verify({ deep, onPart: ({ done, total }) => { last = h.step({ done, total, unit: 'parts' }); return last; } }); await last; emit('checked', { bad: bad.length }); if (bad.length) soon(50); return { bad: bad.length }; }, { unit: 'parts' }); w.ended.catch(() => {}); return { work: w.id }; },
     makeRoom: async ({ keep = 0 } = {}) => { need(); return { freed: await vault.makeRoom(keep) }; },
@@ -580,7 +595,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       if (s.live && !forget) {
         const over = s.live.until <= now(); if (s.live.run !== 'ssh' && s.live.device !== device.id && !over) throw new Error(`This runs on ${s.live.on}. Stop it there.`);
         if (platform.live && (s.live.run === 'ssh' || s.live.device === device.id)) { await platform.live.stop(s); gone = true; if (s.live.lasting && !s.live.closed) await lasting.close(s).catch(() => {}); }
-      } else if (!s.live) { const p = places.find((x) => x.id === s.place), key = /\.([\w-]{43})$/.exec(s.link)?.[1]; if (p && !p.away) { gone = true; for (const n of s.parts ? partsOf({ id: s.id, key, parts: s.parts }) : [s.id]) gone = (await p.remove(n)) && gone; } }
+      } else if (!s.live) { const p = places.find((x) => x.id === s.place); if (p && !p.away) { gone = true; for (const n of sharedParts(s)) gone = (await p.remove(n)) && gone; } }
       await change((d) => ({ ...d, shares: (d.shares ?? []).filter((x) => x.id !== id) })); return { gone };
     },
     openLink: async ({ link }) => { const b = await openBundle(link, { fetch: patient, config }); if (b.files.length === 1 && b.total <= CLASSIC * 3) { const got = []; for await (const c of b.files[0].stream()) got.push(c); const bytes = concat(...got); return { name: b.files[0].name, type: b.files[0].type, size: bytes.length, bytes }; } return { name: b.title, size: b.total, until: b.until, files: b.files.map((f) => ({ path: f.path.join('/'), size: f.size })) }; },
@@ -592,10 +607,17 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     },
   };
   const vaultNow = () => { need(); return vault; };
+  /** Takes everything of this drive away from a place, and nothing that another one keeps there. Gives how many parts would not go. */
+  async function erase(p, { signal, onPart = () => {} } = {}) {
+    const keep = new Set(inner ? [] : kin.shareParts?.(p.id, me.vault) ?? []), mine = [...(await p.list({ signal })).keys()].filter((n) => vault.ours(n) && !keep.has(n));
+    for (const s of me.data.shares ?? []) if (!s.live && s.place === p.id) mine.push(...sharedParts(s)); const all = [...new Set(mine)]; let left = 0, done = 0;
+    for (const n of all) { signal?.throwIfAborted(); await onPart({ done: done++, total: all.length, place: p.id }); if ((await p.remove(n, { signal })) === false) left++; } return left;
+  }
   const safeWithout = () => vault.tree.packs().every((n) => vault.places.some((p) => !p.extra && vault.holds(p.id, n)) || vault.holds('here', n));
 
   // ---- Coming back after a restart ----
   async function wake() {
+    if (inner) { me = { session: {}, email: '', vk: inner.vk, vault: inner.id, record: { rev: 0, slots: {} }, data: inner.data() }; await openIt(); soon(200); return; }
     const m = await kv.get('me'); if (!m) return;
     try {
       const host = hostOf(m.host);
@@ -608,10 +630,18 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   await wake();
 
   return {
+    /** For drives.js alone. */
+    inside: {
+      state, change, fresh, place: sharedPlace, vpn, telegram, drawer, reopen, addPlace, erase, copyRecord, tell: tellState, device: () => device, devices: () => me?.data?.devices ?? [], busy: () => work.busy() || !!going, trouble, get places() { return places; },
+      /** What another device changed in this drive. */
+      take(data) { if (!me || me.hold) return; const was = JSON.stringify(me.data.places ?? []) + JSON.stringify(me.data.off ?? []) + me.data.copies; me.data = data; if (was !== JSON.stringify(data.places ?? []) + JSON.stringify(data.off ?? []) + data.copies) { usePlaces(); soon(100); } tellState(); },
+    },
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
     follow, async close() { leaving = true; webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); await bagged; await platform.drive?.unmount().catch(() => {}); },
   };
 }
+/** The names of the objects that a link at a storage place is made of. */
+export const sharedParts = (s) => (s.parts ? partsOf({ id: s.id, key: /\.([\w-]{43})$/.exec(s.link)?.[1], parts: s.parts }) : [s.id]);
 /** Errors keep their plain words on the way to the page. */
 export const packError = plainError;

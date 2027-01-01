@@ -2,7 +2,7 @@
 // this device first and then copied to the storage places, so nothing waits for the network.
 import { b64, concat, text, utf8 } from './bytes.js';
 import { Damaged, newId, vaultKeys } from './keys.js';
-import { fits, isName, keyOf, MOST, newName, open, openRange, seal } from './object.js';
+import { fits, isName, keyOf, MOST, newName as anyName, open, openRange, seal } from './object.js';
 import { deflate, inflate } from './squeeze.js';
 import { hash } from './sodium.js';
 import { createTree, ROOT } from './tree.js';
@@ -20,7 +20,7 @@ export function nameTrouble(name) {
   return '';
 }
 
-export async function openVault({ vk, dev, local, places = [], copies = 2, now = Date.now, emit = () => {} }) {
+export async function openVault({ vk, dev, local, places = [], copies = 2, now = Date.now, emit = () => {}, newName = anyName }) {
   const keys = vaultKeys(vk), tree = createTree(dev, now), seen = new Set(), sizes = new Map(), at = new Map(places.map((p) => [p.id, new Map()]));
   let seq = 0, snap = {}, ops = [], lists = 0, turn = Promise.resolve();
   const inLine = (work) => { const r = turn.then(work); turn = r.catch(() => {}); return r; };
@@ -295,16 +295,26 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       for (const n of drop) { for (const p of places) if (at.get(p.id).has(n) && await p.remove(n)) { at.get(p.id).delete(n); removed++; } await local.remove(n); here.delete(n); }
       return { done: true, dropped: drop.length, removed };
     })),
+    /** Whether this is a part of these files, as far as their lists say. Everything that is not a part counts as one of ours. */
+    ours: (name) => ours(name),
+    /** Parts at a place that no list here names: of another drive, or of something that is locked with a key of its own. They are never thrown away. */
+    strangers: async (place, o) => [...(await place.list(o)).keys()].filter((n) => !ours(n)),
+    /** Takes such parts to another place as they are, which needs no key. Gives the names of those that no other place could take. */
+    rescue: (from, names, { signal } = {}) => talking(async () => {
+      const left = [], to = places.filter((p) => !p.extra && !p.reads && p.id !== from.id), have = new Map(); for (const p of to) try { have.set(p, await p.list({ signal })); } catch { signal?.throwIfAborted(); }
+      for (const n of names) { if ([...have.values()].some((l) => l.has(n))) continue; let ok = false, b; for (const [p, l] of have) try { b ??= await from.get(n, 0, Infinity, { signal }); if (p.takes && !p.takes(n, b.length, tree)) continue; await p.put(n, b, { signal }); l.set(n, b.length); at.get(p.id)?.set(n, b.length); ok = true; break; } catch { signal?.throwIfAborted(); } if (!ok) left.push(n); }
+      return left;
+    }),
     /** Keeps a part on this device, so it opens without a connection. */
     async hold(name) { if (here.has(name)) return; await lookFor(name); for (const p of places) if (at.get(p.id).has(name)) { const b = await p.get(name, 0, sizes.get(name)); open(keys.obj, name, b); await store(name, b); return; } throw new Error('No storage place has this part right now.'); },
     holds: (place, name) => (place === 'here' ? here.has(name) : !!at.get(place)?.has(name)),
     /** Lets go of contents on this device that are safe elsewhere. Gives the bytes freed. */
     makeRoom: (keep = 0) => talking(() => inLine(async () => { let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; const firm = places.filter((x) => !x.extra); if (firm.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, firm.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),
     /** Reads every part at every place again and says what does not open. */
-    async verify({ onPart = () => {}, deep = true } = {}) { const bad = []; let i = 0; const all = places.flatMap((p) => [...at.get(p.id).keys()].filter((n) => n[0] === 'p' || n[0] === 'l').map((n) => [p, n])); for (const [p, n] of all) { await onPart({ done: i++, total: all.length, place: p.id }); try { const b = await p.get(n, 0, deep ? sizes.get(n) : 24); if (deep) open(keys.obj, n, b); } catch (e) { bad.push({ place: p.id, part: n, error: e }); at.get(p.id).delete(n); } } return bad; },
-    usage() { const out = {}; for (const p of places) { let b = 0, n = 0; for (const s of at.get(p.id).values()) { b += s; n++; } out[p.id] = { bytes: b, parts: n }; } let b = 0; for (const n of here) b += sizes.get(n) ?? 0; return { places: out, here: { bytes: b, parts: here.size } }; },
+    async verify({ onPart = () => {}, deep = true } = {}) { const bad = []; let i = 0; /* a part that no list here names belongs to something else of the same person, and this key does not open it */ const all = places.flatMap((p) => [...at.get(p.id).keys()].filter((n) => (n[0] === 'p' ? tree.knows(n) : n[0] === 'l')).map((n) => [p, n])); for (const [p, n] of all) { await onPart({ done: i++, total: all.length, place: p.id }); try { const b = await p.get(n, 0, deep ? sizes.get(n) : 24); if (deep) open(keys.obj, n, b); } catch (e) { bad.push({ place: p.id, part: n, error: e }); at.get(p.id).delete(n); } } return bad; },
+    usage() { const out = {}; for (const p of places) { let b = 0, n = 0; for (const [k, s] of at.get(p.id)) if (ours(k)) { b += s; n++; } out[p.id] = { bytes: b, parts: n }; } let b = 0; for (const n of here) b += sizes.get(n) ?? 0; return { places: out, here: { bytes: b, parts: here.size } }; },
   };
-  const errorsIn = () => missing.size > 0;
+  const errorsIn = () => missing.size > 0, ours = (n) => n[0] !== 'p' || tree.knows(n);
   // What another window writes is taken in as it happens, after what is here already.
   local.hear?.((names) => void inLine(() => take(names)).catch(() => {}));
   return inLine(() => vault.load());

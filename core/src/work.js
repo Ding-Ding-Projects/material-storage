@@ -2,7 +2,7 @@
 // work has its own line, so one never waits for another kind, and each piece can be paused and stopped.
 export class Stopped extends Error { constructor() { super('Stopped.'); this.name = 'Stopped'; this.code = 'stopped'; } }
 
-export function createWork({ emit = () => {}, now = Date.now, keep = 60, side = 2 } = {}) {
+export function createWork({ emit = () => {}, now = Date.now, keep = 60, side = 2, mark = '' } = {}) {
   const all = new Map(), lines = new Map(); let n = 0, told = 0, timer;
   const show = (w) => ({ id: w.id, kind: w.kind, title: w.title, detail: w.detail, state: w.state, done: w.done, total: w.total, unit: w.unit, items: w.items, item: w.item, error: w.error, code: w.code, started: w.started, ended: w.ended, more: w.more, speed: w.speed });
   const list = () => [...all.values()].map(show);
@@ -22,7 +22,7 @@ export function createWork({ emit = () => {}, now = Date.now, keep = 60, side = 
     list,
     /** Gives { id, ended }: `ended` settles when the work does. */
     start(kind, title, run, more = {}) {
-      const w = { id: `w${++n}`, kind, title, run, state: 'waiting', done: 0, total: 0, unit: 'bytes', ...more, stop: new AbortController() };
+      const w = { id: `${mark}w${++n}`, kind, title, run, state: 'waiting', done: 0, total: 0, unit: 'bytes', ...more, stop: new AbortController() };
       let at = 0, from = 0;
       w.ended2 = new Promise((ok) => { w.finish = ok; });
       w.hand = {
