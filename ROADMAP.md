@@ -112,3 +112,7 @@ Uploading to a real public place, creating accounts and accepting terms are deci
 ## Windows drive connections
 - [x] Verify Quay.io archive interoperability and private Hugging Face transfers with local services.
 - [ ] Confirm the release installer and live connections with dedicated accounts. See [#1](https://github.com/Ding-Ding-Projects/material-storage/issues/1).
+
+## Telegram bot
+- [x] Test private pairing, encrypted index reopening, chunked reads, tamper rejection and extra-copy handling against a local Bot API.
+- [ ] Verify the released drive with a dedicated bot and a live restore. See [#3](https://github.com/Ding-Ding-Projects/material-storage/issues/3).

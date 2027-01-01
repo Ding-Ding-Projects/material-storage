@@ -16,7 +16,7 @@ import './asks';
 const utf8 = new TextEncoder();
 type At = 'opening' | 'on' | 'waiting' | 'ended';
 const mine = new Map<string, Session>(), byLine = new Map<string, Session>(); let heard = false, n = 0;
-function listen(): void { if (heard) return; heard = true; hear((v) => { if (v.line) { const s = byLine.get(v.line); if (!s) { if (v.data) (early.get(v.line) ?? early.set(v.line, []).get(v.line)!).push(v.data); return; } if (v.data) s.take(v.data); if (v.closed) s.over(v); } if (v.gone && v.wanted) for (const s of mine.values()) if (s.host.id === v.host) s.left = true; }); addEventListener('online', () => { for (const s of mine.values()) if (s.at === 'waiting') s.now?.(); }); }
+function listen(): void { if (heard) return; heard = true; hear((v) => { if (v.line) { const s = byLine.get(v.line); if (!s) { if (v.data) (early.get(v.line) ?? early.set(v.line, []).get(v.line)!).push(v.data); return; } if (v.data) s.take(v.data); if (v.closed) s.over(v); } if (v.window) toast(v.window, { tone: 'error', timeout: 9000 }); if (v.gone && v.wanted) for (const s of mine.values()) if (s.host.id === v.host) s.left = true; }); addEventListener('online', () => { for (const s of mine.values()) if (s.at === 'waiting') s.now?.(); }); }
 /** What a server said before its answer with the name of the line was here. */
 const early = new Map<string, Uint8Array[]>();
 export const pace = { ms: 1000 };
@@ -41,7 +41,7 @@ export class Session {
   size(): void { try { if (this.box.clientWidth > 40) this.fit?.fit(); } catch { /* not on the page yet */ } }
   async open(): Promise<void> {
     this.at = 'opening'; this.why = ''; this.left = false; redraw();
-    try { const { line } = await tell<{ line: string }>('shell', { host: this.host.id || { name: this.host.name, host: this.host.host, port: this.host.port, user: this.host.user, agent: true }, job: this.id, cols: this.term?.cols ?? 80, rows: this.term?.rows ?? 24, ...(this.command ? { command: this.command } : {}) }); if (!mine.has(this.id)) { void tell('close', { line }).catch(() => {}); return; } this.line = line; byLine.set(line, this); for (const b of early.get(line) ?? []) this.take(b); early.delete(line); this.at = 'on'; this.tries = 0; this.size(); if (this.id === look.front) this.term?.focus(); redraw(); }
+    try { const { line, noWindows } = await tell<{ line: string; noWindows?: boolean }>('shell', { host: this.host.id || { name: this.host.name, host: this.host.host, port: this.host.port, user: this.host.user, agent: true }, job: this.id, cols: this.term?.cols ?? 80, rows: this.term?.rows ?? 24, ...(this.command ? { command: this.command } : {}) }); if (!mine.has(this.id)) { void tell('close', { line }).catch(() => {}); return; } this.line = line; byLine.set(line, this); for (const b of early.get(line) ?? []) this.take(b); early.delete(line); if (noWindows) toast(tp('This server does not allow windows of its programs.', '呢部伺服器唔准顯示佢啲程式嘅視窗。'), { timeout: 9000 }); this.at = 'on'; this.tries = 0; this.size(); if (this.id === look.front) this.term?.focus(); redraw(); }
     catch (e) { this.why = (e as Error).message; if (this.tries && !/^ssh-(stopped|auth|host)$/.test(codeOf(e))) this.again(); else { this.at = 'ended'; redraw(); } }
   }
   take(b: Uint8Array): void { this.term?.write(b); this.tape?.push(this.words.decode(b, { stream: true })); }

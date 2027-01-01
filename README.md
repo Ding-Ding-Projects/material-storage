@@ -168,3 +168,5 @@ Codex itself shows your own times. Type them into the Codex reset meter and it c
 MIT with additional terms, see [LICENSE](LICENSE).
 
 The Windows drive [storage connection guide](drive/README.md#quayio-and-hugging-face-on-windows) covers Quay.io and private Hugging Face buckets.
+
+Windows Drive can also [pair a dedicated Telegram bot for an extra encrypted copy](drive/README.md#telegram-bot-on-windows).

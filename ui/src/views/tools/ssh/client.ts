@@ -5,13 +5,13 @@ import { redraw } from '../../../load';
 import { redrawModals } from '../../../modal';
 import { keepNames } from '../../../vocab';
 
-export interface Host { id: string; name: string; host: string; port: number; user: string; keys?: string[]; agent?: boolean; forwardAgent?: boolean | 'ask'; jump?: string; old?: boolean; keepalive?: number; start?: string; env?: string[]; group?: string; note?: string; added: number; secret?: boolean; open?: boolean; again?: boolean; record?: boolean; /** Made by the Proxmox pages for this server. */ pve?: { s: string; node: string } }
+export interface Host { id: string; name: string; host: string; port: number; user: string; keys?: string[]; agent?: boolean; forwardAgent?: boolean | 'ask'; jump?: string; old?: boolean; keepalive?: number; start?: string; x11?: boolean; proxy?: { kind: 'socks' | 'http'; host: string; port: number; user?: string }; proxySecret?: boolean; env?: string[]; group?: string; note?: string; added: number; secret?: boolean; open?: boolean; again?: boolean; record?: boolean; /** Made by the Proxmox pages for this server. */ pve?: { s: string; node: string } }
 export interface Key { id: string; name: string; type: string; bits?: number; print: string; public: string; added: number; locked?: boolean; kept?: boolean; certificate?: string }
 export interface Known { host: string; port: number; type: string; key: string; print: string; added: number; authority?: boolean }
 export interface Door { id: string; name?: string; host: string; kind: 'here' | 'there' | 'socks' | 'socks-there'; from: { host?: string; port: number; path?: string }; to: { host?: string; port: number; path?: string }; auto?: boolean; state: string; port?: number; uses?: number; now?: number; why?: string }
 export interface Snippet { id: string; name: string; text: string; note?: string }
 export interface Up { host: string; server: string; kex: string; cipher: string; delay?: number }
-export interface All { can: boolean; doorsHere: boolean; agentHere: boolean; hosts: Host[]; keys: Key[]; known: Known[]; doors: Door[]; snippets: Snippet[]; up: Up[] }
+export interface All { can: boolean; doorsHere: boolean; agentHere: boolean; windowsHere?: boolean; hosts: Host[]; keys: Key[]; known: Known[]; doors: Door[]; snippets: Snippet[]; up: Up[] }
 export interface Ran { code: number; signal?: string; why?: string; cut?: boolean; out: string; err: string }
 export interface Question { ask: number; job?: string; kind: 'new' | 'changed' | 'password' | 'questions' | 'passphrase' | 'use-key'; host?: string; port?: number; name?: string; user?: string; type?: string; print?: string; was?: string; since?: number; round?: number; key?: string; title?: string; about?: string; questions?: { text: string; shown: boolean }[]; certificate?: { by: string; true?: boolean; names?: string[] } }
 
