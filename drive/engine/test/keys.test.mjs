@@ -58,7 +58,7 @@ test('an older record never replaces a newer one while the host is away', async 
 });
 
 test('no part of another drive goes where its key is not, and it says why it waits', async (t) => {
-  const a = await begin(t), before = a.record(), { id } = await a.d.say('drives.add', { name: 'House' }), at = (await a.d.say('drives')).find((x) => x.id === id).folder; await a.put(join(at, 'deed.txt'), 'deed'); await until('the first file of the house is there', async () => a.parts() > 1 && !(await a.d.say('drives'))[1].waiting); assert.deepEqual(a.there(), ['House']);
+  const a = await begin(t); await until('the first record is there', () => a.record()); const before = a.record(), { id } = await a.d.say('drives.add', { name: 'House' }), at = (await a.d.say('drives')).find((x) => x.id === id).folder; await a.put(join(at, 'deed.txt'), 'deed'); await until('the first file of the house is there', async () => a.parts() > 1 && !(await a.d.say('drives'))[1].waiting); assert.deepEqual(a.there(), ['House']);
   const house = async () => (await a.d.say('drives')).find((x) => x.id === id), gone = async (n) => a.parts() > n && !(await house()).waiting; let n = a.parts();
   // The key is there already, and so is a newer one that this computer does not know: the file goes, and the record stays as it is.
   a.d.away(true); await a.add('Travel'); await a.d.say('@again'); await until('the house is open again', async () => (await house()).folder); await a.put(join(at, 'plan.txt'), 'plan'); await until('a file goes up without the host', () => gone(n)); await a.d.say('sync'); assert.deepEqual(a.there(), ['House', 'Travel']);
