@@ -48,6 +48,7 @@ const holds = (t: Table): boolean => t.rows.some((r) => r.keep?.wraps?.length ||
 
 /** Stands in a line of letters for a thing that is none: a picture, a tab, a kept mark. */
 const OTHER = '\uFFFC';
+const LOOKS = ['bold', 'italic', 'underline', 'strike', 'script', 'color', 'highlight', 'font', 'size'] as const;
 const PARA = 'p[data-id],h1[data-id],h2[data-id],h3[data-id],h4[data-id],h5[data-id],h6[data-id]';
 interface Point { id: number; offset: number }
 /** A list's number or bullet is drawn by the style sheet, so it is never text the caret or a copy can reach. */
@@ -120,7 +121,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     return blocks.map((b) => {
       if (b.type === 'paragraph') return paragraphNode(b, marks.get(b.id) ?? '');
       if (b.type === 'kept') {
-        const node = el('div', { 'data-id': String(b.id), class: 'doc-kept', contenteditable: 'false' });
+        const node = el('div', { 'data-id': String(b.id), class: 'doc-kept', contenteditable: 'false', style: 'white-space:pre-wrap' });
         const label = labels()[b.label] ?? '';
         node.hidden = !label && !b.text;
         node.textContent = b.text || (label && `[${label}]`);
@@ -302,16 +303,64 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     // words past raised or lowered letters stand on the line.
     const past = !!piece?.link && (piece === here ? at.offset === sum || (end && next?.link !== piece.link) : here?.link !== piece.link);
     const off = !like && !!piece && piece === here && end && !!raised(piece) && raised(next) !== raised(piece);
+    // Words past a link go into the ordinary words that follow it, and look like those.
+    if (!like && past && end && piece === here && next?.type === 'text' && !next.link && !raised(next)) {
+      next.text = line + next.text;
+      return;
+    }
     // Words that take the place of others keep what those carried; a link they were part of stays.
     if (piece && (like ? alike(piece, like) : !past && !off)) {
       const inner = piece === here ? at.offset - sum : 0;
       piece.text = piece.text.slice(0, inner) + line + piece.text.slice(inner);
     } else {
-      const made: Text = { ...(like ?? piece), type: 'text', text: line };
-      if (past && !like) delete made.link;
-      if (off) made.script = 'none';
-      insert(model, at.id, at.offset, made);
+      // With no words beside the caret (after a tab or a mark, or in a new line) the nearest ones in the paragraph
+      // lend their look.
+      const near = like ?? piece ?? nearest(p, index) ?? p.like;
+      insert(model, at.id, at.offset, like ? { ...like, type: 'text', text: line } : borrowed(near, line, past || !piece));
     }
+  }
+  /** Whether a piece says how letters look. Marks that are kept do not: theirs is the look of the mark. */
+  const lends = (i: Inline) => (i.type === 'text' || i.type === 'tab' || i.type === 'break') && (!!i.keep || LOOKS.some((k) => i[k] !== undefined));
+  /** The piece before the place that says how letters look, or else the first one after it. */
+  function nearest(p: Paragraph, index: number): Inline | undefined {
+    for (let i = Math.min(index, p.inlines.length - 1); i >= 0; i--) if (lends(p.inlines[i])) return p.inlines[i];
+    return p.inlines.find(lends);
+  }
+  /**
+   * New words with the look of a piece beside them. Raised or lowered letters do not lend their height, and words
+   * outside a link take neither it, its style, nor the colour and line that mark it.
+   */
+  function borrowed(from: Inline | undefined, line: string, outside: boolean): Text {
+    if (!from) return { type: 'text', text: line };
+    const { type: _, text: __, page: ___, link, keep, ...look } = from as Text & { page?: boolean };
+    const made: Text = { ...look, type: 'text', text: line };
+    if (keep) {
+      // What a tab or a break says about itself is not for words.
+      const { xml: ____, br: _____, lit: ______, ...rest } = keep;
+      made.keep = rest;
+    }
+    if (raised(from as Text)) made.script = 'none';
+    if (!link || !outside) { if (link) made.link = link; return made; }
+    delete made.underline;
+    delete made.color;
+    const kept = made.keep;
+    if (!kept) return made;
+    const under: number | undefined = kept.link?.under;
+    delete kept.link;
+    delete kept.href;
+    delete kept.field;
+    if (under !== undefined) {
+      // OpenDocument: only the spans around the link stay, and the look is said anew over them.
+      const spans = (kept.spans ?? []).slice(0, under);
+      kept.r = spans.length ? spans[spans.length - 1].name : '';
+      kept.spans = spans.length ? spans : undefined;
+      kept.was = {};
+    } else if (typeof kept.r === 'string') kept.r = kept.r.replace(/<w:rStyle\b[^<>]*\/>/, '');
+    else if (kept.r) {
+      const { cs: _a, ul: _b, cf: _c, ...words } = kept.r;
+      kept.r = words;
+    }
+    return made;
   }
   /** The look of the letter at a place, when a letter stands there. */
   function letterAt(p: Paragraph, at: number): Text | undefined {

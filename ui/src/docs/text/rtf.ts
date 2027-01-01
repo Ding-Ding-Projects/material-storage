@@ -396,7 +396,8 @@ function link(src: Source, field: Tok, state: State, out: Inline[], props: Numbe
   const m = inst && /^\s*HYPERLINK\s+(\\l\s+)?"([^"]*)"\s*$/.exec(textIn(inst).replace(/\\\\/g, '\\'));
   if (!m || !result || m[2].length > LIMITS.link) return false;
   const found: Inline[] = [];
-  group(state, () => walk(src, result.kids, state, found, props, () => {}));
+  // The first word of the result opens it; it is no setting of the letters.
+  group(state, () => walk(src, result.kids.slice(1), state, found, props, () => {}));
   if (!found.length || found.some((i) => i.type !== 'text')) return false;
   const href = m[1] ? `#${m[2]}` : m[2];
   // The field as it was written, cut around its instruction and its result.

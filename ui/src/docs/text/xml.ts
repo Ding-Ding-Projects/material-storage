@@ -98,6 +98,12 @@ export function pieces(s: string, e: El): (string | El)[] {
 export const textOf = (s: string, e: El): string => pieces(s, e).map((p) => (typeof p === 'string' ? p : textOf(s, p))).join('');
 
 /** An opening tag written again with other attributes. */
+/** `text` without the `end` signs it closes with. (A pattern for this takes time by the square of a long run of them.) */
+export const ended = (text: string, end: string) => { let n = text.length; while (n && text[n - 1] === end) n--; return text.slice(0, n); };
+/** Stands for the end of a paragraph or row while the words of a kept part are gathered. */
+export const LINE = '\u0001';
+/** The gathered words, line by line. The end of the last paragraph opens no new line. */
+export const lined = (text: string) => ended(text, LINE).replaceAll(LINE, '\n');
 export const openTagOf = (name: string, at: Record<string, string>, shut: boolean) => `<${name}${Object.entries(at).map(([k, v]) => ` ${k}="${esc(v)}"`).join('')}${shut ? '/>' : '>'}`;
 /** Writes some elements of a small piece of XML again. `change` gives the new text of one, or nothing to leave it. */
 export function rewrite(xml: string, change: (e: El) => string | undefined): string {

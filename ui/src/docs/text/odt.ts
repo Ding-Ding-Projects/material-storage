@@ -3,7 +3,7 @@ import { Align, Block, Cell, DocModel, Inline, Level, Look, Numbers, Paragraph, 
 import { damaged, DocError, LIMITS, tooBig } from './limits';
 import { Wrap, wrapped } from './wraps';
 import { part, readZip, writeZip, Zip } from './zip';
-import { declare, El, esc, guard, kid, openTagOf, parseXml, pieces, slice, textOf, xmlText } from './xml';
+import { declare, El, esc, guard, kid, openTagOf, parseXml, pieces, slice, textOf, xmlText, ended, lined, LINE } from './xml';
 import { EXT, sniff } from './picture';
 import { odfNumber } from './numerals';
 
@@ -156,10 +156,36 @@ function flatten(model: DocModel, s: string, list: El, level: number, style: str
 }
 const source = (m: DocModel) => m.source as Source;
 
+/**
+ * The words a kept part shows, line by line. The patterns an index is built from are not on the page. `line` says
+ * that spaces between words count here, and not only the layout of the file.
+ */
+function saidOf(src: Source, s: string, e: El, line = false): string {
+  if (e.name === 'text:tracked-changes' || (e.name.startsWith('text:') && e.name.endsWith('-source'))) return '';
+  if (e.name === 'text:tab') return '\t';
+  if (e.name === 'text:line-break') return '\n';
+  if (e.name === 'text:s') {
+    const n = Math.min(1000, Math.max(1, Math.floor(Number(e.at['text:c'] ?? 1)) || 1));
+    if ((src.spaces += n) > LIMITS.spaces) throw tooBig('the number of spaces asked for', '要求嘅空格數目');
+    return ' '.repeat(n);
+  }
+  const paragraph = e.name === 'text:p' || e.name === 'text:h';
+  const inside = pieces(s, e).map((p) => {
+    if (typeof p !== 'string') return saidOf(src, s, p, line || paragraph);
+    const t = p.replace(/[ \t\r\n]+/g, ' ');
+    return line || paragraph || t !== ' ' ? t : '';
+  }).join('');
+  if (paragraph) return `${inside}${LINE}`;
+  if (e.name === 'text:list-item' && inside) return `• ${inside}`;
+  if (e.name === 'table:table-cell') return `${ended(inside, LINE)}\t`;
+  if (e.name === 'table:table-row') return `${ended(inside, '\t')}${LINE}`;
+  return inside;
+}
+
 function block(model: DocModel, s: string, e: El, before: string, depth = 0): Block {
   if ((e.name === 'text:p' || e.name === 'text:h') && usable(source(model), e)) return paragraphOf(model, s, e, before);
   if (e.name === 'table:table' && fits(source(model), s, e, depth)) return tableOf(model, s, e, before, depth + 1);
-  const words = e.name === 'text:tracked-changes' ? '' : textOf(s, e);
+  const words = lined(saidOf(source(model), s, e));
   return sealed({ type: 'kept', id: model.nextId++, label: e.name === 'table:table' ? 'Table' : words ? 'Kept part' : '', text: words, keep: { src: slice(s, e), before } });
 }
 
@@ -228,7 +254,7 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
       else if (frameImage) { inlines.push({ ...pictureOf(source(model), s, c, frameImage), keep: { ...held, xml: slice(s, c) }, ...linked }); spaced = false; }
       else {
         const label = c.name.startsWith('office:annotation') ? 'Comment' : c.name === 'text:note' ? 'Footnote' : /change/.test(c.name) ? 'Tracked change' : c.name.startsWith('draw:') ? 'Drawing' : '';
-        const words = c.name === 'office:annotation' ? '' : textOf(s, c);
+        const words = c.name === 'office:annotation' ? '' : lined(saidOf(source(model), s, c, true));
         inlines.push({ type: 'kept', label: label || (words ? 'Field' : ''), text: words, keep: { ...held, xml: slice(s, c) }, ...linked });
         if (words) spaced = false;
       }
@@ -330,7 +356,7 @@ function tableOf(model: DocModel, s: string, t: El, before: string, depth: numbe
         if (tc.name !== 'table:table-cell') { between += slice(s, tc); continue; }
         for (let again = 0, n = number(tc, 'table:number-columns-repeated'); again < n; again++) {
           let at = tc.open;
-          const blocks: Block[] = tc.kids.map((k) => { const own = s.slice(at, k.start); at = k.end; return k.name === 'text:list' ? sealed({ type: 'kept', id: model.nextId++, label: 'List', text: textOf(s, k), keep: { src: slice(s, k), before: own } }) : block(model, s, k, own, depth); });
+          const blocks: Block[] = tc.kids.map((k) => { const own = s.slice(at, k.start); at = k.end; return k.name === 'text:list' ? sealed({ type: 'kept', id: model.nextId++, label: 'List', text: lined(saidOf(source(model), s, k)), keep: { src: slice(s, k), before: own } }) : block(model, s, k, own, depth); });
           const span = number(tc, 'table:number-columns-spanned'), down = number(tc, 'table:number-rows-spanned');
           const open = unrepeated(openTag(s, tc));
           cells.push({ blocks, ...(span > 1 && { span }), ...(down > 1 && { down }), ...(lead.length && { skip: lead.length }), keep: { open: again || copy ? unnamed(open) : open, before: between, lead, tail: [], span, down } });

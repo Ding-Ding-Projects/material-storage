@@ -14,10 +14,10 @@ const file = (body: string) => writeZip({
   'word/document.xml': enc(`<w:document xmlns:w="${W}"><w:body><w:p>${body}</w:p></w:body></w:document>`),
 });
 
-/** Each letter with what it carries: L link, B bold, ^ raised, _ lowered. A thing that is not letters is #. */
+/** Each letter with what it carries: L link, B bold, U underlined, F a set font, ^ raised, _ lowered. Not letters: #. */
 const shown = (m: DocModel) => m.blocks.filter((b): b is Paragraph => b.type === 'paragraph').map((p) => p.inlines.map((i) => {
   if (i.type !== 'text') return '#';
-  const marks = `${i.link ? 'L' : ''}${i.bold ? 'B' : ''}${i.script === 'super' ? '^' : i.script === 'sub' ? '_' : ''}`;
+  const marks = `${i.link ? 'L' : ''}${i.bold ? 'B' : ''}${i.underline ? 'U' : ''}${i.font ? 'F' : ''}${i.script === 'super' ? '^' : i.script === 'sub' ? '_' : ''}`;
   return Array.from(i.text, (c) => c + (marks && `{${marks}}`)).join('');
 }).join('')).join('|');
 
@@ -74,6 +74,8 @@ const WAYS: Record<string, (text: string, from: number, to: number) => void> = {
   },
 };
 
+const FONT = '<w:rFonts w:ascii="Kai"/>', THING = (x: string) => `<w:r><w:rPr>${FONT}</w:rPr>${x}</w:r>`;
+const STYLED = '<w:hyperlink w:anchor="a">' + run('ab', '<w:rStyle w:val="Hyperlink"/><w:u w:val="single"/>') + '</w:hyperlink>';
 const BOLD = '<w:b/>', UP = '<w:vertAlign w:val="superscript"/>', DOWN = '<w:vertAlign w:val="subscript"/>';
 /** What the paragraph holds, the place (or stretch) the word X comes in at, and what it must then read. */
 const EDGES: [string, string, number | [number, number], string][] = [
@@ -96,6 +98,13 @@ const EDGES: [string, string, number | [number, number], string][] = [
   ['at the start of a paragraph', run('ab'), 0, 'Xab'],
   ['at the end of a paragraph', run('ab'), 2, 'abX'],
   ['in an empty paragraph', '', 0, 'X'],
+  ['past a link drawn as links are', run('c') + STYLED, 3, 'ca{LU}b{LU}X'],
+  ['past a link drawn as links are, with words after it', STYLED + run('cd', BOLD), 2, 'a{LU}b{LU}X{B}c{B}d{B}'],
+  ['past a tab that ends the paragraph', run('a', FONT) + THING('<w:tab/>'), 2, 'a{F}#X{F}'],
+  ['past a line break that ends the paragraph', run('a', FONT) + THING('<w:br/>'), 2, 'a{F}#X{F}'],
+  ['past a picture that ends the paragraph', run('a', FONT) + THING('<w:drawing/>'), 2, 'a{F}#X{F}'],
+  ['past a kept mark after words in a font', run('a', FONT) + NOTE, 2, 'a{F}#X{F}'],
+  ['before a tab that starts the paragraph', THING('<w:tab/>') + run('a'), 0, 'X{F}#a'],
   ['over the end of a link', LINK('abc') + run('d'), [2, 3], 'a{L}b{L}X{L}d'],
   ['over a whole link', run('c') + LINK('ab') + run('d'), [1, 3], 'cX{L}d'],
   ['over raised letters', run('a') + run('2', UP) + run('b'), [1, 2], 'aX{^}b'],

@@ -134,6 +134,15 @@ const raised = (rtf: string) => {
   const all = out.join('').toLowerCase();
   return all.slice(all.indexOf('power'), all.indexOf('power') + 16);
 };
+/** Edits made on the page itself, with the caret at the end of one paragraph. */
+const onPage = (m: DocModel, words: string, ...types: string[]) => {
+  const host = document.body.appendChild(document.createElement('div')), editor = mount(host, m);
+  const box = host.querySelector(`[data-id="${named(m, words).id}"]`)!;
+  getSelection()!.setBaseAndExtent(box, box.childNodes.length, box, box.childNodes.length);
+  for (const t of types) host.querySelector('.doc-text')!.dispatchEvent(new InputEvent('beforeinput', { inputType: t ? 'insertText' : 'insertParagraph', data: t, bubbles: true, cancelable: true }));
+  editor.destroy();
+  host.remove();
+};
 interface Edit { does: (m: DocModel) => void; table?: boolean; docx?: RegExp; odt?: RegExp; rtf?: RegExp }
 const LETTERS = /^[^<\\]$/;
 const EDITS: Record<string, Edit> = {
@@ -174,6 +183,8 @@ const EDITS: Record<string, Edit> = {
   'a list of the other kind': { does: (m) => { const p = named(m, 'third'); p.list = { kind: 'bullet', level: 0 }; }, rtf: /^\\(f0|pn.*|\*)$|^[b.]$/ },
   'a line break and a tab put in': { does: (m) => { const p = named(m, 'last'); insert(m, p.id, 2, { type: 'break', page: false }); insert(m, p.id, 1, { type: 'tab' }); } },
   'a page break in the middle': { does: (m) => { split(m, named(m, 'alpha').id, 3).pageBreakBefore = true; } },
+  'words typed on the page': { does: (m) => onPage(m, 'third', ' more') },
+  'Enter on the page and words typed': { does: (m) => onPage(m, 'third', '', 'fresh') },
   'a picture made larger': { does: (m) => { picture(m).width = 40; picture(m).height = 40; }, docx: /extent/, odt: /draw:frame/, rtf: /^\\pic[wh]goal150$/ },
 };
 

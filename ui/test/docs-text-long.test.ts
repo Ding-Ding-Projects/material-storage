@@ -168,7 +168,9 @@ describe('a name too long to be a real one is left in the file', () => {
 /* ---------- every attribute ---------- */
 
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
-const VALUES = [`x${' '.repeat(100_000)}y`, '1'.repeat(100_000), 'a, '.repeat(30_000), '%1<'.replace('<', '').repeat(40_000), '#'.repeat(100_000)];
+const VALUES = [`x${' '.repeat(100_000)}y`, '1'.repeat(100_000), 'a, '.repeat(30_000), '%1<'.replace('<', '').repeat(40_000), '#'.repeat(100_000),
+  // Runs that a pattern could try from every place: endings that never come, and steps up a folder.
+  `${'.'.repeat(50_000)}${'1'.repeat(50_000)}x`, '../;%9 '.repeat(15_000), `${'-1'.repeat(50_000)}pt`];
 const label = (v: string) => `${v.slice(0, 4)}...`;
 
 const many = (f: (i: number) => string, count = 40) => Array.from({ length: count }, (_, i) => f(i)).join('');

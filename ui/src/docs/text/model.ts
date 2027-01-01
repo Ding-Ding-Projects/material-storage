@@ -27,7 +27,7 @@ export interface Level { as: NumberAs; text: string; start: number; restart?: nu
  */
 export interface Numbers { key: string; levels: Level[]; from?: { id: string; starts: Record<number, number> } }
 export interface List { kind: 'bullet' | 'number'; level: number; mark?: ListMark; indent?: number }
-export interface Paragraph { type: 'paragraph'; id: number; heading: number; list: List | null; align: Align; pageBreakBefore: boolean; inlines: Inline[]; keep?: Keep }
+export interface Paragraph { type: 'paragraph'; id: number; heading: number; list: List | null; align: Align; pageBreakBefore: boolean; inlines: Inline[]; like?: Inline; keep?: Keep }
 /** `span` columns wide and `down` rows tall; `skip` is the grid columns in front that no cell of this row holds. */
 export interface Cell { blocks: Block[]; span?: number; down?: number; skip?: number; keep?: Keep }
 export interface Row { cells: Cell[]; skip?: number; keep?: Keep }
@@ -145,6 +145,8 @@ const para = (model: DocModel, id: number) => {
   return hit as Found & { block: Paragraph };
 };
 
+const said = (i: Inline) => i.type === 'text' || i.type === 'tab' || i.type === 'break';
+
 /** Cuts the text piece that holds `offset`, and gives the index of the first piece after it. */
 function cut(p: Paragraph, offset: number): number {
   let at = 0;
@@ -196,6 +198,8 @@ export function split(model: DocModel, id: number, offset: number): Paragraph {
     next.keep = { ...p.keep, src: undefined, before: '', after: p.keep.after, print: undefined, copy: true, item: undefined, cont: false, start: undefined, ...(p.keep.starts && { starts: false }) };
     p.keep = { ...p.keep, sect: '', after: '', noPar: false, print: undefined };
   }
+  // Words typed into a half with nothing in it look like the ones beside the split.
+  if (!p.heading) { if (!rest.length) next.like = [...p.inlines].reverse().find(said); else if (!p.inlines.length) p.like = rest.find(said); }
   list.splice(index + 1, 0, next);
   return next;
 }

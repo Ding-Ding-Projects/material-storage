@@ -4,7 +4,7 @@ import { Block, Cell, DocModel, Inline, Level, List, Numbers, Look, Paragraph, P
 import { damaged, DocError, LIMITS } from './limits';
 import { Wrap, wrapped } from './wraps';
 import { part, readZip, writeZip, Zip } from './zip';
-import { append, declare, deep, El, esc, every, guard, kid, openTagOf, parseXml, rewrite, slice, textOf, xmlText } from './xml';
+import { append, declare, deep, El, esc, every, guard, kid, openTagOf, parseXml, rewrite, slice, textOf, xmlText, ended, lined, LINE } from './xml';
 import { EXT, sniff } from './picture';
 import { wordNumber } from './numerals';
 
@@ -142,7 +142,7 @@ function blocksOf(model: DocModel, s: string, kids: El[], from: number, depth: n
 function block(model: DocModel, s: string, e: El, before: string, depth: number): Block {
   if (e.name === 'w:p') return paragraphOf(model, s, e, before);
   if (e.name === 'w:tbl' && fits(model.source, e, depth)) return tableOf(model, s, e, before, depth + 1);
-  const words = said(s, e);
+  const words = lined(said(s, e));
   return sealed({ type: 'kept', id: model.nextId++, label: e.name === 'w:tbl' ? 'Table' : words || e.name === 'w:sdt' ? 'Content control' : '', text: words, keep: { src: slice(s, e), before } });
 }
 
@@ -177,7 +177,7 @@ function propsOf(source: Source, pPr: El | undefined) {
 }
 
 const tag = (s: string, e: El) => s.slice(e.start, e.open).replace(/\/>$/, '>');
-const kept = (s: string, xml: string, label: string, e: El, link?: string): Inline => ({ type: 'kept', label, text: ['w:del', 'w:moveFrom'].includes(e.name) ? '' : said(s, e), keep: { xml }, ...(link !== undefined && { link }) });
+const kept = (s: string, xml: string, label: string, e: El, link?: string): Inline => ({ type: 'kept', label, text: ['w:del', 'w:moveFrom'].includes(e.name) ? '' : lined(said(s, e)), keep: { xml }, ...(link !== undefined && { link }) });
 const LABEL: Record<string, string> = { 'w:ins': 'Tracked insertion', 'w:moveTo': 'Tracked insertion', 'w:del': 'Tracked deletion', 'w:moveFrom': 'Tracked deletion', 'w:commentRangeStart': 'Comment', 'w:commentRangeEnd': 'Comment', 'w:commentReference': 'Comment', 'w:footnoteReference': 'Footnote', 'w:endnoteReference': 'Endnote', 'w:fldSimple': 'Field', 'w:sdt': 'Content control', 'w:object': 'Embedded object', 'w:pict': 'Drawing', 'w:drawing': 'Drawing', 'm:oMath': 'Formula', 'm:oMathPara': 'Formula', 'mc:AlternateContent': 'Drawing', 'w:sym': 'Symbol' };
 
 function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragraph {
@@ -204,7 +204,7 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
       const j = closes[i];
       if (j !== undefined) {
         const whole = children.slice(i, j + 1);
-        inlines.push({ type: 'kept', label: 'Field', text: whole.map((e) => said(s, e)).join(''), keep: { xml: s.slice(c.start, children[j].end) } });
+        inlines.push({ type: 'kept', label: 'Field', text: lined(whole.map((e) => said(s, e)).join('')), keep: { xml: s.slice(c.start, children[j].end) } });
         i = j;
         continue;
       }
@@ -272,7 +272,12 @@ function said(s: string, e: El): string {
   if (e.name === 'w:ptab' || (e.name === 'w:tab' && !e.at['w:val'])) return '\t';
   if (e.name === 'w:del' || e.name === 'w:moveFrom') return '';
   const one = e.name === 'mc:AlternateContent' ? kid(e, 'mc:Choice') ?? kid(e, 'mc:Fallback') : undefined;
-  return (one ? [one] : e.kids).map((k) => said(s, k)).join('');
+  const inside = (one ? [one] : e.kids).map((k) => said(s, k)).join('');
+  // A paragraph and a table row each end their line, a cell ends with a tab, and a list item has its bullet.
+  if (e.name === 'w:p') return `${inside && ![undefined, '0'].includes(val(kid(kid(kid(e, 'w:pPr'), 'w:numPr'), 'w:numId'))) ? '• ' : ''}${inside}${LINE}`;
+  if (e.name === 'w:tc') return `${ended(inside, LINE)}\t`;
+  if (e.name === 'w:tr') return `${ended(inside, '\t')}${LINE}`;
+  return inside;
 }
 
 /** What a wrapper holds its rows or cells in. */
