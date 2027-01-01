@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { fetch as go, ProxyAgent } from 'undici';
+import { fetch as go, ProxyAgent, WebSocket } from 'undici';
 
 const NAMES = { openvpn: 'material-storage-vpn', wireguard: 'material-storage-wireguard' };
 export function createVpnRunner({ dirs, platform = process.platform, start = spawn, exists = existsSync }) {
@@ -28,6 +28,8 @@ export function createVpnRunner({ dirs, platform = process.platform, start = spa
     p.stdin.write(`${JSON.stringify({ profile: text, username: user ?? '', password: password ?? '', token })}\n`);
     return {
       fetch: (url, o) => { if (!agent || over) return Promise.reject(new Error('The VPN is not connected.')); return go(url, { ...o, dispatcher: agent }); },
+      /** The same way out for a connection that stays open. */
+      socket: class extends WebSocket { constructor(url, protocols) { if (!agent || over) throw new Error('The VPN is not connected.'); super(url, { protocols, dispatcher: agent }); } },
       close() { end(); p.stdin.end('{"op":"stop"}\n'); const t = setTimeout(() => p.kill(), 3000); p.once('exit', () => clearTimeout(t)); },
     };
   };

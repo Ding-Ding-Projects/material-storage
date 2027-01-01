@@ -40,6 +40,8 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   // ---- Fetching from public places ----
   const passes = new Map();
   async function docker(f, headers, signal) {
+    // At Quay.io a part lies inside a small archive, always the same way in.
+    if (f.skip) { const r = /^bytes=(\d+)-(\d+)$/.exec(headers.range ?? ''), a = r ? Number(r[1]) : 0, b = r ? Number(r[2]) : f.size - 1; headers = { ...headers, range: `bytes=${a + f.skip}-${b + f.skip}` }; }
     for (let turn = 0; ; turn++) {
       const pass = passes.get(f.repo), res = await fetch(`${f.registry}/v2/${f.repo}/blobs/sha256:${f.digest}`, { headers: { ...headers, ...(pass ? { authorization: `Bearer ${pass}` } : {}) }, signal, redirect: 'follow' });
       if (res.status !== 401 || turn) return res; await res.body?.cancel();
@@ -51,7 +53,7 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   async function open(name, headers, signal) {
     let last; for (const f of far.get(name)?.from ?? []) try {
       const res = f.url ? await fetch(f.url, { headers, signal, redirect: 'follow' }) : await docker(f, headers, signal); if (res.ok) return res;
-      last = Object.assign(new Error(`${f.url ? 'GitHub' : 'Docker Hub'} answered ${res.status}.`), { status: res.status, wait: Number(res.headers.get('retry-after')) || 0 }); await res.body?.cancel();
+      last = Object.assign(new Error(`${f.url ? 'GitHub' : f.skip ? 'Quay.io' : 'Docker Hub'} answered ${res.status}.`), { status: res.status, wait: Number(res.headers.get('retry-after')) || 0 }); await res.body?.cancel();
     } catch (e) { signal?.throwIfAborted(); last = e; }
     throw last ?? new Error('That part is nowhere.');
   }

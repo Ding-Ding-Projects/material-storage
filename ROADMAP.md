@@ -28,6 +28,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Radicle, from the Linux app: starred files, between two real nodes on one computer; read by other devices over a stand-in for its web servers
 - [x] GitHub for real, from the storage engine: files sent, then opened on a second device with only GitHub and the recovery key. Requests went through the `gh` command to a private test repository, so signing in from the app and links anyone can open were not part of it
 - [x] A repository of one's own choice at GitHub and Docker Hub, made when it is missing. One with other work in it is left alone
+- [x] Quay.io, an extra copy at Hugging Face, and a small restaurant in every image
+- [ ] An extra copy at Telegram: built, waits for the registration
 - [ ] Docker Hub with Docker's own sign-in page instead of a token
 - [ ] Radicle from Windows, through a node that runs elsewhere, such as a Material Radicle host
 - [ ] GitHub for real from the screens of the app, Docker Hub and Radicle for real
@@ -85,7 +87,8 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - A real VPN such as NordVPN: only made-up servers so far. It takes the connection file and, for OpenVPN, the user name and password for manual setup
 - A model with a graphics card: GitHub's machines have none, so speed there is only estimated
 - GitHub, with a real account: the code sign-in needs a registered app (its client ID goes into the repository variable `OAUTH_CLIENT_ID`), a token works without it
-- Docker Hub, with a real account
+- Docker Hub, Quay.io and Hugging Face, with a real account. Docker Hub was tried against the registry program, Quay.io against Quay's own program, Hugging Face against a stand-in
+- Telegram: everything against a stand-in. It needs this app registered at my.telegram.org first (`TELEGRAM_API_ID` and `TELEGRAM_API_HASH`, kept as secrets of the repository). Until then the app shows it as not ready
 - Radicle's public servers, and reading from them over the web
 - The shared account host from the forms of a released app, and its mail for a forgotten password
 - Shared links from a storage place: the page that opens them in a browser is online, but no link from a real place has been opened there yet

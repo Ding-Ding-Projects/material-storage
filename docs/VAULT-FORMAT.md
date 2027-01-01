@@ -177,7 +177,23 @@ no image and no setting of the container, and the app takes the SSH key away at 
 
 **What stays readable at GitHub:** the page, the names of the links, and when a note changed.
 
-## 7. What this does not hide
+## 7. How a place keeps the objects
+
+The object is the same everywhere. Only its wrapping differs, and nothing in the wrapping has to be trusted.
+
+- **Docker Hub:** a tag `name.size.digest` for each object, where `digest` is the SHA-256 of the blob. A reader needs the
+  list of tags and the blob, never a manifest, so no download of an image is counted. The tag points to an index with a
+  small web server for `linux/amd64` and `linux/arm64`, and a third manifest of the kind
+  `application/vnd.material-storage.part` with the annotation "Locked part of Material Storage". Older tags
+  point to that third part alone and stay valid.
+- **Quay.io:** the same, but the blob is a tar file with the object as its only entry, because Quay takes only known kinds
+  of layers. The object begins at byte 512.
+- **Hugging Face:** a file with the name of the object in a private bucket, through the S3 way in.
+- **Telegram:** a file with the name of the object in a private group. The record is `record-<rev>.json`, and the highest
+  number counts. The invitation to the group is in the locked record, so that another device finds the same group. Nobody
+  gets in with it alone. The sign-in itself is on each device and in no record.
+
+## 8. What this does not hide
 
 - How many objects there are, their padded sizes, when they came, and which account put them there.
 - Which objects are lists of changes and which are contents.

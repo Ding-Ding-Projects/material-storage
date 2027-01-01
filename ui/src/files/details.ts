@@ -14,8 +14,8 @@ import { details, exportThem, go, menuFor, openItem, share, star, bin } from './
 import { iconFor, toneFor } from './kinds';
 import { view } from './viewer';
 
-export const placeName = (p: Pick<Place, 'kind' | 'dir' | 'base'>): string => (p.kind === 'github' ? 'GitHub' : p.kind === 'dockerhub' ? 'Docker Hub' : p.kind === 'radicle' ? 'Radicle' : p.kind === 'host' ? tp('Your own host', '你自己部機') : tp('A folder', '資料夾'));
-export const placeIcon = (k: Place['kind']): string => ({ github: 'code', dockerhub: 'deployed_code', radicle: 'hub', host: 'dns', folder: 'hard_drive' })[k];
+export const placeName = (p: Pick<Place, 'kind' | 'dir' | 'base'>): string => (p.kind === 'github' ? 'GitHub' : p.kind === 'dockerhub' ? 'Docker Hub' : p.kind === 'quay' ? 'Quay.io' : p.kind === 'huggingface' ? 'Hugging Face' : p.kind === 'telegram' ? 'Telegram' : p.kind === 'radicle' ? 'Radicle' : p.kind === 'host' ? tp('Your own host', '你自己部機') : tp('A folder', '資料夾'));
+export const placeIcon = (k: Place['kind']): string => ({ github: 'code', dockerhub: 'deployed_code', quay: 'anchor', huggingface: 'mood', telegram: 'send', radicle: 'hub', host: 'dns', folder: 'hard_drive' })[k];
 const row = (i: string, a: unknown, b: unknown, bad = false) => html`<div class="f-fact ${bad ? 'bad' : ''}">${plain() ? nothing : icon(i)}<span>${a}</span><small>${b}</small></div>`;
 
 const addPlace = async (e: Event) => { const at = e.currentTarget as Element; (await import('./places-page')).connectHere(at); };
