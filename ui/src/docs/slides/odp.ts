@@ -69,7 +69,8 @@ function writeParagraph({ para, units }: ParaUnits<El, From>, read = reader()): 
     const holder = open.length ? open[open.length - 1].to : made;
     if (from.held) { holder.kids.push(again(from.field!)); continue; }
     if (from.field && text === read.text(from.field)) holder.kids.push(again(from.field));
-    else holder.kids.push(...el(`<text:span>${encode(text, space)}</text:span>`).kids);
+    // One at a time: a run of very many tabs is more pieces than a call takes arguments.
+    else for (const k of el(`<text:span>${encode(text, space)}</text:span>`).kids) holder.kids.push(k);
     space = /[ \v]$/.test(text);
   }
   return unshared(made, read.ids);
@@ -279,6 +280,41 @@ const PATHS: Record<string, [string, string]> = {
   diamond: ['diamond', 'M 10800 0 L 21600 10800 10800 21600 0 10800 Z N'],
   rightArrow: ['right-arrow', 'M 0 5400 L 14400 5400 14400 0 21600 10800 14400 21600 14400 16200 0 16200 Z N'],
 };
+
+/** The shows, the first slide to show and the links that name a page that is gone. */
+function unlink(holder: El, name: string): void {
+  const there = `#${name}`;
+  const points = (e: El) => {
+    const href = attrOf(e, 'xlink:href');
+    if (href === undefined || href[0] !== '#') return false;
+    try { return href === there || decodeURIComponent(href) === there; } catch { return href === there; }
+  };
+  const clean = (e: El) => {
+    const out: XNode[] = [];
+    for (const k of e.kids) {
+      if (!isEl(k)) { out.push(k); continue; }
+      if (k.tag === 'presentation:event-listener' && points(k)) continue;
+      const held = elements(k).length;
+      clean(k);
+      // The words and shapes of a link stay, without the link.
+      if ((k.tag === 'text:a' || k.tag === 'draw:a') && points(k)) for (const inner of k.kids) out.push(inner);
+      else if (!(held && k.tag === 'office:event-listeners' && !elements(k).length)) out.push(k);
+    }
+    e.kids = out;
+  };
+  clean(holder);
+  const settings = child(holder, 'presentation:settings');
+  if (!settings) return;
+  if (attrOf(settings, 'presentation:start-page') === name) setAttr(settings, 'presentation:start-page', undefined);
+  for (const show of children(settings, 'presentation:show')) {
+    const pages = attrOf(show, 'presentation:pages')?.split(',');
+    if (!pages?.includes(name)) continue;
+    const left = pages.filter((p) => p !== name);
+    if (left.length) { setAttr(show, 'presentation:pages', left.join(',')); continue; }
+    remove(settings, show);
+    if (attrOf(settings, 'presentation:show') === attrOf(show, 'presentation:name')) setAttr(settings, 'presentation:show', undefined);
+  }
+}
 
 /* The deck */
 
@@ -573,7 +609,10 @@ export class Odp implements Format {
   }
   private deleteSlide(index: number): void {
     const page = this.page(index);
-    remove(child(child(this.pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')!, page);
+    const holder = child(child(this.pkg.xml(CONTENT)!.root, 'office:body'), 'office:presentation')!;
+    remove(holder, page);
+    const name = attrOf(page, 'draw:name');
+    if (name !== undefined && !children(holder, 'draw:page').some((p) => attrOf(p, 'draw:name') === name)) unlink(holder, name);
     this.release(page);
   }
 

@@ -16,6 +16,10 @@ const DRAWN = new Set(['p:sp', 'p:pic', 'p:graphicFrame', 'p:grpSp', 'p:cxnSp', 
 
 const local = (e: El) => e.tag.slice(e.tag.indexOf(':') + 1);
 /** The number by which the deck knows a slide, wherever it is moved. */
+const hiddenSlide = (root: El) => ['0', 'false'].includes(attrOf(root, 'show') ?? '');
+/** The title PowerPoint gives a slide with none, in the list of titles. */
+const UNTITLED = 'PowerPoint Presentation';
+const words = (e: El, value: string) => { e.kids = [{ text: value, raw: null }]; };
 const creationIds = (root: El) => all(root, 'p14:creationId').map((e) => attrOf(e, 'val'));
 const commented = (root: El) => local(root) === 'cmLst';
 function guid(): string {
@@ -193,28 +197,34 @@ function forget(root: El, ids: Set<string>): void {
   unanimate(root, (e) => ids.has(attrOf(e, 'spid') ?? '') && (e.tag === 'p:spTgt' || e.tag.startsWith('p:bld')));
 }
 
-/** Take out the animations aimed at what `aims` names. */
+/** Take out the animations aimed at what `aims` names, and nothing that belongs to another box. */
 function unanimate(root: El, aims: (e: El) => boolean): void {
   const timing = child(root, 'p:timing');
   if (!timing || !find(timing, aims)) return;
-  // The smallest step that holds one animation: a p:par whose own timing node names an effect, or a media node.
-  const step = (e: El) => (e.tag === 'p:par' && attrOf(child(e, 'p:cTn'), 'presetClass') !== undefined) || e.tag === 'p:video' || e.tag === 'p:audio';
-  const clicked = (e: El) => e.tag === 'p:seq' && attrOf(child(e, 'p:cTn'), 'nodeType') === 'interactiveSeq';
-  // What starts when a deleted box is clicked can no longer start.
-  const started = (e: El) => { const when = clicked(e) && child(child(e, 'p:cTn'), 'p:stCondLst'); return !!when && !!find(when, aims); };
+  const target = (e: El) => e.tag === 'p:spTgt' || e.tag === 'p:inkTgt';
+  const times = (e: El | undefined) => elements(child(e, 'p:childTnLst')).length;
+  /** One thing that moves, plays or changes, with the box it does that to. */
+  const moves = (e: El) => [child(e, 'p:cBhvr'), child(e, 'p:cMediaNode')].some((b) => !!b && !!find(b, aims));
+  /** An effect as a whole, when all it does is done to what goes. */
+  const effect = (e: El) => e.tag === 'p:par' && attrOf(child(e, 'p:cTn'), 'presetClass') !== undefined && !!find(e, aims) && !find(e, (x) => target(x) && !aims(x));
+  // What can only start by way of a box that goes can no longer start.
+  const waits = (e: El) => {
+    const starts = elements(child(child(e, 'p:cTn'), 'p:stCondLst'));
+    return starts.length > 0 && starts.every((c) => !!find(c, aims));
+  };
   const prune = (e: El) => {
     e.kids = e.kids.filter((k) => {
       if (!isEl(k)) return true;
-      if ((step(k) && find(k, aims)) || started(k) || (k.tag.startsWith('p:bld') && aims(k))) return false;
+      if ((k.tag.startsWith('p:bld') && aims(k)) || (k.tag === 'p:cond' && find(k, aims)) || moves(k) || effect(k) || waits(k)) return false;
+      const held = times(child(k, 'p:cTn')), listed = elements(k).length;
       prune(k);
-      const empty = (k.tag === 'p:par' && !find(k, (x) => x.tag === 'p:spTgt') && child(child(k, 'p:cTn'), 'p:childTnLst') && !elements(child(child(k, 'p:cTn'), 'p:childTnLst')).length)
-        || (clicked(k) && !find(k, (x) => x.tag === 'p:cTn' && x !== child(k, 'p:cTn')))
-        || (k.tag === 'p:bldLst' && !elements(k).length);
-      return !empty;
+      // A step, or a list, that has lost all it held goes too; the file may not hold an empty one.
+      if ((k.tag === 'p:par' || k.tag === 'p:seq') && held && !times(child(k, 'p:cTn'))) return false;
+      return !(listed && !elements(k).length && (k.tag === 'p:bldLst' || k.tag.endsWith('CondLst') || k.tag === 'p:subTnLst'));
     });
   };
   prune(timing);
-  if (find(timing, aims) || !find(timing, (e) => e.tag === 'p:spTgt')) remove(root, timing);
+  if (!find(timing, target)) remove(root, timing);
 }
 
 /**
@@ -246,6 +256,28 @@ function retime(root: El, id: string, now: Map<number, number>): void {
   unanimate(root, (e) => dead.has(e));
   // A box with nothing left to build has no entry in the list of what is built.
   if (!find(root, (e) => e.tag === 'p:spTgt' && attrOf(e, 'spid') === id)) unanimate(root, (e) => e.tag.startsWith('p:bld') && attrOf(e, 'spid') === id);
+}
+
+/**
+ * When the deck is in sections, every slide is in one, in the order of the slides. One that was
+ * added or moved stays in its section while it still touches it, and else joins the slide before it.
+ */
+function section(doc: Doc, list: El, id: string): void {
+  const order = children(list, 'p:sldId').map((e) => attrOf(e, 'id'));
+  const at = order.indexOf(id), prev = order[at - 1], next = order[at + 1];
+  for (const sections of all(doc.root, 'p14:sectionLst')) {
+    const lists = all(sections, 'p14:sldIdLst');
+    if (!lists.length) continue;
+    const entry = (l: El, of: string | undefined) => (of === undefined ? undefined : elements(l).find((e) => attrOf(e, 'id') === of));
+    const own = lists.find((l) => entry(l, id));
+    const home = own && (entry(own, prev) || entry(own, next)) ? own : lists.find((l) => entry(l, prev)) ?? lists.find((l) => entry(l, next)) ?? own ?? lists[0];
+    let node = own && entry(own, id);
+    const was = own && node ? own.kids.indexOf(node) : 0;
+    if (own && node) remove(own, node);
+    else { declare(doc, 'p14'); node = el(`<p14:sldId id="${id}"/>`); }
+    const before = entry(home, prev), after = entry(home, next);
+    home.kids.splice(before ? home.kids.indexOf(before) + 1 : after ? home.kids.indexOf(after) : home === own ? was : 0, 0, node);
+  }
 }
 
 /* The deck */
@@ -460,7 +492,7 @@ export class Pptx implements Format {
 
   /* Slides */
 
-  private listSlide(part: string, at: number, after?: string): { index: number; id: string } {
+  private listSlide(part: string, at: number): { index: number; id: string } {
     const doc = this.pkg.edit(this.pres);
     declare(doc, 'p', 'r');
     let list = child(doc.root, 'p:sldIdLst');
@@ -476,16 +508,7 @@ export class Pptx implements Format {
     const index = Math.round(clamp(at, 0, refs.length, refs.length));
     const made = el(`<p:sldId id="${id}" r:id="${rid}"/>`);
     list.kids.splice(index < refs.length ? list.kids.indexOf(refs[index]) : list.kids.length, 0, made);
-    // When the deck is in sections, every slide has to be in one.
-    const near = after ?? attrOf(refs[index - 1] ?? refs[index], 'id');
-    for (const sections of all(doc.root, 'p14:sectionLst')) {
-      const lists = all(sections, 'p14:sldIdLst');
-      const home = lists.find((l) => elements(l).some((e) => attrOf(e, 'id') === near)) ?? lists[0];
-      if (!home) continue;
-      const i = home.kids.findIndex((e) => isEl(e) && attrOf(e, 'id') === near);
-      declare(doc, 'p14');
-      home.kids.splice(i < 0 ? 0 : i + (index ? 1 : 0), 0, el(`<p14:sldId id="${id}"/>`));
-    }
+    section(doc, list, id);
     return { index, id };
   }
 
@@ -515,7 +538,9 @@ export class Pptx implements Format {
     this.pkg.put(part, `${HEAD}<p:sld ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`);
     override(this.pkg, part, `${CT}presentationml.slide+xml`);
     addRel(this.pkg, part, 'slideLayout', from);
-    return this.listSlide(part, at).index;
+    const { index } = this.listSlide(part, at);
+    this.tally(undefined, index);
+    return index;
   }
 
   /** A second copy of a part and of what belongs to it alone, such as a chart's numbers. */
@@ -547,8 +572,9 @@ export class Pptx implements Format {
     const ref = this.ref(index);
     const part = this.twin(ref.part, new Map());
     const creation = this.recreate(part);
-    const listed = this.listSlide(part, index + 1, ref.id);
+    const listed = this.listSlide(part, index + 1);
     for (const link of rels(this.pkg, part).filter((r) => r.type === 'comments' && this.pkg.measure(r.target, commented))) this.recomment(link.target, listed.id, creation);
+    this.tally(undefined, listed.index, index);
     return listed.index;
   }
 
@@ -606,12 +632,18 @@ export class Pptx implements Format {
 
   private moveSlide(index: number, to: number): number {
     const ref = this.ref(index);
-    const list = child(this.pkg.edit(this.pres).root, 'p:sldIdLst')!;
+    const doc = this.pkg.edit(this.pres);
+    const list = child(doc.root, 'p:sldIdLst')!;
     const node = children(list, 'p:sldId').find((e) => attrOf(e, 'r:id') === ref.rid)!;
     remove(list, node);
     const rest = children(list, 'p:sldId');
     const at = Math.round(clamp(to, 0, rest.length, index));
     list.kids.splice(at < rest.length ? list.kids.indexOf(rest[at]) : list.kids.length, 0, node);
+    // One put back where it was has not moved, also when it is alone in its section.
+    if (at !== index) {
+      section(doc, list, attrOf(node, 'id') ?? '');
+      this.tally(index, at);
+    }
     return at;
   }
 
@@ -645,19 +677,83 @@ export class Pptx implements Format {
     for (const sections of all(doc.root, 'p14:sectionLst')) for (const l of all(sections, 'p14:sldIdLst')) without(l, 'id', ref.id);
     for (const shows of all(doc.root, 'p:custShow')) without(child(shows, 'p:sldLst'), 'r:id', ref.rid);
     setRels(this.pkg, this.pres, (r) => attrOf(r, 'Id') !== ref.rid);
-    // Links from other slides to this one would point at nothing.
-    for (const part of new Set(slideRefs(this.pkg).map((s) => s.part))) {
+    const notes = related(this.pkg, ref.part, 'notesSlide');
+    // Links to this slide, from other slides or from the outline view, would point at nothing.
+    for (const name of this.pkg.names()) {
+      if (!name.endsWith('.rels')) continue;
+      const part = name.replace(/_rels\/([^/]*)\.rels$/, '$1');
+      // The notes page points back at its slide, and goes with it.
+      if (part === ref.part || part === notes) continue;
       const gone = new Set(rels(this.pkg, part).filter((r) => r.target === ref.part).map((r) => r.id));
       if (!gone.size) continue;
       setRels(this.pkg, part, (r) => !gone.has(attrOf(r, 'Id') ?? ''));
-      const clean = (e: El) => { e.kids = e.kids.filter((k) => !isEl(k) || !k.tag.startsWith('a:hlink') || !gone.has(attrOf(k, 'r:id') ?? '')); for (const k of elements(e)) clean(k); };
+      if (!this.pkg.measure(part, () => true)) continue;
+      const names = (k: El) => (k.tag.startsWith('a:hlink') || k.tag === 'p:sld') && gone.has(attrOf(k, 'r:id') ?? '');
+      const clean = (e: El) => { e.kids = e.kids.filter((k) => !isEl(k) || !names(k)); for (const k of elements(e)) clean(k); };
       clean(this.pkg.edit(part).root);
     }
-    const notes = related(this.pkg, ref.part, 'notesSlide');
     // The notes page points back at its slide, so it goes first.
     if (notes) setRels(this.pkg, ref.part, (r) => !(attrOf(r, 'Type') ?? '').endsWith('/notesSlide'));
     // These two go whatever points at them; what they alone pointed at goes with them.
     this.drop(notes ? [notes, ref.part] : [ref.part], this.uses());
+    this.tally(index);
+  }
+
+  /**
+   * The counts of slides, notes pages and hidden slides, and the list of slide titles, that the
+   * document's properties hold. `from` is where a slide was taken out, `to` where one was put in;
+   * a new one that is a copy takes the title of `twin`.
+   */
+  private tally(from?: number, to?: number, twin?: number): void {
+    const part = related(this.pkg, '', 'extended-properties') ?? 'docProps/app.xml';
+    if (!this.pkg.measure(part, () => true)) return;
+    const slides = slideRefs(this.pkg);
+    const doc = this.pkg.xml(part)!;
+    const root = copy(doc.root);
+    const named = (e: El | undefined, name: string) => elements(e).find((k) => local(k) === name);
+    let changed = false;
+    const put = (e: El | undefined, value: string) => { if (e && textOf(e) !== value) { words(e, value); changed = true; } };
+    put(named(root, 'Slides'), String(slides.length));
+    put(named(root, 'Notes'), String(slides.filter((s) => related(this.pkg, s.part, 'notesSlide')).length));
+    put(named(root, 'HiddenSlides'), String(slides.filter((s) => this.pkg.measure(s.part, hiddenSlide)).length));
+    const pairs = named(named(root, 'HeadingPairs'), 'vector'), titles = named(named(root, 'TitlesOfParts'), 'vector');
+    if (pairs && titles && (from !== undefined || to !== undefined)) {
+      // The headings say how many of the titles that follow are theirs: a name, then its number.
+      const list = elements(pairs);
+      const was = slides.length + (to === undefined ? 1 : from === undefined ? -1 : 0);
+      let offset = 0, found: { count: El; offset: number } | undefined;
+      for (let i = 0; i + 1 < list.length; i += 2) {
+        const count = elements(list[i + 1])[0];
+        const n = count ? Number(textOf(count)) : NaN;
+        if (!Number.isInteger(n) || n < 0) break;
+        const english = textOf(list[i]) === 'Slide Titles';
+        // The heading is in the language of whoever saved the file, so the number tells it too.
+        if (english || (n === was && was > 0)) found = { count, offset };
+        if (english) break;
+        offset += n;
+      }
+      const all_ = elements(titles);
+      if (found && Number(textOf(found.count)) === was && all_.length >= found.offset + was) {
+        const own = all_.slice(found.offset, found.offset + was);
+        const taken = from === undefined ? undefined : own.splice(from, 1)[0];
+        if (to !== undefined) {
+          let made = taken;
+          if (!made) {
+            made = copy((twin === undefined ? undefined : own[twin]) ?? all_[0]);
+            if (twin === undefined) words(made, UNTITLED);
+          }
+          own.splice(to, 0, made);
+        }
+        titles.kids = [...all_.slice(0, found.offset), ...own, ...all_.slice(found.offset + was)];
+        setAttr(titles, 'size', String(titles.kids.length));
+        put(found.count, String(own.length));
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    this.pkg.edit(part);
+    doc.kids[doc.kids.indexOf(doc.root)] = root;
+    doc.root = root;
   }
 
   private notesMaster(): string {
@@ -694,6 +790,7 @@ export class Pptx implements Format {
       addRel(this.pkg, part, 'notesMaster', master);
       addRel(this.pkg, part, 'slide', ref.part);
       addRel(this.pkg, ref.part, 'notesSlide', part);
+      this.tally();
     }
     const doc = this.pkg.edit(part);
     declare(doc, 'a', 'p');
