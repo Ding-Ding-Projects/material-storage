@@ -12,6 +12,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Firebase, with its rules, tested on Firebase's own emulator
 - [x] The whole app on that emulator: a new account, a second clean device with only the email and the password, the files back, and two accounts with the same password that cannot open each other's record or files (`firebase/app.test.mjs`)
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
+- [x] The sign-in forms of the released app at the real Firebase, on Windows and Linux: new account, restart, second clean device, wrong password, no connection, new password, signing out, and deleting it again (`scripts/firebase-forms.mjs`). The mail for a forgotten password needs a real mailbox and was not tried
 - [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md)). The engine is built and tried against stand-ins of Google, Drive and Firebase; its buttons, the names from Google and a real try are missing
 - [ ] Several accounts inside one sign-in, each with its own storage places, files, key and drive letter, so that none sees another's
 - [ ] "Delete my account" inside the app. The App Store asks for it
@@ -33,7 +34,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 ## Apps
 - [x] The part behind the screens: files in and out, work that can be paused, places, shared links
 - [x] Sharing of several files and folders, of any size: a page with a menu, a bag and an order, saving piece by piece, a container of its own for each share here or over SSH, an end after 6 hours, and Grandma at the door. `npm run shops` opens three made-up shops to try it ([how](share/shops/README.md))
-- [x] Orders that are packed ahead, as a zip, as a Windows disk (VHDX) and as single files. Chosen by the owner on 2026-12-31: the computer that shares packs and locks everything first, before the link opens, for every way to take it. After that it may be off when the share runs on another computer. What is packed stays until the share ends, and the computer that runs the share never gets the key
+- [x] Orders that are packed ahead, as a zip, as a Windows disk (VHDX) and as single files. In Docker, here or over SSH, everything is packed and locked before the link opens and stays until the share ends, so the computer that shared may be off when it runs on another one. All ways use the same locked parts. The computer that runs the share never gets the key, so the visitor's browser unlocks while it saves. Windows itself opened such a disk in GitHub Actions, and a share of 5.5 GB was taken as one
 - [x] Export as it is, Zip, 7z, Tar with gzip, xz, bzip2, Zstandard, Brotli or LZ4, and Gzip
 - [x] Linux: explorer and drive, tried for real as a packaged app
 - [x] Windows: explorer, tried by GitHub's Windows machine before each release (the unpacked app: account, files in, export, restart)
