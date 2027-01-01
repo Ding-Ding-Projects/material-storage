@@ -4,8 +4,8 @@ const KEEP = 30_000;
 
 export function createPool({ now = Date.now } = {}) {
   const all = new Map(), lanes = new Map(); let turn = 0;
-  function view(e) {
-    const me = ++turn, raw = e.raw, v = Object.create(raw);
+  function view(e, me = ++turn) {
+    const raw = e.raw, v = Object.create(raw);
     const inLine = (f, signal) => { const r = e.line.then(() => { signal?.throwIfAborted(); return f(); }); e.line = r.catch(() => {}); return r; };
     const one = (n) => { if (typeof raw[n] === 'function') v[n] = (...a) => inLine(() => raw[n](...a), a.at(-1)?.signal); };
     for (const n of ['putShared', 'writeRecord', 'settle', 'dress', 'introduce']) one(n);
@@ -21,8 +21,8 @@ export function createPool({ now = Date.now } = {}) {
     return v;
   }
   return {
-    /** The place under this key, made when it is asked for the first time. null when it cannot be reached from here. */
-    get(key, make) { let e = all.get(key); if (!e) { const raw = make(); if (!raw) return null; e = { raw, line: Promise.resolve(), list: null, at: 0, saw: new Set(), asking: null }; all.set(key, e); } return view(e); },
+    /** The place under this key for one drive (`who`), made when it is asked for the first time. null when it cannot be reached from here. */
+    get(key, make, who) { let e = all.get(key); if (!e) { const raw = make(); if (!raw) return null; e = { raw, line: Promise.resolve(), list: null, at: 0, saw: new Set(), asking: null }; all.set(key, e); } return view(e, who); },
     /** Requests to one service for one person keep one pace, however many repositories they have there. */
     lane(key) { if (!lanes.has(key)) lanes.set(key, { next: 0, pausedUntil: 0 }); return lanes.get(key); },
     clear() { all.clear(); lanes.clear(); },

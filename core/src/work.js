@@ -45,6 +45,8 @@ export function createWork({ emit = () => {}, now = Date.now, keep = 60, side = 
     first(id) { const w = all.get(id), l = lines.get(w?.kind)?.wait, i = l?.indexOf(w) ?? -1; if (i > 0) { l.splice(i, 1); l.unshift(w); tell(); } },
     clear() { for (const [id, w] of all) if (w.ended) all.delete(id); tell(); },
     busy: () => [...all.values()].some((w) => !w.ended && w.state !== 'paused'),
+    /** When everything that was stopped has really ended. */
+    settled: () => Promise.all([...all.values()].filter((w) => !w.ended).map((w) => w.ended2)),
     stopAll() { for (const id of [...all.keys()]) this.stop(id); },
   };
 }

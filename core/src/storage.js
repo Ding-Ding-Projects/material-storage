@@ -89,7 +89,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   /** null for a place that only another device can reach. */
   const makePlace = (p) => { const x = sharedPlace(p); return x && vpn.guard(inner ? inner.hide(x) : x); };
   /** One object for each repository and sign-in, whichever drive asks. */
-  const sharedPlace = (p) => (inner ? inner.place(p) : pool ? pool.get(JSON.stringify([idOf(p), p.token, p.key, p.device, p.base, me?.session?.base]), () => rawPlace(p)) : rawPlace(p)), lane = (p) => (pool ? { lane: pool.lane(`${p.kind} ${String(p.owner ?? p.user ?? '').split('+')[0].toLowerCase()}`) } : {});
+  const sharedPlace = (p, who = me?.vault) => (inner ? inner.place(p, who) : pool ? pool.get(JSON.stringify([idOf(p), p.token, p.key, p.device, p.base, me?.session?.base]), () => rawPlace(p), who) : rawPlace(p)), lane = (p) => (pool ? { lane: pool.lane(`${p.kind} ${String(p.owner ?? p.user ?? '').split('+')[0].toLowerCase()}`) } : {});
   function rawPlace(p) {
     if (platform.makePlace) { const own = platform.makePlace(p, { fetch: carried, device }); if (own !== undefined) return own; }
     if (p.kind === 'github') return githubPlace({ owner: p.owner, repo: p.repo, token: p.token, fetch: carried, ...lane(p), ...(config.github ?? {}) });
@@ -119,6 +119,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     soon(200);
   }
   async function openIt() {
+    // What a lock stopped may still be busy with its last file. It must not go on with the files that open now.
+    await Promise.race([ending, new Promise((ok) => { setTimeout(ok, 3000).unref?.(); })]);
     vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, ...(inner ? { newName: inner.newName } : {}), emit: (e) => { if (e.type === 'changed') { changed(); if (!e.heard) soon(FIRST); } } });
     usePlaces(); live = true; vpn.start(); tellState(); changed(); void goOn();
   }
@@ -217,7 +219,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   /** Puts a list of entries into a folder. An entry is { path: [names], source, mtime }, or a folder. */
   // What is being taken in is written down, locked, so that a lock or an app that was closed in the middle does not end it. `live` is what
   // only this run of the app can read, such as files a page was given.
-  const bag = new Map(); let leaving = false, cut = [], bagged = Promise.resolve();
+  const bag = new Map(); let leaving = false, ending = Promise.resolve(), cut = [], bagged = Promise.resolve();
   /** What is going in, noted so that it can go on later. Another program may hold the note for a moment, so it is tried again. */
   const noteBag = () => (bagged = bagged.then(async () => { for (let i = 0; i < 4; i++) try { return await writeBag(); } catch { await new Promise((ok) => setTimeout(ok, 50 * 4 ** i)); } }));
   const writeBag = async () => { const l = [...bag.values()].map(({ live, ...x }) => x); if (l.length) await kv.set('bringing', await platform.secret.put(JSON.stringify(l))); else await kv.delete('bringing'); };
@@ -390,7 +392,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       // The copy holds no sign-ins, so a host among the places rests until it is connected again. The key stays the same one.
       const next = { ...data, places: [...was.filter((x) => x.id !== p.id), p], off: [...new Set([...(data.off ?? []).filter((x) => x !== p.id), ...waits])] };
       const o = await moveAccount(h, { email, password, vk, vault: copy.vault, data: next, invite, cost, sheet });
-      await begin({ ...o, vk, vault: copy.vault, data: next, email }, h); return {};
+      await begin({ ...o, vk, vault: copy.vault, data: next, email }, h); return { place: p.id, was: was.some((x) => x.id === p.id) };
     },
     askMail: async ({ email, host }) => { const h = hostOf(host); if (h.needsMail) await h.askMail(email); return { mail: !!h.needsMail }; },
     async changePassword({ old, password }) { need(); const r = await changePassword(me.host, me.session, { email: me.email, old, password, cost }).catch((e) => { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; }); me.session = r.session; me.record = r.record; me.data = readData(r.record, me.vk); await remember(); tellState(); return {}; },
@@ -413,7 +415,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       bag.clear(); cut = []; await noteBag(); vpn.stop(); await forgetMe(); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
-    async lock() { need(); leaving = true; telegram.stop(); webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); await bagged; me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
+    async lock() { need(); leaving = true; telegram.stop(); webTurn++; work.stopAll(); ending = work.settled(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {}); await platform.drive?.unmount().catch(() => {}); await platform.live?.close?.().catch(() => {}); await bagged; me.hold = true; vpn.stop(); await remember(); me.vk = null; vault = null; places = []; live = false; tellState(); return {}; },
     async unlock({ password }) {
       if (!me?.hold) return {}; const { openWithPassword } = await import('./record.js'); let o; try { o = openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; }
       // A device without a safe place for the sign-in needs a new one after each start. Without the host the files still open.
@@ -632,7 +634,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   return {
     /** For drives.js alone. */
     inside: {
-      state, change, fresh, place: sharedPlace, vpn, telegram, drawer, reopen, addPlace, erase, copyRecord, tell: tellState, device: () => device, devices: () => me?.data?.devices ?? [], busy: () => work.busy() || !!going, trouble, get places() { return places; },
+      state, change, fresh, place: sharedPlace, vpn, telegram, drawer, reopen, addPlace, usePlaces, erase, copyRecord, tell: tellState, device: () => device, devices: () => me?.data?.devices ?? [], busy: () => work.busy() || !!going, trouble, get places() { return places; },
       /** What another device changed in this drive. */
       take(data) { if (!me || me.hold) return; const was = JSON.stringify(me.data.places ?? []) + JSON.stringify(me.data.off ?? []) + me.data.copies; me.data = data; if (was !== JSON.stringify(data.places ?? []) + JSON.stringify(data.off ?? []) + data.copies) { usePlaces(); soon(100); } tellState(); },
     },
