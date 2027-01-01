@@ -46,6 +46,12 @@ async function third(): Promise<void> {
   // A picture of the files with the line that says where they are. It comes before the phone is asked.
   const skip = await until('The first steps', () => [...document.querySelectorAll<HTMLElement>('.ob-go > *')].find((x) => /Skip setup/.test(x.textContent ?? ''))); await wait(1000); skip.click(); await wait(1000); location.hash = '#/files';
   await until('The line above the files', () => document.querySelector('.f-page .f-path') && document.querySelector('.f-page .up') && !document.querySelector('.scrim')); await wait(5000); say('FILES SHOWN'); await wait(8000);
+  // More info from the menu of the folder, and the question whether the app can go. Nothing is connected, so the answer has to be No.
+  (await until('The menu button', () => document.querySelector<HTMLElement>('.f-page .f-dots'))).click(); const more = await until('More info in the menu', () => [...document.querySelectorAll<HTMLElement>('.context-menu [role=menuitem]')].find((x) => /More info/.test(x.textContent ?? '')));
+  more.click(); await until('More info', () => { const s = document.querySelector('.f-details'); return s?.querySelector('.dot-big .is-not') && /Are these files safe\?/.test(s.textContent ?? ''); }); await wait(2000); say('INFO SHOWN'); await wait(12_000);
+  (await until('The button about deleting the app', () => [...document.querySelectorAll<HTMLElement>('.f-details *')].reverse().find((x) => x.matches('button, md-filled-tonal-button, md-outlined-button, md-text-button') && /Can I delete the app/.test(x.textContent ?? '')))).click();
+  await until('The answer No', () => /No, not yet/.test(document.querySelector('.leave-sheet')?.textContent ?? '')); await wait(2000); say('LEAVE SHOWN'); await wait(12_000);
+  document.querySelector<HTMLElement>('.leave-sheet .sheet-close')!.click(); await wait(1500); document.querySelector<HTMLElement>('.f-details [aria-label="Close details"]')?.click(); await wait(1500);
   await look(); if (!phoneNow()?.ready) { say('FACE NOT HERE'); return; }
   // A pretend phone under load sometimes says no before anybody answered. A person would press again too.
   for (let i = 1; ; i++) { say(`FACE ASKS 1 ${phoneNow()!.way}`); if (await turnOn()) break; if (i === 3) throw new Error('This phone did not say yes.'); say(`a no, number ${i}`); await wait(5000); } localStorage.setItem('try', '3'); await wait(1500); say(`FACE ON ${(await call('state')).face}`);

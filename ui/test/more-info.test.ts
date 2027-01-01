@@ -68,6 +68,7 @@ describe('the dots', () => {
   it('stay apart in the plain look, for people who see fewer colours and with less motion', () => {
     settings.set({ look: 'plain' } as any); const t = (['up', 'not', 'bad', 'check'] as const).map((d) => show(dotPicture(d)).textContent!.trim()); expect(new Set(t).size).toBe(4); expect(t.every(Boolean)).toBe(true); expect(show(dotPicture('go', 0.5)).querySelector('.run')).not.toBeNull();
     const css = readFileSync('src/styles/files.css', 'utf8'); expect(css).toMatch(/prefers-reduced-motion: reduce\) \{ \.dot \.turn \{ animation: none/); expect(css).toMatch(/data-motion=reduced\] \.dot \.turn/); expect(css, 'the circle still fills').not.toMatch(/\.dot \.run[^{}]*\{[^}]*(display|visibility)/);
+    const own = readFileSync('public/plain.css', 'utf8'); expect(own, 'the plain look has a stylesheet of its own, and a picture without a size fills the page').toMatch(/\.dot \{[^}]*width: 18px/); expect(own).toMatch(/\.dot svg \{[^}]*width: 100%[^}]*fill: none/);
     settings.set({ look: 'modern', language: 'yue' } as any); expect([NAMES.up(), NAMES.go(), NAMES.not(), NAMES.bad()]).toEqual(['上載咗', '送緊', '未上載', '要你幫手']);
   });
   it('a list can be filtered by them, and a folder stays when one of its files fits', async () => {
@@ -89,7 +90,7 @@ describe('More info', () => {
     for (const x of ['Is this file safe?', 'Not safe yet', 'Kind', 'Video, MP4', 'Size', 'Changed', 'In', 'Versions', 'Where it is', '3 of 10 parts, 31%', 'What the dots mean', 'Can I delete the app from this phone?']) expect(t, x).toContain(x); expect([...s.querySelectorAll('.f-fact .dot')].map((d) => d.getAttribute('aria-label'))).toEqual(['On its way', 'Not yet']);
     expect(missing('PhoneMoreInfo', t)).toEqual([]);
   });
-  it('shows a folder with its counts, and how many are complete at each place', async () => { detailsSheet(LIST[0]); await settle(); await settle(); const t = text(document.querySelector('.f-details')!); for (const x of ['12 uploaded, 3 not yet', 'Are these files safe?', 'Not yet', 'All complete', '12 of 15 complete']) expect(t, x).toContain(x); });
+  it('shows a folder with its counts, and how many are complete at each place', async () => { detailsSheet(LIST[0]); await settle(); await settle(); const t = text(document.querySelector('.f-details')!); for (const x of ['12 uploaded, 3 not yet', 'Are these files safe?', 'Not yet', 'All complete', '12 of 15 complete']) expect(t, x).toContain(x); expect([...document.querySelectorAll('.f-details .f-fact .dot')].map((d) => d.getAttribute('aria-label'))).toEqual(['Uploaded', 'Not yet']); });
   it('shows many together', async () => {
     pick.show(LIST, 'x'); pick.set(['a', 'b', 'f']); show(detailsPanel(LIST)); await settle(); const t = text(show(detailsPanel(LIST))); for (const x of ['3 picked', '12 uploaded, 3 not yet', '15 files, 1 folder', 'MP4 12, no ending 3', '12 of 15 complete', '17', 'My files']) expect(t, x).toContain(x); expect(asked.find(([op]) => op === 'about')![1]).toEqual({ ids: expect.arrayContaining(['a', 'b', 'f']) });
   });

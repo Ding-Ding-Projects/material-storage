@@ -48,10 +48,11 @@ bio=com.apple.BiometricKit; tell() { xcrun simctl spawn "$phone" notifyutil "$@"
 tell -s $bio.enrollmentChanged 1; tell -p $bio.enrollmentChanged
 face() { # what to wait for, log
   xcrun simctl launch --terminate-running-process --stdout="$PWD/$out/$2" --stderr="$PWD/$out/$2.err" "$phone" "$id" > /dev/null; i=0; asked=0
-  while [ "$i" -lt 300 ]; do
+  while [ "$i" -lt 360 ]; do
     if grep -qh "TRY FACE FAILED\|TRY FACE NOT HERE" "$out/$2" "$out/$2.err" 2> /dev/null; then break; fi
     if grep -qh "TRY $1" "$out/$2" "$out/$2.err" 2> /dev/null; then grep -ho "TRY .*" "$out/$2" "$out/$2.err" | sort -u; return 0; fi
     if [ ! -f "$out/3-line.png" ] && grep -qh "TRY FILES SHOWN" "$out/$2" "$out/$2.err" 2> /dev/null; then look 3-line; fi
+    for s in INFO LEAVE; do if [ ! -f "$out/3-$s.png" ] && grep -qh "TRY $s SHOWN" "$out/$2" "$out/$2.err" 2> /dev/null; then look "3-$s"; fi; done
     n=$(cat "$out/$2" "$out/$2.err" 2> /dev/null | grep -c "TRY FACE ASKS" || true); if [ "$n" -gt "$asked" ]; then sleep 4; [ "$asked" = 0 ] && look "face-$2"; asked=$n; fi
     [ "$asked" -gt 0 ] && ! grep -qh "TRY FACE QUIET" "$out/$2" "$out/$2.err" 2> /dev/null && tell -p ${bio}_Sim.pearl.match
     sleep 2; i=$((i + 2)); done

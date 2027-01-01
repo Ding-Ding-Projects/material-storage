@@ -22,11 +22,12 @@ grep -o "TRY .*" "$out/log.txt" | sort -u; echo "The app works on this phone."
 shot=5
 face() { # what to wait for
   adb logcat -c; adb shell am force-stop "$app"; adb shell am start -W -n "$app/.MainActivity" > /dev/null; i=0; asked=0; pictures=0; no=0
-  while [ "$i" -lt 180 ]; do
+  while [ "$i" -lt 240 ]; do
     adb logcat -d -s Capacitor/Console:* chromium:* AndroidRuntime:E > "$out/face.txt"
     if grep -q "TRY FACE FAILED\|TRY FACE NOT HERE\|FATAL EXCEPTION" "$out/face.txt"; then break; fi
     if grep -q "TRY $1" "$out/face.txt"; then grep -o "TRY .*" "$out/face.txt" | sort -u; return 0; fi
     if [ ! -f "$out/5-line.png" ] && grep -q "TRY FILES SHOWN" "$out/face.txt"; then adb exec-out screencap -p > "$out/5-line.png"; fi
+    for s in INFO LEAVE; do if [ ! -f "$out/5-$s.png" ] && grep -q "TRY $s SHOWN" "$out/face.txt"; then adb exec-out screencap -p > "$out/5-$s.png"; fi; done
     n=$(grep -c "TRY FACE SHOWN" "$out/face.txt" || true); if [ "$n" -gt "$pictures" ]; then pictures=$n; shot=$((shot + 1)); adb exec-out screencap -p > "$out/$shot-shown.png"; fi
     # Once the window is closed without an answer.
     if [ "$no" = 0 ] && grep -q "TRY FACE NO$\|TRY FACE NO\"" "$out/face.txt"; then no=1; sleep 3; adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; fi
