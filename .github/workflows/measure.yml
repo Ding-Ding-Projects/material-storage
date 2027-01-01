@@ -1,0 +1,29 @@
+name: Measure addresses
+on: { push: { branches: [try/addresses] } }
+permissions: { contents: write }
+jobs:
+  reads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          R=$GITHUB_REPOSITORY; B=try/address-file
+          put() { S=$(gh api "repos/$R/contents/a.txt?ref=$B" -q .sha 2>/dev/null || true); gh api -X PUT "repos/$R/contents/a.txt" -f message=try -f branch=$B -f content="$(printf "$1" | base64)" ${S:+-f sha=$S} -q .commit.sha >/dev/null; }
+          T=$(gh api repos/$R/git/trees -f 'tree[][path]=a.txt' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' -f 'tree[][content]=v0' -q .sha); C=$(gh api repos/$R/git/commits -f message=try -f tree=$T -q .sha); gh api repos/$R/git/refs -f ref=refs/heads/$B -f sha=$C -q .ref
+          sleep 5; A="https://api.github.com/repos/$R/contents/a.txt?ref=$B"; W="https://raw.githubusercontent.com/$R/$B/a.txt"; H='accept: application/vnd.github.raw+json'
+          curl -s -D- -o /dev/null -H "$H" -H 'Origin: https://x.github.io' "$A" | grep -iE '^HTTP|cache-control|x-ratelimit|access-control-allow-origin|etag'
+          for n in 1 2 3; do
+            curl -s -H "$H" "$A" >/dev/null; curl -s "$W" >/dev/null; curl -s "$W?t=1" >/dev/null; put "v$n"; t0=$(date +%s); a=; w=; q=; f=
+            for i in $(seq 60); do x=$(( $(date +%s) - t0 )); [ -z "$a" ] && [ $((i % 5)) = 1 ] && [ "$(curl -s -H "$H" "$A")" = "v$n" ] && a=$x && echo "round $n api $x s"; [ -z "$w" ] && [ "$(curl -s "$W")" = "v$n" ] && w=$x && echo "round $n raw $x s"; [ -z "$q" ] && [ "$(curl -s "$W?t=$RANDOM$i")" = "v$n" ] && q=$x && echo "round $n raw-with-new-query $x s"; [ -n "$a$w" ] && [ -n "$a" ] && [ -n "$w" ] && break; sleep 3; done
+          done
+          curl -s -D- -o /dev/null "$A" | grep -i x-ratelimit-rem; gh api -X DELETE "repos/$R/git/refs/heads/$B"
+  programs:
+    strategy: { matrix: { os: [windows-latest, ubuntu-latest] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - shell: bash
+        run: |
+          gh --version | head -1; export GH_CONFIG_DIR="$RUNNER_TEMP/ghc"; unset GH_TOKEN GITHUB_TOKEN; (timeout 12 gh auth login --hostname github.com --git-protocol https --web --skip-ssh-key --insecure-storage </dev/null 2>&1 | sed -E 's/[A-Z0-9]{4}-[A-Z0-9]{4}/CODE-HERE/') || true
+      - if: runner.os == 'Linux'
+        run: printf 'FROM node:22-alpine\nRUN apk add --no-cache git openssh-client-default\n' | docker build -q -t w - && docker run --rm w sh -c 'git --version; ssh -V; du -sh /usr/bin/git' && docker images w --format '{{.Size}}'
