@@ -49,7 +49,7 @@ json Drive::vpnOp(const std::string& op, const json& o) {
   throw Fault("refused", "The drive cannot do that.");
 }
 /// The other drives of the account that use this place too.
-std::vector<HiddenNames> Drive::othersAt(const std::string& place) { json d; std::string mine; { L l(m_); d = outer_ ? outer_->data() : me_->data; mine = me_->vault; } std::vector<HiddenNames> r; for (auto& x : unpackDrives(d)["list"]) if (x.value("id", "") != mine) for (auto& p : x["data"].value("places", json::array())) if (p.value("id", "") == place) { r.emplace_back(view(unb64(x.at("vk").get<std::string>()))); break; } return r; }
+std::vector<HiddenNames> Drive::othersAt(const std::string& place) { json d; std::string mine; { L l(m_); d = outer_ ? outer_->data() : me_->data; mine = me_->vault; } std::vector<HiddenNames> r; json all = unpackDrives(d); for (auto& x : all["list"]) if (x.value("id", "") != mine) for (auto& p : x["data"].value("places", json::array())) if (p.value("id", "") == place) { r.emplace_back(view(unb64(x.at("vk").get<std::string>()))); break; } return r; }
 json Drive::addPlace(json p) { std::string id = p.at("id"); p["added"] = nowMs(); change([&](json d) { json l2 = json::array(), off = json::array(); for (auto& x : d.value("places", json::array())) if (x.at("id") != id) l2.push_back(x); l2.push_back(p); for (auto& x : d.value("off", json::array())) if (x != id) off.push_back(x); d["places"] = l2; d["off"] = off; return d; }); usePlaces(); say("state"); poke(100); return {{"id", id}}; }
 
 json Drive::placesOp(const std::string& op, const json& o) {

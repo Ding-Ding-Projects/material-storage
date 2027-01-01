@@ -19,6 +19,8 @@ class StorageViewController: CAPBridgeViewController {
             webView?.scrollView.showsVerticalScrollIndicator = false
             webView?.scrollView.showsHorizontalScrollIndicator = false
         }
+        bridge?.registerPluginInstance(ProxmoxPlugin())
+        bridge?.registerPluginInstance(VaultPlugin())
         #if FILES_PLACE
         bridge?.registerPluginInstance(FilesPlacePlugin())
         #endif

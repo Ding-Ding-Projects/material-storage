@@ -107,7 +107,7 @@ async function walk([look, o], at) {
         // Which way the bar of tabs stands says why its open tab is out of sight.
         if (bad.some((x) => x.includes('mr-tab-title'))) console.log(`tabs at ${address} ${width} ${look}: ${await js(`[...document.querySelectorAll('.dv-tabs-container')].map((b) => { const a = b.querySelector('.dv-active-tab'), r = a?.getBoundingClientRect(), q = b.getBoundingClientRect(); return JSON.stringify({ tab: r && [r.left | 0, r.right | 0], bar: [q.left | 0, q.right | 0], scroll: b.scrollLeft | 0, most: b.scrollWidth - b.clientWidth, tabs: b.children.length, shown: b.checkVisibility() }); }).join(' ')`)}`);
         // LAYOUT_SHOTS keeps a picture of each view, to look at with your own eyes.
-        if (process.env.LAYOUT_SHOTS) { const { data } = await send('Page.captureScreenshot', { format: 'png' }); mkdirSync(process.env.LAYOUT_SHOTS, { recursive: true }); writeFileSync(join(process.env.LAYOUT_SHOTS, `${look}-${String(width).padStart(4, '0')}-${shown.replace(/\W+/g, '-')}.png`), Buffer.from(data, 'base64')); }
+        if (process.env.LAYOUT_SHOTS) { const shot = await send('Page.captureScreenshot', { format: 'png' }), data = shot.result?.data ?? shot.data; mkdirSync(process.env.LAYOUT_SHOTS, { recursive: true }); writeFileSync(join(process.env.LAYOUT_SHOTS, `${look}-${String(width).padStart(4, '0')}-${shown.replace(/\W+/g, '-')}.png`), Buffer.from(data, 'base64')); }
         for (const x of bad) (found[x] ??= []).push(`${address} ${width} ${look}`);
       }
       for (const x of await js('window.__stopped.splice(0)')) (found[`stopped by the page policy: ${x}`] ??= []).push(`${address} ${look}`);
