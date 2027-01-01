@@ -26,13 +26,26 @@ json Drive::common_(const char* k) const { L l(m_); return settings_.value(k, js
 GithubAt Drive::githubAt() const { GithubAt a; json at = pc_.config.value("github", json()); if (at.is_object()) { a.api = at.value("api", a.api); a.uploads = at.value("uploads", a.uploads); a.site = at.value("site", a.site); a.gap = at.value("gap", a.gap); } return a; }
 json Drive::common() const { L l(m_); json c = json::object(); for (auto& [k, v] : settings_.items()) if (!OWN.count(k)) c[k] = v; return {{"settings", c}, {"device", device_}, {"paused", pausedUntil_}, {"email", me_ ? me_->email : std::string()}}; }
 void Drive::follow(const json& c) { { L l(m_); settings_.update(c.at("settings")); device_ = c.at("device"); pausedUntil_ = c.at("paused"); } poke(0); }
-Outer Drive::outer() { return {[this] { return data(); }, [this](auto& f) { change(f); }, [this](bool now) { renew(now ? 1 : 15000); }, [this] { return copyNow(); }}; }
+Outer Drive::outer() { return {[this] { return data(); }, [this](auto& f) { change(f); }, [this](bool now) { renew(now ? 1 : 15000); }}; }
 json Drive::data() const { L l(m_); if (!me_ || hold_) throw Fault("signed-out", "Sign in first."); return me_->data; }
 bool Drive::open() const { L l(m_); return me_ && !hold_ && s_; } std::string Drive::vault() const { L l(m_); return me_ ? me_->vault : ""; } bool Drive::holds(const std::string& id) const { auto s = have(); return s && s->v->item(id).has_value(); }
-json Drive::copyNow() { json rec; Bytes vk; { L l(m_); if (!me_ || hold_) throw Fault("signed-out", "Sign in first."); rec = me_->record; vk = me_->vk; } return publicCopy(rec, view(vk)); }
+/// Gives a place the record of the account, which opens there with the recovery key. Only for somebody who has just heard from the host: an older one could lack the key of a drive that another device added.
+int64_t Drive::copyTo(const PlacePtr& p, const Stop* stop) {
+  if (first_) return first_->copyTo(p, stop); json rec; Bytes vk; auto take = [&] { L l(m_); if (!me_ || hold_) throw Fault("signed-out", "Sign in first."); rec = me_->record; vk = me_->vk; }; take();
+  json there; try { there = p->readRecord(stop); } catch (const Fault& f) { if (f.code != "damaged") throw; } auto rev = [](const json& r) { return r.is_object() && r.contains("rev") && r["rev"].is_number_integer() ? r["rev"].get<int64_t>() : int64_t(0); };
+  if (rev(there) > rev(rec)) { renew(1); take(); }  // another device was quicker
+  p->writeRecord(publicCopy(rec, view(vk)), stop); return rev(rec);
+}
+/// Another drive has its key only in the record of the account. So before a part of it goes to a place, the record that lies there has to have that key, or nobody could open the part again.
+void Drive::keyed(const PlacePtr& p, const std::string& id, const Stop* stop) {
+  auto has = [&](const json& data) { json all = unpackDrives(data); return driveIn(all, id) != nullptr; }; Bytes vk; { L l(m_); if (!me_ || hold_) throw Fault("signed-out", "Sign in first."); vk = me_->vk; }
+  json there; try { there = p->readRecord(stop); } catch (const Fault& f) { if (f.code != "damaged") throw; } if (there.is_object()) try { if (has(readRecord(there, view(vk)))) return; } catch (const std::exception&) { /* of another account, or damaged */ }
+  try { renew(1); } catch (const Stopped&) { throw; } catch (const std::exception&) { throw Fault("key", "The account host has to answer first, so that the key of these files is kept at this place too.", true); }
+  if (!has(data())) throw Fault("gone", "The key of these files is not in the account any more."); copyTo(p, stop);
+}
 /// Asks the host of the account whether another device changed it. Several drives ask at about the same time, so a fresh answer does for all.
 bool Drive::renew(int64_t within) {
-  std::lock_guard w(writing_); if (within && nowMs() - renewed_ < within) return false; Account a; { L l(m_); if (!me_) throw Fault("signed-out", "Sign in first."); a = *me_; } bool fresh = a.refresh(); renewed_ = nowMs(); if (within) missed_ = missed_ || fresh; else if (std::exchange(missed_, false)) fresh = true; if (fresh) { L l(m_); if (me_ && me_->vault == a.vault) { me_->record = a.record; me_->data = a.data; me_->session = a.session; } } return fresh;
+  BesideLane as; std::lock_guard w(writing_); if (within && nowMs() - renewed_ < within) return false; Account a; { L l(m_); if (!me_) throw Fault("signed-out", "Sign in first."); a = *me_; } bool fresh = a.refresh(); renewed_ = nowMs(); if (within) missed_ = missed_ || fresh; else if (std::exchange(missed_, false)) fresh = true; if (fresh) { L l(m_); if (me_ && me_->vault == a.vault) { me_->record = a.record; me_->data = a.data; me_->session = a.session; } } return fresh;
 }
 /// The names of files that went up a moment ago still go too, unless that takes long. Without them nobody could bring those files back.
 void Drive::finish() { auto s = have(); bool paused; { L l(m_); paused = hold_ || !why_.empty(); } if (!s || paused || !s->v->owes()) return; { std::lock_guard l(q_); talkAt_ = nowMs(); } goTalk_.notify_all(); for (auto end = nowMs() + 4000; nowMs() < end && s->v->owes();) std::this_thread::sleep_for(std::chrono::milliseconds(30)); }
@@ -76,8 +89,8 @@ PlacePtr Drive::raw(const json& p, std::string& at_) {
   if (k == "host") return r; if (auto had = pooled_[mark].lock()) return had; r = inTurns(r); pooled_[mark] = r; return r;
 }
 PlacePtr Drive::make(const json& p) { std::string at; auto r = raw(p, at); 
-  // Another drive has its key only in the record of the account. So a place gets the copy of that before the first part, or someone with the recovery key would find parts there that nothing opens.
-  if (names_ && r) r = hiddenPlace(r, names_, r->kind == "host" ? std::function<void(const Stop*)>() : [this, r](const Stop* s) { r->writeRecord(outer_->copy(), s); }); return vpn_.guard(r, at); }
+  // Another drive has its key only in the record of the account. So the record that lies at a place has to have that key before a part goes there.
+  if (names_ && r) r = hiddenPlace(r, names_, r->kind == "host" ? std::function<void(const Stop*)>() : [this, r, id = me_->vault](const Stop* s) { first_->keyed(r, id, s); }); return vpn_.guard(r, at); }
 /// A place as another drive of this account sees it, for somebody who only erases there.
 PlacePtr Drive::placeOf(const json& p, std::shared_ptr<const HiddenNames> n) { std::string at; return vpn_.guard(hiddenPlace(raw(p, at), std::move(n)), at); }
 /// A few numbers for the list of drives.
@@ -90,9 +103,14 @@ void Drive::change(const std::function<json(json)>& f) { std::lock_guard w(writi
 
 // ---- Beginning and ending ----
 void Drive::begin(Account a) {
-  close(); { L l(m_); me_ = std::move(a); hold_ = false; hostId_.clear(); trouble_.clear(); copied_.clear(); } json h = me_->host->facts();
+  close(); { L l(m_); me_ = std::move(a); hold_ = false; hostId_.clear(); trouble_.clear(); copied_.clear(); known_ = false; } json h = me_->host->facts();
   if (h.value("kind", "") == "own") { try { json x = me_->host->about(); if (x.is_object()) hostId_ = x.value("id", ""); } catch (const std::exception&) {} std::string base = h["base"]; bool has = false; for (auto& p : me_->data.value("places", json::array())) has = has || (p.value("kind", "") == "host" && (p.value("base", "") == base || (!hostId_.empty() && p.value("host", "") == hostId_))); if (!has) try { change([&](json d) { auto l = d.value("places", json::array()); l.push_back({{"id", "host " + base}, {"kind", "host"}, {"base", base}, {"host", hostId_}, {"added", nowMs()}}); d["places"] = l; return d; }); } catch (const std::exception&) {} }
-  openIt(); remember(); try { change([&](json d) { json l = json::array(); for (auto& x : d.value("devices", json::array())) if (x.value("id", "") != device_["id"]) l.push_back(x); json me = device_; me["seen"] = nowMs(); l.push_back(me); d["devices"] = l; return d; }); } catch (const std::exception&) {} poke();
+  openIt(); remember(); try { change([&](json d) { json l = json::array(); for (auto& x : d.value("devices", json::array())) if (x.value("id", "") != device_["id"]) l.push_back(x); json me = device_; me["seen"] = nowMs(); me["drives"] = 1; l.push_back(me); d["devices"] = l; return d; }); } catch (const std::exception&) {} poke();
+}
+/// An app from before this one does not know that a place may hold more than one drive, so the screens can name the devices that have it.
+void Drive::knows() {
+  auto mine = [&](const json& d) { for (auto& x : d.value("devices", json::array())) if (x.value("id", "") == device_["id"]) return x.contains("drives"); return false; }; { L l(m_); if (std::exchange(known_, true) || !me_ || mine(me_->data)) return; }
+  try { change([&](json d) { if (mine(d)) return d; json l = json::array(), me = device_; me["seen"] = nowMs(); for (auto& x : d.value("devices", json::array())) if (x.value("id", "") == device_["id"]) me.update(x); else l.push_back(x); me["drives"] = 1; l.push_back(me); d["devices"] = l; return d; }); } catch (const std::exception&) { L l(m_); known_ = false; }
 }
 void Drive::openIt() {
   auto s = std::make_shared<Session>(); auto base = pc_.dir / ms::pathOf(me_->vault); fs::create_directories(base); s->v = std::make_unique<Vault>(me_->vk, device_["id"].get<std::string>(), folderPlace(base / "parts", "here"), nowMs, names_ ? std::function<std::string(char)>([n = names_](char k) { return n->make(k); }) : newName); s->v->load(); { L l(m_); s_ = s; } usePlaces(); Bytes key = hash(32, view(me_->vk), view("material storage drive notebook")); s->n = std::make_unique<Notebook>(base / "drive.db", key);
@@ -160,14 +178,14 @@ void Drive::talkLoop() {
 void Drive::talk(const S& s) {
   { L l(m_); sync_["state"] = "working"; sync_["done"] = sync_["total"] = 0; } say("state");
   try {
-    bool fresh = false, open = false; try { fresh = renew(); } catch (const Fault& f) { open = f.code == "open"; if (f.code == "signed-out") { L l(m_); trouble_["account"] = plain(f); } } catch (const std::exception&) {} if (open) toHttps(); if (fresh) { usePlaces(); useVpn(); remember(); json x; { L l(m_); x = me_->data.value("settings", json()); } emit_("settings", x); }
+    bool fresh = false, open = false, newest = true; try { fresh = renew(); } catch (const Fault& f) { newest = false; open = f.code == "open"; if (f.code == "signed-out") { L l(m_); trouble_["account"] = plain(f); } } catch (const std::exception&) { newest = false; } if (open) toHttps(); if (newest && !first_) knows(); if (fresh) { usePlaces(); useVpn(); remember(); json x; { L l(m_); x = me_->data.value("settings", json()); } emit_("settings", x); }
     auto told = [&](uint64_t d, uint64_t t) { { L l(m_); sync_["done"] = d; sync_["total"] = t; } emit_("drive", json::object()); }; SyncResult r; auto send = [&] { r = s->v->sync(told, &s->stop); if (s->out) s->out->sent(r.fresh); return r.errors.empty(); };
     // Large files go in pieces, so little of them is on the disk twice.
     bool ok = true; std::vector<Sending*> outs; if (s->out) outs.push_back(s->out.get()); std::vector<std::shared_ptr<Unit>> us; { L l(m_); us = s->units; } for (auto& u : us) outs.push_back(u->out.get()); bool any = false; for (auto* o : outs) while (ok && o->step(&s->stop)) { any = true; ok = send(); s->v->makeRoom(0); say("files"); if (!pausedWhy().empty()) break; }
     if (!any || ok) ok = send(); bool whole = s->out && s->out->whole(), backs = false; for (auto& u : us) backs = backs || u->out->whole();
     { L l(m_); auto acc = trouble_.find("account"); json keep = acc == trouble_.end() || fresh ? json() : acc->second; trouble_.clear(); json e = json::array(); for (auto& [p, w] : r.errors) { auto c = r.codes.find(p); json t{{"message", w}}; if (c != r.codes.end()) { t["code"] = c->second; if (c->second == "sign-in") t["signIn"] = true; } trouble_.emplace(p, t); t["place"] = p; e.push_back(t); } sync_["errors"] = e; sync_["holes"] = r.holes; sync_["at"] = nowMs(); sync_["state"] = e.empty() ? "idle" : "trouble"; looked_ = nowMs(); }
-    // Every place also gets the copy that opens with the recovery key.
-    std::vector<std::pair<json, PlacePtr>> ps; json rec; Bytes vk; { L l(m_); ps = places_; rec = me_->record; vk = me_->vk; } if (first_) rec = {{"rev", me_->session.value("rev", int64_t(0))}}; for (auto& [i, p] : ps) if (p && p->kind != "host" && !p->reads && !trouble_.count(p->id) && i.value("kind", "") != "host" && copied_[p->id] != rec.at("rev").get<int64_t>()) try { p->writeRecord(first_ ? outer_->copy() : publicCopy(rec, view(vk)), &s->stop); copied_[p->id] = rec["rev"]; } catch (const Stopped&) { throw; } catch (const std::exception&) {}
+    // Every place also gets the copy that opens with the recovery key, and only the newest one.
+    std::vector<std::pair<json, PlacePtr>> ps; int64_t rev; { L l(m_); ps = places_; rev = first_ ? me_->session.value("rev", int64_t(0)) : me_->record.at("rev").get<int64_t>(); } if (newest) for (auto& [i, p] : ps) if (p && p->kind != "host" && !p->reads && !trouble_.count(p->id) && i.value("kind", "") != "host" && copied_[p->id] != rev) try { auto got = copyTo(p, &s->stop); copied_[p->id] = first_ ? rev : got; } catch (const Stopped&) { throw; } catch (const std::exception&) {}
     if (r.errors.empty()) try { s->v->tidy(); } catch (const Stopped&) { throw; } catch (const std::exception&) {} s->v->makeRoom(0);
     { std::lock_guard l(q_); if (whole) full_ = true; passAt_ = std::min(passAt_, nowMs() + (r.changed || whole ? 0 : 50)); if (backs) backAt_ = nowMs(); } go_.notify_all(); goBack_.notify_all();
   } catch (const Stopped&) { L l(m_); sync_["state"] = "idle"; } catch (const std::exception& e) { L l(m_); sync_["state"] = "trouble"; sync_["errors"] = json::array({plain(e)}); }

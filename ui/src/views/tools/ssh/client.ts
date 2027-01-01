@@ -1,0 +1,43 @@
+// The page's side of SSH. The part that keeps the files keeps the keys and passwords too and talks to the servers; here
+// is what is known about them, and what a server asks the person on the way in.
+import { call, on, Refused } from '../../../files/client';
+import { redraw } from '../../../load';
+import { redrawModals } from '../../../modal';
+import { keepNames } from '../../../vocab';
+
+export interface Host { id: string; name: string; host: string; port: number; user: string; keys?: string[]; agent?: boolean; forwardAgent?: boolean | 'ask'; jump?: string; old?: boolean; keepalive?: number; start?: string; env?: string[]; group?: string; note?: string; added: number; secret?: boolean; open?: boolean; again?: boolean; record?: boolean; /** Made by the Proxmox pages for this server. */ pve?: { s: string; node: string } }
+export interface Key { id: string; name: string; type: string; bits?: number; print: string; public: string; added: number; locked?: boolean; kept?: boolean; certificate?: string }
+export interface Known { host: string; port: number; type: string; key: string; print: string; added: number; authority?: boolean }
+export interface Door { id: string; name?: string; host: string; kind: 'here' | 'there' | 'socks' | 'socks-there'; from: { host?: string; port: number; path?: string }; to: { host?: string; port: number; path?: string }; auto?: boolean; state: string; port?: number; uses?: number; now?: number; why?: string }
+export interface Snippet { id: string; name: string; text: string; note?: string }
+export interface Up { host: string; server: string; kex: string; cipher: string; delay?: number }
+export interface All { can: boolean; doorsHere: boolean; agentHere: boolean; hosts: Host[]; keys: Key[]; known: Known[]; doors: Door[]; snippets: Snippet[]; up: Up[] }
+export interface Ran { code: number; signal?: string; why?: string; cut?: boolean; out: string; err: string }
+export interface Question { ask: number; job?: string; kind: 'new' | 'changed' | 'password' | 'questions' | 'passphrase' | 'use-key'; host?: string; port?: number; name?: string; user?: string; type?: string; print?: string; was?: string; since?: number; round?: number; key?: string; title?: string; about?: string; questions?: { text: string; shown: boolean }[]; certificate?: { by: string; true?: boolean; names?: string[] } }
+
+export const ssh: { all?: All; error?: Error; busy: boolean; at: number } = { busy: false, at: 0 };
+export const drawn = (): void => { redraw(); redrawModals(); };
+export const tell = <T = any>(op: string, o?: unknown): Promise<T> => { listen(); return call<T>(`ssh.${op}`, o); };
+export async function fresh(): Promise<All | undefined> { ssh.busy = true; try { ssh.all = await tell<All>('list'); ssh.error = undefined; keepNames(ssh.all.hosts.flatMap((h) => [h.name, h.host, h.user, h.group ?? '']).concat(ssh.all.keys.map((k) => k.name), ssh.all.snippets.map((x) => x.name)).filter(Boolean)); } catch (e) { ssh.error = e as Error; } ssh.busy = false; ssh.at = Date.now(); drawn(); return ssh.all; }
+/** Asks for the list once, and hands out what is known. */
+export function known(): All | undefined { if (!ssh.at && !ssh.busy) { ssh.busy = true; void Promise.resolve().then(fresh); } return ssh.all; }
+export const hostOf = (id: string): Host | undefined => ssh.all?.hosts.find((h) => h.id === id);
+export const codeOf = (e: unknown): string => (e as Refused)?.code ?? '';
+
+// ---- News from the servers ----
+type Ear = (v: any) => void;
+const ears = new Set<Ear>(); let heard = false, asker: ((q: Question) => Promise<unknown>) | undefined, line: Promise<unknown> = Promise.resolve(), later: ReturnType<typeof setTimeout> | undefined;
+/** A password typed on a page of ours a moment ago, for the one sign-in it was typed for. Never saved. */
+export const ready = new Map<string, string>();
+const quick = (q: Question): unknown => { const p = q.job ? ready.get(q.job) : undefined; if (p === undefined || (q.round ?? 1) > 1) return undefined; return q.kind === 'password' ? { value: p, keep: false } : q.kind === 'questions' && q.questions?.length === 1 && !q.questions[0].shown && /password/i.test(q.questions[0].text) ? [p] : undefined; };
+/** What is shown when a server asks something. One question at a time. */
+export const onQuestion = (f: (q: Question) => Promise<unknown>): void => { asker = f; };
+export const hear = (f: Ear): (() => void) => { listen(); ears.add(f); return () => ears.delete(f); };
+function listen(): void {
+  if (heard) return; heard = true;
+  on('ssh' as never, (v: any) => {
+    if (v.ask) { line = line.then(async () => { const value = quick(v as Question) ?? await asker?.(v as Question); await call('ssh.answer', { ask: v.ask, value }); }).catch(() => {}); return; }
+    for (const f of [...ears]) f(v); if (v.up || v.gone || v.door) { clearTimeout(later); later = setTimeout(() => void fresh(), 80); }
+  });
+}
+export const forgetAll = (): void => { heard = false; ears.clear(); Object.assign(ssh, { all: undefined, error: undefined, busy: false, at: 0 }); line = Promise.resolve(); };
