@@ -1,0 +1,94 @@
+name: TestFlight
+
+# Sends the iPhone and iPad app of a release to TestFlight, from where its owner lets people install it.
+# Run it by hand. It builds the source of the newest release, so the phone gets the version everyone else has.
+#
+# The first job needs nothing secret. The second one signs and uploads. It builds nothing and runs no code of
+# this repository. Its four secrets live in the environment "app-store", which only the main branch may use:
+#   APPLE_KEY_P8      the whole text of the AuthKey file from App Store Connect (a team key with the role Admin)
+#   APPLE_KEY_ID      the ID of that key
+#   APPLE_ISSUER_ID   the issuer ID shown above the keys
+#   APPLE_TEAM_ID     the ten characters of the team
+# docs/TESTFLIGHT.md has the steps.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: testflight, cancel-in-progress: false }
+jobs:
+  archive:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      GITHUB_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
+    steps:
+      - name: Which release is the newest
+        id: newest
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          n="$(printf '%s' "$tag" | sed -nE 's/^desktop-v0\.1\.([0-9]+)-.*$/\1/p')"
+          [ -n "$n" ] || { echo "::error::The newest release has a name that is not known here: $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "n=$n" >> "$GITHUB_OUTPUT"; echo "Version 0.1.$n, from $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v4
+        with: { ref: '${{ steps.newest.outputs.tag }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - name: Fetch what the build needs
+        run: |
+          npm ci --no-audit --no-fund
+          (cd phone && npm ci --no-audit --no-fund)
+          node scripts/config.mjs
+          xcodebuild -version
+      - name: Put the app together, unsigned
+        timeout-minutes: 30
+        # The second number of the build rises with every run, so the same release can be sent again.
+        env: { N: '${{ steps.newest.outputs.n }}' }
+        run: |
+          npm run build --workspace ui
+          (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" MARKETING_VERSION="0.1.$N" CURRENT_PROJECT_VERSION="$N.$GITHUB_RUN_NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
+          app="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"; [ "$(lipo -archs "$app/App")" = arm64 ]
+          for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion DTXcode DTSDKName; do echo "$k $(/usr/libexec/PlistBuddy -c "Print :$k" "$app/Info.plist")"; done
+          /usr/libexec/PlistBuddy -c 'Print :ApplicationProperties' "$RUNNER_TEMP/App.xcarchive/Info.plist"
+          tar -czf archive.tgz -C "$RUNNER_TEMP" App.xcarchive
+      - uses: actions/upload-artifact@v4
+        with: { name: archive, path: archive.tgz, if-no-files-found: error, retention-days: 3 }
+
+  send:
+    needs: archive
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    environment: app-store
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: archive }
+      - name: Sign it and send it
+        env:
+          KEY: ${{ secrets.APPLE_KEY_P8 }}
+          KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for n in KEY KEY_ID ISSUER TEAM; do [ -n "${!n}" ] || { echo "::error::$n is not set in the environment app-store yet. docs/TESTFLIGHT.md says how."; bad=1; }; done; [ -z "$bad" ]
+          umask 077; p8="$RUNNER_TEMP/key.p8"; trap 'rm -f "$p8"' EXIT; printf '%s\n' "$KEY" > "$p8"; unset KEY
+          openssl pkey -in "$p8" -noout 2>/dev/null || { echo "::error::APPLE_KEY_P8 is not a whole key. Paste the whole file, with its first and last line."; exit 1; }
+          tar -xzf archive.tgz -C "$RUNNER_TEMP"
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+          plutil -lint "$RUNNER_TEMP/export.plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportPath "$RUNNER_TEMP/sent" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -allowProvisioningUpdates -authenticationKeyPath "$p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
+          echo "Sent. Apple works on it for some minutes, then it is in TestFlight." | tee -a "$GITHUB_STEP_SUMMARY"
