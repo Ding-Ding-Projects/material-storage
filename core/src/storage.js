@@ -5,9 +5,11 @@ import { b64, unb64, utf8 } from './bytes.js';
 import { hash, lock, random, unlock } from './sodium.js';
 import { atHost, keptAccounts, openFor, sealFor } from './kept.js';
 import { cleanName, openDownload, webAddress, webName } from './web-get.js';
-import { newId, WrongPassword } from './keys.js';
-import { openWithRecovery, publicCopy, readData } from './record.js';
+import { newId, newRecovery, recoveryKeys, WrongPassword } from './keys.js';
+import { nextRecord, openWithPassword, openWithRecovery, publicCopy, readData } from './record.js';
 import { openVault } from './vault.js';
+import { dotOf, dotOfAll } from './dot.js';
+import { canLeave, newKeyNote, keyNote } from './leave.js';
 import { ROOT } from './tree.js';
 import { createWork, Stopped } from './work.js';
 import { safely } from './accounts/safely.js';
@@ -131,7 +133,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       if (now.record) { me.record = now.record; o.data = readData(now.record, o.vk); } await reopen(o); return { yes: true };
     },
     /** For a screen that is only covered because work still runs: is this the password? */
-    'face.password': async ({ password } = {}) => { need(); const { openWithPassword } = await import('./record.js'); try { openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; } return {}; },
+    'face.password': async ({ password } = {}) => { need(); try { openWithPassword(me.record, password); } catch (e) { if (e instanceof WrongPassword) throw new AccountError('wrong', 'That is not the password.'); throw e; } return {}; },
   };
   async function forgetMe() { await kv.delete('me'); }
   const kept = keptAccounts({ platform, kv, cost, hostOf, begin: (o, h) => begin(o, h), me: () => me, tell: () => tellState(), clear: (v) => Promise.all([kv.delete(seenSafe.at('places', v)), kv.delete(tgKept.at('session', v))]) });
@@ -206,10 +208,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // `batch` is everything that went out since nothing was waiting the last time. Its numbers stay true when files are added in the middle.
   let safeAt = {}, batch = null, seen = null, seenAt = 0, seenCost = 0, signedOut = false, ends = 0, lastEnd = null; const finished = [];
   const why = ({ place, error: e, rest }) => (rest ? { place: rest.place, reason: rest.sure ? 'rest' : 'maybe' } : { place, reason: e.signIn ? 'signin' : e.full ? 'full' : e.code === 'part' ? 'part' : e.missing && e.status === 404 ? 'nowhere' : e.only || e.missing ? 'gone' : 'refused' });
-  const plainStand = (s) => (s?.why ? { ...s, why: why(s.why) } : s);
+  /** `dot`: what the small dot beside it shows. `t`: how new this is, so a screen can tell it from what it heard meanwhile. */
+  const plainStand = (s) => s && { ...s, ...(s.why ? { why: why(s.why) } : {}), dot: dotOf(s), t: dotTick };
   // A lock in the middle of sending does not begin a new batch: what was done before it still counts when the rest arrives.
   let heldVault = null;
-  function forgetCopies(all = true) { safeAt = {}; seen = lastEnd = heldVault = null; seenAt = 0; signedOut = false; if (all) { batch = null; finished.length = 0; } }
+  function forgetCopies(all = true) { dotSeen = null; safeAt = {}; seen = lastEnd = heldVault = null; seenAt = 0; signedOut = false; if (all) { batch = null; finished.length = 0; } }
   /** Before the files lock, the screens hear how far the sending came. Only numbers and random names are kept after that. */
   function holdCopies() { if (!vault) return; look(true); tellNow(); heldVault = me.vault; lastEnd = null; }
   /** What every file says together. With very many files this takes a moment, so it is not worked out for each small step
@@ -246,7 +249,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       finished: lastEnd, signedOut, mark: vault.known,
     };
   }
-  let stateTimer, workEnd = 0; const tellNow = () => { clearTimeout(stateTimer); stateTimer = undefined; emit('state', state()); }, tellState = () => { stateTimer ??= setTimeout(tellNow, breath() + 40); };
+  let stateTimer, workEnd = 0; const tellNow = () => { clearTimeout(stateTimer); stateTimer = undefined; emit('state', state()); tellDots(); }, tellState = () => { stateTimer ??= setTimeout(tellNow, breath() + 40); };
   /** Google sign-in needs the shared host, the names of this build and a device that Google's page can answer to. */
   const google = !!(config.firebase && config.google?.clientId && platform.loopback), ways = () => ({ password: !!me.record.slots.password, google: !!me.record.slots.drive, folder: me.google?.folder, linked: !!(me.google || me.drive || me.linked) });
   function state() {
@@ -254,7 +257,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     if (me.hold || !vault) return { signedIn: true, face: me.face, locked: !!me.hold, opening: !me.hold, email: me.email, device, can: platform.can ?? {}, ready: { google }, ways: ways() };
     const u = vault.usage(), off = me.data.off ?? [];
     return {
-      signedIn: true, locked: false, face: me.face, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null,
+      signedIn: true, locked: false, face: me.face, ways: ways(), email: me.email, host: hostFacts(me.host), device, devices: me.data.devices ?? [], copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null, key: keyNote(me),
       can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google, telegram: !!config.telegram },
       places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), safeAt: safeAt[p.id], bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0 })),
       here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5) }, standing: copiesNow(), code: code && { code: code.code, page: code.page, minutes: code.minutes },
@@ -308,13 +311,43 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   /** For one file: what is at each place, and since when. Where that was not seen from here, the time of the last round in which everything was right there. */
   const eachPlace = (id) => Object.fromEntries(Object.entries(vault.standsAt(id)).map(([p, { error, rest, since, ...x }]) => { const y = error && !x.safe ? why({ place: p, error, rest }) : undefined; return [p, { ...x, since: x.safe ? since ?? safeAt[p] : undefined, ...(y ? { error: plainError(error), why: y.reason, whyAt: y.place } : {}) }]; }));
   let folderSums = { v: null, l: new Map() };
-  function folderStand(id) {
+  const nothingYet = () => ({ files: 0, open: 0, unknown: 0, spread: 0, up: 0, go: 0, not: 0, bad: 0, sent: 0, size: 0, at: null, kept: {} });
+  /** Adds one file to what a folder, or many picked files, say together. */
+  const addUp = (a, s) => { a.files++; a.size += s.size ?? 0; a.sent += s.sent ?? 0; const d = dotOf(s); if (d !== 'check') a[d]++;
+    if (s.s === 'check') a.unknown++; else if (s.s === 'spread') a.spread++; else if (s.s !== 'safe') a.open++; else { a.at = a.at ? a.at.filter((p) => s.at.includes(p)) : s.at; for (const p of s.at) a.kept[p] = (a.kept[p] ?? 0) + 1; } };
+  const summed = (a) => ({ ...a, at: a.at ?? [], dot: dotOfAll(a), t: dotTick, ...(a.sent > 0 && a.size > 0 ? { share: a.sent / a.size } : {}) });
+  function sumsNow() {
     const v = look(); if (folderSums.v !== v) {
-      const l = new Map(), at = (k) => l.get(k) ?? l.set(k, { files: 0, open: 0, unknown: 0, spread: 0, at: null }).get(k);
-      for (const [f, s] of v.by) for (let k = vault.tree.parentOf(f), n = 0; k && k !== ROOT && n < 200; k = vault.tree.parentOf(k), n++) { const a = at(k); a.files++; if (s.s === 'check') a.unknown++; else if (s.s === 'spread') a.spread++; else if (s.s !== 'safe') a.open++; else a.at = a.at ? a.at.filter((p) => s.at.includes(p)) : s.at; }
+      const l = new Map(), at = (k) => l.get(k) ?? l.set(k, nothingYet()).get(k);
+      for (const [f, s] of v.by) for (let k = vault.tree.parentOf(f), n = 0; k && k !== ROOT && n < 200; k = vault.tree.parentOf(k), n++) addUp(at(k), s);
       folderSums = { v, l };
     }
-    const a = folderSums.l.get(id); return a ? { ...a, at: a.at ?? [] } : { files: 0, open: 0, unknown: 0, spread: 0, at: [] };
+    return folderSums.l;
+  }
+  const folderStand = (id) => summed(sumsNow().get(id) ?? nothingYet());
+  // ---- The dots beside the files ----
+  // The screens hear only which files and folders say something new, a few times a second at most, and draw only those dots again.
+  const DOTS = 300, MOST_DOTS = 500; let dotTick = 0, dotTimer, dotAt = 0, dotCost = 0, dotSeen = null;
+  const mark = (s) => `${dotOf(s)} ${s.s} ${Math.round((s.share ?? 0) * 1000)} ${s.at} ${s.next ? 1 : 0} ${s.why?.place ?? ''}`, markAll = (a) => `${dotOfAll(a)} ${a.files} ${a.up} ${a.go} ${a.not} ${a.bad} ${a.open} ${a.unknown} ${a.size ? Math.round((a.sent / a.size) * 1000) : 0}`;
+  function tellDots() { if (!vault || !me || me.hold) return; dotTimer ??= setTimeout(sendDots, Math.max(0, dotAt + Math.max(DOTS, dotCost * 20) - performance.now())); dotTimer.unref?.(); }
+  function sendDots() {
+    dotTimer = undefined; if (!vault || !me || me.hold) return; const t = performance.now(), sums = sumsNow(), v = folderSums.v; dotAt = t; if (dotSeen?.v === v) return;
+    const was = dotSeen, files = new Map(), folders = new Map(), news = [];
+    for (const [id, s] of v.by) { const k = mark(s); files.set(id, k); if (was && was.files.get(id) !== k) news.push([id, s]); }
+    for (const [id, a] of sums) { const k = markAll(a); folders.set(id, k); if (was && was.folders.get(id) !== k) news.push([id, a]); }
+    if (was) for (const id of was.folders.keys()) if (!folders.has(id)) news.push([id, nothingYet()]);
+    dotSeen = { v, files, folders }; if (!was || news.length) { dotTick++; emit('dots', !was || news.length > MOST_DOTS ? { t: dotTick, all: true } : { t: dotTick, items: news.map(([id, x]) => [id, 'files' in x ? summed(x) : plainStand(x)]) }); } dotCost = performance.now() - t;
+  }
+  /** Any number of files and folders together, each file once. */
+  function together(ids) {
+    const v = look(true), used = new Set(), a = nothingYet(), out = { files: 0, folders: 0, size: 0, versions: 0, kinds: {}, newest: 0, oldest: 0, in: [...new Set(ids.map((id) => vault.item(id)?.parent).filter(Boolean))].map((id) => (id === ROOT ? { id, name: '' } : { id, name: vault.item(id)?.name ?? '' })) };
+    const take = (it) => {
+      if (!it || used.has(it.id) || vault.tree.inTrash(it.id)) return; used.add(it.id); if (it.kind === 'folder') { out.folders++; return; }
+      out.files++; out.size += it.size; out.versions += it.versions ?? 1; out.newest = Math.max(out.newest, it.mtime); out.oldest = out.oldest ? Math.min(out.oldest, it.mtime) : it.mtime;
+      const i = it.name.lastIndexOf('.'), k = i > 0 ? it.name.slice(i + 1).toLowerCase() : ''; out.kinds[k] = (out.kinds[k] ?? 0) + 1; const s = v.by.get(it.id); if (s) addUp(a, s);
+    };
+    for (const id of ids) { take(vault.item(id)); for (const k of vault.tree.under(id)) take(vault.item(k)); }
+    return { ...out, stand: summed(a) };
   }
   /** For the screen with the copies of every file: at most `most` of each kind, and how many there are. */
   function copiesList(most = 50) {
@@ -469,7 +502,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async recover({ email, sheet, password, link, host }) { 
       const h = hostOf(host); if (await kept.rescue({ email, sheet, password }, h.kind, 'removed')) return {};
       let o; try { o = await recover(h, { email, sheet, password, link, cost }); } catch (e) { if (e.code === 'wrong' && (await kept.rescue({ email, sheet, password }, h.kind).catch(() => false))) return {}; throw e; }
-      await begin({ ...o, email }, h); return {};
+      await begin({ ...o, email }, h); await typed(); return {};
     },
     /** The account host is gone: the copy at a storage place and the recovery key give the same files and keys an account again. */
     async fromPlace({ place: { kind, token, user, dir, repo } = {}, email, sheet, password, host = { kind: 'device' }, invite }) {
@@ -484,7 +517,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       // The copy holds no sign-ins, so a host among the places rests until it is connected again. The key stays the same one.
       const next = { ...data, places: [...was.filter((x) => x.id !== p.id), p], off: [...new Set([...(data.off ?? []).filter((x) => x !== p.id), ...waits])] };
       const o = await moveAccount(h, { email, password, vk, vault: copy.vault, data: next, invite, cost, sheet });
-      await begin({ ...o, vk, vault: copy.vault, data: next, email }, h); return {};
+      await begin({ ...o, vk, vault: copy.vault, data: next, email }, h); await typed(); return {};
     },
     askMail: async ({ email, host }) => { const h = hostOf(host); if (h.needsMail) await h.askMail(email); return { mail: !!h.needsMail }; },
     async changePassword({ old, password }) { need(); const r = await changePassword(me.host, me.session, { email: me.email, old, password, cost }).catch((e) => { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; }); me.session = r.session; me.record = r.record; await remember(); return {}; },
@@ -492,7 +525,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async rehost({ email, password, host, invite }) {
       need(); const h = hostOf(host), old = me.host, was = me.session;
       // A slip here would become the password at the new host, so it has to be the one of today. An account with Google alone chooses its first one.
-      if (me.record.slots.password) { const { openWithPassword } = await import('./record.js'); try { openWithPassword(me.record, password); } catch (e) { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; } }
+      if (me.record.slots.password) { try { openWithPassword(me.record, password); } catch (e) { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not your password now.') : e; } }
       const r = await moveAccount(h, { email: email ?? me.email, password, vk: me.vk, vault: me.vault, data: me.data, invite, cost }).catch((e) => { throw e.code === 'taken' ? new AccountError('taken', 'That email has an account at that host already, so nothing was moved. Use another email here.') : e; });
       Object.assign(me, { host: h, session: r.session, record: r.record, email: r.session.email ?? email ?? me.email }); await remember(); if (old.kind === 'device') await old.remove(was); tellState(); soon(100); return { sheet: r.sheet };
     },
@@ -525,11 +558,28 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     // ---- Looking ----
     list: ({ id = ROOT } = {}) => { need(); if (!vault.item(id)) throw new Error('That folder is not there any more.'); return { folder: dress(vault.item(id)), path: path(id), items: vault.list(id).map(dress) }; },
     item: ({ id }) => { need(); const it = vault.item(id); if (!it) return null; return { ...dress(it), path: path(id), where: it.kind === 'file' ? { ...vault.whereIs(id), each: eachPlace(id) } : undefined, inside: sizeOf(id), history: it.kind === 'file' ? vault.versions(id).map((v) => ({ id: v.id, size: v.size, mtime: v.mtime, at: v.t[0], device: (me.data.devices ?? []).find((d) => d.id === v.t[2])?.name, now: v.id === it.version })) : undefined }; },
+    /** What many picked files and folders are together. */
+    about: ({ ids }) => { need(); return together(ids); },
+    /** Can the app go from this device without losing anything, and what is needed to get in again? */
+    leave: ({ fresh = true } = {}) => { need(); return canLeave({ me: () => me, need, vault: () => vault, places: () => places, look, sync: syncNow, going: () => !!going, trouble, work, copyRecord, copied: (p) => copied.get(p.id) === me.record.rev, chats: async () => (await chatList()).length, downloads: async () => (await webList()).filter((x) => x.state !== 'done').length, face: () => !!me.face, device }, fresh); },
+    /** The person says that the recovery key is at hand, or that it is not. Only the day is written down, never the key. */
+    'key.have': async ({ yes }) => { need(); await change((d) => ({ ...d, key: yes ? newKeyNote(me, 'said', now()) : undefined })); soon(100); return {}; },
+    /** Looks whether this text is the recovery key. It is looked at here and forgotten. */
+    'key.check': async ({ sheet }) => { need(); try { openWithRecovery(me.record, String(sheet ?? '')); } catch (e) { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not the recovery key of this account.') : e; } await change((d) => ({ ...d, key: newKeyNote(me, 'typed', now()) })); soon(100); return {}; },
+    /** Another recovery key, for who lost the old one. An account at a host makes one when it moves, because the host knows a proof of it as well. */
+    'key.new': ({ password }) => {
+      need(); if (me.host.kind !== 'device') throw new AccountError('refused', 'This account is at a host, so its recovery key stays the one you were given.');
+      const r = writing.then(async () => {
+        try { openWithPassword(me.record, password); } catch (e) { throw e instanceof WrongPassword ? new AccountError('wrong', 'That is not the password.') : e; }
+        const sheet = newRecovery(), { key: _, ...data } = me.data, n = nextRecord(me.record, me.vk, { data, recoveryKey: recoveryKeys(sheet).key }); await me.host.save(me.session, n);
+        me.record = n; me.data = readData(n, me.vk); await remember(); tellState(); soon(100); return { sheet };
+      }); writing = r.catch(() => {}); return r;
+    },
     recent: ({ limit = 200 } = {}) => { need(); return all().filter((x) => x.kind === 'file').sort((a, b) => b.mtime - a.mtime).slice(0, limit).map((x) => ({ ...dress(x), path: path(x.parent) })); },
     starred: () => { need(); return all().filter((x) => x.star).map((x) => ({ ...dress(x), path: path(x.parent) })); },
     bin: () => { need(); return vault.tree.all().filter((x) => x.trash && !vault.tree.inTrash(x.parent)).map((x) => ({ ...dress(x), path: path(x.parent) })); },
     /** Everything, small: the page searches and sorts this itself, so typing never waits. */
-    everything: () => { need(); return { stamp: vault.tree.stamp, items: all().map((x) => ({ id: x.id, kind: x.kind, name: x.name, parent: x.parent, size: x.size, mtime: x.mtime, star: x.star, tags: x.tags, color: x.color, note: x.note, version: x.version, versions: x.versions })) }; },
+    everything: () => { need(); const v = look(); return { stamp: vault.tree.stamp, items: all().map((x) => ({ id: x.id, kind: x.kind, name: x.name, parent: x.parent, size: x.size, mtime: x.mtime, star: x.star, tags: x.tags, color: x.color, note: x.note, version: x.version, versions: x.versions, stand: x.kind === 'folder' ? folderStand(x.id) : plainStand(v.by.get(x.id)) })) }; },
     folders: () => { need(); return all().filter((x) => x.kind === 'folder').map((x) => ({ id: x.id, name: x.name, parent: x.parent, color: x.color })); },
     twins: () => { need(); const by = new Map(); for (const x of all()) if (x.kind === 'file' && x.size) { const k = `${x.size} ${vault.tree.version(x.id).c.join()}`; by.set(k, [...(by.get(k) ?? []), x]); } return [...by.values()].filter((l) => l.length > 1).map((l) => l.map((x) => ({ ...dress(x), path: path(x.parent) }))); },
     clashes: ({ parent, names }) => { need(); const have = new Set(vault.list(parent).map((x) => x.name.toLowerCase())); return names.filter((n) => have.has(String(n).normalize('NFC').toLowerCase())); },
@@ -705,6 +755,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     },
   };
   const vaultNow = () => { need(); return vault; };
+  /** Whoever just came in with the recovery key has it. */
+  const typed = () => change((d) => ({ ...d, key: newKeyNote(me, 'typed', now()) })).catch(() => {});
   const safeWithout = () => vault.tree.packs().every((n) => vault.places.some((p) => !p.extra && vault.holds(p.id, n)) || vault.holds('here', n));
 
   // ---- Coming back after a restart ----
