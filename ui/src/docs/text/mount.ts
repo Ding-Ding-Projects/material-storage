@@ -8,11 +8,12 @@ import { Block, DocModel, Inline, Look, Paragraph, Table, Text, addColumn, addRo
 import { sniff } from './picture';
 import { DocError } from './limits';
 
+export type Toggle = 'bold' | 'italic' | 'underline' | 'strike' | 'superscript' | 'subscript';
 export interface Options { onChange?: (model: DocModel) => void; readOnly?: boolean }
 type Props = Partial<Pick<Paragraph, 'heading' | 'list' | 'align' | 'pageBreakBefore'>>;
 export interface Editor {
   format(change: Look & { link?: string }): void;
-  toggle(what: 'bold' | 'italic' | 'underline' | 'strike'): void;
+  toggle(what: Toggle): void;
   paragraph(props: Props): void;
   link(href: string): void;
   picture(data: Uint8Array, alt?: string): void;
@@ -54,6 +55,7 @@ function sheet() {
   style.textContent = '.doc-text [data-number]::before{content:attr(data-number)}';
   document.head.append(style);
 }
+const raised = (i: Inline | undefined) => { const how = (i as Look | undefined)?.script; return how === 'super' || how === 'sub' ? how : undefined; };
 const graphemes = (t: string): string[] => (Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(t), (x) => x.segment) : Array.from(t));
 
 export function mount(host: HTMLElement, model: DocModel, options: Options = {}): Editor {
@@ -91,6 +93,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     if (look.highlight) s.backgroundColor = `#${look.highlight}`;
     if (look.font) s.fontFamily = `"${look.font.replace(/["\\]/g, '')}"`;
     if (look.size) s.fontSize = `${look.size}pt`;
+    if (raised(i)) { s.verticalAlign = look.script!; s.fontSize = look.size ? `${Math.round(look.size * 7) / 10}pt` : 'smaller'; }
     // A link is shown, never followed.
     if (i.link) { node.classList.add('doc-link'); node.title = i.link; if (!lines) s.textDecoration = 'underline'; }
     return node;
@@ -293,14 +296,16 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     }
     const here = p.inlines[index], next = p.inlines[index + 1], end = !!here && at.offset === sum + length(here);
     const piece = here?.type === 'text' ? here : end && next?.type === 'text' ? next : undefined;
-    // Words typed just past the end of a link are not part of it.
+    // Words typed just past the end of a link are not part of it, and past raised or lowered letters stand on the line.
     const past = !!piece?.link && (piece === here ? end && next?.link !== piece.link : here?.link !== piece.link);
-    if (piece && !past && (!like || alike(piece, like))) {
+    const off = !like && !!piece && piece === here && end && !!raised(piece) && raised(next) !== raised(piece);
+    if (piece && !past && !off && (!like || alike(piece, like))) {
       const inner = piece === here ? at.offset - sum : 0;
       piece.text = piece.text.slice(0, inner) + line + piece.text.slice(inner);
     } else {
       const made: Text = { ...(like ?? piece), type: 'text', text: line };
       if (past && !like) delete made.link;
+      if (off) made.script = 'none';
       insert(model, at.id, at.offset, made);
     }
   }
@@ -386,19 +391,28 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   function read(box: HTMLElement) {
     const p = paragraphAt(Number(box.dataset.id)), old = p.inlines, out: Inline[] = [];
     let format_: Inline | undefined = old.find((i) => i.type === 'text');
+    const add = (piece: Text) => {
+      const prev = out[out.length - 1];
+      if (prev && alike(prev, piece)) (prev as Text).text += piece.text; else out.push(piece);
+    };
     const walk = (n: Node) => {
       if (n.nodeType === 3) {
         if (!n.textContent) return;
         const base = format_?.type === 'text' ? format_ : ({ type: 'text', text: '' } as const);
-        const piece = { ...base, text: n.textContent };
-        const prev = out[out.length - 1];
-        if (prev && alike(prev, piece)) (prev as typeof piece).text += piece.text; else out.push(piece);
+        add({ ...base, text: n.textContent });
         return;
       }
       const e = n as HTMLElement;
       const i = e.dataset.i === undefined ? undefined : old[Number(e.dataset.i)];
       if (i && i.type !== 'text') { out.push(i); return; }
       if (i) format_ = i;
+      // Letters added to the end of raised or lowered ones stand on the line, as typed ones do.
+      const typed = e.textContent!;
+      if (i?.type === 'text' && raised(i) && typed.length > i.text.length && typed.startsWith(i.text) && raised(old[Number(e.dataset.i) + 1]) !== raised(i)) {
+        add({ ...i, text: i.text });
+        add({ ...i, text: typed.slice(i.text.length), script: 'none' });
+        return;
+      }
       e.childNodes.forEach(walk);
     };
     box.childNodes.forEach(walk);
@@ -433,7 +447,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     if (range) { const a = point(range.startContainer, range.startOffset), b = point(range.endContainer, range.endOffset, true); if (a && b) { last = { a, b }; getSelection()?.removeAllRanges(); } }
     const s = selection();
     if (!s) return;
-    const toggles: Record<string, 'bold' | 'italic' | 'underline' | 'strike'> = { formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strike' };
+    const toggles: Record<string, Toggle> = { formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strike', formatSuperscript: 'superscript', formatSubscript: 'subscript' };
     if (type.startsWith('format')) { if (toggles[type]) editor.toggle(toggles[type]); }
     else if (type === 'insertParagraph') run(() => { const at = cutSelection()!; return { id: split(model, at.id, at.offset).id, offset: 0 }; });
     else if (type === 'insertLineBreak') run(() => { const at = cutSelection()!; insert(model, at.id, at.offset, { type: 'break', page: false }); return { id: at.id, offset: at.offset + 1 }; });
@@ -482,12 +496,14 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       return s && s.a;
     }),
     toggle: (what) => {
+      const script = what === 'superscript' ? 'super' : what === 'subscript' ? 'sub' : undefined;
+      const has = (i: Text) => (script ? i.script === script : !!i[what as 'bold']);
       const stretches = touched(), paras = paragraphsOf(model);
       const on = stretches.every((t) => {
         let at = 0;
-        return paras.get(t.id)!.inlines.every((i) => { const from = at; at += length(i); return i.type !== 'text' || at <= t.from || from >= t.to || !!i[what]; });
+        return paras.get(t.id)!.inlines.every((i) => { const from = at; at += length(i); return i.type !== 'text' || at <= t.from || from >= t.to || has(i); });
       });
-      editor.format({ [what]: !on });
+      editor.format(script ? { script: on ? 'none' : script } : { [what]: !on });
     },
     paragraph: (props) => run(() => { const all = touched(); if (!all.length) return false; const paras = paragraphsOf(model); for (const t of all) {
       const p = paras.get(t.id)!;
@@ -538,9 +554,11 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     // The browser's own undo forgets what was drawn again, so the keys go to this editor's history.
     page.addEventListener('keydown', (e) => {
       const key = e.key.toLowerCase();
-      if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey || (key !== 'z' && key !== 'y')) return;
+      if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey || !['z', 'y', '.', ','].includes(key)) return;
       e.preventDefault();
-      if (key === 'y' || e.shiftKey) editor.redo(); else editor.undo();
+      // Raised and lowered letters, with the keys other editors use for them.
+      if (key === '.' || key === ',') editor.toggle(key === '.' ? 'superscript' : 'subscript');
+      else if (key === 'y' || e.shiftKey) editor.redo(); else editor.undo();
     });
     let before: State | null = null;
     page.addEventListener('compositionstart', () => {

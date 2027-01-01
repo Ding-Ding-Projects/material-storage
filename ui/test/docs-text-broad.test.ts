@@ -3,7 +3,7 @@
 // the few that the edit itself takes away.
 import { describe, it, expect } from 'vitest';
 import { writeZip } from '../src/tools/convert/archive';
-import { open, save, mount, plainText, format, insert, remove, split, join, joinAll, insertAfter, drop, paragraph, newTable, addRow, addColumn, removeRow, removeColumn, DocModel, Paragraph, Table } from '../src/docs/text';
+import { open, save, mount, plainText, format, insert, remove, split, join, joinAll, insertAfter, drop, listMarks, paragraph, newTable, addRow, addColumn, removeRow, removeColumn, DocModel, Paragraph, Table } from '../src/docs/text';
 import { readZip } from '../src/docs/text/zip';
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -27,7 +27,11 @@ const DOCX_TALL = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="100"/><w:gridCol 
 const BOX = '<w:txbxContent><w:p><w:r><w:t>Call us</w:t></w:r></w:p></w:txbxContent>';
 const DOCX_BOX = `<w:p><w:r><mc:AlternateContent xmlns:mc="urn:mc"><mc:Choice Requires="wps"><w:drawing><wps:txbx xmlns:wps="urn:wps">${BOX}</wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict><v:textbox xmlns:v="urn:v">${BOX}</v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
 const DOCX_POWER = `<w:p>${run('power ')}${run('2', '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>')}${run(' and ')}${run('2', '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>')}</w:p>`;
+const DOCX_MARKS = `<w:p><w:r><w:t>call 91</w:t><w:noBreakHyphen/><w:t>45</w:t><w:cr/><w:ptab w:alignment="right"/><w:softHyphen/><w:t>end</w:t></w:r>${run('H')}${run('2', '<w:rPr><w:vertAlign w:val="subscript"/></w:rPr>')}</w:p>`;
+const DOCX_CLAUSE = WP('clause', '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr>');
 const DOCX_REST = [
+  DOCX_MARKS,
+  DOCX_CLAUSE,
   WP('second', '<w:pPr><w:pStyle w:val="Quote"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>'),
   WP('third'),
   DOCX_TABLE,
@@ -43,7 +47,7 @@ const docx = () => writeZip({
   'word/document.xml': enc(`<w:document xmlns:w="${W}" xmlns:w14="urn:w14" xmlns:r="${R}"><w:body>${DOCX_FIRST}${DOCX_REST.join('')}<w:sectPr><w:pgMar w:top="1"/></w:sectPr></w:body></w:document>`),
   'word/_rels/document.xml.rels': enc(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId5" Type="${R}/image" Target="media/a.png"/></Relationships>`),
   'word/media/a.png': PNG,
-  'word/numbering.xml': enc(`<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="(%1)"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`),
+  'word/numbering.xml': enc(`<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="(%1)"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="taiwaneseCountingThousand"/><w:lvlText w:val="%1、"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>`),
   'word/footnotes.xml': enc(`<w:footnotes xmlns:w="${W}"/>`),
   'custom/item.bin': enc('opaque'),
 });
@@ -53,6 +57,8 @@ const NS = `xmlns:office="${n('office:1.0')}" xmlns:text="${n('text:1.0')}" xmln
 const cell = (t: string, more = '') => `<table:table-cell table:style-name="ce1"${more}><text:p>${t}</text:p></table:table-cell>`;
 const ODT_FIRST = '<text:p text:style-name="P1" text:class-names="cn" xml:id="p1"><text:bookmark-start text:name="top"/><text:span text:style-name="Emphasis">alpha <text:span text:style-name="T1" text:class-names="sc">bold</text:span> tail</text:span><text:tab text:tab-ref="2"/><text:line-break/>beta <text:a xlink:type="simple" xlink:href="https://example.org/" office:name="N" office:target-frame-name="_blank" text:style-name="L" text:visited-style-name="V">linked</text:a><text:bookmark-end text:name="top"/><office:annotation><text:p>note</text:p></office:annotation><text:note text:id="f1"><text:note-body><text:p>foot</text:p></text:note-body></text:note><text:page-number>3</text:page-number><draw:frame draw:name="pic" draw:z-index="4" svg:width="0.265cm" svg:height="0.265cm"><draw:image xlink:href="Pictures/a.png"/><svg:desc>dot</svg:desc></draw:frame></text:p>';
 const ODT_REST = [
+  '<text:p>call 91\u201145 H<text:span text:style-name="Sub">2</text:span></text:p>',
+  '<text:list text:style-name="Han"><text:list-item><text:p>clause</text:p></text:list-item></text:list>',
   '<text:list text:style-name="L1" xml:id="l1"><text:list-item text:start-value="4"><text:p text:style-name="P2">second</text:p></text:list-item></text:list>',
   '<text:p text:style-name="P2">third</text:p>',
   `<table:table table:name="T" table:style-name="ta"><table:table-column table:style-name="co" table:number-columns-repeated="3"/><table:table-header-rows><table:table-row table:style-name="ro">${cell('h1')}${cell('h2')}${cell('h3')}</table:table-row></table:table-header-rows><table:table-row>${cell('a1')}${cell('a2')}${cell('a3')}</table:table-row><table:table-row>${cell('b1')}${cell('wide', ' table:number-columns-spanned="2"')}<table:covered-table-cell><text:p>hidden</text:p></table:covered-table-cell></table:table-row><table:table-row>${cell('c1')}${cell('c2')}${cell('c3')}</table:table-row></table:table>`,
@@ -65,7 +71,7 @@ const ODT_REST = [
 const style = (name: string, family: string, inside: string, more = '') => `<style:style style:name="${name}" style:family="${family}"${more}>${inside}</style:style>`;
 const odt = () => writeZip({
   mimetype: enc('application/vnd.oasis.opendocument.text'),
-  'content.xml': enc(`<office:document-content ${NS}><office:automatic-styles>${style('P1', 'paragraph', '<style:paragraph-properties fo:text-align="justify" fo:margin-left="1cm"><style:tab-stops><style:tab-stop style:position="2cm"/></style:tab-stops></style:paragraph-properties>')}${style('P2', 'paragraph', '<style:paragraph-properties fo:margin-top="1cm"/>')}${style('T1', 'text', '<style:text-properties fo:font-weight="bold" fo:letter-spacing="1pt"/>')}${style('M', 'paragraph', '', ' style:master-page-name="Landscape"')}</office:automatic-styles><office:body><office:text>${ODT_FIRST}${ODT_REST.join('')}</office:text></office:body></office:document-content>`),
+  'content.xml': enc(`<office:document-content ${NS}><office:automatic-styles>${style('P1', 'paragraph', '<style:paragraph-properties fo:text-align="justify" fo:margin-left="1cm"><style:tab-stops><style:tab-stop style:position="2cm"/></style:tab-stops></style:paragraph-properties>')}${style('P2', 'paragraph', '<style:paragraph-properties fo:margin-top="1cm"/>')}${style('T1', 'text', '<style:text-properties fo:font-weight="bold" fo:letter-spacing="1pt"/>')}${style('M', 'paragraph', '', ' style:master-page-name="Landscape"')}${style('Sup', 'text', '<style:text-properties style:text-position="super 58%"/>')}${style('Sub', 'text', '<style:text-properties style:text-position="sub 58%"/>')}<text:list-style style:name="Han"><text:list-level-style-number text:level="1" style:num-format="一, 二, 三, ..." style:num-suffix="、"/></text:list-style></office:automatic-styles><office:body><office:text>${ODT_FIRST}${ODT_REST.join('')}</office:text></office:body></office:document-content>`),
   'styles.xml': enc(`<office:document-styles ${NS}><office:styles>${style('Emphasis', 'text', '<style:text-properties fo:font-style="italic"/>')}</office:styles></office:document-styles>`),
   'META-INF/manifest.xml': enc('<manifest:manifest xmlns:manifest="urn:m"><manifest:file-entry manifest:full-path="/"/></manifest:manifest>'),
   'Pictures/a.png': PNG,
@@ -76,6 +82,8 @@ const PN = '{\\*\\pn\\pnlvlbody\\pnf0\\pnstart1\\pnlcltr{\\pntxta.}}';
 const RTF_HEAD = '{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fnil Calibri;}}{\\colortbl;\\red255\\green0\\blue0;}{\\*\\generator Made;}{\\header head\\par}\r\n\\viewkind4\\uc1\r\n';
 const RTF_FIRST = `\\pard\\sb120\\qj\\tqr\\tx720\\tx1440\\brdrt\\brdrs\\brdrw10\\brdrb\\brdrdb\\wrapdefault\\faauto\\kerning3\\lang4105 {\\*\\bkmkstart top}alpha\\tab\\lbr3\\line beta {\\field\\flddirty{\\*\\fldinst{HYPERLINK "https://example.org/"}}{\\fldrslt\\ul linked}}{\\*\\bkmkend top}{\\*\\atnid AB}{\\*\\annotation note}{\\footnote foot}{\\field{\\*\\fldinst{PAGE}}{\\fldrslt 3}}{\\pict\\pngblip\\picscalex100\\piccropl0\\picwgoal150\\pichgoal150 ${hexPng}}\\par\r\n`;
 const RTF_REST = [
+  '\\pard call 91\\_45 {\\b bold {\\i both} bold} H{\\sub 2}\\par\r\n',
+  "\\pard{\\pntext\\f0 1.\\tab}{\\*\\pn\\pnlvlbody\\pnzodiac{\\pntxta\\uc1\\u12289?}}\\fi-360\\li720 clause\\par\r\n",
   `\\pard{\\pntext\\f0 a.\\tab}${PN}\\fi-360\\li1440 second\\par\r\n`,
   '{\\pntext\\f0 b.\\tab}third\\par\r\n',
   '\\trowd\\trgaph70\\clbrdrt\\brdrs\\cellx1000\\pard\\intbl h1\\cell\\row\r\n',
@@ -131,6 +139,9 @@ const LETTERS = /^[^<\\]$/;
 const EDITS: Record<string, Edit> = {
   'typing in the first paragraph': { does: (m) => { firstWords(named(m, 'alpha')).text += '!'; } },
   'typing beside raised letters': { does: (m) => { firstWords(named(m, 'power')).text = 'Power '; }, docx: /^p$/, odt: /^p$/, rtf: /^p$/ },
+  'typing beside a Word hyphen': { does: (m) => { firstWords(named(m, 'call')).text += '!'; } },
+  'raised letters typed after': { does: (m) => { const p = named(m, 'power'); insert(m, p.id, plainText(p).length, { type: 'text', text: '3', script: 'super' }); } },
+  'letters put on the line again': { does: (m) => { const p = named(m, 'power'); format(m, p.id, 0, plainText(p).length, { script: 'none' }); }, docx: /vertAlign w:val="superscript"/, odt: /style-name="Sup"/, rtf: /^\\(super|nosupersub)$/ },
   'typing in a list item': { does: (m) => { firstWords(named(m, 'third')).text += '!'; } },
   'typing in a table cell': { does: (m) => { firstWords(table(m).rows[1].cells[0].blocks[0] as Paragraph).text += '!'; }, table: true },
   'bold on some words': { does: (m) => format(m, named(m, 'alpha').id, 0, 3, { bold: true }) },
@@ -186,7 +197,11 @@ for (const [kind, { make, rest }] of Object.entries(DOCS) as [keyof typeof DOCS,
           if (kind === 'docx') expect(host.textContent!.split('Call us').length).toBe(2);
           editor.destroy();
         }
-        if (kind === 'rtf') expect(raised(String.fromCharCode(...out))).toBe(raised(String.fromCharCode(...make())));
+        if (kind === 'rtf' && !/raised letters typed|on the line again/.test(what)) expect(raised(String.fromCharCode(...out))).toBe(raised(String.fromCharCode(...make())));
+        // Numbers stay of the file's own kind after the edit.
+        const marks = listMarks(open(out, `a.${kind}`).blocks, m.kind);
+        const clause = paras(open(out, `a.${kind}`)).find((p) => plainText(p) === 'clause')!;
+        expect(marks.get(clause.id)).toBe(kind === 'rtf' ? '甲、 ' : '一、 ');
         // The blocks no edit of this one reaches are the very same text.
         if (what === 'typing in the first paragraph') {
           const text = kind === 'rtf' ? String.fromCharCode(...out) : new TextDecoder().decode(readZip(out).entries.find((e) => e.name === (kind === 'docx' ? 'word/document.xml' : 'content.xml'))!.data);

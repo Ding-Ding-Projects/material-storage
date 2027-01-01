@@ -5,6 +5,7 @@ import { Wrap, wrapped } from './wraps';
 import { part, readZip, writeZip, Zip } from './zip';
 import { declare, El, esc, guard, kid, openTagOf, parseXml, pieces, slice, textOf, xmlText } from './xml';
 import { EXT, sniff } from './picture';
+import { odfNumber } from './numerals';
 
 const oasis = (n: string) => `urn:oasis:names:tc:opendocument:xmlns:${n}`;
 const SPACES = {
@@ -92,7 +93,6 @@ function notes(zip: Zip, content: string): string[] {
 
 const openTag = (s: string, e: El) => s.slice(e.start, e.open).replace(/\/>$/, '>');
 
-const NUMFORMATS: Record<string, Level['as']> = { 1: 'dec', a: 'lcltr', A: 'ucltr', i: 'lcrm', I: 'ucrm', '': 'none' };
 /** The levels of a list style. A level may show the numbers of the levels above it in front of its own. */
 function levelsOf(style: El): Level[] {
   const out: Level[] = [];
@@ -103,7 +103,7 @@ function levelsOf(style: El): Level[] {
     const shows = Math.min(i + 1, Math.max(1, Math.floor(Number(v.at['text:display-levels'] ?? 1)) || 1));
     const numbers = Array.from({ length: shows }, (_, k) => `%${i + 2 - shows + k}`).join('.');
     const words = (name: string) => (v.at[name] ?? '').slice(0, LIMITS.font);
-    out[i] = { as: NUMFORMATS[v.at['style:num-format'] ?? ''] ?? 'dec', text: `${words('style:num-prefix')}${numbers}${words('style:num-suffix')}`, start: Math.min(32767, Math.max(0, Math.floor(Number(v.at['text:start-value'] ?? 1)) || 0)) };
+    out[i] = { as: odfNumber(v.at['style:num-format'] ?? ''), text: `${words('style:num-prefix')}${numbers}${words('style:num-suffix')}`, start: Math.min(32767, Math.max(0, Math.floor(Number(v.at['text:start-value'] ?? 1)) || 0)) };
   }
   return out;
 }
@@ -170,6 +170,9 @@ function lookOf(t: Record<string, string> | undefined): Look {
   if (t['fo:font-style']) look.italic = t['fo:font-style'] !== 'normal';
   if (t['style:text-underline-style']) look.underline = t['style:text-underline-style'] !== 'none';
   if (t['style:text-line-through-style']) look.strike = t['style:text-line-through-style'] !== 'none';
+  // `super 58%` and `sub 58%`, or how far up (down when below nought) the letters stand.
+  const raise = t['style:text-position'];
+  if (raise) { const word = raise.trim().split(/\s+/)[0], far = parseFloat(word); look.script = word === 'super' || far > 0 ? 'super' : word === 'sub' || far < 0 ? 'sub' : 'none'; }
   const color = /^#([0-9a-f]{6})$/i.exec(t['fo:color'] ?? ''), back = /^#([0-9a-f]{6})$/i.exec(t['fo:background-color'] ?? '');
   if (color) look.color = color[1].toUpperCase();
   if (back) look.highlight = back[1].toUpperCase();
@@ -421,7 +424,7 @@ class Extra {
 function textProps(extra: Extra, name: string, look: Look, read?: Look): string {
   // `read` is the look as it came, which may owe something to spans further out.
   const old = autoOf(extra.s, 'text', name), was = read ?? lookOf(old?.text);
-  const same = (['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size'] as const).every((k) => look[k] === was[k]);
+  const same = (['bold', 'italic', 'underline', 'strike', 'script', 'color', 'highlight', 'font', 'size'] as const).every((k) => look[k] === was[k]);
   if (same) return name;
   const key = `${JSON.stringify(look)}${JSON.stringify(was)}${name}`, made = extra.asked.get(key);
   if (made !== undefined) return made;
@@ -433,6 +436,7 @@ function textProps(extra: Extra, name: string, look: Look, read?: Look): string 
   put(look.italic !== was.italic, ['fo:font-style'], flag(look.italic, 'italic', 'normal'));
   put(look.underline !== was.underline, ['style:text-underline-style'], flag(look.underline, 'solid', 'none'));
   put(look.strike !== was.strike, ['style:text-line-through-style'], flag(look.strike, 'solid', 'none'));
+  put(look.script !== was.script, ['style:text-position'], look.script && { super: 'super 58%', sub: 'sub 58%', none: '0% 100%' }[look.script]);
   put(look.color !== was.color, ['fo:color'], hex(look.color));
   put(look.highlight !== was.highlight, ['fo:background-color'], hex(look.highlight));
   put(look.font !== was.font, ['fo:font-family', 'style:font-name'], look.font);

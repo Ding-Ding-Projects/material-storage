@@ -1,10 +1,11 @@
 import { carry } from './wraps';
+import { NumberAs, numeral } from './numerals';
 // What an open document looks like to the editor, and the changes that can be made to it. Whatever a format reader
 // does not turn into one of these stays in the `keep` of a block or in the package, and goes back as it was.
 export type Kind = 'docx' | 'odt' | 'rtf';
 export type Align = '' | 'left' | 'center' | 'right' | 'justify';
 /** Formatting set on the words themselves. Unset means the document's style decides. Colours are RRGGBB, sizes points. */
-export interface Look { bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; color?: string; highlight?: string; font?: string; size?: number }
+export interface Look { bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; script?: 'super' | 'sub' | 'none'; color?: string; highlight?: string; font?: string; size?: number }
 export type Keep = Record<string, any>;
 interface Part { link?: string; keep?: Keep }
 export type Text = Part & Look & { type: 'text'; text: string };
@@ -16,9 +17,9 @@ export type Picture = Part & { type: 'image'; data: Uint8Array | null; mime: str
 export type KeptInline = Part & { type: 'kept'; label: string; text: string };
 export type Inline = Text | Break | Tab | Picture | KeptInline;
 /** How the file writes a list's numbers: the kind, the words before and after, and the first number. */
-export interface ListMark { as: 'dec' | 'lcltr' | 'ucltr' | 'lcrm' | 'ucrm' | 'blt' | 'none'; before: string; after: string; start: number }
+export interface ListMark { as: NumberAs; before: string; after: string; start: number }
 /** `mark` and `indent` (twips) are read from lists that say them on the paragraph, and are kept with it. */
-export interface Level { as: ListMark['as'] | 'dec0'; text: string; start: number; restart?: number; legal?: boolean }
+export interface Level { as: NumberAs; text: string; start: number; restart?: number; legal?: boolean }
 /**
  * How the file numbers a list, level by level; `%1` in `text` stands for the number of the first level. Lists with one
  * `key` count on together, and `from` holds numbers that start again where `from.id` is first met. It is only read, and
@@ -72,15 +73,6 @@ export const newTable = (model: DocModel, rows: number, cols: number): Table => 
   rows: Array.from({ length: Math.max(1, Math.min(200, rows)) }, () => ({ cells: Array.from({ length: Math.max(1, Math.min(60, cols)) }, () => ({ blocks: [paragraph(model)] as Block[] })) })),
 });
 
-const ROMAN: [number, string][] = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
-function numeral(as: Level['as'], n: number): string {
-  let out = String(n);
-  if (as === 'none' || as === 'blt') return '';
-  if (as === 'dec0') return out.padStart(2, '0');
-  if (as === 'lcltr' || as === 'ucltr') out = n < 1 ? out : String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.min(5, Math.floor((n - 1) / 26) + 1));
-  else if ((as === 'lcrm' || as === 'ucrm') && n > 0 && n < 4000) { let left = n; out = ''; for (const [v, t] of ROMAN) while (left >= v) { out += t; left -= v; } }
-  return as === 'ucltr' || as === 'ucrm' ? out.toUpperCase() : out;
-}
 // The middle dot and the private letters are how a symbol font's bullet is read.
 const bullet = (t?: string) => (!t || /^[\u00b7\ue000-\uf8ff]/.test(t) ? '•' : t);
 /**

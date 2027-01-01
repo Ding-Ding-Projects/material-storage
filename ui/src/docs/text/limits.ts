@@ -11,6 +11,8 @@ export const LIMITS = {
   // Spans inside spans past `spans` are kept whole and not edited.
   // Longer links and font names are kept in the file and not used by the editor. Spaces asked for by count, in all.
   link: 2_048, font: 200, spaces: 2_000_000, words: 160,
+  // Rich text settings are copied for the words and paragraphs written with them: the copies of a document in all.
+  copied: 4_000_000,
 };
 
 export class DocError extends Error {

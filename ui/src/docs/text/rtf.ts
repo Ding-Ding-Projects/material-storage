@@ -4,16 +4,20 @@
 import { Align, Block, DocModel, Inline, Level, List, ListMark, Numbers, Look, Paragraph, Picture, Table, listMarks, safeLink, sealed, unchanged } from './model';
 import { damaged, DocError, LIMITS, tooBig } from './limits';
 import { sniff } from './picture';
+import { pnNumber, richNumber } from './numerals';
 
 interface Tok { t: 'group' | 'word' | 'sym' | 'text'; start: number; end: number; name: string; arg?: number; kids: Tok[] }
 type Words = Record<string, string>;
 /** The `{\\*\\pn ...}` group in force. It is given on a list's first item and holds for the ones after, until `\\pard`. */
 interface Pn { raw: string; level: number; mark: ListMark }
 /**
- * `snap` is a copy of `c` shared by every piece written with it, until a word changes it. `tab` holds the words waiting
- * for their tab stop and `side` the border the next border words belong to.
+ * The settings in force. `snap` and `psnap` are copies of `c` and `p`, shared by everything written with them until a
+ * word changes one. `tab` holds the words waiting for their tab stop and `side` the border the next border words belong
+ * to. `size` and `stops` count the settings in `c` and `p`.
  */
-interface State { c: Words; p: Words; uc: number; snap?: Words; size?: number; tab?: string; side?: string; pn?: Pn }
+interface Held { c: Words; p: Words; uc: number; snap?: Words; psnap?: Words; size: number; stops: number; tab?: string; side?: string; pn?: Pn }
+/** A group does not copy the settings: what it changes is noted in `undo` and put back where the group ends. */
+interface State extends Held { depth: number; undo: [Words, string, string | undefined][]; copied: number }
 interface Source { raw: string; head: string; tail: string; restores: string[]; colors: (string | null)[]; fonts: Map<number, { name: string; page: number }>; page: number; headings: Map<number, number>; lists: Map<number, Numbers> }
 
 const DEST = new Set('fonttbl colortbl stylesheet info listtable listoverridetable header headerl headerr headerf footer footerl footerr footerf footnote pict object field pntext pn bkmkstart bkmkend shp fldinst generator rsidtbl themedata datastore latentstyles xmlnstbl filetbl revtbl nonshppict listtext template shppict annotation atnid atnauthor xe tc'.split(' '));
@@ -86,49 +90,82 @@ function slot(name: string): string {
   if (/^fa(auto|hang|center|roman|var|fixed)$/.test(name)) return 'faauto';
   return name;
 }
+const fresh = (): State => ({ c: {}, p: {}, uc: 1, size: 0, stops: 0, depth: 0, undo: [], copied: 0 });
+function put(state: State, words: Words, key: string, value: string) {
+  const old = Object.prototype.hasOwnProperty.call(words, key) ? words[key] : undefined;
+  if (old === value) return;
+  if (old === undefined) { if (words === state.c) state.size++; else state.stops++; }
+  if (state.depth) state.undo.push([words, key, old]);
+  words[key] = value;
+  if (words === state.c) state.snap = undefined; else state.psnap = undefined;
+}
+/** A copy for what is written with these settings. The copies of a whole document are counted together. */
+function share(state: State, words: Words, size: number): Words {
+  if ((state.copied += size + 1) > LIMITS.copied) throw tooBig('the number of settings its words ask for', '啲字要求嘅設定數目');
+  // Frozen, so that everything written with it can go on sharing it: the editor does not copy what cannot change.
+  return Object.freeze({ ...words });
+}
+const snap = (s: State) => (s.snap ??= share(s, s.c, s.size));
+const psnap = (s: State) => (s.psnap ??= share(s, s.p, s.stops));
+/** Runs `work` as the inside of a group: what it sets ends with it. */
+function group(state: State, work: () => void) {
+  // The copies in force are taken first, so that a group which changes nothing leaves them to be shared.
+  const { c, p, uc, snap: was, psnap: pwas, size, stops, tab, side, pn } = state, mark = state.undo.length;
+  let cSame = true, pSame = true;
+  state.depth++;
+  work();
+  state.depth--;
+  while (state.undo.length > mark) {
+    const [words, key, old] = state.undo.pop()!;
+    if (words === c) cSame = false; else if (words === p) pSame = false;
+    if (old === undefined) delete words[key]; else words[key] = old;
+  }
+  // One taken inside the group, of settings it did not change, holds outside it too.
+  const cNow = was ?? (cSame && state.c === c ? state.snap : undefined), pNow = pwas ?? (pSame && state.p === p ? state.psnap : undefined);
+  Object.assign(state, { c, p, uc, snap: cNow, psnap: pNow, size, stops, tab, side, pn });
+}
 function apply(state: State, name: string, raw: string) {
-  if (name === 'pard') { state.p = {}; state.tab = state.side = undefined; state.pn = undefined; return; }
+  if (name === 'pard') { state.p = {}; state.psnap = undefined; state.stops = 0; state.tab = state.side = undefined; state.pn = undefined; return; }
   if (name === 'plain') { state.c = {}; state.snap = undefined; state.size = 0; state.side = undefined; return; }
   const key = slot(name);
   const word = raw.trimEnd();
   // Tab stops and borders come as several words, and one name many times over, so they are kept in their order.
   if (/^(tq|tl)/.test(name)) { if ((state.tab?.length ?? 0) < LIMITS.font) state.tab = (state.tab ?? '') + word; return; }
   if (name === 'tx' || name === 'tb') {
-    state.p[word] = (state.tab ?? '') + word;
+    put(state, state.p, word, (state.tab ?? '') + word);
     state.tab = undefined;
-    if (Object.keys(state.p).length > LIMITS.words) throw tooBig('the number of settings in force at once', '同一時間生效嘅設定數目');
+    if (state.stops > LIMITS.words) throw tooBig('the number of settings in force at once', '同一時間生效嘅設定數目');
     return;
   }
-  if (SIDES.has(name)) { state.side = name; state.p[name] = word; return; }
+  if (SIDES.has(name)) { state.side = name; put(state, state.p, name, word); return; }
   if (/^(cl|tr)brdr/.test(name)) state.side = undefined;
   else if (name === 'chbrdr') state.side = name;
   else if (/^(brdr|brsp)/.test(name) && state.side) {
     const held = state.side === 'chbrdr' ? state.c : state.p;
-    if ((held[state.side]?.length ?? 0) < LIMITS.link) held[state.side] = (held[state.side] ?? '') + word;
-    state.snap = undefined;
+    if ((held[state.side]?.length ?? 0) < LIMITS.link) put(state, held, state.side, (held[state.side] ?? '') + word);
     return;
   }
-  if (PARA.has(key)) { state.p[key] = word; return; }
+  if (PARA.has(key)) { put(state, state.p, key, word); return; }
   // Rich text names have at most 32 letters, and a real document sets a few dozen of them at once.
   if (key.length > 32) return;
-  if (!Object.prototype.hasOwnProperty.call(state.c, key) && (state.size = (state.size ?? Object.keys(state.c).length) + 1) > LIMITS.words) throw tooBig('the number of settings in force at once', '同一時間生效嘅設定數目');
-  state.c[key] = word;
-  state.snap = undefined;
+  if (!Object.prototype.hasOwnProperty.call(state.c, key) && state.size >= LIMITS.words) throw tooBig('the number of settings in force at once', '同一時間生效嘅設定數目');
+  put(state, state.c, key, word);
 }
 const numberOf = (w: string | undefined) => (w === undefined ? undefined : Number(/-?\d+$/.exec(w)?.[0] ?? 1));
-const copy = (s: State): State => ({ ...s, c: { ...s.c }, p: { ...s.p } });
 const destinationName = (k: Tok) => (k.t !== 'group' ? '' : k.name === '*' ? k.kids[1]?.name ?? '' : k.name);
 
 /** The words inside a small group, such as what stands before a list's number. */
 function wordsIn(src: Source, g: Tok | undefined): string {
   let out = '';
-  let bytes: number[] = [];
+  let bytes: number[] = [], skip = 0, uc = 1;
   const flush = () => { if (!bytes.length) return; try { out += new TextDecoder(PAGES[src.page] ?? `windows-${src.page}`).decode(new Uint8Array(bytes)); } catch { out += String.fromCharCode(...bytes); } bytes = []; };
   for (const k of g?.kids ?? []) {
     if (bytes.length + out.length > 32) break;
-    if (k.t === 'text') for (let i = k.start; i < k.end && bytes.length <= 32; i++) bytes.push(src.raw.charCodeAt(i));
-    else if (k.t === 'sym' && k.name === "'") bytes.push(k.arg!);
-    else if (k.t === 'word' && k.name === 'u') { flush(); out += String.fromCharCode((k.arg ?? 0) & 0xffff); break; }
+    // After a `\u` come `uc` bytes that stand for the same letter, for readers that do not know it.
+    if (k.t === 'text') for (let i = k.start; i < k.end && bytes.length <= 32; i++) { if (skip) skip--; else bytes.push(src.raw.charCodeAt(i)); }
+    else if (k.t === 'sym' && k.name === "'") { if (skip) skip--; else bytes.push(k.arg!); }
+    else if (k.t === 'word' && k.name === 'uc') uc = Math.max(0, k.arg ?? 1);
+    else if (k.t === 'word' && k.name === 'u') { flush(); out += String.fromCharCode((k.arg ?? 0) & 0xffff); skip = uc; }
   }
   flush();
   return out.slice(0, 32);
@@ -137,18 +174,20 @@ function wordsIn(src: Source, g: Tok | undefined): string {
 function pnOf(src: Source, g: Tok): Pn {
   const word = (re: RegExp) => g.kids.find((k) => k.t === 'word' && re.test(k.name));
   const part = (name: string) => wordsIn(src, g.kids.find((k) => k.t === 'group' && k.name === name));
-  const as: ListMark['as'] = word(/^pnlvlblt$/) ? 'blt' : word(/^pnlvlcont$/) ? 'none' : (word(/^pn(lcltr|ucltr|lcrm|ucrm)$/)?.name.slice(2) as 'lcltr') ?? 'dec';
+  const as: ListMark['as'] = word(/^pnlvlblt$/) ? 'blt' : word(/^pnlvlcont$/) ? 'none' : pnNumber(g.kids.filter((k) => k.t === 'word').map((k) => k.name));
   const level = Math.min(8, Math.max(0, (word(/^pnlvl$/)?.arg ?? 1) - 1));
   const start = Math.min(32767, Math.max(1, word(/^pnstart$/)?.arg ?? 1));
   // One too long to be real is not written again on each item.
   return { raw: g.end - g.start <= LIMITS.link ? src.raw.slice(g.start, g.end) : '', level, mark: { as, before: part('pntxtb'), after: part('pntxta'), start } };
 }
-const snap = (s: State) => (s.snap ??= { ...s.c });
 
+/** The settings of a paragraph at its end. */
+interface Ended { p: Words; pn?: Pn }
 function lookOf(src: Source, c: Words): Look {
   const look: Look = {};
   const flag = (k: 'bold' | 'italic' | 'strike', w: string) => { if (c[w]) look[k] = numberOf(c[w]) !== 0; };
   flag('bold', 'b'); flag('italic', 'i'); flag('strike', 'strike');
+  if (c.super) look.script = c.super === '\\super' ? 'super' : c.super === '\\sub' ? 'sub' : 'none';
   if (c.ul) look.underline = c.ul !== '\\ulnone' && numberOf(c.ul) !== 0;
   const color = src.colors[numberOf(c.cf) ?? 0], back = src.colors[numberOf(c.highlight ?? c.chcbpat ?? c.cb) ?? 0];
   if (color) look.color = color;
@@ -165,9 +204,9 @@ export function openRtf(bytes: Uint8Array, name: string): DocModel {
   const source: Source = { raw, head: '', tail: '', restores: [], colors: [], fonts: new Map(), page: 1252, headings: new Map(), lists: new Map() };
   tables(source, root);
   const model: DocModel = { kind: 'rtf', name, blocks: [], notes: notes(raw), nextId: 1, source };
-  const starts = root.kids.findIndex((k) => (k.t === 'text') || ['pn', 'pntext', 'listtext'].includes(destinationName(k)) || (k.t === 'sym' && k.name !== '*') || (k.t === 'word' && ['pard', 'par', 'trowd'].includes(k.name)) || (k.t === 'group' && !destination(k)));
+  const starts = root.kids.findIndex((k) => (k.t === 'text') || ['pn', 'pntext', 'listtext'].includes(destinationName(k)) || (k.t === 'sym' && k.name !== '*') || (k.t === 'word' && (['pard', 'par', 'trowd', 'tab', 'line', 'page', 'u'].includes(k.name) || Object.hasOwn(CHARS, k.name))) || (k.t === 'group' && !destination(k)));
   const body = starts < 0 ? root.kids.length : starts;
-  const state: State = { c: {}, p: {}, uc: 1 };
+  const state = fresh();
   for (const k of root.kids.slice(0, body)) if (k.t === 'word') { if (k.name === 'uc') state.uc = k.arg ?? 1; else if (!DOCUMENT.test(k.name)) apply(state, k.name, raw.slice(k.start, k.end)); }
   const bodyStart = body < root.kids.length ? root.kids[body].start : root.end - 1;
   source.head = raw.slice(0, bodyStart);
@@ -175,9 +214,9 @@ export function openRtf(bytes: Uint8Array, name: string): DocModel {
   const close = (end: number, ended: boolean) => {
     const src = raw.slice(from, end);
     const found: Inline[] = [], props: Numbering = {};
-    let group: State | undefined;
-    walk(source, segment, state, found, props, (s) => { group = s; });
-    const at = group ?? state;
+    let ended_: Ended | undefined;
+    walk(source, segment, state, found, props, (e) => { ended_ = e; });
+    const at = ended_ ?? { p: psnap(state), pn: state.pn };
     const table = opaque || 'intbl' in at.p || segment.some((k) => has({ ...k, kids: [k] }, ['trowd', 'cell', 'row', 'intbl', 'sect']));
     const restore = restoreOf(raw, segment);
     const index = source.restores.push(restore) - 1;
@@ -234,15 +273,15 @@ function tables(src: Source, root: Tok) {
   listsOf(src, named('listtable'), named('listoverridetable'));
 }
 
-const NFC: Record<number, Level['as']> = { 1: 'ucrm', 2: 'lcrm', 3: 'ucltr', 4: 'lcltr', 22: 'dec0', 23: 'blt', 255: 'none' };
 /** The words of a level, from its `\\leveltext`: a count of letters, then the letters, those below 9 being numbers. */
 function levelText(src: Source, g: Tok): string {
   const codes: number[] = [];
-  let skip = 0;
+  let skip = 0, uc = 1;
   for (const k of g.kids) {
     if (codes.length > LIMITS.font) break;
     if (k.t === 'sym' && k.name === "'") { if (skip) skip--; else codes.push(k.arg!); }
-    else if (k.t === 'word' && k.name === 'u') { codes.push((k.arg ?? 0) & 0xffff); skip = 1; }
+    else if (k.t === 'word' && k.name === 'uc') uc = Math.max(0, k.arg ?? 1);
+    else if (k.t === 'word' && k.name === 'u') { codes.push((k.arg ?? 0) & 0xffff); skip = uc; }
     else if (k.t === 'text') for (let i = k.start; i < k.end && codes.length <= LIMITS.font; i++) { if (skip) skip--; else codes.push(src.raw.charCodeAt(i)); }
   }
   return codes.slice(1, 1 + Math.min(codes[0] ?? 0, LIMITS.font)).map((c) => (c < 9 ? `%${c + 1}` : String.fromCharCode(c))).join('');
@@ -255,7 +294,7 @@ function listsOf(src: Source, table: Tok | undefined, overrides: Tok | undefined
   for (const g of table?.kids.filter((k) => k.name === 'list') ?? []) lists.set(arg(g, 'listid') ?? 0, g.kids.filter((k) => k.name === 'listlevel').slice(0, 9).map((l, i) => {
     const text = l.kids.find((k) => k.name === 'leveltext');
     return {
-      as: NFC[arg(l, 'levelnfc') ?? 0] ?? 'dec', text: text ? levelText(src, text) : `%${i + 1}.`, start: at(arg(l, 'levelstartat')),
+      as: richNumber(arg(l, 'levelnfc') ?? 0), text: text ? levelText(src, text) : `%${i + 1}.`, start: at(arg(l, 'levelstartat')),
       ...(arg(l, 'levelnorestart') === 1 && { restart: 0 }), ...(l.kids.some((k) => k.name === 'levellegal' && k.arg !== 0) && { legal: true }),
     };
   }));
@@ -283,16 +322,20 @@ function paraProps(src: Source, p: Words, pn?: Pn) {
   return { shown: { heading, list, align: align as Align, pageBreakBefore: 'pagebb' in p }, num: ls ? src.lists.get(ls) : undefined };
 }
 
+const texts = new WeakMap<Words, string>();
+/** Settings as one string, worked out once for each copy. */
+const written = (w: Words) => { let s = texts.get(w); if (s === undefined) texts.set(w, (s = JSON.stringify(w))); return s; };
+
 /** The old style number words in front of a list item, for programs that do not number lists themselves. */
 interface Numbering { marker?: string }
 
-function walk(src: Source, list: Tok[], state: State, out: Inline[], props: Numbering, ended: (s: State) => void, skip = { n: 0 }) {
+function walk(src: Source, list: Tok[], state: State, out: Inline[], props: Numbering, ended: (e: Ended) => void, skip = { n: 0 }) {
   const s = src.raw;
   let bytes: number[] = [];
   const add = (text: string) => {
     if (!text) return;
     const last = out[out.length - 1], r = snap(state);
-    if (last?.type === 'text' && !last.link && !last.keep!.href && (last.keep!.r === r || JSON.stringify(last.keep!.r) === JSON.stringify(r))) last.text += text;
+    if (last?.type === 'text' && !last.link && !last.keep!.href && (last.keep!.r === r || written(last.keep!.r) === written(r))) last.text += text;
     else out.push({ type: 'text', text, ...lookOf(src, state.c), keep: { r } });
   };
   const flush = () => {
@@ -326,14 +369,13 @@ function walk(src: Source, list: Tok[], state: State, out: Inline[], props: Numb
       else if (k.name === 'tab') push({ type: 'tab', ...lookOf(src, state.c), keep: { r: snap(state) } });
       else if (k.name === 'line' || k.name === 'page') push({ type: 'break', page: k.name === 'page', ...lookOf(src, state.c), keep: { r: snap(state) } });
       else if (CHARS[k.name]) add(CHARS[k.name]);
-      else if (k.name === 'par') ended(copy(state));
+      else if (k.name === 'par') ended({ p: psnap(state), pn: state.pn });
       else if (['chpgn', 'chdate', 'chtime', 'chftn', 'sectnum', 'bin'].includes(k.name)) kept(k, 'Field');
       else apply(state, k.name, s.slice(k.start, k.end));
       continue;
     }
     if (!destination(k)) {
-      const inner = copy(state);
-      walk(src, k.kids, inner, out, props, ended, skip);
+      group(state, () => walk(src, k.kids, state, out, props, ended, skip));
       continue;
     }
     const name = k.name === '*' ? k.kids[1]?.name ?? '' : k.name;
@@ -354,7 +396,7 @@ function link(src: Source, field: Tok, state: State, out: Inline[], props: Numbe
   const m = inst && /^\s*HYPERLINK\s+(\\l\s+)?"([^"]*)"\s*$/.exec(textIn(inst).replace(/\\\\/g, '\\'));
   if (!m || !result || m[2].length > LIMITS.link) return false;
   const found: Inline[] = [];
-  walk(src, result.kids, copy(state), found, props, () => {});
+  group(state, () => walk(src, result.kids, state, found, props, () => {}));
   if (!found.length || found.some((i) => i.type !== 'text')) return false;
   const href = m[1] ? `#${m[2]}` : m[2];
   // The field as it was written, cut around its instruction and its result.
@@ -386,6 +428,7 @@ function picture(s: string, g: Tok | undefined): Picture | null {
 const text = (t: string) => t.replace(/[\\{}\t\n]|[^\x20-\x7e]/g, (c) => {
   if ('\\{}'.includes(c)) return `\\${c}`;
   if (c === '\t') return '\\tab ';
+  if (c === '\u2011') return '\\_';
   if (c === '\n') return '\\line ';
   const n = c.charCodeAt(0);
   return n < 32 ? '' : `\\u${n > 32767 ? n - 65536 : n}?`;
@@ -430,6 +473,8 @@ class Writer {
     if (this.newFonts.length) table('fonttbl', this.newFonts.map(([n, f]) => `{\\f${n}\\fnil ${text(f.replace(/;/g, ''))};}`).join(''), '');
     return head;
   }
+  /** How long the settings written for pieces have grown, in all. */
+  private asked = 0;
   chars(i: Inline & { type: 'text' | 'tab' | 'break' }): string {
     const c: Words = { ...i.keep?.r }, was = lookOf(this.s, c);
     const set = (key: string, word: string | undefined) => { if (word) c[key] = word; else delete c[key]; };
@@ -439,11 +484,15 @@ class Writer {
     if (i.italic !== was.italic) set('i', flag(i.italic, '\\i', '\\i0'));
     if (i.underline !== was.underline) set('ul', flag(i.underline, '\\ul', '\\ulnone'));
     if (i.strike !== was.strike) set('strike', flag(i.strike, '\\strike', '\\strike0'));
+    if (i.script !== was.script) set('super', i.script && { super: '\\super', sub: '\\sub', none: '\\nosupersub' }[i.script]);
     if (i.color !== was.color) set('cf', hex(i.color) && `\\cf${this.color(hex(i.color)!)}`);
     if (i.highlight !== was.highlight) { delete c.chcbpat; delete c.cb; set('highlight', hex(i.highlight) && `\\highlight${this.color(hex(i.highlight)!)}`); }
     if (i.font !== was.font) set('f', i.font ? `\\f${this.font(i.font)}` : undefined);
     if (i.size !== was.size) set('fs', i.size && i.size > 0 ? `\\fs${Math.round(Math.min(1638, i.size) * 2)}` : undefined);
-    return Object.values(c).join('');
+    const out = Object.values(c).join('');
+    // Each piece says all its settings, so very many pieces can ask for far more than a document that would open again.
+    if ((this.asked += out.length) > LIMITS.rtf) throw tooBig('its size', '檔案大小');
+    return out;
   }
   inline(i: Inline): string {
     if (i.type === 'kept') return i.keep!.xml;

@@ -6,6 +6,7 @@ import { Wrap, wrapped } from './wraps';
 import { part, readZip, writeZip, Zip } from './zip';
 import { append, declare, deep, El, esc, every, guard, kid, openTagOf, parseXml, rewrite, slice, textOf, xmlText } from './xml';
 import { EXT, sniff } from './picture';
+import { wordNumber } from './numerals';
 
 const NS = 'http://schemas.openxmlformats.org';
 const W = `${NS}/wordprocessingml/2006/main`, R = `${NS}/officeDocument/2006/relationships`;
@@ -68,12 +69,11 @@ export function openDocx(bytes: Uint8Array, name: string, zip = readZip(bytes)):
   return model;
 }
 
-const FORMATS: Record<string, Level['as']> = { decimal: 'dec', decimalZero: 'dec0', lowerLetter: 'lcltr', upperLetter: 'ucltr', lowerRoman: 'lcrm', upperRoman: 'ucrm', bullet: 'blt', none: 'none' };
 const counted = (v: string | undefined, usual: number) => Math.min(32767, Math.max(0, Math.floor(Number(v ?? usual)) || 0));
 function levelOf(l: El, i: number): Level {
   const restart = val(kid(l, 'w:lvlRestart'));
   return {
-    as: FORMATS[val(kid(l, 'w:numFmt')) ?? 'decimal'] ?? 'dec', text: (kid(l, 'w:lvlText') ? val(kid(l, 'w:lvlText')) ?? '' : `%${i + 1}.`).slice(0, LIMITS.font),
+    as: wordNumber(val(kid(l, 'w:numFmt')) ?? 'decimal'), text: (kid(l, 'w:lvlText') ? val(kid(l, 'w:lvlText')) ?? '' : `%${i + 1}.`).slice(0, LIMITS.font),
     start: counted(val(kid(l, 'w:start')), 1), ...(restart !== undefined && { restart: counted(restart, 0) }), ...(on(kid(l, 'w:isLgl')) && { legal: true }),
   };
 }
@@ -147,6 +147,8 @@ function lookOf(rPr: El | undefined): Look {
   if (!rPr) return look;
   const flag = (k: 'bold' | 'italic' | 'strike', n: string) => { const v = on(kid(rPr, n)); if (v !== undefined) look[k] = v; };
   flag('bold', 'w:b'); flag('italic', 'w:i'); flag('strike', 'w:strike');
+  const raise = val(kid(rPr, 'w:vertAlign'));
+  if (raise) look.script = raise === 'superscript' ? 'super' : raise === 'subscript' ? 'sub' : 'none';
   const u = kid(rPr, 'w:u');
   if (u) look.underline = (val(u) ?? 'none') !== 'none';
   const color = val(kid(rPr, 'w:color')), hi = val(kid(rPr, 'w:highlight')), fill = kid(rPr, 'w:shd')?.at['w:fill'];
@@ -227,11 +229,15 @@ function run(model: DocModel, s: string, r: El, out: Inline[]) {
   let words: (Inline & { type: 'text' }) | null = null;
   // What came from one run goes back into one run, so its properties are written once.
   const open = tag(s, r);
-  const keep = { r: raw, run: r.start, ...(open !== '<w:r>' && { open }) };
+  const keep: { r: string; run: number; open?: string; lit?: boolean } = { r: raw, run: r.start, ...(open !== '<w:r>' && { open }) };
   for (const c of r.kids) {
     if (c === rPr) continue;
-    if (c.name === 'w:t') {
-      if (words) words.text += textOf(s, c); else out.push(words = { type: 'text', text: textOf(s, c), ...look, keep });
+    // A hyphen that never breaks a line is an element of its own in Word. Here it is its letter, among the others.
+    if (c.name === 'w:t' || c.name === 'w:noBreakHyphen') {
+      const t = c.name === 'w:t' ? textOf(s, c) : '\u2011';
+      // One that the file wrote as a letter stays a letter when the run is written again.
+      if (c.name === 'w:t' && t.includes('\u2011')) keep.lit = true;
+      if (words) words.text += t; else out.push(words = { type: 'text', text: t, ...look, keep });
       continue;
     }
     words = null;
@@ -255,6 +261,12 @@ function picture(source: Source, s: string, d: El, raw: string): Picture {
 /** The words an element shows. Of two forms of one thing (a text box and its older drawing) only one is read. */
 function said(s: string, e: El): string {
   if (e.name === 'w:t') return textOf(s, e);
+  // What else puts something on the page, so that the words around it do not run together. A tab stop that is only
+  // set (it says where) is not a tab, and words moved away are not here.
+  if (e.name === 'w:noBreakHyphen') return '\u2011';
+  if (e.name === 'w:br' || e.name === 'w:cr') return '\n';
+  if (e.name === 'w:ptab' || (e.name === 'w:tab' && !e.at['w:val'])) return '\t';
+  if (e.name === 'w:del' || e.name === 'w:moveFrom') return '';
   const one = e.name === 'mc:AlternateContent' ? kid(e, 'mc:Choice') ?? kid(e, 'mc:Fallback') : undefined;
   return (one ? [one] : e.kids).map((k) => said(s, k)).join('');
 }
@@ -439,6 +451,7 @@ function rPrOf(raw: string, look: Look): string {
   flag('bold', 'w:b', 'w:bCs'); flag('italic', 'w:i', 'w:iCs'); flag('strike', 'w:strike');
   if (look.underline !== was.underline) swap(['w:u'], look.underline === undefined ? [] : [['w:u', `<w:u w:val="${look.underline ? 'single' : 'none'}"/>`]]);
   const hex = (c?: string) => (/^[0-9a-f]{6}$/i.test(c ?? '') ? c!.toUpperCase() : undefined);
+  if (look.script !== was.script) swap(['w:vertAlign'], look.script ? [['w:vertAlign', `<w:vertAlign w:val="${{ super: 'superscript', sub: 'subscript', none: 'baseline' }[look.script]}"/>`]] : []);
   if (look.color !== was.color) swap(['w:color'], hex(look.color) ? [['w:color', `<w:color w:val="${hex(look.color)}"/>`]] : []);
   if (look.highlight !== was.highlight) {
     const c = hex(look.highlight), named = Object.keys(HIGHLIGHT).find((k) => HIGHLIGHT[k] === c);
@@ -470,7 +483,7 @@ function pPrOf(p: Paragraph, extra: Extra): string {
   return changed ? joined('w:pPr', list, PPR) : raw;
 }
 
-const words = (t: string) => t.split(/([\t\n])/).map((x) => (x === '\t' ? '<w:tab/>' : x === '\n' ? '<w:br/>' : x ? `<w:t xml:space="preserve">${esc(x)}</w:t>` : '')).join('');
+const words = (t: string, lit?: boolean) => t.split(lit ? /([\t\n])/ : /([\t\n\u2011])/).map((x) => (x === '\t' ? '<w:tab/>' : x === '\n' ? '<w:br/>' : x === '\u2011' && !lit ? '<w:noBreakHyphen/>' : x ? `<w:t xml:space="preserve">${esc(x)}</w:t>` : '')).join('');
 
 /** A picture's XML with a new size or description. */
 function reshaped(xml: string, i: Picture, was: { width: number; height: number; alt: string }): string {
@@ -501,7 +514,7 @@ function inlineOf(i: Inline, extra: Extra): Piece {
   const { text, page, ...look } = rest as Look & { text?: string; page?: boolean };
   // A break keeps what else it says (which side it clears), while it is still the same kind of break.
   const br: string | undefined = i.type === 'break' && keep?.br && /w:type="page"/.test(keep.br) === i.page ? keep.br : undefined;
-  return [run, runProps(extra, raw, look), i.type === 'text' ? words(i.text) : i.type === 'tab' ? '<w:tab/>' : br ?? (i.page ? '<w:br w:type="page"/>' : '<w:br/>'), open];
+  return [run, runProps(extra, raw, look), i.type === 'text' ? words(i.text, i.keep?.lit) : i.type === 'tab' ? '<w:tab/>' : br ?? (i.page ? '<w:br w:type="page"/>' : '<w:br/>'), open];
 }
 function runsOf(list: Inline[], extra: Extra): string {
   const pieces = list.map((x) => inlineOf(x, extra));
