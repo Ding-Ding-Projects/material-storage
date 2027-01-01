@@ -1,0 +1,63 @@
+# The part that will open files in the Files app of the iPhone: tried on a Mac, without any sign-in or secret.
+name: Files engine
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, work/files-app]
+    paths: ['phone/ios/FilesKit/**', '!phone/ios/FilesKit/*.md', 'core/src/object.js', 'core/src/bytes.js', 'core/src/keys.js', 'core/src/sodium.js', 'core/src/squeeze.js', 'core/test/reader-vectors*', '.github/workflows/files-engine.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: files-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: phone/ios/FilesKit
+    steps:
+      - uses: actions/checkout@v4
+        timeout-minutes: 3
+      - uses: actions/setup-node@v4
+        timeout-minutes: 3
+        with: { node-version: 22, cache: npm }
+      - name: Fetch what the examples need
+        timeout-minutes: 4
+        run: |
+          npm ci --prefix ../../.. -w core --no-audit --no-fund
+          swift --version; sw_vers; df -h /
+      - name: The core still makes the same examples
+        timeout-minutes: 2
+        run: node --test ../../../core/test/reader-vectors.test.mjs
+      - name: Build
+        timeout-minutes: 8
+        run: swift build --build-tests
+      - name: The reader opens the right ones and refuses the wrong ones
+        timeout-minutes: 5
+        run: swift test --skip-build
+      - name: It builds for an iPhone, as a part that an extension may hold
+        timeout-minutes: 6
+        run: xcodebuild -quiet -scheme FilesKit -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ios" APPLICATION_EXTENSION_API_ONLY=YES CODE_SIGNING_ALLOWED=NO build
+      - name: Build the program that measures memory
+        timeout-minutes: 6
+        run: |
+          swift build -c release --product FilesProof
+          mkdir -p "$RUNNER_TEMP/big" "$RUNNER_TEMP/out"
+          node Tests/stand-in.mjs make "$RUNNER_TEMP/big"
+      - name: 300 MiB and 4 GiB open with little memory
+        timeout-minutes: 10
+        run: |
+          try() { echo; .build/release/FilesProof "$RUNNER_TEMP/big" "$RUNNER_TEMP/out" "$@" | tee "$RUNNER_TEMP/last.txt"; tail -1 "$RUNNER_TEMP/last.txt" >> "$RUNNER_TEMP/memory.txt"; }
+          try '300 MiB.bin'; try '4 GiB.bin'; try '300 MiB.bin' '300 MiB.bin'
+          node -e '
+            const [a, b, two] = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").map(JSON.parse), MIB = 1 << 20, say = (n) => (n / MIB).toFixed(2) + " MiB";
+            for (const [n, x] of [["300 MiB", a], ["4 GiB", b], ["two of 300 MiB at once", two]]) console.log(`${n}: ${say(x.growth)} more than before, ${say(x.peak)} at most, ${x.seconds} s`);
+            if (a.growth >= 4 * MIB || b.growth >= 4 * MIB) throw new Error("That is too much memory.");
+            if (b.peak - a.peak > MIB) throw new Error("The memory grows with the file.");
+          ' "$RUNNER_TEMP/memory.txt"

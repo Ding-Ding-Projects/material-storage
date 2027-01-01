@@ -1,5 +1,8 @@
 // Writes vectors.json: a small vault with fixed keys, for other programs that want to read the format.
+// Names and salts in it are new each time. `node core/test/make-vectors.mjs reader` writes only reader-vectors.json.
 import { writeFileSync } from 'node:fs';
+import { readerVectors } from './reader-vectors.mjs';
+if (process.argv[2] === 'reader') { writeFileSync(new URL('./reader-vectors.json', import.meta.url), JSON.stringify(await readerVectors(), null, 1) + '\n'); process.exit(); }
 import { b64, makeRecord, newKdf, passwordKeys, recoveryKeys, memoryPlace, openVault, bytesSource, saltFor, newRecovery, publicCopy, ROOT, utf8 } from '../src/index.js';
 const fixed = (n, from) => Uint8Array.from({ length: n }, (_, i) => (from + i * 7) & 255);
 const vk = fixed(32, 1), email = 'Sam@Example.com', password = 'three small boats at noon', sheet = newRecovery(fixed(20, 9)), kdf = newKdf(saltFor(email), { ops: 2, mem: 64 * 1024 * 1024 });
