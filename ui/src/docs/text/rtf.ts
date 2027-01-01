@@ -7,7 +7,8 @@ import { sniff } from './picture';
 
 interface Tok { t: 'group' | 'word' | 'sym' | 'text'; start: number; end: number; name: string; arg?: number; kids: Tok[] }
 type Words = Record<string, string>;
-interface State { c: Words; p: Words; uc: number }
+/** `snap` is a copy of `c` shared by every piece written with it, until a word changes it. */
+interface State { c: Words; p: Words; uc: number; snap?: Words; size?: number }
 interface Source { raw: string; head: string; tail: string; restores: string[]; colors: (string | null)[]; fonts: Map<number, { name: string; page: number }>; page: number; headings: Map<number, number>; bullets: Map<number, string[]> }
 
 const DEST = new Set('fonttbl colortbl stylesheet info listtable listoverridetable header headerl headerr headerf footer footerl footerr footerf footnote pict object field pntext pn bkmkstart bkmkend shp fldinst generator rsidtbl themedata datastore latentstyles xmlnstbl filetbl revtbl nonshppict listtext template shppict annotation atnid atnauthor xe tc'.split(' '));
@@ -65,15 +66,21 @@ const has = (g: Tok, names: string[]): boolean => g.kids.some((k) => (k.t === 'w
 const inside = (g: Tok, name: string): Tok | undefined => (g.kids.some((k) => k.t === 'word' && k.name === name) ? g : g.kids.filter((k) => k.t === 'group').map((k) => inside(k, name)).find(Boolean));
 const every = (g: Tok, name: string, out: Tok[] = []): Tok[] => { for (const k of g.kids) { if (k.t === 'word' && k.name === name) out.push(k); if (k.t === 'group') every(k, name, out); } return out; };
 
-function apply(state: { c: Words; p: Words }, name: string, raw: string) {
+function apply(state: State, name: string, raw: string) {
   if (name === 'pard') { state.p = {}; return; }
-  if (name === 'plain') { state.c = {}; return; }
+  if (name === 'plain') { state.c = {}; state.snap = undefined; state.size = 0; return; }
   const key = /^q[lcrjd]$/.test(name) ? 'q' : name === 'ulnone' ? 'ul' : name;
   const word = raw.trimEnd();
-  (PARA.has(key) ? state.p : state.c)[key] = word;
+  if (PARA.has(key)) { state.p[key] = word; return; }
+  // Rich text names have at most 32 letters, and a real document sets a few dozen of them at once.
+  if (key.length > 32) return;
+  if (!Object.prototype.hasOwnProperty.call(state.c, key) && (state.size = (state.size ?? Object.keys(state.c).length) + 1) > LIMITS.words) throw tooBig('the number of settings in force at once', '同一時間生效嘅設定數目');
+  state.c[key] = word;
+  state.snap = undefined;
 }
 const numberOf = (w: string | undefined) => (w === undefined ? undefined : Number(/-?\d+$/.exec(w)?.[0] ?? 1));
-const copy = (s: State): State => ({ c: { ...s.c }, p: { ...s.p }, uc: s.uc });
+const copy = (s: State): State => ({ c: { ...s.c }, p: { ...s.p }, uc: s.uc, snap: s.snap, size: s.size });
+const snap = (s: State) => (s.snap ??= { ...s.c });
 
 function lookOf(src: Source, c: Words): Look {
   const look: Look = {};
@@ -150,7 +157,7 @@ function tables(src: Source, root: Tok) {
   const arg = (g: Tok, name: string) => g.kids.find((k) => k.t === 'word' && k.name === name)?.arg;
   for (const g of named('fonttbl')?.kids.filter((k) => k.t === 'group') ?? []) {
     const n = arg(g, 'f');
-    if (n !== undefined) src.fonts.set(n, { name: label(g), page: SETS[arg(g, 'fcharset') ?? 0] ?? 0 });
+    if (n !== undefined) src.fonts.set(n, { name: label(g).slice(0, LIMITS.font), page: SETS[arg(g, 'fcharset') ?? 0] ?? 0 });
   }
   let rgb: number[] | null = null;
   for (const k of named('colortbl')?.kids.slice(1) ?? []) {
@@ -178,7 +185,7 @@ function paraProps(src: Source, p: Words, pn?: List) {
   const align = ({ l: 'left', c: 'center', r: 'right', j: 'justify' } as const)[q as 'l'] ?? '';
   const outline = numberOf(p.outlinelevel);
   const heading = outline !== undefined && outline < 6 ? outline + 1 : src.headings.get(numberOf(p.s) ?? -1) ?? 0;
-  const level = numberOf(p.ilvl) ?? 0, ls = numberOf(p.ls);
+  const level = Math.min(8, Math.max(0, numberOf(p.ilvl) ?? 0)), ls = numberOf(p.ls);
   const list: List | null = ls ? { kind: src.bullets.get(ls)?.[level] === 'bullet' ? 'bullet' : 'number', level } : pn ? { ...pn, level } : null;
   return { heading, list, align: align as Align, pageBreakBefore: 'pagebb' in p };
 }
@@ -188,9 +195,9 @@ function walk(src: Source, list: Tok[], state: State, out: Inline[], props: { li
   let bytes: number[] = [];
   const add = (text: string) => {
     if (!text) return;
-    const last = out[out.length - 1], keep = { r: { ...state.c } };
-    if (last?.type === 'text' && JSON.stringify(last.keep) === JSON.stringify(keep)) last.text += text;
-    else out.push({ type: 'text', text, ...lookOf(src, state.c), keep });
+    const last = out[out.length - 1], r = snap(state);
+    if (last?.type === 'text' && !last.link && !last.keep!.href && (last.keep!.r === r || JSON.stringify(last.keep!.r) === JSON.stringify(r))) last.text += text;
+    else out.push({ type: 'text', text, ...lookOf(src, state.c), keep: { r } });
   };
   const flush = () => {
     if (!bytes.length) return;
@@ -220,8 +227,8 @@ function walk(src: Source, list: Tok[], state: State, out: Inline[], props: { li
     if (k.t === 'word') {
       if (k.name === 'u') { skip.n = 0; add(String.fromCharCode((k.arg ?? 0) & 0xffff)); skip.n = state.uc; }
       else if (k.name === 'uc') state.uc = Math.max(0, k.arg ?? 1);
-      else if (k.name === 'tab') push({ type: 'tab', ...lookOf(src, state.c), keep: { r: { ...state.c } } });
-      else if (k.name === 'line' || k.name === 'page') push({ type: 'break', page: k.name === 'page', ...lookOf(src, state.c), keep: { r: { ...state.c } } });
+      else if (k.name === 'tab') push({ type: 'tab', ...lookOf(src, state.c), keep: { r: snap(state) } });
+      else if (k.name === 'line' || k.name === 'page') push({ type: 'break', page: k.name === 'page', ...lookOf(src, state.c), keep: { r: snap(state) } });
       else if (CHARS[k.name]) add(CHARS[k.name]);
       else if (k.name === 'par') ended(copy(state));
       else if (['chpgn', 'chdate', 'chtime', 'chftn', 'sectnum', 'bin'].includes(k.name)) kept(k, 'Field');
@@ -249,7 +256,7 @@ function link(src: Source, field: Tok, state: State, out: Inline[], props: { lis
   const textIn = (g: Tok): string => g.kids.map((k) => (k.t === 'text' ? s.slice(k.start, k.end) : k.t === 'group' ? textIn(k) : k.t === 'sym' && '\\{}'.includes(k.name) ? k.name : '')).join('');
   const inst = field.kids.find((k) => k.name === '*' && k.kids[1]?.name === 'fldinst'), result = field.kids.find((k) => k.name === 'fldrslt');
   const m = inst && /^\s*HYPERLINK\s+(\\l\s+)?"([^"]*)"\s*$/.exec(textIn(inst).replace(/\\\\/g, '\\'));
-  if (!m || !result) return false;
+  if (!m || !result || m[2].length > LIMITS.link) return false;
   const found: Inline[] = [];
   walk(src, result.kids, copy(state), found, props, () => {});
   if (!found.length || found.some((i) => i.type !== 'text')) return false;
@@ -288,21 +295,27 @@ const text = (t: string) => t.replace(/[\\{}\t\n]|[^\x20-\x7e]/g, (c) => {
 
 class Writer {
   colors: (string | null)[];
+  private at = new Map<string, number>();
+  private highest = -1;
+  private styles = new Map<number, number>();
   fonts = new Map<string, number>();
   newColors: string[] = [];
   newFonts: [number, string][] = [];
   constructor(readonly s: Source) {
     this.colors = [...s.colors];
-    for (const [n, f] of s.fonts) this.fonts.set(f.name, n);
+    this.colors.forEach((c, i) => { if (c && !this.at.has(c)) this.at.set(c, i); });
+    for (const [n, f] of s.fonts) { this.fonts.set(f.name, n); this.highest = Math.max(this.highest, n); }
+    // The first style of each heading level.
+    for (const [style, h] of s.headings) if (!this.styles.has(h)) this.styles.set(h, style);
   }
   color(hex: string) {
-    let i = this.colors.indexOf(hex);
-    if (i < 0) { if (!this.colors.length) this.colors.push(null); i = this.colors.push(hex) - 1; this.newColors.push(hex); }
+    let i = this.at.get(hex);
+    if (i === undefined) { if (!this.colors.length) this.colors.push(null); i = this.colors.push(hex) - 1; this.at.set(hex, i); this.newColors.push(hex); }
     return i;
   }
   font(name: string) {
     let n = this.fonts.get(name);
-    if (n === undefined) { n = Math.max(-1, ...this.fonts.values()) + 1; this.fonts.set(name, n); this.newFonts.push([n, name]); }
+    if (n === undefined) { n = ++this.highest; this.fonts.set(name, n); this.newFonts.push([n, name]); }
     return n;
   }
   /** The header, with entries added to its tables when the text needs new colours or fonts. */
@@ -373,7 +386,7 @@ class Writer {
     if (p.heading !== was.heading) {
       delete w.s; delete w.outlinelevel;
       if (p.heading) {
-        const n = Math.min(6, p.heading), style = [...this.s.headings].find(([, h]) => h === n)?.[0];
+        const n = Math.min(6, p.heading), style = this.styles.get(n);
         if (style !== undefined) w.s = `\\s${style}`;
         w.outlinelevel = `\\outlinelevel${n - 1}`;
         inlines = inlines.map((i) => (i.type === 'text' ? { ...i, bold: i.bold ?? true, size: i.size ?? [18, 16, 14, 13, 12, 11][n - 1] } : i));
@@ -398,25 +411,38 @@ class Writer {
   }
 }
 
-/** Joins two stretches so that a control word at the end of one cannot run into the words of the next. */
-const glue = (a: string, b: string) => a + (/\\[a-z]+(-?\d+)?$/i.test(a) && /^[a-z0-9 -]/i.test(b) ? '\n' : '') + b;
+/** Whether a stretch ends in a control word, which the words after it would run into. Only its end is looked at. */
+function dangling(a: string): boolean {
+  let i = a.length;
+  const is = (re: RegExp) => i > 0 && re.test(a[i - 1]);
+  while (is(/\d/)) i--;
+  if (i < a.length && a[i - 1] === '-') i--;
+  const end = i;
+  while (is(/[a-z]/i)) i--;
+  return i < end && a[i - 1] === '\\';
+}
+const glue = (a: string, b: string) => (/^[a-z0-9 -]/i.test(b) && dangling(a) ? '\n' : '');
 
 export function saveRtf(model: DocModel): Uint8Array {
   const s = model.source as Source, w = new Writer(s);
-  let body = '', next = 0, open = false;
-  const skipped = (to: number) => { for (; next < to; next++) body = glue(body, s.restores[next]); };
+  // Kept as a list: looking back into one long string for every block would take longer and longer.
+  const body: string[] = [];
+  let next = 0, open = false;
+  const put = (x: string) => { if (x) body.push(glue(body[body.length - 1] ?? '', x), x); };
+  const skipped = (to: number) => { for (; next < to; next++) put(s.restores[next]); };
   for (const b of model.blocks) {
     const k = b.keep, index: number | undefined = k && !k.copy ? k.index : undefined;
     // Paragraphs that were taken out still leave their formatting words behind.
     if (index !== undefined && index >= next) { skipped(index); next = index + 1; }
-    if (open) body = glue(body, '\\par ');
+    if (open) put('\\par ');
     open = false;
-    if (k?.src && unchanged(b)) { body = glue(body, k.src); open = !!k.noPar; continue; }
-    if (b.type === 'kept') body = glue(body, k!.src);
-    else body = glue(body, (b.type === 'table' ? w.table(b) : w.para(b)) + (k?.restore ?? ''));
+    if (k?.src && unchanged(b)) { put(k.src); open = !!k.noPar; continue; }
+    if (b.type === 'kept') put(k!.src);
+    else put((b.type === 'table' ? w.table(b) : w.para(b)) + (k?.restore ?? ''));
   }
   skipped(s.restores.length);
-  const all = glue(w.head() + body, s.tail);
+  const written = w.head() + body.join('');
+  const all = written + glue(body[body.length - 1] ?? written, s.tail) + s.tail;
   if (all === s.raw) return Uint8Array.from(all, (c) => c.charCodeAt(0));
   parse(all); // What was written must read back before it is handed over.
   return Uint8Array.from(all, (c) => c.charCodeAt(0) & 255);

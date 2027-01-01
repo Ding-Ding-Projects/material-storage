@@ -4,7 +4,7 @@
 // method are typed by the browser itself, and read back when they are done.
 import { tp } from '../../i18n';
 import { encodeBase64 } from '../../tools/bytes';
-import { Block, DocModel, Inline, Look, Paragraph, Table, Text, addColumn, addRow, find, format, gridColumn, insert, insertAfter, join, length, newTable, paragraph, remove, removeColumn, removeRow, safeLink, split } from './model';
+import { Block, DocModel, Inline, Look, Paragraph, Table, Text, addColumn, addRow, drop, find, format, gridColumn, insert, insertAfter, join, joinAll, length, newTable, paragraph, paragraphsOf, remove, removeColumn, removeRow, safeLink, split } from './model';
 import { sniff } from './picture';
 import { DocError } from './limits';
 
@@ -38,7 +38,12 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 };
 /** A copy for undo. Picture bytes are never changed, so they are shared. */
 const clone = <T>(v: T): T => (Array.isArray(v) ? v.map(clone) : v && typeof v === 'object' && !(v instanceof Uint8Array) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)])) : v) as T;
-const alike = (a: Inline, b: Inline) => a.type === 'text' && b.type === 'text' && JSON.stringify({ ...a, text: '' }) === JSON.stringify({ ...b, text: '' });
+// The kept properties of a run can be large and are shared, so they are told apart by being the same ones.
+const alike = (a: Inline, b: Inline) => a.type === 'text' && b.type === 'text' && a.keep?.r === b.keep?.r && a.keep?.run === b.keep?.run && JSON.stringify({ ...a, text: '', keep: 0 }) === JSON.stringify({ ...b, text: '', keep: 0 });
+const based = new WeakMap<Uint8Array, string>();
+const base64 = (data: Uint8Array) => { let s = based.get(data); if (s === undefined) based.set(data, (s = encodeBase64(data))); return s; };
+/** Whether a table holds something that is kept and cannot be edited, so it is emptied and never taken away. */
+const holds = (t: Table): boolean => t.rows.some((r) => r.keep?.wraps?.length || r.keep?.bare || r.cells.some((c) => c.keep?.wraps?.length || c.blocks.some((b) => (b.type === 'table' ? holds(b) : b.type === 'kept' || b.inlines.some((i) => i.type === 'kept' && (i.label || i.text))))));
 
 const PARA = 'p[data-id],h1[data-id],h2[data-id],h3[data-id],h4[data-id],h5[data-id],h6[data-id]';
 interface Point { id: number; offset: number }
@@ -70,7 +75,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     else if (i.type === 'tab') { node = el('span', { ...at, contenteditable: 'false', 'data-atom': '' }); node.textContent = '\t'; }
     else if (i.type === 'break' && !i.page) node = el('br', { ...at, 'data-atom': '' });
     else if (i.type === 'break') { node = el('span', { ...at, contenteditable: 'false', 'data-atom': '', class: 'doc-page-break', style: 'display:block;border-top:2px dashed' }); node.textContent = tp('Page break', '分頁'); }
-    else if (i.type === 'image' && i.data) node = el('img', { ...at, 'data-atom': '', src: `data:${i.mime};base64,${encodeBase64(i.data)}`, alt: i.alt, width: String(i.width), height: String(i.height), style: 'max-width:100%;height:auto' });
+    else if (i.type === 'image' && i.data) node = el('img', { ...at, 'data-atom': '', src: `data:${i.mime};base64,${base64(i.data)}`, alt: i.alt, width: String(i.width), height: String(i.height), style: 'max-width:100%;height:auto' });
     else if (i.type === 'image') { node = el('span', { ...at, contenteditable: 'false', 'data-atom': '', class: 'doc-kept', ...(i.remote && { title: i.remote }) }); node.textContent = `[${tp('Picture not loaded', '圖片冇載入')}${i.alt ? `: ${i.alt}` : ''}]`; }
     else {
       const label = labels()[i.label] ?? '';
@@ -127,7 +132,11 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       const body = table.appendChild(el('tbody'));
       for (const row of b.rows) {
         const tr = body.appendChild(el('tr'));
-        for (const cell of row.cells) tr.appendChild(el('td', { style: 'border:1px solid;padding:4px;vertical-align:top' })).append(...blockNodes(cell.blocks));
+        for (const cell of row.cells) {
+          const td = tr.appendChild(el('td', { style: 'border:1px solid;padding:4px;vertical-align:top' }));
+          // One at a time: very many at once are more than a call can take.
+          for (const n of blockNodes(cell.blocks)) td.append(n);
+        }
       }
       return table;
     });
@@ -135,7 +144,9 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
 
   const node = (id: number) => page.querySelector<HTMLElement>(`[data-id="${id}"]`);
   function draw(caret?: Point | null) {
-    page.replaceChildren(...blockNodes(model.blocks));
+    const all = document.createDocumentFragment();
+    for (const n of blockNodes(model.blocks)) all.append(n);
+    page.replaceChildren(all);
     if (caret) place(caret.id, caret.offset);
   }
   /** Draws one paragraph again, for a change that leaves the rest of the page as it is. */
@@ -149,8 +160,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   /** The node and offset in the page of a place in a paragraph. */
   function spot(box: HTMLElement, offset: number): [Node, number] {
     let left = offset;
-    for (const child of Array.from(box.children) as HTMLElement[]) {
-      if (child.dataset.i === undefined) continue;
+    for (const child of Array.from(box.childNodes) as HTMLElement[]) {
+      if (child.dataset?.i === undefined) continue;
       const text = child.dataset.atom === undefined ? child.firstChild : null, size = text ? text.textContent!.length : 1;
       if (left <= size && text) return [text, left];
       if (!text && left === 0) return [box, Array.prototype.indexOf.call(box.childNodes, child)];
@@ -176,22 +187,32 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     if (e.dataset?.atom !== undefined) return 1;
     return Array.from(n.childNodes).reduce((sum, c) => sum + counted(c), 0);
   };
+  /** How many letters and things of a paragraph lie before a place in it. Counted where they are, without a copy. */
+  const before = (box: Node, container: Node, offset: number) => {
+    let sum = container.nodeType === 3 ? offset : 0;
+    if (container.nodeType !== 3) { let n = container.firstChild; for (let i = 0; i < offset && n; i++, n = n.nextSibling) sum += counted(n); }
+    for (let n: Node = container; n !== box; n = n.parentNode!) {
+      // A place inside a thing that counts as one is after it.
+      if ((n as HTMLElement).dataset?.atom !== undefined) sum = 1;
+      for (let s = n.previousSibling; s; s = s.previousSibling) sum += counted(s);
+    }
+    return sum;
+  };
   /** A place in the page as a paragraph and a count into it. A place between paragraphs goes to the one on that side. */
   function point(container: Node, offset: number, end = false): Point | null {
     if (!page.contains(container)) return null;
     const e = container.nodeType === 3 ? container.parentElement : (container as HTMLElement);
-    const range = document.createRange();
     const box = e?.closest<HTMLElement>(PARA);
-    if (box && page.contains(box)) {
-      range.setStart(box, 0);
-      range.setEnd(container, offset);
-      return { id: Number(box.dataset.id), offset: counted(range.cloneContents()) };
-    }
+    if (box && page.contains(box)) return { id: Number(box.dataset.id), offset: before(box, container, offset) };
+    const range = document.createRange();
     const boxes = Array.from(page.querySelectorAll<HTMLElement>(PARA));
     if (!boxes.length) return null;
     range.setStart(container, offset);
     range.collapse(true);
-    const next = boxes.findIndex((x) => range.comparePoint(x, 0) >= 0);
+    // The first paragraph at or after the place. They are in page order, so it is found by halves.
+    let low = 0, high = boxes.length;
+    while (low < high) { const mid = (low + high) >> 1; if (range.comparePoint(boxes[mid], 0) >= 0) high = mid; else low = mid + 1; }
+    const next = low < boxes.length ? low : -1;
     const at = end ? (next < 0 ? boxes.length : next) - 1 : next;
     const found = boxes[at] ?? (end ? boxes[0] : boxes[boxes.length - 1]);
     const id = Number(found.dataset.id);
@@ -215,8 +236,8 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     const s = selection();
     if (!s) return [];
     if (s.a.id === s.b.id) return [{ id: s.a.id, from: s.a.offset, to: s.b.offset }];
-    const ids = order();
-    return ids.slice(ids.indexOf(s.a.id), ids.indexOf(s.b.id) + 1).map((id) => ({ id, from: id === s.a.id ? s.a.offset : 0, to: id === s.b.id ? s.b.offset : total(paragraphAt(id)) }));
+    const ids = order(), all = paragraphsOf(model);
+    return ids.slice(ids.indexOf(s.a.id), ids.indexOf(s.b.id) + 1).map((id) => ({ id, from: id === s.a.id ? s.a.offset : 0, to: id === s.b.id ? s.b.offset : total(all.get(id)!) }));
   }
   const collapsed = () => { const s = selection(); return !s || (s.a.id === s.b.id && s.a.offset === s.b.offset); };
 
@@ -227,10 +248,10 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     for (let i = list.length - 1; i >= 0; i--) {
       const b = list[i];
       if (b.type !== 'table') continue;
-      const own = inside(b), hasA = own.includes(a.id), hasB = own.includes(z.id);
+      const own = holds(b) ? [] : inside(b), hasA = own.includes(a.id), hasB = own.includes(z.id);
       const covered = own.length && own.every((id) => ids.has(id)) && !(hasA && hasB)
         && (!hasA || (own[0] === a.id && a.from === 0)) && (!hasB || (own[own.length - 1] === z.id && z.to === whole));
-      if (covered) list.splice(i, 1); else for (const r of b.rows) for (const c of r.cells) dropTables(c.blocks, all, whole);
+      if (covered) drop(list, i); else for (const r of b.rows) for (const c of r.cells) dropTables(c.blocks, all, whole);
     }
   }
 
@@ -239,20 +260,14 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     const all = touched();
     if (!all.length) return null;
     const a = all[0], z = all[all.length - 1], whole = total(paragraphAt(z.id));
-    for (const t of all) if (t.to > t.from) remove(model, t.id, t.from, t.to);
+    let paras = paragraphsOf(model);
+    for (const t of all) if (t.to > t.from) remove(model, paras.get(t.id)!, t.from, t.to);
     if (all.length === 1) return { id: a.id, offset: a.from };
     dropTables(model.blocks, all, whole);
-    let at: Point | null = find(model, a.id) ? { id: a.id, offset: a.from } : null;
-    const left = all.map((t) => t.id).filter((id) => find(model, id));
-    let held = left[0];
-    for (const id of left.slice(1)) {
-      const up = find(model, held)!, down = find(model, id)!;
-      const joined = up.list === down.list && down.index === up.index + 1 ? join(model, id) : null;
-      if (!joined) { held = id; continue; }
-      // An empty paragraph above goes, and the caret goes on with the one that stayed.
-      if (joined.id === id && at?.id === held) at = { id, offset: 0 };
-      held = joined.id;
-    }
+    paras = paragraphsOf(model);
+    const left = all.map((t) => t.id).filter((id) => paras.has(id));
+    const at: Point | null = paras.has(a.id) ? { id: a.id, offset: a.from } : null;
+    joinAll(model, new Set(left), at);
     if (!model.blocks.some((b) => b.type === 'paragraph') && !left.length) model.blocks.push(paragraph(model));
     return at ?? (left.length ? { id: left[0], offset: 0 } : { id: model.blocks.find((b) => b.type === 'paragraph')!.id, offset: 0 });
   }
@@ -337,11 +352,19 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
     const s = selection()!, id = s.a.id, p = paragraphAt(id);
     let offset = s.a.offset;
     if (whole && whole.to > whole.from) return run(() => { remove(model, id, whole.from, whole.to); return { id, offset: whole.from }; });
-    for (;;) {
-      let sum = 0;
-      const piece = p.inlines.find((i) => { const size = length(i); if (back ? offset > sum && offset <= sum + size : offset >= sum && offset < sum + size) return true; sum += size; return false; });
-      if (!piece) break;
-      if (piece.type === 'kept') { offset = back ? sum : sum + 1; continue; }
+    let sum = 0, at = 0;
+    const size = (i: number) => length(p.inlines[i]);
+    for (; at < p.inlines.length; at++) {
+      if (back ? offset > sum && offset <= sum + size(at) : offset >= sum && offset < sum + size(at)) break;
+      sum += size(at);
+    }
+    // Marks that must stay are stepped over, each once.
+    if (at < p.inlines.length) {
+      if (back) while (at >= 0 && (p.inlines[at].type === 'kept' || !size(at))) { offset = sum; at--; if (at >= 0) sum -= size(at); }
+      else while (at < p.inlines.length && (p.inlines[at].type === 'kept' || !size(at))) { sum += size(at); offset = sum; at++; }
+    }
+    const piece = p.inlines[at];
+    if (piece) {
       let n = 1;
       if (piece.type === 'text') { const g = graphemes(back ? piece.text.slice(0, offset - sum) : piece.text.slice(offset - sum)); n = g[back ? g.length - 1 : 0].length; }
       const from = back ? offset - n : offset;
@@ -355,7 +378,7 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       if (total(p) || p.keep?.sect || p.keep?.starts) return false;
       const ids = order(), at = ids.indexOf(id), near = ids[at + (back ? -1 : 1)];
       if (near === undefined) return false;
-      hit.list.splice(hit.index, 1);
+      drop(hit.list, hit.index);
       return { id: near, offset: back ? total(paragraphAt(near)) : 0 };
     });
   }
@@ -380,13 +403,16 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       e.childNodes.forEach(walk);
     };
     box.childNodes.forEach(walk);
-    // Marks and kept things are not the browser's to delete.
-    old.forEach((i, n) => {
-      if (i.type !== 'kept' || out.includes(i)) return;
-      const before = old.slice(0, n).reverse().find((x) => out.includes(x));
-      out.splice(before ? out.indexOf(before) + 1 : 0, 0, i);
-    });
-    p.inlines = out;
+    // Marks and kept things are not the browser's to delete. One that went comes back after the last thing before it
+    // that is still there.
+    const there = new Set(out), back = new Map<Inline | null, Inline[]>();
+    let anchor: Inline | null = null;
+    for (const i of old) {
+      if (there.has(i)) anchor = i;
+      else if (i.type === 'kept') { if (!back.has(anchor)) back.set(anchor, []); back.get(anchor)!.push(i); }
+    }
+    p.inlines = [...(back.get(null) ?? [])];
+    for (const i of out) { p.inlines.push(i); for (const x of back.get(i) ?? []) p.inlines.push(x); }
   }
 
   /** The stretch the browser means to delete, when it lies in the caret's own paragraph (a word, or a line). */
@@ -420,16 +446,16 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
   }
 
   /** The words of the selection, a line for each paragraph. */
-  const copied = () => touched().map((t) => {
+  const copied = () => { const all = paragraphsOf(model); return touched().map((t) => {
     let sum = 0;
-    return paragraphAt(t.id).inlines.map((i) => {
+    return all.get(t.id)!.inlines.map((i) => {
       const from = sum;
       sum += length(i);
       if (i.type === 'text') return i.text.slice(Math.max(0, t.from - from), Math.max(0, t.to - from));
       if (sum <= t.from || from >= t.to) return '';
       return i.type === 'tab' ? '\t' : i.type === 'break' ? '\n' : i.type === 'kept' ? i.text : '';
     }).join('');
-  }).join('\n');
+  }).join('\n'); };
 
   const tableAt = (): { table: Table; row: number; column: number } | null => {
     const s = selection(), hit = s && find(model, s.a.id);
@@ -452,17 +478,19 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       // With only a caret there are no words to change, and the paragraph is not to be written again.
       if (collapsed()) return false;
       const s = selection();
-      for (const t of touched()) format(model, t.id, t.from, t.to, change);
+      const all = touched(), paras = paragraphsOf(model);
+      for (const t of all) format(model, paras.get(t.id)!, t.from, t.to, change);
       return s && s.a;
     }),
     toggle: (what) => {
-      const on = touched().every((t) => {
+      const stretches = touched(), paras = paragraphsOf(model);
+      const on = stretches.every((t) => {
         let at = 0;
-        return paragraphAt(t.id).inlines.every((i) => { const from = at; at += length(i); return i.type !== 'text' || at <= t.from || from >= t.to || !!i[what]; });
+        return paras.get(t.id)!.inlines.every((i) => { const from = at; at += length(i); return i.type !== 'text' || at <= t.from || from >= t.to || !!i[what]; });
       });
       editor.format({ [what]: !on });
     },
-    paragraph: (props) => run(() => { const all = touched(); if (!all.length) return false; for (const t of all) Object.assign(paragraphAt(t.id), props); return selection()?.a; }),
+    paragraph: (props) => run(() => { const all = touched(); if (!all.length) return false; const paras = paragraphsOf(model); for (const t of all) Object.assign(paras.get(t.id)!, props); return selection()?.a; }),
     link: (href) => {
       if (href && !safeLink(href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
       editor.format({ link: href });

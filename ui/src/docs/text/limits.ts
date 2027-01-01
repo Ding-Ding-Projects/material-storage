@@ -5,6 +5,11 @@ import { tp } from '../../i18n';
 export const LIMITS = {
   file: 100_000_000, entries: 4_000, part: 60_000_000, total: 300_000_000, xml: 25_000_000,
   depth: 256, elements: 800_000, rtf: 30_000_000, pixels: 50_000_000, ratio: 300,
+  // A table past these is kept as it is and not edited: columns, cells of the whole grid, tables inside tables,
+  // and the text that writing out repeated cells would add.
+  columns: 1_000, slots: 200_000, nested: 8, repeated: 1_000_000,
+  // Longer links and font names are kept in the file and not used by the editor. Spaces asked for by count, in all.
+  link: 2_048, font: 200, spaces: 2_000_000, words: 160,
 };
 
 export class DocError extends Error {

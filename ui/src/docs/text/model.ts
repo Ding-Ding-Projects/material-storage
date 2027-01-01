@@ -37,7 +37,16 @@ export const length = (i: Inline) => (i.type === 'text' ? i.text.length : 1);
 export const plainText = (p: Paragraph) => p.inlines.map((i) => (i.type === 'text' ? i.text : i.type === 'tab' ? '\t' : i.type === 'break' ? '\n' : i.type === 'kept' ? i.text : '')).join('');
 
 /** A short mark of a picture's bytes, so two pictures of one size are still told apart. */
-function mark(b: Uint8Array) { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return `${b.length}:${h >>> 0}`; }
+const marks = new WeakMap<Uint8Array, string>();
+function mark(b: Uint8Array) {
+  let known = marks.get(b);
+  if (known === undefined) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193);
+    marks.set(b, (known = `${b.length}:${h >>> 0}`));
+  }
+  return known;
+}
 /** Everything a person can change about a block. A block with the same print as when read is written back as it was. */
 export const print = (v: unknown): string => JSON.stringify(v, (k, x) => (k === 'keep' || k === 'id' || x === undefined ? undefined : x instanceof Uint8Array ? mark(x) : x));
 export const sealed = <T extends { keep?: Keep }>(block: T): T => { block.keep!.print = print(block); return block; };
@@ -63,6 +72,13 @@ export function find(model: DocModel, id: number, list: Block[] = model.blocks, 
     }
   }
 }
+/** Every paragraph by its number, for work that asks for very many of them. */
+export function paragraphsOf(model: DocModel): Map<number, Paragraph> {
+  const out = new Map<number, Paragraph>();
+  const walk = (list: Block[]) => { for (const b of list) if (b.type === 'paragraph') out.set(b.id, b); else if (b.type === 'table') for (const r of b.rows) for (const c of r.cells) walk(c.blocks); };
+  walk(model.blocks);
+  return out;
+}
 const para = (model: DocModel, id: number) => {
   const hit = find(model, id);
   if (!hit || hit.block.type !== 'paragraph') throw new Error(`No paragraph ${id}`);
@@ -85,8 +101,8 @@ function cut(p: Paragraph, offset: number): number {
   return p.inlines.length;
 }
 
-export function format(model: DocModel, id: number, from: number, to: number, change: Look & { link?: string }) {
-  const p = para(model, id).block;
+export function format(model: DocModel, id: number | Paragraph, from: number, to: number, change: Look & { link?: string }) {
+  const p = typeof id === 'number' ? para(model, id).block : id;
   const a = cut(p, from), b = cut(p, to);
   for (let i = a; i < b; i++) {
     const piece = p.inlines[i] as any;
@@ -103,10 +119,10 @@ export function insert(model: DocModel, id: number, offset: number, piece: Inlin
   p.inlines.splice(cut(p, offset), 0, piece);
 }
 
-export function remove(model: DocModel, id: number, from: number, to: number) {
-  const p = para(model, id).block;
+export function remove(model: DocModel, id: number | Paragraph, from: number, to: number) {
+  const p = typeof id === 'number' ? para(model, id).block : id;
   const a = cut(p, from), b = cut(p, to);
-  p.inlines.splice(a, b - a, ...p.inlines.slice(a, b).filter((i) => i.type === 'kept'));
+  p.inlines = p.inlines.slice(0, a).concat(p.inlines.slice(a, b).filter((i) => i.type === 'kept'), p.inlines.slice(b));
 }
 
 /** Enter: the words after `offset` move to a new paragraph below, which is returned. */
@@ -117,29 +133,66 @@ export function split(model: DocModel, id: number, offset: number): Paragraph {
   if (p.keep) {
     // A section ends at the last of the two. What starts a page style, a list item's number and the paragraph's own
     // identity stay with the first.
-    next.keep = { ...p.keep, src: undefined, before: '', print: undefined, copy: true, item: undefined, cont: false, ...(p.keep.starts && { starts: false }) };
-    p.keep = { ...p.keep, sect: '', noPar: false, print: undefined };
+    next.keep = { ...p.keep, src: undefined, before: '', after: p.keep.after, print: undefined, copy: true, item: undefined, cont: false, ...(p.keep.starts && { starts: false }) };
+    p.keep = { ...p.keep, sect: '', after: '', noPar: false, print: undefined };
   }
   list.splice(index + 1, 0, next);
   return next;
 }
 
+/* What lies between two blocks (a bookmark's end, say) is not seen, and stays when a block goes. */
+const lead = (b: Block, text: string) => { if (text) b.keep = { ...b.keep, before: text + (b.keep?.before ?? '') }; };
+const trail = (b: Block, text: string) => { if (text) b.keep = { ...b.keep, after: (b.keep?.after ?? '') + text }; };
+const between = (b: Block) => `${b.keep?.before ?? ''}${b.keep?.after ?? ''}`;
+
+/** Takes a block out of its list. */
+export function drop(list: Block[], index: number) {
+  const [gone] = list.splice(index, 1);
+  if (list[index]) lead(list[index], between(gone)); else if (list[index - 1]) trail(list[index - 1], between(gone));
+}
+
 /**
- * Backspace at the start: joins a paragraph to the one above it. Gives that one and where the join is. Page setup is
- * not something a person can see in the words, so it is never joined away: a section that ends above, or a page style
- * that starts here, keeps the two apart.
+ * Puts `p` and the paragraph above it together and gives the one that stays; the caller takes the other out. Page
+ * setup is not something a person can see in the words, so it is never joined away: a section that ends above, or a
+ * page style that starts here, keeps the two apart.
  */
+function merge(up: Paragraph, p: Paragraph): Paragraph | null {
+  if (up.keep?.sect || p.keep?.starts) return null;
+  // An empty paragraph above just goes, and this one stays exactly as it was.
+  if (!up.inlines.length && !up.keep?.starts) { lead(p, between(up)); return p; }
+  up.inlines = up.inlines.concat(p.inlines);
+  if (p.keep?.sect) up.keep = { ...up.keep, sect: p.keep.sect, print: undefined };
+  trail(up, between(p));
+  return up;
+}
+
+/** Backspace at the start: joins a paragraph to the one above it. Gives that one and where the join is. */
 export function join(model: DocModel, id: number): { id: number; offset: number } | null {
   const { block: p, list, index } = para(model, id);
   const up = list[index - 1];
-  if (up?.type !== 'paragraph' || up.keep?.sect || p.keep?.starts) return null;
-  // An empty paragraph above just goes, and this one stays exactly as it was.
-  if (!up.inlines.length && !up.keep?.starts) { list.splice(index - 1, 1); return { id: p.id, offset: 0 }; }
+  if (up?.type !== 'paragraph') return null;
   const offset = up.inlines.reduce((n, i) => n + length(i), 0);
-  up.inlines.push(...p.inlines);
-  if (p.keep?.sect) up.keep = { ...up.keep, sect: p.keep.sect, print: undefined };
-  list.splice(index, 1);
-  return { id: up.id, offset };
+  const stays = merge(up, p);
+  if (!stays) return null;
+  list.splice(stays === p ? index - 1 : index, 1);
+  return { id: stays.id, offset: stays === p ? 0 : offset };
+}
+
+/** Joins the paragraphs named that now follow one another, in one pass. `caret` is moved along. */
+export function joinAll(model: DocModel, ids: Set<number>, caret: { id: number; offset: number } | null) {
+  const walk = (list: Block[]) => {
+    const out: Block[] = [];
+    let held: Paragraph | null = null;
+    for (const b of list) {
+      if (b.type === 'table') for (const r of b.rows) for (const c of r.cells) walk(c.blocks);
+      if (b.type !== 'paragraph' || !ids.has(b.id)) { out.push(b); held = null; continue; }
+      const stays: Paragraph | null = held && merge(held, b);
+      if (!stays) { out.push(b); held = b; continue; }
+      if (stays === b) { if (caret && caret.id === held!.id) { caret.id = b.id; caret.offset = 0; } out[out.length - 1] = b; held = b; }
+    }
+    if (out.length !== list.length) { list.length = 0; for (const b of out) list.push(b); }
+  };
+  walk(model.blocks);
 }
 
 export function insertAfter(model: DocModel, id: number, block: Block) {
@@ -152,7 +205,7 @@ export function insertAfter(model: DocModel, id: number, block: Block) {
 interface Placed { cell: Cell; start: number; end: number }
 const places = (row: Row): Placed[] => { let x = 0; return row.cells.map((cell) => { const start = (x += cell.skip ?? 0); x += cell.span ?? 1; return { cell, start, end: x }; }); };
 export const rowWidth = (row: Row) => (places(row).pop()?.end ?? 0) + (row.skip ?? 0);
-export const tableWidth = (table: Table) => Math.max(0, ...table.rows.map(rowWidth));
+export const tableWidth = (table: Table) => table.rows.reduce((n, r) => Math.max(n, rowWidth(r)), 0);
 /** The grid column where a cell begins. */
 export const gridColumn = (table: Table, row: number, cell: number) => places(table.rows[row])[cell]?.start ?? 0;
 
@@ -198,7 +251,14 @@ export function addRow(model: DocModel, table: Table, after: number) {
 }
 
 export function addColumn(model: DocModel, table: Table, after: number) {
-  const rows = table.rows.map((row, r) => ({ row, hit: places(row).find((c) => c.start <= after && after < c.end), over: tall(table, r, after) }));
+  // The cell last seen in this column, and its row, so that no row is looked through twice.
+  let held: { hit: Placed; r: number } | undefined;
+  const rows = table.rows.map((row, r) => {
+    const hit = places(row).find((c) => c.start <= after && after < c.end);
+    const over = held && held.r + (held.hit.cell.down ?? 1) > r ? held.hit : undefined;
+    if (hit) held = { hit, r };
+    return { row, hit, over };
+  });
   // Worked out before anything is changed, so every row sees the table as it was.
   for (const { row, hit, over } of rows) {
     const wide = hit ?? over;
@@ -216,7 +276,12 @@ export function removeRow(table: Table, at: number) {
     const down = c.cell.down ?? 1;
     if (down > 1 && table.rows[at + 1]) fill(table.rows[at + 1], c.start, { blocks: c.cell.blocks.map((b) => ({ ...b, inlines: [] }) as Paragraph).slice(0, 1), span: c.cell.span, down: down - 1, keep: c.cell.keep && { ...c.cell.keep, copy: true } });
   }
-  table.rows.splice(at, 1);
+  const [gone] = table.rows.splice(at, 1);
+  // What stood between the rows stays.
+  const text = gone.keep && !gone.keep.copy ? gone.keep.before : '';
+  if (!text) return;
+  const next = table.rows[at];
+  if (next) next.keep = { ...next.keep, before: text + (next.keep?.before ?? '') }; else table.keep = { ...table.keep, after: text + (table.keep?.after ?? '') };
 }
 
 export function removeColumn(table: Table, at: number) {
@@ -227,6 +292,11 @@ export function removeColumn(table: Table, at: number) {
     if ((hit.cell.span ?? 1) > 1) { hit.cell.span!--; continue; }
     const i = row.cells.indexOf(hit.cell), skip = hit.cell.skip ?? 0;
     row.cells.splice(i, 1);
+    const text = hit.cell.keep && !hit.cell.keep.copy ? hit.cell.keep.before : '';
+    if (text) {
+      const next = row.cells[i];
+      if (next) next.keep = { ...next.keep, before: text + (next.keep?.before ?? '') }; else row.keep = { ...row.keep, after: text + (row.keep?.after ?? '') };
+    }
     if (skip && row.cells[i]) row.cells[i].skip = (row.cells[i].skip ?? 0) + skip; else if (skip) row.skip = (row.skip ?? 0) + skip;
   }
 }

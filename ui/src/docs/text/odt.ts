@@ -1,8 +1,9 @@
 // OpenDocument text. The same rule as for Word: only changed blocks of content.xml are written again.
 import { Align, Block, Cell, DocModel, Inline, Look, Paragraph, Picture, Row, Table, print, safeLink, sealed, tableWidth, unchanged } from './model';
-import { damaged, DocError } from './limits';
+import { damaged, DocError, LIMITS, tooBig } from './limits';
+import { Wrap, wrapped } from './wraps';
 import { part, readZip, writeZip, Zip } from './zip';
-import { declare, El, esc, guard, kid, parseXml, pieces, slice, textOf, xmlText } from './xml';
+import { declare, El, esc, guard, kid, openTagOf, parseXml, pieces, slice, textOf, xmlText } from './xml';
 import { EXT, sniff } from './picture';
 
 const oasis = (n: string) => `urn:oasis:names:tc:opendocument:xmlns:${n}`;
@@ -11,9 +12,31 @@ const SPACES = {
   fo: oasis('xsl-fo-compatible:1.0'), svg: oasis('svg-compatible:1.0'), xlink: 'http://www.w3.org/1999/xlink',
 };
 
-interface Style { master?: string; parent: string; text: Record<string, string>; para: Record<string, string> }
+type Props = Record<string, string>;
+/** An automatic style as it was read. `el` points into the text of the content. */
+interface Style { el: El; master?: string; parent: string; text: Props; para: Props }
+interface Common { master?: string; parent: string }
 interface Unit { src: string; before: string; ids: number[]; style: string }
-interface Source { zip: Zip; text: string; head: string; tail: string; auto: Map<string, Style>; named: Set<string>; lists: Map<string, string[]>; units: Unit[] }
+interface Source { zip: Zip; text: string; head: string; tail: string; auto: Map<string, Style>; common: Map<string, Common>; masters: Map<string, string | undefined>; lists: Map<string, string[]>; units: Unit[]; hrefs: Set<string>; spaces: number }
+
+/** A paragraph style and a text style may share a name. */
+const autoOf = (s: Source, family: 'paragraph' | 'text', name: string) => s.auto.get(`${family}:${name}`);
+
+/** The page style a paragraph style starts, its own or one it takes from the style it is made from. */
+function masterOf(s: Source, name: string): string | undefined {
+  const walked: string[] = [], met = new Set<string>();
+  let at = name, found: string | undefined;
+  while (at && !met.has(at)) {
+    if (s.masters.has(at)) { found = s.masters.get(at); break; }
+    met.add(at);
+    walked.push(at);
+    const style: Common | undefined = autoOf(s, 'paragraph', at) ?? s.common.get(at);
+    if (style?.master !== undefined) { found = style.master; break; }
+    at = style?.parent ?? '';
+  }
+  for (const n of walked) s.masters.set(n, found);
+  return found;
+}
 
 export function openOdt(bytes: Uint8Array, name: string, zip = readZip(bytes)): DocModel {
   for (const e of zip.entries) if (/\.(xml|rdf)$/i.test(e.name)) guard(e.data);
@@ -24,17 +47,17 @@ export function openOdt(bytes: Uint8Array, name: string, zip = readZip(bytes)): 
   const text = xmlText(data, 'content.xml'), root = parseXml(text, 'content.xml');
   const body = kid(kid(root, 'office:body'), 'office:text');
   if (!body) throw new DocError('This OpenDocument file is not a text document.', '呢個 OpenDocument 檔唔係文字文件。');
-  const source: Source = { zip, text, head: '', tail: '', auto: new Map(), named: new Set(), lists: new Map(), units: [] };
+  const source: Source = { zip, text, head: '', tail: '', auto: new Map(), common: new Map(), masters: new Map(), lists: new Map(), units: [], hrefs: new Set(), spaces: 0 };
   const lists = (e: El | undefined) => { for (const l of e?.kids ?? []) if (l.name === 'text:list-style') source.lists.set(l.at['style:name'], l.kids.map((v) => (v.name === 'text:list-level-style-number' ? 'number' : 'bullet'))); };
   const sheet = part(zip, 'styles.xml');
   if (sheet) {
     const top = parseXml(xmlText(sheet, 'styles.xml'), 'styles.xml');
-    for (const s of kid(top, 'office:styles')?.kids ?? []) if (s.name === 'style:style') source.named.add(s.at['style:name']);
+    for (const s of kid(top, 'office:styles')?.kids ?? []) if (s.name === 'style:style') source.common.set(s.at['style:name'], { master: s.at['style:master-page-name'], parent: s.at['style:parent-style-name'] ?? '' });
     lists(kid(top, 'office:styles'));
     lists(kid(top, 'office:automatic-styles'));
   }
   const autos = kid(root, 'office:automatic-styles');
-  for (const s of autos?.kids ?? []) if (s.name === 'style:style') source.auto.set(s.at['style:name'], { master: s.at['style:master-page-name'], parent: s.at['style:parent-style-name'] ?? '', text: { ...kid(s, 'style:text-properties')?.at }, para: { ...kid(s, 'style:paragraph-properties')?.at } });
+  for (const s of autos?.kids ?? []) if (s.name === 'style:style') source.auto.set(`${s.at['style:family']}:${s.at['style:name']}`, { el: s, master: s.at['style:master-page-name'], parent: s.at['style:parent-style-name'] ?? '', text: { ...kid(s, 'style:text-properties')?.at }, para: { ...kid(s, 'style:paragraph-properties')?.at } });
   lists(autos);
   const model: DocModel = { kind: 'odt', name, blocks: [], notes: notes(zip, text), nextId: 1, source };
   let at = body.open;
@@ -46,7 +69,7 @@ export function openOdt(bytes: Uint8Array, name: string, zip = readZip(bytes)): 
       const unit = source.units.length;
       source.units.push({ src: slice(text, e), before, ids: items.map((b) => b.id), style: e.at['text:style-name'] ?? '' });
       for (const b of items) b.keep!.unit = unit;
-      model.blocks.push(...items);
+      for (const b of items) model.blocks.push(b);
     } else model.blocks.push(block(model, text, e, before));
   }
   source.head = text.slice(0, body.open);
@@ -59,7 +82,7 @@ function notes(zip: Zip, content: string): string[] {
   const say = (re: RegExp, en: string, yue: string) => { const names = zip.entries.filter((e) => re.test(e.name)).map((e) => e.name); if (names.length) out.push(new DocError(`${en}: ${names.join(', ')}`, `${yue}：${names.join('、')}`).message); };
   say(/^(Basic|Scripts)\/.*[^/]$/i, 'This document has macros. They are kept and never run', '呢份文件有巨集。會原封保留，永遠唔會執行');
   say(/^Object[^/]*\/content\.xml$/i, 'Embedded objects are kept and never opened', '嵌入物件會保留，唔會打開');
-  if (/<draw:image[^>]*xlink:href="[a-z]+:/i.test(content)) out.push(new DocError('Pictures kept elsewhere are never loaded.', '放喺其他地方嘅圖片唔會載入。').message);
+  if (/<draw:image[^<>]*xlink:href="[a-z]+:/i.test(content)) out.push(new DocError('Pictures kept elsewhere are never loaded.', '放喺其他地方嘅圖片唔會載入。').message);
   return out;
 }
 
@@ -89,11 +112,11 @@ function flatten(model: DocModel, s: string, list: El, level: number, style: str
 }
 const source = (m: DocModel) => m.source as Source;
 
-function block(model: DocModel, s: string, e: El, before: string): Block {
+function block(model: DocModel, s: string, e: El, before: string, depth = 0): Block {
   if (e.name === 'text:p' || e.name === 'text:h') return paragraphOf(model, s, e, before);
-  if (e.name === 'table:table') return tableOf(model, s, e, before);
+  if (e.name === 'table:table' && fits(s, e, depth)) return tableOf(model, s, e, before, depth + 1);
   const words = e.name === 'text:tracked-changes' ? '' : textOf(s, e);
-  return sealed({ type: 'kept', id: model.nextId++, label: words ? 'Kept part' : '', text: words, keep: { src: slice(s, e), before } });
+  return sealed({ type: 'kept', id: model.nextId++, label: e.name === 'table:table' ? 'Table' : words ? 'Kept part' : '', text: words, keep: { src: slice(s, e), before } });
 }
 
 function lookOf(t: Record<string, string> | undefined): Look {
@@ -107,7 +130,7 @@ function lookOf(t: Record<string, string> | undefined): Look {
   if (color) look.color = color[1].toUpperCase();
   if (back) look.highlight = back[1].toUpperCase();
   const font = t['style:font-name'] ?? t['fo:font-family'], size = /^([\d.]+)pt$/.exec(t['fo:font-size'] ?? '');
-  if (font) look.font = font;
+  if (font && font.length <= LIMITS.font) look.font = font;
   if (size) look.size = Number(size[1]);
   return look;
 }
@@ -115,7 +138,7 @@ function lookOf(t: Record<string, string> | undefined): Look {
 const alignOf = (v?: string): Align => ({ start: 'left', left: 'left', center: 'center', end: 'right', right: 'right', justify: 'justify' } as const)[v as 'left'] ?? '';
 
 function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragraph {
-  const style = p.at['text:style-name'] ?? '', auto = source(model).auto.get(style);
+  const style = p.at['text:style-name'] ?? '', auto = autoOf(source(model), 'paragraph', style);
   const props = {
     heading: p.name === 'text:h' ? Math.min(6, Math.max(1, Number(p.at['text:outline-level'] ?? 1) || 1)) : 0,
     list: null, align: alignOf(auto?.para['fo:text-align']), pageBreakBefore: auto?.para['fo:break-before'] === 'page',
@@ -132,9 +155,14 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
         continue;
       }
       const c = piece, frameImage = c.name === 'draw:frame' && kid(c, 'draw:image');
-      if (c.name === 'text:span') { const name = c.at['text:style-name'] ?? ''; walk(c, { ...look, ...lookOf(source(model).auto.get(name)?.text) }, name, link, depth + 1); }
-      else if (c.name === 'text:a' && link === undefined) walk(c, look, span, c.at['xlink:href'] ?? '', depth + 1);
-      else if (c.name === 'text:s') { inlines.push({ type: 'text', text: ' '.repeat(Math.min(1000, Math.max(1, Number(c.at['text:c'] ?? 1) || 1))), ...with_() }); spaced = false; }
+      if (c.name === 'text:span') { const name = c.at['text:style-name'] ?? ''; walk(c, { ...look, ...lookOf(autoOf(source(model), 'text', name)?.text) }, name, link, depth + 1); }
+      else if (c.name === 'text:a' && link === undefined && (c.at['xlink:href'] ?? '').length <= LIMITS.link) { source(model).hrefs.add(c.at['xlink:href'] ?? ''); walk(c, look, span, c.at['xlink:href'] ?? '', depth + 1); }
+      else if (c.name === 'text:s') {
+        const n = Math.min(1000, Math.max(1, Math.floor(Number(c.at['text:c'] ?? 1)) || 1));
+        if ((source(model).spaces += n) > LIMITS.spaces) throw tooBig('the number of spaces asked for', '要求嘅空格數目');
+        inlines.push({ type: 'text', text: ' '.repeat(n), ...with_() });
+        spaced = false;
+      }
       else if (c.name === 'text:tab') { inlines.push({ type: 'tab', ...with_() }); spaced = false; }
       else if (c.name === 'text:line-break') { inlines.push({ type: 'break', page: false, ...with_() }); spaced = false; }
       else if (frameImage) { inlines.push({ ...pictureOf(source(model), s, c, frameImage), keep: { r: span, xml: slice(s, c) }, ...(link !== undefined && { link }) }); spaced = false; }
@@ -148,7 +176,7 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
   };
   walk(p, {}, '', undefined, 0);
   const attrs = Object.entries(p.at).filter(([k]) => !['text:style-name', 'text:outline-level', 'xml:id'].includes(k)).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
-  return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, style, was: { ...props }, id: p.at['xml:id'], attrs, ...(auto?.master && { starts: true }) } });
+  return sealed({ type: 'paragraph', id: model.nextId++, ...props, inlines, keep: { src: slice(s, p), before, style, was: { ...props }, id: p.at['xml:id'], attrs, ...(masterOf(source(model), style) && { starts: true }) } });
 }
 
 const PX: Record<string, number> = { px: 1, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, pt: 96 / 72 };
@@ -159,39 +187,92 @@ function pictureOf(src: Source, s: string, frame: El, image: El): Picture {
   const data = remote ? undefined : part(src.zip, href.replace(/^\.\//, ''));
   const info = data && sniff(data);
   const alt = kid(frame, 'svg:desc') ?? kid(frame, 'svg:title');
-  return { type: 'image', data: info ? data! : null, mime: info?.mime ?? '', width: pixels(frame.at['svg:width']) || info?.width || 100, height: pixels(frame.at['svg:height']) || info?.height || 100, alt: alt ? textOf(s, alt) : '', ...(remote && { remote: href }) };
+  return { type: 'image', data: info ? data! : null, mime: info?.mime ?? '', width: pixels(frame.at['svg:width']) || info?.width || 100, height: pixels(frame.at['svg:height']) || info?.height || 100, alt: alt ? textOf(s, alt) : '', ...(remote && { remote: href.slice(0, 500) }) };
 }
 
 const WRAPS = ['table:table-header-rows', 'table:table-rows', 'table:table-row-group'];
+const COLUMNS = ['table:table-column', 'table:table-columns', 'table:table-header-columns', 'table:table-column-group'];
+const isCell = (e: El) => e.name === 'table:table-cell' || e.name === 'table:covered-table-cell';
+const number = (e: El, name: string) => Math.min(LIMITS.columns + 1, Math.max(1, Math.floor(Number(e.at[name] ?? 1)) || 1));
 
-function tableOf(model: DocModel, s: string, t: El, before: string): Table {
-  const found: { tr: El; wraps: El[] }[] = [];
-  const walk = (e: El, wraps: El[]) => { for (const k of e.kids) if (k.name === 'table:table-row') found.push({ tr: k, wraps }); else if (WRAPS.includes(k.name)) walk(k, [...wraps, k]); };
-  walk(t, []);
-  const head = t.kids.filter((k) => k.name !== 'table:table-row' && !WRAPS.includes(k.name)).map((k) => slice(s, k)).join('');
-  const number = (e: El, name: string) => Math.min(1000, Math.max(1, Number(e.at[name] ?? 1) || 1));
-  const rows: Row[] = found.map(({ tr, wraps }) => {
-    const cells: Cell[] = [];
-    // A covered cell belongs to the wide cell before it, or else to the tall one above.
-    let between = '', lead: string[] = [];
-    for (const tc of tr.kids) {
-      if (tc.name === 'table:covered-table-cell') {
-        const one = slice(s, tc).replace(/\stable:number-columns-repeated="[^"]*"/, ''), last = cells[cells.length - 1];
-        for (let i = number(tc, 'table:number-columns-repeated'); i > 0; i--) if (!lead.length && last && !last.keep!.repeat && last.keep!.tail.length < (last.span ?? 1) - 1) last.keep!.tail.push(one); else lead.push(one);
-        continue;
-      }
-      if (tc.name !== 'table:table-cell') { between += slice(s, tc); continue; }
-      let at = tc.open;
-      const blocks: Block[] = tc.kids.map((k) => { const own = s.slice(at, k.start); at = k.end; return k.name === 'text:list' ? sealed({ type: 'kept', id: model.nextId++, label: 'List', text: textOf(s, k), keep: { src: slice(s, k), before: own } }) : block(model, s, k, own); });
-      const repeat = tc.at['table:number-columns-repeated'] !== undefined;
-      const span = number(tc, repeat ? 'table:number-columns-repeated' : 'table:number-columns-spanned'), down = number(tc, 'table:number-rows-spanned');
-      cells.push({ blocks, ...(span > 1 && { span }), ...(down > 1 && { down }), ...(lead.length && { skip: lead.length }), keep: { open: openTag(s, tc), before: between, lead, tail: [], repeat, span, down } });
-      between = '';
-      lead = [];
+/** The rows of a table, inside whatever groups them, with what stands between them. */
+function rowsOf(s: string, t: El) {
+  const items: { tr: El; wraps: Wrap[]; before: string }[] = [], head: [string, string][] = [];
+  let loose: string[] = [];
+  const take = () => { const x = loose.join(''); loose = []; return x; };
+  const walk = (e: El, wraps: Wrap[]) => {
+    for (const k of e.kids) {
+      if (k.name === 'table:table-row') items.push({ tr: k, wraps, before: take() });
+      else if (WRAPS.includes(k.name)) {
+        const wrap: Wrap = { key: k.start, open: s.slice(k.start, k.open), close: s.slice(k.close, k.end), before: take(), tail: '' };
+        walk(k, [...wraps, wrap]);
+        wrap.tail = take();
+      } else if (!wraps.length && !items.length) head.push([k.name, slice(s, k)]);
+      else loose.push(slice(s, k));
     }
-    return { cells, ...(lead.length && { skip: lead.length }), keep: { open: openTag(s, tr), after: between, lead, wraps: wraps.map((w) => [s.slice(w.start, w.open), w.name]) } };
-  });
-  const table: Table = sealed({ type: 'table', id: model.nextId++, rows, keep: { src: slice(s, t), before, open: openTag(s, t), head } });
+  };
+  walk(t, []);
+  return { items, head, rest: take() };
+}
+
+/** Whether a table is small enough to be edited, with its repeated rows and cells written out. */
+function fits(s: string, t: El, depth: number): boolean {
+  if (depth >= LIMITS.nested) return false;
+  let widest = 0, rows = 0, added = 0;
+  for (const { tr } of rowsOf('', t).items) {
+    const times = number(tr, 'table:number-rows-repeated');
+    // A spreadsheet's million empty rows: too many to write out, and cutting them short would lose the count.
+    if (times > LIMITS.columns) return false;
+    let width = 0, spanned = 0;
+    for (const tc of tr.kids) if (isCell(tc)) {
+      const n = number(tc, 'table:number-columns-repeated');
+      // A wide cell is followed by covered ones, which are counted in their own right.
+      width += n;
+      if (tc.name === 'table:table-cell') spanned += n * number(tc, 'table:number-columns-spanned');
+      added += (n - 1) * (tc.end - tc.start);
+    }
+    widest = Math.max(widest, width, spanned);
+    rows += times;
+    added += (times - 1) * (tr.end - tr.start);
+    if (added > LIMITS.repeated) return false;
+  }
+  return widest <= LIMITS.columns && widest * rows <= LIMITS.slots && rows <= LIMITS.slots;
+}
+
+const unrepeated = (open: string) => open.replace(/\stable:number-(columns|rows)-repeated="[^"]*"/g, '');
+const unnamed = (open: string) => open.replace(/\sxml:id="[^"]*"/g, '');
+
+function tableOf(model: DocModel, s: string, t: El, before: string, depth: number): Table {
+  const found = rowsOf(s, t);
+  const rows: Row[] = [];
+  for (const { tr, wraps, before: front } of found.items) {
+    // A repeated row or cell is written out, so that typing changes only the one it is typed in.
+    for (let copy = 0, times = number(tr, 'table:number-rows-repeated'); copy < times; copy++) {
+      const cells: Cell[] = [];
+      // A covered cell belongs to the wide cell before it, or else to the tall one above.
+      let between = '', lead: string[] = [];
+      for (const tc of tr.kids) {
+        if (tc.name === 'table:covered-table-cell') {
+          const one = unrepeated(slice(s, tc)), last = cells[cells.length - 1];
+          for (let i = number(tc, 'table:number-columns-repeated'); i > 0; i--) if (!lead.length && last && last.keep!.tail.length < (last.span ?? 1) - 1) last.keep!.tail.push(one); else lead.push(one);
+          continue;
+        }
+        if (tc.name !== 'table:table-cell') { between += slice(s, tc); continue; }
+        for (let again = 0, n = number(tc, 'table:number-columns-repeated'); again < n; again++) {
+          let at = tc.open;
+          const blocks: Block[] = tc.kids.map((k) => { const own = s.slice(at, k.start); at = k.end; return k.name === 'text:list' ? sealed({ type: 'kept', id: model.nextId++, label: 'List', text: textOf(s, k), keep: { src: slice(s, k), before: own } }) : block(model, s, k, own, depth); });
+          const span = number(tc, 'table:number-columns-spanned'), down = number(tc, 'table:number-rows-spanned');
+          const open = unrepeated(openTag(s, tc));
+          cells.push({ blocks, ...(span > 1 && { span }), ...(down > 1 && { down }), ...(lead.length && { skip: lead.length }), keep: { open: again || copy ? unnamed(open) : open, before: between, lead, tail: [], span, down } });
+          between = '';
+          lead = [];
+        }
+      }
+      const open = unrepeated(openTag(s, tr));
+      rows.push({ cells, ...(lead.length && { skip: lead.length }), keep: { open: copy ? unnamed(open) : open, before: copy ? '' : front, after: between, lead, wraps } });
+    }
+  }
+  const table: Table = sealed({ type: 'table', id: model.nextId++, rows, keep: { src: slice(s, t), before, open: openTag(s, t), head: found.head, after: found.rest } });
   table.keep!.cols = tableWidth(table);
   return table;
 }
@@ -210,17 +291,34 @@ class Extra {
   private manifest = '';
   private pictures = 0;
   constructor(readonly s: Source) {}
-  private fresh(prefix: string) { let n = ''; do n = `${prefix}${++this.made}`; while (this.s.auto.has(n) || this.s.lists.has(n) || this.s.text.includes(`"${n}"`)); return n; }
-  style(family: 'text' | 'paragraph', parent: string, para: Record<string, string>, text: Record<string, string>): string {
-    const attrs = (a: Record<string, string>) => Object.entries(a).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
-    const body = `${Object.keys(para).length ? `<style:paragraph-properties${attrs(para)}/>` : ''}${Object.keys(text).length ? `<style:text-properties${attrs(text)}/>` : ''}`;
-    const key = `${family}|${parent}|${body}`;
-    let name = this.cache.get(key);
-    if (!name) {
-      name = this.fresh(family === 'text' ? 'MsT' : 'MsP');
-      this.cache.set(key, name);
-      this.styles += `<style:style style:name="${name}" style:family="${family}"${parent ? ` style:parent-style-name="${esc(parent)}"` : ''}>${body}</style:style>`;
-    }
+  private taken?: Set<string>;
+  private fresh(prefix: string) {
+    this.taken ??= new Set(this.s.text.match(/"Ms[TPL]\d+"/g));
+    let n = '';
+    do n = `${prefix}${++this.made}`; while (this.s.lists.has(n) || this.taken.has(`"${n}"`));
+    return n;
+  }
+  /** Styles already made for a change asked for before. */
+  readonly asked = new Map<string, string>();
+  /**
+   * A new automatic style. It is the old one written again with the properties given: every other attribute and every
+   * element it holds (tab stops, conditions, pictures behind) is copied as it was.
+   */
+  style(family: 'text' | 'paragraph', parent: string, old: Style | undefined, para: Props, text: Props, attrs: Record<string, string | undefined> = {}): string {
+    const name = this.fresh(family === 'text' ? 'MsT' : 'MsP');
+    const own: Props = { ...old?.el.at, 'style:name': name, 'style:family': family };
+    delete own['style:display-name'];
+    for (const [k, v] of Object.entries({ 'style:parent-style-name': parent || undefined, ...attrs })) if (v === undefined) delete own[k]; else own[k] = v;
+    const held = old?.el.kids ?? [];
+    const written = (e: El | undefined, tag: string, at: Props) => {
+      const inside = e ? this.s.text.slice(e.open, e.close) : '';
+      if (!inside && !Object.keys(at).length) return '';
+      return inside ? `${openTagOf(tag, at, false)}${inside}</${tag}>` : openTagOf(tag, at, true);
+    };
+    const is = (tag: string) => held.find((k) => k.name === tag);
+    const rest = held.filter((k) => k.name !== 'style:paragraph-properties' && k.name !== 'style:text-properties').map((k) => slice(this.s.text, k)).join('');
+    const body = written(is('style:paragraph-properties'), 'style:paragraph-properties', para) + written(is('style:text-properties'), 'style:text-properties', text) + rest;
+    this.styles += `${openTagOf('style:style', own, !body)}${body ? `${body}</style:style>` : ''}`;
     return name;
   }
   list(kind: 'bullet' | 'number', old: string): string {
@@ -239,7 +337,7 @@ class Extra {
   }
   heading(n: number): string {
     const name = `Heading_20_${n}`;
-    if (!this.s.named.has(name) && !this.headings.has(n)) {
+    if (!this.s.common.has(name) && !this.headings.has(n)) {
       const data = part(this.s.zip, 'styles.xml');
       if (data) {
         this.sheet ||= declare(xmlText(data, 'styles.xml'), SPACES);
@@ -270,9 +368,11 @@ class Extra {
 }
 
 function textProps(extra: Extra, name: string, look: Look): string {
-  const old = extra.s.auto.get(name), was = lookOf(old?.text);
+  const old = autoOf(extra.s, 'text', name), was = lookOf(old?.text);
   const same = (['bold', 'italic', 'underline', 'strike', 'color', 'highlight', 'font', 'size'] as const).every((k) => look[k] === was[k]);
   if (same) return name;
+  const key = `${JSON.stringify(look)}${name}`, made = extra.asked.get(key);
+  if (made !== undefined) return made;
   const t: Record<string, string> = { ...old?.text };
   const put = (changed: boolean, keys: string[], value: string | undefined) => { if (!changed) return; for (const k of keys) delete t[k]; if (value !== undefined) t[keys[0]] = value; };
   const hex = (c?: string) => (/^[0-9a-f]{6}$/i.test(c ?? '') ? `#${c!.toLowerCase()}` : undefined);
@@ -286,7 +386,30 @@ function textProps(extra: Extra, name: string, look: Look): string {
   put(look.font !== was.font, ['fo:font-family', 'style:font-name'], look.font);
   put(look.size !== was.size, ['fo:font-size'], look.size && look.size > 0 ? `${Math.min(1638, look.size)}pt` : undefined);
   // The parent of a named style is that style itself.
-  return Object.keys(t).length || old ? extra.style('text', old ? old.parent : name, old?.para ?? {}, t) : name;
+  const out = Object.keys(t).length || old ? extra.style('text', old ? old.parent : name, old, old?.para ?? {}, t) : name;
+  extra.asked.set(key, out);
+  return out;
+}
+
+/** The style of a paragraph whose alignment, heading or page break changed, or that must not start its page style. */
+function paragraphStyle(extra: Extra, p: Paragraph, was: { heading: number; align: string; pageBreakBefore: boolean }, name: string, breakBefore: boolean, again: boolean): string {
+  const s = extra.s, old = autoOf(s, 'paragraph', name), heading = p.heading !== was.heading;
+  const base = heading ? (p.heading ? extra.heading(Math.min(6, p.heading)) : 'Standard') : old ? old.parent : name || 'Standard';
+  const key = `${name}|${base}|${p.align === was.align ? '-' : p.align}|${breakBefore === was.pageBreakBefore ? '-' : breakBefore}|${again}`;
+  let made = extra.asked.get(key);
+  if (made !== undefined) return made;
+  const para: Props = { ...old?.para };
+  if (p.align !== was.align) { delete para['fo:text-align']; if (p.align) para['fo:text-align'] = p.align === 'left' ? 'start' : p.align === 'right' ? 'end' : p.align === 'center' ? 'center' : 'justify'; }
+  if (breakBefore) para['fo:break-before'] = 'page'; else if (para['fo:break-before'] === 'page') delete para['fo:break-before'];
+  const attrs: Record<string, string | undefined> = {};
+  if (heading) attrs['style:default-outline-level'] = undefined;
+  const master = masterOf(s, name), inherited = masterOf(s, base);
+  // Where the page style must not start again, an empty name switches off one that the parent would bring.
+  if (again) attrs['style:master-page-name'] = inherited ? '' : undefined;
+  else if (master && inherited !== master && old?.master === undefined) attrs['style:master-page-name'] = master;
+  made = extra.style('paragraph', base, old, para, old?.text ?? {}, attrs);
+  extra.asked.set(key, made);
+  return made;
 }
 
 function inlineOf(i: Inline, extra: Extra, state: { spaced: boolean }): string {
@@ -307,11 +430,14 @@ function inlineOf(i: Inline, extra: Extra, state: { spaced: boolean }): string {
   const root = parseXml(xml, ['a picture', '一張圖片']), now = { width: i.width, height: i.height, alt: i.alt };
   const was = { width: pixels(root.at['svg:width']), height: pixels(root.at['svg:height']), alt: ((a) => (a ? textOf(xml, a) : ''))(kid(root, 'svg:desc') ?? kid(root, 'svg:title')) };
   if (print(now) === print(was)) return xml;
-  let out = xml;
-  if (was.width && now.width !== was.width) out = out.replace(/svg:width="[^"]*"/, `svg:width="${(now.width * 2.54 / 96).toFixed(3)}cm"`);
-  if (was.height && now.height !== was.height) out = out.replace(/svg:height="[^"]*"/, `svg:height="${(now.height * 2.54 / 96).toFixed(3)}cm"`);
-  if (now.alt !== was.alt) out = out.replace(/<svg:desc>[\s\S]*?<\/svg:desc>|<svg:desc\/>/, '').replace(/<\/draw:frame>$/, `<svg:desc>${esc(now.alt)}</svg:desc></draw:frame>`);
-  return out;
+  const at: Props = { ...root.at };
+  if (was.width && now.width !== was.width) at['svg:width'] = `${(now.width * 2.54 / 96).toFixed(3)}cm`;
+  if (was.height && now.height !== was.height) at['svg:height'] = `${(now.height * 2.54 / 96).toFixed(3)}cm`;
+  const alt = now.alt !== was.alt;
+  let inside = '', from = root.open;
+  if (alt) for (const k of root.kids) if (k.name === 'svg:desc') { inside += xml.slice(from, k.start); from = k.end; }
+  inside += xml.slice(from, root.close);
+  return `${openTagOf(root.name, at, false)}${inside}${alt ? `<svg:desc>${esc(now.alt)}</svg:desc>` : ''}</${root.name}>`;
 }
 
 function inlines(list: Inline[], extra: Extra): string {
@@ -332,7 +458,7 @@ function inlines(list: Inline[], extra: Extra): string {
     }
     if (!href) out += inner;
     else {
-      const kept = list.slice(i, j).every((x) => x.keep) && extra.s.text.includes(`xlink:href="${esc(href)}"`);
+      const kept = list.slice(i, j).every((x) => x.keep) && extra.s.hrefs.has(href);
       if (!kept && !safeLink(href)) throw new DocError(`This link is not allowed: ${href}`, `呢條連結唔准用：${href}`);
       out += `<text:a xlink:type="simple" xlink:href="${esc(href)}">${inner}</text:a>`;
     }
@@ -351,14 +477,8 @@ function paragraphXml(p: Paragraph, extra: Extra): string {
   return groups.map((group, n) => {
     const breakBefore = n > 0 || p.pageBreakBefore;
     let style: string = k?.style ?? '';
-    if (restyle || p.heading !== was.heading || p.align !== was.align || breakBefore !== was.pageBreakBefore) {
-      const old = extra.s.auto.get(style);
-      const base = p.heading !== was.heading ? (p.heading ? extra.heading(Math.min(6, p.heading)) : 'Standard') : old ? old.parent : style || 'Standard';
-      const para: Record<string, string> = { ...old?.para };
-      if (p.align !== was.align) { delete para['fo:text-align']; if (p.align) para['fo:text-align'] = p.align === 'left' ? 'start' : p.align === 'right' ? 'end' : p.align === 'center' ? 'center' : 'justify'; }
-      if (breakBefore) para['fo:break-before'] = 'page'; else delete para['fo:break-before'];
-      style = extra.style('paragraph', base, para, old?.text ?? {});
-    }
+    if (restyle || p.heading !== was.heading || p.align !== was.align || breakBefore !== was.pageBreakBefore)
+      style = paragraphStyle(extra, p, was, style, breakBefore, restyle || n > 0);
     const tag = p.heading ? 'text:h' : 'text:p';
     const attrs = `${style ? ` text:style-name="${esc(style)}"` : ''}${p.heading ? ` text:outline-level="${Math.min(6, p.heading)}"` : ''}${k?.id && !k.copy && !n ? ` xml:id="${esc(k.id)}"` : ''}`;
     let other: string = k?.attrs ?? '';
@@ -370,8 +490,13 @@ function paragraphXml(p: Paragraph, extra: Extra): string {
 function tableXml(t: Table, extra: Extra): string {
   const k = t.keep, cols = tableWidth(t);
   const column = `<table:table-column table:number-columns-repeated="${cols}"/>`;
-  let head: string = k?.head ?? column;
-  if (k && cols !== k.cols) head = head.replace(/<table:table-column(s)?\b[^>]*(\/>|>[\s\S]*?<\/table:table-column(s)?>)/g, '') + column;
+  const held: [string, string][] = k?.head ?? [['table:table-column', column]];
+  let head = held.map(([, x]) => x).join('');
+  if (k?.head && cols !== k.cols) {
+    const rest = held.filter(([name]) => !COLUMNS.includes(name)), at = held.findIndex(([name]) => COLUMNS.includes(name));
+    rest.splice(at < 0 ? rest.length : at, 0, ['table:table-column', column]);
+    head = rest.map(([, x]) => x).join('');
+  }
   const covered = (kept: string[] | undefined, n: number) => (kept ?? []).slice(0, n).join('') + '<table:covered-table-cell/>'.repeat(Math.max(0, n - (kept?.length ?? 0)));
   const cell = (c: Cell) => {
     const span = c.span ?? 1, down = c.down ?? 1, keep = c.keep;
@@ -379,30 +504,22 @@ function tableXml(t: Table, extra: Extra): string {
     if (keep?.copy) open = open.replace(/\sxml:id="[^"]*"/g, '');
     if (span !== (keep?.span ?? 1) || down !== (keep?.down ?? 1) || (keep?.copy && down > 1)) {
       const set = (name: string, n: number) => (n > 1 ? ` table:number-${name}="${n}"` : '');
-      open = open.replace(/\stable:number-(columns-spanned|rows-spanned|columns-repeated)="[^"]*"/g, '').replace(/>$/, `${set(keep?.repeat ? 'columns-repeated' : 'columns-spanned', span)}${set('rows-spanned', down)}>`);
+      open = open.replace(/\stable:number-(columns-spanned|rows-spanned)="[^"]*"/g, '').replace(/>$/, `${set('columns-spanned', span)}${set('rows-spanned', down)}>`);
     }
     const own = keep && !keep.copy;
-    return `${own ? keep.before : ''}${covered(own ? keep.lead : undefined, c.skip ?? 0)}${open}${c.blocks.map((b) => blockXml(b, extra)).join('') || '<text:p/>'}</table:table-cell>${keep?.repeat ? '' : covered(own ? keep.tail : undefined, span - 1)}`;
+    return `${own ? keep.before : ''}${covered(own ? keep.lead : undefined, c.skip ?? 0)}${open}${c.blocks.map((b) => blockXml(b, extra)).join('') || '<text:p/>'}</table:table-cell>${covered(own ? keep.tail : undefined, span - 1)}`;
   };
-  let out = '', open: [string, string][] = [];
-  const close = (to: number) => { while (open.length > to) out += `</${open.pop()![1]}>`; };
-  for (const r of t.rows) {
-    const wraps: [string, string][] = r.keep?.wraps ?? [];
-    let same = 0;
-    while (same < open.length && same < wraps.length && open[same][0] === wraps[same][0]) same++;
-    close(same);
-    for (const w of wraps.slice(same)) { out += w[0]; open.push(w); }
-    out += `${r.keep?.open ?? '<table:table-row>'}${r.cells.map(cell).join('')}${covered(r.keep && !r.keep.copy ? r.keep.lead : undefined, r.skip ?? 0)}${r.keep && !r.keep.copy ? r.keep.after : ''}</table:table-row>`;
-  }
-  close(0);
-  return `${k?.open ?? '<table:table>'}${head}${out}</table:table>`;
+  const rows = t.rows.map((r) => {
+    const own = r.keep && !r.keep.copy;
+    return { xml: `${own ? r.keep!.before : ''}${r.keep?.open ?? '<table:table-row>'}${r.cells.map(cell).join('')}${covered(own ? r.keep!.lead : undefined, r.skip ?? 0)}${own ? r.keep!.after : ''}</table:table-row>`, wraps: r.keep?.wraps, copy: r.keep?.copy };
+  });
+  return `${k?.open ?? '<table:table>'}${head}${wrapped(rows)}${k?.after ?? ''}</table:table>`;
 }
 
 function blockXml(b: Block, extra: Extra): string {
   const before: string = b.keep?.before ?? '';
-  if (b.type === 'kept') return before + b.keep!.src;
-  if (unchanged(b) && b.keep!.src) return before + b.keep!.src;
-  return before + (b.type === 'table' ? tableXml(b, extra) : paragraphXml(b, extra));
+  const xml = b.type === 'kept' || (unchanged(b) && b.keep!.src) ? b.keep!.src : b.type === 'table' ? tableXml(b, extra) : paragraphXml(b, extra);
+  return before + xml + (b.keep?.after ?? '');
 }
 
 /** Consecutive list paragraphs, written as one nested list. */

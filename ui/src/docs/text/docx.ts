@@ -1,9 +1,10 @@
 // Word documents. Only the body of the main part is ever written again, and in it only the blocks that were changed;
 // an edited paragraph keeps every property and mark that the editor has no name for.
 import { Block, Cell, DocModel, Inline, List, Look, Paragraph, Picture, Row, Table, print, safeLink, sealed, tableWidth, unchanged } from './model';
-import { damaged, DocError } from './limits';
+import { damaged, DocError, LIMITS } from './limits';
+import { Wrap, wrapped } from './wraps';
 import { part, readZip, writeZip, Zip } from './zip';
-import { append, declare, deep, El, esc, every, guard, kid, parseXml, slice, textOf, xmlText } from './xml';
+import { append, declare, deep, El, esc, every, guard, kid, openTagOf, parseXml, rewrite, slice, textOf, xmlText } from './xml';
 import { EXT, sniff } from './picture';
 
 const NS = 'http://schemas.openxmlformats.org';
@@ -27,7 +28,11 @@ const near = (dir: string, target: string) => {
   for (const s of (target.startsWith('/') ? target.slice(1) : dir + target).split('/')) if (s === '..') out.pop(); else if (s && s !== '.') out.push(s);
   return out.join('/');
 };
-const relsOf = (name: string) => name.replace(/([^/]*)$/, '_rels/$1.rels');
+const folder = (name: string) => name.slice(0, name.lastIndexOf('/') + 1);
+const relsOf = (name: string) => `${folder(name)}_rels/${name.slice(folder(name).length)}.rels`;
+/** Marks that may stand between paragraphs. They are not shown and do not keep two paragraphs apart. */
+const BETWEEN = new Set(['bookmarkStart', 'bookmarkEnd', 'commentRangeStart', 'commentRangeEnd', 'permStart', 'permEnd', 'proofErr', 'moveFromRangeStart', 'moveFromRangeEnd', 'moveToRangeStart', 'moveToRangeEnd',
+  ...['Ins', 'Del', 'MoveFrom', 'MoveTo'].flatMap((n) => [`customXml${n}RangeStart`, `customXml${n}RangeEnd`])].map((n) => `w:${n}`));
 
 function readRels(zip: Zip, name: string): Map<string, Rel> {
   const data = part(zip, name), out = new Map<string, Rel>();
@@ -38,7 +43,7 @@ function readRels(zip: Zip, name: string): Map<string, Rel> {
 export function openDocx(bytes: Uint8Array, name: string, zip = readZip(bytes)): DocModel {
   for (const e of zip.entries) if (/\.(xml|rels|vml)$/i.test(e.name)) guard(e.data);
   const start = [...readRels(zip, '_rels/.rels').values()].find((r) => r.type === 'officeDocument');
-  const main = near('', start?.target ?? 'word/document.xml'), dir = main.replace(/[^/]*$/, '');
+  const main = near('', start?.target ?? 'word/document.xml'), dir = folder(main);
   const data = part(zip, main);
   if (!data || !part(zip, '[Content_Types].xml')) throw damaged('it has no main text', '冇正文');
   const text = xmlText(data, main), root = parseXml(text, main), body = kid(root, 'w:body');
@@ -64,10 +69,10 @@ export function openDocx(bytes: Uint8Array, name: string, zip = readZip(bytes)):
   }
   const model: DocModel = { kind: 'docx', name, blocks: [], notes: notes(zip, source), nextId: 1, source };
   const kids = body.kids.filter((k, i) => !(k.name === 'w:sectPr' && i === body.kids.length - 1));
-  let at = body.open;
-  for (const k of kids) { model.blocks.push(block(model, text, k, text.slice(at, k.start))); at = k.end; }
+  const read = blocksOf(model, text, kids, body.open, 0);
+  model.blocks = read.blocks;
   source.head = text.slice(0, body.open);
-  source.tail = text.slice(at);
+  source.tail = text.slice(read.at);
   return model;
 }
 
@@ -83,11 +88,23 @@ function notes(zip: Zip, s: Source): string[] {
 
 /* ---------- reading ---------- */
 
-function block(model: DocModel, s: string, e: El, before: string): Block {
+/** The blocks among some elements. Marks between them travel with the block that follows. `at` is where the last ends. */
+function blocksOf(model: DocModel, s: string, kids: El[], from: number, depth: number) {
+  const blocks: Block[] = [];
+  let at = from;
+  for (const k of kids) {
+    if (BETWEEN.has(k.name)) continue;
+    blocks.push(block(model, s, k, s.slice(at, k.start), depth));
+    at = k.end;
+  }
+  return { blocks, at };
+}
+
+function block(model: DocModel, s: string, e: El, before: string, depth: number): Block {
   if (e.name === 'w:p') return paragraphOf(model, s, e, before);
-  if (e.name === 'w:tbl') return tableOf(model, s, e, before);
+  if (e.name === 'w:tbl' && fits(e, depth)) return tableOf(model, s, e, before, depth + 1);
   const words = every(e, 'w:t').map((t) => textOf(s, t)).join('');
-  return sealed({ type: 'kept', id: model.nextId++, label: words || e.name === 'w:sdt' ? 'Content control' : '', text: words, keep: { src: slice(s, e), before } });
+  return sealed({ type: 'kept', id: model.nextId++, label: e.name === 'w:tbl' ? 'Table' : words || e.name === 'w:sdt' ? 'Content control' : '', text: words, keep: { src: slice(s, e), before } });
 }
 
 function lookOf(rPr: El | undefined): Look {
@@ -99,9 +116,9 @@ function lookOf(rPr: El | undefined): Look {
   if (u) look.underline = (val(u) ?? 'none') !== 'none';
   const color = val(kid(rPr, 'w:color')), hi = val(kid(rPr, 'w:highlight')), fill = kid(rPr, 'w:shd')?.at['w:fill'];
   if (/^[0-9a-f]{6}$/i.test(color ?? '')) look.color = color!.toUpperCase();
-  if (HIGHLIGHT[hi ?? '']) look.highlight = HIGHLIGHT[hi!]; else if (/^[0-9a-f]{6}$/i.test(fill ?? '')) look.highlight = fill!.toUpperCase();
+  if (Object.hasOwn(HIGHLIGHT, hi ?? '')) look.highlight = HIGHLIGHT[hi!]; else if (/^[0-9a-f]{6}$/i.test(fill ?? '')) look.highlight = fill!.toUpperCase();
   const fonts = kid(rPr, 'w:rFonts'), font = fonts?.at['w:ascii'] ?? fonts?.at['w:hAnsi'], size = Number(val(kid(rPr, 'w:sz')));
-  if (font) look.font = font;
+  if (font && font.length <= LIMITS.font) look.font = font;
   if (size > 0) look.size = size / 2;
   return look;
 }
@@ -111,7 +128,7 @@ function propsOf(source: Source, pPr: El | undefined) {
   const outline = Number(val(kid(pPr, 'w:outlineLvl')) ?? 9);
   const numPr = kid(pPr, 'w:numPr');
   const numId = val(kid(numPr, 'w:numId')) ?? style?.numId;
-  const level = Number(val(kid(numPr, 'w:ilvl')) ?? style?.level ?? 0) || 0;
+  const level = Math.min(8, Math.max(0, Math.floor(Number(val(kid(numPr, 'w:ilvl')) ?? style?.level ?? 0)) || 0));
   const list: List | null = numId && numId !== '0' ? { kind: source.nums.get(numId)?.[level] === 'bullet' ? 'bullet' : 'number', level } : null;
   const jc = val(kid(pPr, 'w:jc')) ?? '';
   const align = ({ left: 'left', start: 'left', center: 'center', right: 'right', end: 'right', both: 'justify' } as const)[jc as 'left'] ?? '';
@@ -128,13 +145,23 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
   const inlines: Inline[] = [];
   const children = p.kids.filter((k) => k !== pPr);
   const fld = (e: El, type: string) => every(e, 'w:fldChar').filter((f) => f.at['w:fldCharType'] === type).length;
+  // How many field starts are open after each child, and for each the first place where no more are than before it.
+  // Worked out once, so very many starts that are never closed cost no more than any other runs.
+  const opened = children.map((c) => fld(c, 'begin') - fld(c, 'end'));
+  const depth = [0];
+  for (const n of opened) depth.push(depth[depth.length - 1] + n);
+  const closes: number[] = [], waiting: number[] = [];
+  for (let j = children.length; j >= 0; j--) {
+    while (waiting.length && depth[waiting[waiting.length - 1]] > depth[j]) waiting.pop();
+    if (waiting.length) closes[j] = waiting[waiting.length - 1] - 1;
+    waiting.push(j);
+  }
   for (let i = 0; i < children.length; i++) {
     const c = children[i];
-    if (fld(c, 'begin') > fld(c, 'end')) {
+    if (opened[i] > 0) {
       // A field spread over several runs is one thing: taking a piece of it away would break it.
-      let open = 0, j = i;
-      for (; j < children.length; j++) { open += fld(children[j], 'begin') - fld(children[j], 'end'); if (open <= 0) break; }
-      if (j < children.length) {
+      const j = closes[i];
+      if (j !== undefined) {
         const whole = children.slice(i, j + 1);
         inlines.push({ type: 'kept', label: 'Field', text: whole.flatMap((e) => every(e, 'w:t')).map((t) => textOf(s, t)).join(''), keep: { xml: s.slice(c.start, children[j].end) } });
         i = j;
@@ -147,6 +174,8 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
     if (c.name === 'w:hyperlink' && c.kids.length && c.kids.every((r) => r.name === 'w:r' && !deep(r, 'w:fldChar') && !deep(r, 'w:instrText'))) {
       const rel = source.rels.get(c.at['r:id']);
       const href = rel ? rel.target + (c.at['w:anchor'] ? `#${c.at['w:anchor']}` : '') : c.at['w:anchor'] ? `#${c.at['w:anchor']}` : '';
+      // A link too long to be a real one is kept whole.
+      if (href.length > LIMITS.link) { inlines.push(kept(s, slice(s, c), '', c)); continue; }
       const link = { open: tag(s, c), href };
       const from = inlines.length;
       for (const r of c.kids) run(model, s, r, inlines);
@@ -161,59 +190,109 @@ function paragraphOf(model: DocModel, s: string, p: El, before: string): Paragra
 function run(model: DocModel, s: string, r: El, out: Inline[]) {
   const rPr = kid(r, 'w:rPr'), raw = rPr ? slice(s, rPr) : '', look = lookOf(rPr);
   let words: (Inline & { type: 'text' }) | null = null;
+  // What came from one run goes back into one run, so its properties are written once.
+  const keep = { r: raw, run: r.start };
   for (const c of r.kids) {
     if (c === rPr) continue;
     if (c.name === 'w:t') {
-      if (words) words.text += textOf(s, c); else out.push(words = { type: 'text', text: textOf(s, c), ...look, keep: { r: raw } });
+      if (words) words.text += textOf(s, c); else out.push(words = { type: 'text', text: textOf(s, c), ...look, keep });
       continue;
     }
     words = null;
-    const own = `<w:r>${raw}${slice(s, c)}</w:r>`;
     const type = c.at['w:type'];
-    if (c.name === 'w:tab') out.push({ type: 'tab', ...look, keep: { r: raw } });
-    else if (c.name === 'w:br' && (type === 'page' || !type || type === 'textWrapping')) out.push({ type: 'break', page: type === 'page', ...look, keep: { r: raw } });
-    else if (c.name === 'w:drawing' && deep(c, 'a:blip')) out.push(picture(model.source, s, c, raw));
-    else out.push(kept(s, own, LABEL[c.name] ?? '', c));
+    if (c.name === 'w:tab') out.push({ type: 'tab', ...look, keep });
+    else if (c.name === 'w:br' && (type === 'page' || !type || type === 'textWrapping')) out.push({ type: 'break', page: type === 'page', ...look, keep });
+    else if (c.name === 'w:drawing' && deep(c, 'a:blip')) { const found = picture(model.source, s, c, raw); found.keep!.run = r.start; out.push(found); }
+    else { const other = kept(s, slice(s, c), LABEL[c.name] ?? '', c); other.keep = { ...other.keep, ...keep }; out.push(other); }
   }
 }
 
 function picture(source: Source, s: string, d: El, raw: string): Picture {
   const blip = deep(d, 'a:blip'), extent = deep(d, 'wp:extent'), doc = deep(d, 'wp:docPr');
   const rid = blip.at['r:embed'], rel = source.rels.get(rid ?? blip.at['r:link']);
-  const data = rid && rel && !rel.external ? part(source.zip, near(source.dir, rel.target)) : undefined;
+  const data = rid && rel && !rel.external && rel.target.length <= LIMITS.link ? part(source.zip, near(source.dir, rel.target)) : undefined;
   const info = data && sniff(data);
   const shown = { width: Math.round(Number(extent?.at.cx ?? 0) / EMU) || info?.width || 100, height: Math.round(Number(extent?.at.cy ?? 0) / EMU) || info?.height || 100, alt: doc?.at.descr ?? '' };
-  return { type: 'image', data: info ? data! : null, mime: info?.mime ?? '', ...shown, ...(rel?.external && { remote: rel.target }), keep: { r: raw, xml: slice(s, d), was: shown } };
+  return { type: 'image', data: info ? data! : null, mime: info?.mime ?? '', ...shown, ...(rel?.external && { remote: rel.target.slice(0, 500) }), keep: { r: raw, xml: slice(s, d), was: shown } };
 }
 
-function tableOf(model: DocModel, s: string, t: El, before: string): Table {
-  const rows: Row[] = [];
-  let pending = '', head = '';
-  for (const tr of t.kids) {
-    if (tr.name !== 'w:tr') { pending += slice(s, tr); continue; }
-    if (!rows.length) { head = pending; pending = ''; }
-    const cells: Cell[] = [];
-    let between = '', top = '';
-    for (const tc of tr.kids) {
-      if (tc.name === 'w:trPr' || tc.name === 'w:tblPrEx') { top += slice(s, tc); continue; }
-      if (tc.name !== 'w:tc') { between += slice(s, tc); continue; }
-      const tcPr = kid(tc, 'w:tcPr');
-      let at = tcPr?.end ?? tc.open;
-      const blocks = tc.kids.filter((k) => k !== tcPr).map((k) => { const b = block(model, s, k, s.slice(at, k.start)); at = k.end; return b; });
-      const span = Number(val(kid(tcPr, 'w:gridSpan')) ?? 1) || 1;
-      cells.push({ blocks, ...(span > 1 && { span }), keep: { open: tag(s, tc), tcPr: tcPr ? slice(s, tcPr) : '', before: between, span } });
-      between = '';
+/** What a wrapper holds its rows or cells in. */
+const inner = (e: El) => (e.name === 'w:sdt' ? kid(e, 'w:sdtContent') : e.name === 'w:customXml' ? e : undefined);
+
+/** The rows of a table, or the cells of a row, also those inside content controls and custom XML. */
+function within(s: string, parent: El, name: string) {
+  const known = new Map<El, boolean>();
+  const holds = (e: El): boolean => {
+    let yes = known.get(e);
+    if (yes === undefined) known.set(e, (yes = !!inner(e)?.kids.some((k) => k.name === name || holds(k))));
+    return yes;
+  };
+  const items: { el: El; wraps: Wrap[]; before: string }[] = [];
+  let loose: string[] = [];
+  const take = () => { const t = loose.join(''); loose = []; return t; };
+  const walk = (kids: El[], wraps: Wrap[]) => {
+    for (const k of kids) {
+      if (k.name === name) items.push({ el: k, wraps, before: take() });
+      else if (holds(k)) {
+        const box = inner(k)!;
+        const wrap: Wrap = { key: k.start, open: s.slice(k.start, box.open), close: s.slice(box.close, k.end), before: take(), tail: '' };
+        walk(box.kids, [...wraps, wrap]);
+        wrap.tail = take();
+      // A row's own properties are written from the row.
+      } else if (wraps.length || (k.name !== 'w:trPr' && k.name !== 'w:tblPrEx')) loose.push(slice(s, k));
     }
-    const trPr = kid(tr, 'w:trPr'), front = Number(val(kid(trPr, 'w:gridBefore')) ?? 0) || 0, back = Number(val(kid(trPr, 'w:gridAfter')) ?? 0) || 0;
-    if (front && cells[0]) cells[0].skip = front;
-    rows.push({ cells, ...(back && { skip: back }), keep: { open: tag(s, tr), head: top, after: between, before: pending, front, back } });
-    pending = '';
+  };
+  walk(parent.kids, []);
+  return { items, rest: take() };
+}
+
+const whole = (v: string | undefined, least: number) => Math.min(LIMITS.columns + 1, Math.max(least, Math.floor(Number(v ?? least)) || least));
+/** Whether a table is small enough to be edited. One that is not is kept as it is. */
+function fits(t: El, depth: number): boolean {
+  if (depth >= LIMITS.nested) return false;
+  const rows = within('', t, 'w:tr').items;
+  let widest = 0;
+  for (const { el } of rows) {
+    const trPr = kid(el, 'w:trPr');
+    let width = whole(val(kid(trPr, 'w:gridBefore')), 0) + whole(val(kid(trPr, 'w:gridAfter')), 0);
+    for (const { el: tc } of within('', el, 'w:tc').items) width += whole(val(kid(kid(tc, 'w:tcPr'), 'w:gridSpan')), 1);
+    widest = Math.max(widest, width);
   }
-  const table: Table = sealed({ type: 'table', id: model.nextId++, rows, keep: { src: slice(s, t), before, open: tag(s, t), head: rows.length ? head : pending, after: rows.length ? pending : '' } });
+  return widest <= LIMITS.columns && widest * rows.length <= LIMITS.slots;
+}
+
+function tableOf(model: DocModel, s: string, t: El, before: string, depth: number): Table {
+  const found = within(s, t, 'w:tr');
+  // What stands in front of the first row is the table's own.
+  let head = found.rest;
+  if (found.items.length) {
+    const first = found.items[0].wraps[0] ?? found.items[0];
+    head = first.before;
+    first.before = '';
+  }
+  const rows: Row[] = found.items.map(({ el: tr, wraps, before: front_ }) => {
+    const inside = within(s, tr, 'w:tc');
+    const top = tr.kids.filter((k) => k.name === 'w:trPr' || k.name === 'w:tblPrEx').map((k) => slice(s, k)).join('');
+    const cells: Cell[] = inside.items.map(({ el: tc, wraps: around, before: between }) => {
+      const tcPr = kid(tc, 'w:tcPr');
+      const read = blocksOf(model, s, tc.kids.filter((k) => k !== tcPr), tcPr?.end ?? tc.open, depth);
+      const rest = s.slice(read.at, tc.close), last = read.blocks[read.blocks.length - 1];
+      if (rest && last) last.keep!.after = rest;
+      const span = whole(val(kid(tcPr, 'w:gridSpan')), 1);
+      return { blocks: read.blocks, ...(span > 1 && { span }), keep: { open: tag(s, tc), tcPr: tcPr ? slice(s, tcPr) : '', before: between, wraps: around, span } };
+    });
+    const trPr = kid(tr, 'w:trPr'), front = whole(val(kid(trPr, 'w:gridBefore')), 0), back = whole(val(kid(trPr, 'w:gridAfter')), 0);
+    if (front && cells[0]) cells[0].skip = front;
+    return { cells, ...(back && { skip: back }), keep: { open: tag(s, tr), head: top, after: inside.rest, before: front_, wraps, front, back, bare: !cells.length } };
+  });
+  const grid = kid(t, 'w:tblGrid'), at = grid ? head.indexOf(slice(s, grid)) : -1;
+  const table: Table = sealed({ type: 'table', id: model.nextId++, rows, keep: { src: slice(s, t), before, open: tag(s, t), head, after: found.items.length ? found.rest : '', grid: at < 0 ? null : [at, grid!.end - grid!.start] } });
   table.keep!.cols = tableWidth(table);
   return table;
 }
 /* ---------- writing ---------- */
+
+const highest = (text: string, re: RegExp) => { let n = 0; for (const m of text.matchAll(re)) n = Math.max(n, Number(m[1])); return n; };
 
 /** What a save adds to the package: relationships, pictures, styles and numbering, each only when needed. */
 class Extra {
@@ -223,7 +302,7 @@ class Extra {
   private headings = new Map<number, string>();
   private made = 0;
   private drawing: number;
-  constructor(private s: Source) { this.drawing = Math.max(0, ...[...s.text.matchAll(/<wp:docPr[^>]*\sid="(\d+)"/g)].map((m) => +m[1])); }
+  constructor(private s: Source) { this.drawing = highest(s.text, /<wp:docPr\b[^<>]*?\sid="(\d+)"/g); }
   private read(name: string, empty: string) { return this.texts.get(name) ?? (part(this.s.zip, name) ? xmlText(part(this.s.zip, name)!, name) : empty); }
   private write(name: string, text: string) { this.texts.set(name, text); this.changes.set(name, new TextEncoder().encode(text)); }
   private unused(stem: string, ext: string) { let n = 1; while (part(this.s.zip, `${stem}${n}${ext}`) || this.changes.has(`${stem}${n}${ext}`)) n++; return `${stem}${n}${ext}`; }
@@ -270,7 +349,7 @@ class Extra {
     let id = this.lists.get(list.kind) ?? (list.kind === 'bullet' ? [...this.s.nums].find(([, l]) => l[0] === 'bullet')?.[0] : undefined);
     if (!id) {
       const { name, text } = this.sidePart('numbering');
-      const next = (re: RegExp) => Math.max(0, ...[...text.matchAll(re)].map((m) => +m[1])) + 1;
+      const next = (re: RegExp) => highest(text, re) + 1;
       const a = next(/w:abstractNumId="(\d+)"/g);
       id = String(next(/w:numId="(\d+)"/g));
       const levels = Array.from({ length: 9 }, (_, l) => `<w:lvl w:ilvl="${l}"><w:start w:val="1"/><w:numFmt w:val="${list.kind === 'bullet' ? 'bullet' : ['decimal', 'lowerLetter', 'lowerRoman'][l % 3]}"/><w:lvlText w:val="${list.kind === 'bullet' ? '•' : `%${l + 1}.`}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 * (l + 1)}" w:hanging="360"/></w:pPr></w:lvl>`).join('');
@@ -291,6 +370,19 @@ function parts(raw: string): [string, string][] {
 function joined(tagName: string, list: [string, string][], ranks: Map<string, number>) {
   const sorted = list.map((x, i) => [x, i] as const).sort((a, b) => (ranks.get(a[0][0]) ?? 999) - (ranks.get(b[0][0]) ?? 999) || a[1] - b[1]);
   return sorted.length ? `<${tagName}>${sorted.map(([x]) => x[1]).join('')}</${tagName}>` : '';
+}
+
+/** Run properties worked out once for each original and each look. */
+const worked = new WeakMap<Extra, Map<string, Map<string, string>>>();
+function runProps(extra: Extra, raw: string, look: Look): string {
+  let all = worked.get(extra);
+  if (!all) worked.set(extra, (all = new Map()));
+  let own = all.get(raw);
+  if (!own) all.set(raw, (own = new Map()));
+  const key = JSON.stringify(look);
+  let out = own.get(key);
+  if (out === undefined) own.set(key, (out = rPrOf(raw, look)));
+  return out;
 }
 
 function rPrOf(raw: string, look: Look): string {
@@ -334,20 +426,43 @@ function pPrOf(p: Paragraph, extra: Extra): string {
 
 const words = (t: string) => t.split(/([\t\n])/).map((x) => (x === '\t' ? '<w:tab/>' : x === '\n' ? '<w:br/>' : x ? `<w:t xml:space="preserve">${esc(x)}</w:t>` : '')).join('');
 
-function inlineOf(i: Inline, extra: Extra): string {
-  if (i.type === 'kept') return i.keep!.xml;
-  const raw: string = i.keep?.r ?? '';
+/** A picture's XML with a new size or description. */
+function reshaped(xml: string, i: Picture, was: { width: number; height: number; alt: string }): string {
+  return rewrite(xml, (e) => {
+    const sized = (i.width !== was.width || i.height !== was.height) && (e.name === 'wp:extent' || e.name === 'a:ext') && 'cx' in e.at;
+    const at = sized ? { ...e.at, cx: String(Math.max(1, Math.round(i.width * EMU))), cy: String(Math.max(1, Math.round(i.height * EMU))) }
+      : i.alt !== was.alt && e.name === 'wp:docPr' ? { ...e.at, descr: i.alt } : null;
+    // Only the opening tag is written again; what the element holds stays.
+    if (!at) return;
+    return openTagOf(e.name, at, e.close === e.end) + xml.slice(e.open, e.end);
+  });
+}
+
+/** One inline: the run it came from, that run's properties, and what goes inside. With no properties it stands alone. */
+type Piece = [run: number | undefined, rPr: string | null, xml: string];
+function inlineOf(i: Inline, extra: Extra): Piece {
+  const raw: string = i.keep?.r ?? '', run: number | undefined = i.keep?.run;
+  if (i.type === 'kept') return run === undefined ? [undefined, null, i.keep!.xml] : [run, raw, i.keep!.xml];
   if (i.type === 'image') {
     let xml: string = i.keep?.xml ?? '';
-    if (!xml) return `<w:r>${raw}${extra.picture(i)}</w:r>`;
+    if (!xml) return [undefined, raw, extra.picture(i)];
     const was = i.keep!.was;
-    if (i.width !== was.width || i.height !== was.height) xml = xml.replace(/<(wp:extent|a:ext)(\s[^>]*)?\/>/g, (m) => m.replace(/\scx="\d+"/, ` cx="${Math.max(1, Math.round(i.width * EMU))}"`).replace(/\scy="\d+"/, ` cy="${Math.max(1, Math.round(i.height * EMU))}"`));
-    if (i.alt !== was.alt) xml = xml.replace(/<wp:docPr(\s[^>]*?)(\/?)>/, (_m, at: string, shut: string) => `<wp:docPr${at.replace(/\sdescr="[^"]*"/, '')} descr="${esc(i.alt)}"${shut}>`);
-    return `<w:r>${raw}${xml}</w:r>`;
+    if (i.width !== was.width || i.height !== was.height || i.alt !== was.alt) xml = reshaped(xml, i, was);
+    return [run, raw, xml];
   }
   const { type, keep, link, ...rest } = i as Inline & { text?: string; page?: boolean };
   const { text, page, ...look } = rest as Look & { text?: string; page?: boolean };
-  return `<w:r>${rPrOf(raw, look)}${i.type === 'text' ? words(i.text) : i.type === 'tab' ? '<w:tab/>' : i.page ? '<w:br w:type="page"/>' : '<w:br/>'}</w:r>`;
+  return [run, runProps(extra, raw, look), i.type === 'text' ? words(i.text) : i.type === 'tab' ? '<w:tab/>' : i.page ? '<w:br w:type="page"/>' : '<w:br/>'];
+}
+function runsOf(list: Inline[], extra: Extra): string {
+  const pieces = list.map((x) => inlineOf(x, extra));
+  let out = '';
+  pieces.forEach(([run, rPr, xml], n) => {
+    if (rPr === null) { out += xml; return; }
+    const joins = (other: Piece | undefined) => run !== undefined && other?.[0] === run && other[1] === rPr;
+    out += `${joins(pieces[n - 1]) ? '' : `<w:r>${rPr}`}${xml}${joins(pieces[n + 1]) ? '' : '</w:r>'}`;
+  });
+  return out;
 }
 
 function paragraphXml(p: Paragraph, extra: Extra): string {
@@ -359,7 +474,7 @@ function paragraphXml(p: Paragraph, extra: Extra): string {
     let j = i + 1;
     while (j < p.inlines.length && (p.inlines[j].link || '') === href) j++;
     const group = p.inlines.slice(i, j), link = group.find((x) => x.keep?.link)?.keep?.link;
-    const inner = group.map((x) => inlineOf(x, extra)).join('');
+    const inner = runsOf(group, extra);
     i = j;
     if (!href) out += inner;
     else if (link && link.href === href) out += `${link.open}${inner}</w:hyperlink>`;
@@ -384,14 +499,25 @@ function tableXml(t: Table, extra: Extra): string {
   const grid = `<w:tblGrid>${`<w:gridCol w:w="${width}"/>`.repeat(cols)}</w:tblGrid>`;
   const border = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((n) => `<w:${n} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('');
   let head: string = k?.head ?? `<w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${border}</w:tblBorders></w:tblPr>${grid}`;
-  if (k && cols !== k.cols) head = head.replace(/<w:tblGrid(\s*\/>|>[\s\S]*<\/w:tblGrid>)/, grid);
+  if (k?.grid && cols !== k.cols) head = head.slice(0, k.grid[0]) + grid + head.slice(k.grid[0] + k.grid[1]);
   // The columns where the row above has a cell merged downwards: only there can a cell carry one on.
   let above = new Set<number>();
-  const filled = t.rows.filter((r) => r.cells.length);
-  /** Whether the cell of `row` at column `at` carries on a cell above it. */
+  const filled = t.rows.filter((r) => r.cells.length || (r.keep?.bare && !r.keep.copy));
+  /** The columns at which a row has a cell that carries on the one above it. Looked through once for each row. */
+  const carried = new Map<Row, Set<number>>();
   const carries = (row: Row | undefined, at: number) => {
-    let x = 0;
-    return !!row?.cells.some((c) => { x += c.skip ?? 0; const own = x === at; x += c.span ?? 1; return own && /<w:vMerge\b(?![^>]*restart)[^>]*\/>/.test(c.keep?.tcPr ?? '') && !c.keep?.copy; });
+    if (!row) return false;
+    let found = carried.get(row);
+    if (!found) {
+      carried.set(row, (found = new Set()));
+      let x = 0;
+      for (const c of row.cells) {
+        x += c.skip ?? 0;
+        if (!c.keep?.copy && /<w:vMerge\b(?![^<>]*restart)[^<>]*\/>/.test(c.keep?.tcPr ?? '')) found.add(x);
+        x += c.span ?? 1;
+      }
+    }
+    return found.has(at);
   };
   const rows = filled.map((r, n) => {
     const own = r.keep && !r.keep.copy, merged = new Set<number>();
@@ -400,32 +526,34 @@ function tableXml(t: Table, extra: Extra): string {
       x += c.skip ?? 0;
       const span = c.span ?? 1;
       let tcPr: string = c.keep?.tcPr ?? `<w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>`;
-      if (c.keep?.copy) tcPr = tcPr.replace(/<w:(vMerge|hMerge)\b[^>]*\/>/g, '');
+      if (c.keep?.copy) tcPr = tcPr.replace(/<w:(vMerge|hMerge)\b[^<>]*\/>/g, '');
       // A new row in the middle of a tall cell is part of it.
       if (c.keep?.copy && above.has(x) && carries(filled[n + 1], x)) tcPr = joined('w:tcPr', [...parts(tcPr).filter(([name]) => name !== 'w:vMerge'), ['w:vMerge', '<w:vMerge/>']], order(TCPR));
       if (span !== (c.keep?.span ?? 1)) tcPr = spanned(tcPr, span);
-      const down = /<w:vMerge\b[^>]*\/>/.exec(tcPr)?.[0];
+      const down = /<w:vMerge\b[^<>]*\/>/.exec(tcPr)?.[0];
       if (down) { merged.add(x); if (!down.includes('restart') && !above.has(x)) tcPr = tcPr.replace(down, '<w:vMerge w:val="restart"/>'); }
       x += span;
       const last = c.blocks[c.blocks.length - 1];
-      return `${c.keep && !c.keep.copy ? c.keep.before : ''}${c.keep?.open ?? '<w:tc>'}${tcPr}${c.blocks.map((b) => blockXml(b, extra)).join('')}${last?.type === 'paragraph' ? '' : '<w:p/>'}</w:tc>`;
-    }).join('');
+      // A cell ends with a paragraph. A content control that stood at the end is one as far as this goes.
+      const open_ = !last || last.type === 'table' || (last.type === 'kept' && /^<w:tbl[\s>]/.test(last.keep!.src));
+      const xml = `${c.keep && !c.keep.copy ? c.keep.before : ''}${c.keep?.open ?? '<w:tc>'}${tcPr}${c.blocks.map((b) => blockXml(b, extra)).join('')}${open_ ? '<w:p/>' : ''}</w:tc>`;
+      return { xml, wraps: c.keep?.wraps, copy: c.keep?.copy };
+    });
     above = merged;
     let open: string = r.keep?.open ?? '<w:tr>', top: string = r.keep?.head ?? '';
     if (r.keep?.copy) open = open.replace(/\sw14:(paraId|textId)="[^"]*"/g, '');
     // The empty columns at either end of the row, where a column was taken from them.
-    for (const [name, now, was] of [['gridBefore', r.cells[0].skip ?? 0, r.keep?.front ?? 0], ['gridAfter', r.skip ?? 0, r.keep?.back ?? 0]] as const)
-      if (now !== was) top = top.replace(new RegExp(`<w:${name}\\b[^>]*/>`), now ? `<w:${name} w:val="${now}"/>` : '');
-    return `${own ? r.keep!.before : ''}${open}${top}${cells}${own ? r.keep!.after : ''}</w:tr>`;
-  }).join('');
-  return `${k?.open ?? '<w:tbl>'}${head}${rows}${k?.after ?? ''}</w:tbl>`;
+    for (const [name, now, was] of [['gridBefore', r.cells[0]?.skip ?? r.keep?.front ?? 0, r.keep?.front ?? 0], ['gridAfter', r.skip ?? 0, r.keep?.back ?? 0]] as const)
+      if (now !== was) top = top.replace(new RegExp(`<w:${name}\\b[^<>]*/>`), now ? `<w:${name} w:val="${now}"/>` : '');
+    return { xml: `${own ? r.keep!.before : ''}${open}${top}${wrapped(cells)}${own ? r.keep!.after : ''}</w:tr>`, wraps: r.keep?.wraps, copy: r.keep?.copy };
+  });
+  return `${k?.open ?? '<w:tbl>'}${head}${wrapped(rows)}${k?.after ?? ''}</w:tbl>`;
 }
 
 function blockXml(b: Block, extra: Extra): string {
   const before = b.keep?.before ?? '';
-  if (b.type === 'kept') return before + b.keep!.src;
-  if (unchanged(b) && b.keep!.src) return before + b.keep!.src;
-  return before + (b.type === 'table' ? tableXml(b, extra) : paragraphXml(b, extra));
+  const xml = b.type === 'kept' || (unchanged(b) && b.keep!.src) ? b.keep!.src : b.type === 'table' ? tableXml(b, extra) : paragraphXml(b, extra);
+  return before + xml + (b.keep?.after ?? '');
 }
 
 export function saveDocx(model: DocModel): Uint8Array {

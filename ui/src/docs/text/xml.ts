@@ -28,7 +28,15 @@ export function xmlText(data: Uint8Array, name: string): string {
 /** Refuses a part that declares entities, whether or not this editor reads it: another program will. */
 export function guard(data: Uint8Array) {
   const wide = data[0] === 0xff && data[1] === 0xfe ? 'utf-16le' : data[0] === 0xfe && data[1] === 0xff ? 'utf-16be' : '';
-  if (/<!ENTITY|<!DOCTYPE[^>]*\[/.test(new TextDecoder(wide || 'latin1').decode(data))) throw noDtd();
+  const text = new TextDecoder(wide || 'latin1').decode(data);
+  if (text.includes('<!ENTITY')) throw noDtd();
+  // A subset in square brackets, before the declaration closes. Each stretch is looked at once.
+  const run = /[^\[>]*/y;
+  for (let at = text.indexOf('<!DOCTYPE'); at >= 0; at = text.indexOf('<!DOCTYPE', run.lastIndex)) {
+    run.lastIndex = at + 9;
+    run.test(text);
+    if (text[run.lastIndex] === '[') throw noDtd();
+  }
 }
 
 const TAG = /<([^\s/>!?<]+)/y, ATTR = /\s+([^\s=/><]+)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/y, SHUT = /\s*(\/?)>/y;
@@ -89,6 +97,20 @@ export function pieces(s: string, e: El): (string | El)[] {
 }
 export const textOf = (s: string, e: El): string => pieces(s, e).map((p) => (typeof p === 'string' ? p : textOf(s, p))).join('');
 
+/** An opening tag written again with other attributes. */
+export const openTagOf = (name: string, at: Record<string, string>, shut: boolean) => `<${name}${Object.entries(at).map(([k, v]) => ` ${k}="${esc(v)}"`).join('')}${shut ? '/>' : '>'}`;
+/** Writes some elements of a small piece of XML again. `change` gives the new text of one, or nothing to leave it. */
+export function rewrite(xml: string, change: (e: El) => string | undefined): string {
+  let out = '', at = 0;
+  const walk = (e: El) => {
+    const now = change(e);
+    if (now === undefined) return e.kids.forEach(walk);
+    out += xml.slice(at, e.start) + now;
+    at = e.end;
+  };
+  walk(parseXml(xml, ['a picture', '一張圖片']));
+  return out + xml.slice(at);
+}
 /** Adds name spaces that new elements need to the root, where the document does not have them yet. */
 export function declare(s: string, spaces: Record<string, string>): string {
   const root = parseXml(s, ['a part', '一個部分']);

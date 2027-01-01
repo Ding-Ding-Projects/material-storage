@@ -63,7 +63,12 @@ export function readZip(bytes: Uint8Array): Zip {
   return { bytes, entries };
 }
 
-export const part = (zip: Zip, name: string) => zip.entries.find((e) => e.name === name)?.data;
+const found = new WeakMap<Zip, Map<string, Uint8Array>>();
+export function part(zip: Zip, name: string): Uint8Array | undefined {
+  let names = found.get(zip);
+  if (!names) found.set(zip, (names = new Map(zip.entries.map((e) => [e.name, e.data]))));
+  return names.get(name);
+}
 
 /** The package again with `changes` put in. With nothing changed it is the very same file. */
 export function writeZip(zip: Zip, changes: Map<string, Uint8Array>): Uint8Array {

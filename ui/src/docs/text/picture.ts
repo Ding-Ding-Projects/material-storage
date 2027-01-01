@@ -6,6 +6,13 @@ export const EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': '
 
 /** The kind and size read from the first bytes, or null when the picture is not one to show. */
 export function sniff(b: Uint8Array): { mime: string; width: number; height: number } | null {
+  // One picture can be pointed at from very many places, and is looked through once.
+  let known = seen.get(b);
+  if (known === undefined) seen.set(b, (known = read(b)));
+  return known;
+}
+const seen = new WeakMap<Uint8Array, ReturnType<typeof read>>();
+function read(b: Uint8Array): { mime: string; width: number; height: number } | null {
   const be = (i: number, n: number) => { let x = 0; for (let k = 0; k < n; k++) x = x * 256 + (b[i + k] ?? 0); return x; };
   const le = (i: number, n: number) => { let x = 0; for (let k = n - 1; k >= 0; k--) x = x * 256 + (b[i + k] ?? 0); return x; };
   let mime = '', width = 0, height = 0;
