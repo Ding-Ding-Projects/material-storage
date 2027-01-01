@@ -9,7 +9,7 @@ import { bytes } from '../kit/format';
 import { zh } from '../cantonese';
 import type { Leave } from './client';
 import { call } from './client';
-import { act, me, places } from './state';
+import { act, jobsNow, me, places } from './state';
 import { device, named, openCopies, Pair, when } from './safety';
 import { input, showSheet, signOut } from './auth';
 import { dotPicture } from './dot';
@@ -21,9 +21,12 @@ type Why = Leave['why'][number];
 interface Row { icon: string; head: Pair; text: Pair; /** What a person gave a name: an account, a document. */ names?: string[]; does?: [Pair, () => unknown] }
 const connect = (e?: Event): void => { const at = (e?.currentTarget as Element | undefined) ?? document.body; void import('./places-page').then((m) => m.connectHere(at)); };
 // The answer is asked for when the sheet opens, after something was done about it, and when the sending came to rest.
-let seen: Leave | undefined, wrong = '', asking = false, worked = false;
+let seen: Leave | undefined, wrong = '', asking = false, worked = false, tried = '';
 /** An answer is from now or it is none: when looking again fails, the one from before goes. */
 async function look(fresh = true): Promise<void> { if (asking) return; asking = true; wrong = ''; redrawModals(); try { seen = await call<Leave>('leave', { fresh }); } catch (e) { seen = undefined; wrong = zh((e as Error).message) || tp('That did not work.', '唔得。'); } asking = false; worked = false; redrawModals(); }
+const adding = (): boolean => jobsNow().some((w) => (w.kind === 'in' || w.kind === 'web') && !w.ended);
+/** A yes is only about what was there when it was given. Since then something was added, changed or is being sent, and the next answer comes when that is done. */
+const past = (v: Leave): boolean => { const s = me().standing; return (s?.open ?? 0) > 0 || (s?.stamp ?? 0) > (v.stamp ?? Infinity) || adding(); };
 const again = (): void => void look();
 const AGAIN: Pair = ['Try again', '再試'], toPlaces = (): void => { shut(); location.hash = '#/places'; }, send = async (): Promise<void> => { await act('sync'); await look(); };
 
@@ -67,11 +70,15 @@ const renew = (): Promise<void> => run(async () => { const { sheet } = await cal
 
 const line = (i: string, head: string, text: unknown, act: unknown = nothing, names: string[] = []) => html`<li>${plain() ? nothing : icon(i)}<div><b>${head}</b>${names.map((x) => html`<span data-user-text>${x}</span>`)}<span>${text}</span></div>${act}</li>`;
 export function leaveView(close: () => void): TemplateResult {
-  if (me().sync?.state === 'working') worked = true; else if (worked && seen && !asking) { worked = false; void Promise.resolve().then(() => look(false)); }
+  // What changed and is not being sent is looked at once. Then the answer says what it waits for.
+  const change = seen?.yes && past(seen) && !adding() ? `${me().standing?.open} ${me().standing?.stamp}` : '';
+  if (me().sync?.state === 'working') worked = true; else if (seen && !asking && (worked || (change && change !== tried))) { worked = false; tried = change; void Promise.resolve().then(() => look(false)); }
   const v = seen, top = html`<div class="sheet-head"><h2>${question()}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${close}>×</button></div>`;
   if (!v) return html`${top}<p class="muted" aria-busy="true">${wrong || tp('Looking at your places', '睇緊你啲地方')}</p>${wrong ? btn(tp(...AGAIN), again, { kind: 'tonal' }) : nothing}`;
   const n = v.why.length, at = named(v.places, places()), key = v.why.some((w) => w.code === 'key'), ios = device() === 'ios';
-  const answer = v.yes ? html`<div class="up-verdict ok">${dotPicture('up', undefined, '')}<span class="up-text"><b>${tp('Yes, you can', '可以')}</b><span>${v.files ? tp(`${v.files === 1 ? 'Your file is' : `All ${v.files} files are`} at ${at[0]}, looked at just now.`, `${v.files} 個檔案全部喺 ${at[1]}，啱啱睇過。`) : tp('There are no files yet.', '仲未有檔案。')}</span></span></div>`
+  const old = v.yes && past(v), open = me().standing?.open ?? 0;
+  const answer = old ? html`<div class="up-verdict me">${dotPicture('go', undefined, '')}<span class="up-text"><b>${tp('Not now, something is still on its way', '而家未得，仲有嘢送緊')}</b><span>${open ? tp(`${files(open)[0]} ${open === 1 ? 'is' : 'are'} not uploaded yet. Keep the app until the new answer is here.`, `${files(open)[1]}仲未上載完。等到有新答案先好刪個 app。`) : tp('Something changed since the last look. Keep the app until the new answer is here.', '上次睇完之後有嘢改過。等到有新答案先好刪個 app。')}</span></span></div>`
+    : v.yes ? html`<div class="up-verdict ok">${dotPicture('up', undefined, '')}<span class="up-text"><b>${tp('Yes, you can', '可以')}</b><span>${v.files ? tp(`${v.files === 1 ? 'Your file is' : `All ${v.files} files are`} at ${at[0]}, looked at just now.`, `${v.files} 個檔案全部喺 ${at[1]}，啱啱睇過。`) : tp('There are no files yet.', '仲未有檔案。')}</span></span></div>`
     : html`<div class="up-verdict no">${dotPicture('bad', undefined, '')}<span class="up-text"><b>${tp('No, not yet', '仲未得')}</b><span>${tp(n === 1 ? 'One thing is missing.' : `${n} things are missing.`, `爭 ${n} 樣嘢。`)}</span></span></div>`;
   const chats = (n?: number) => (n ? tp(n === 1 ? '1 chat with a model' : `${n} chats with models`, `${n} 段同模型嘅對話`) : ''), downloads = (n?: number) => (n ? tp(n === 1 ? '1 download that is not finished' : `${n} downloads that are not finished`, `${n} 個未完成嘅下載`) : '');
   /** Of another account: what was counted before it was locked, and without a count that it goes all the same. */
@@ -79,7 +86,7 @@ export function leaveView(close: () => void): TemplateResult {
   const spoiled = v.gone.spoiled ?? [];
   const gone = [v.gone.face ? tp('The key behind Face ID or the fingerprint. Turn it on again on the next device.', 'Face ID 或者指紋後面嗰條鎖匙。喺下一部機再開過。') : '', chats(v.gone.chats), downloads(v.gone.downloads)].filter(Boolean);
   return html`${top}<div role="status">${answer}</div>
-    ${asking ? html`<p class="muted" aria-busy="true">${tp('Looking once more. This answer is from before.', '再睇緊，呢個係之前嘅答案。')}</p>` : nothing}
+    ${asking && !old ? html`<p class="muted" aria-busy="true">${tp('Looking once more. This answer is from before.', '再睇緊，呢個係之前嘅答案。')}</p>` : nothing}
     ${n ? html`<ul class="leave-list">${v.why.map((w) => { const r = row(w); return line(r.icon, tp(...r.head), tp(...r.text), r.does ? btn(tp(...r.does[0]), (e: Event) => void r.does![1].call(null, ...([e] as unknown as [])), { kind: 'tonal' }) : nothing, r.names); })}</ul>` : nothing}
     ${key || v.way.by === 'key' && (v.yes || me().key) ? askKey() : nothing}
     <section><h3>${tp('To get in again you need', '再入返嚟要有')}</h3><ul class="leave-list">${v.way.by === 'host' ? line('account_circle', tp('Your account', '你個戶口'), html`<span data-user-text>${v.way.email}</span>${v.way.password ? tp(', with your password', '，同埋密碼') : ''}${v.way.google ? tp(v.way.password ? ' or with Google' : ', with Google', v.way.password ? '，或者用 Google' : '，用 Google') : ''}`) : line('key', tp('Your recovery key', '你條救命鎖匙'), tp('On the sign-in page press "I have an account", "I forgot it", and then "Open from a storage place".', '喺登入嗰版撳「我有戶口」、「唔記得咗」，再撳「喺儲存地方打開」。'))}${v.way.by === 'key' && v.way.sign.length ? line('login', tp(`The sign-in of ${named(v.way.sign, places())[0]}`, `${named(v.way.sign, places())[1]} 嘅登入`), tp('The next device asks for it once.', '下一部機會問你一次。')) : nothing}</ul></section>
@@ -88,6 +95,6 @@ export function leaveView(close: () => void): TemplateResult {
     <div class="actions row">${btn(tp('Look again', '再睇過'), again, { kind: 'text', icon: 'sync', disabled: asking })}</div>`;
 }
 export function openLeave(): void {
-  if (document.querySelector('.leave-sheet')) return; clear(); seen = undefined; again();
+  if (document.querySelector('.leave-sheet')) return; clear(); seen = undefined; tried = ''; again();
   const m = openModal((mm) => leaveView(() => mm.close()), { label: question(), className: 'sheet up-sheet leave-sheet', onClose: clear }); shut = () => m.close();
 }

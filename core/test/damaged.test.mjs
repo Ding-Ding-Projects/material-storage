@@ -146,9 +146,66 @@ test('small files that share a damaged part: only the one that does not open is 
   for (const x of lost) await v.add(ROOT, 'again.bin', src(x.b)); await v.sync(); await v.sync(); for (const x of lost) { assert.equal(v.stand(x.id).s, 'safe'); assert.ok((await body(v, x.id)).equals(Buffer.from(x.b))); }
 });
 
+test('the original of a damaged file is not taken for one that is here already, so adding it again in its place mends it', async () => {
+  const local = memoryPlace('local'), p = memoryPlace('p'), v = await vaultAt([p], { local }), b = random(600_000), id = await v.add(ROOT, 'One.bin', src(b)); assert.equal(await v.same(id, src(b)), true);
+  spoil(local, packs(local)[0]); await v.sync(); assert.equal(v.stand(id).s, 'fail'); assert.equal(await v.same(id, src(b)), false, 'one that does not open is not had');
+  await v.write(id, src(b)); await v.sync(); await v.sync(); assert.equal(v.stand(id).s, 'safe'); assert.equal(await v.same(id, src(b)), true); assert.ok((await body(v, id)).equals(Buffer.from(b)));
+});
+
 test('the app says which file is damaged here, that it is no fault of the place, and never Yes', async () => {
   const d = await registryStandIn(); open.push(d); const config = { docker: { registry: d.base, hub: d.base, gap: 0 } }; let part, own; const a = await app(config, undefined, { spoil: (p) => { const parts = p.parts; p.parts = async (v) => { own = await parts.call(p, v); const get = own.get; own.get = async (n, ...o) => (n === part ? flip(await get.call(own, n, ...o)) : get.call(own, n, ...o)); return own; }; } }); await a.call('create', FIRST); await a.call('copies', { n: 1 }); const { id } = await a.call('write', { name: 'photo.bin', bytes: random(300_000) });
   [part] = a.vault.tree.packs();
   await a.call('place.docker', { user: 'sam', token: 'a token' }); await a.call('sync').catch(() => {}); await a.call('key.have', { yes: true }); await a.call('sync').catch(() => {});
   const x = await a.call('item', { id }); assert.equal(x.stand.dot, 'bad'); assert.equal(x.stand.why.reason, 'hurt'); const r = await a.call('leave'); assert.equal(r.yes, false); assert.deepEqual(r.why.map((w) => w.code), ['failed']); const s = await a.call('state'); assert.deepEqual(s.places.map((y) => y.trouble), [undefined]); assert.ok(![...d.tags.keys()].some((t) => t.startsWith(`${part}.`)));
+});
+
+// ---- The pieces that were saved out of a damaged part ----
+/** Five small files in one part, and that part damaged on this device before it was ever sent. Every list goes by a clock that can be moved. */
+async function shared(o = {}) {
+  const vk = newVaultKey(), local = memoryPlace('local'), p = memoryPlace('p'), c = { t: Date.now() }, now = () => c.t, v = await vaultAt([p], { vk, local, now, ...o }), made = []; for (let i = 0; i < 5; i++) { const b = random(600_000); made.push({ b, id: await v.add(ROOT, `${i}.bin`, src(b), { more: i < 4 }) }); }
+  const [part] = packs(local); spoil(local, part); const other = (dev, l = memoryPlace(`local ${dev}`)) => vaultAt([p], { vk, dev, local: l, now }), reads = async (w) => { const out = []; for (const x of made) out.push((await body(w, x.id).catch(() => Buffer.alloc(0))).equals(Buffer.from(x.b)) ? 1 : 0); return out.join(''); };
+  return { v, vk, local, p, c, part, made, other, reads, said: () => made.map((x) => v.stand(x.id).s), ids: made.map((x) => x.id) };
+}
+
+test('what was saved out of a damaged part is packed once: with tidying between the rounds nothing is made or sent again', async () => {
+  const a = await shared(); for (let i = 0; i < 3; i++) { await a.v.sync(); await a.v.tidy(); } const here = packs(a.local).length, there = [...a.p.m.keys()].sort(), lists = a.local.m.size;
+  for (let i = 0; i < 6; i++) { const r = await a.v.sync(); assert.ok(!r.more, 'no further round is asked for'); await a.v.tidy(); } assert.equal(packs(a.local).length, here); assert.equal(a.local.m.size, lists); assert.deepEqual([...a.p.m.keys()].sort(), there); assert.ok(here <= 3, 'the damaged one, and the new ones it was packed into');
+});
+
+test('the whole app comes to rest by itself after a shared part was damaged here', async () => {
+  const d = await registryStandIn(); open.push(d); const config = { docker: { registry: d.base, hub: d.base, gap: 0 } }; let bad, own; const a = await app(config, undefined, { spoil: (p) => { const parts = p.parts; p.parts = async (v) => { own = await parts.call(p, v); const get = own.get; own.get = async (n, from = 0, to = Infinity) => { const b = await get.call(own, n, from, to); if (n === bad) { const i = 1_500_000 - from; if (i >= 0 && i < b.length) { const c = Buffer.from(b); c[i] ^= 1; return c; } } return b; }; return own; }; } });
+  await a.call('create', FIRST); await a.call('copies', { n: 1 }); const ids = []; for (let i = 0; i < 5; i++) ids.push(await a.vault.add(ROOT, `${i}.bin`, src(random(600_000)), { more: true })); await a.vault.done(); [bad] = a.vault.tree.packs();
+  await a.call('place.docker', { user: 'sam', token: 'a token' }); const rest = (ms) => new Promise((ok) => setTimeout(ok, ms)); await rest(2500); const then = [(await own.list()).size ?? (await own.list()).length, d.tags.size]; await rest(3000); assert.deepEqual([(await own.list()).size ?? (await own.list()).length, d.tags.size], then, 'nothing was made or sent meanwhile');
+  const dots = []; for (const id of ids) dots.push((await a.call('item', { id })).stand.dot); assert.equal(dots.filter((x) => x === 'up').length, 4, dots.join()); assert.equal(dots.filter((x) => x === 'bad').length, 1);
+});
+
+test('a part with saved pieces is never given up for the damaged one, on no device and however much time goes by', async () => {
+  const a = await shared(); await a.v.sync(); await a.v.sync(); await a.v.tidy(); await a.v.sync(); const good = await a.reads(a.v), b = await a.other('bbb'); await b.sync(); assert.equal(good.split('1').length - 1, a.said().filter((x) => x === 'safe').length); assert.equal(await a.reads(b), good);
+  a.c.t += 15 * 86_400_000; for (const w of [b, a.v, b, a.v]) { await w.sync(); await w.tidy(); } a.c.t += 15 * 86_400_000; for (const w of [b, a.v]) { await w.sync(); await w.tidy(); } const c = await a.other('ccc'); await c.sync(); assert.equal(await a.reads(c), good, 'a new device still opens all of them');
+});
+
+test('nobody gives up a part because another one is known by name alone', async () => {
+  // As an app without the mark would leave it: a list names a part with the same pieces that lies nowhere.
+  const a = await shared(); a.local.m.clear(); const vk = newVaultKey(), p = memoryPlace('p'), c = { t: Date.now() }, now = () => c.t, v = await vaultAt([p], { vk, now }), bytes = random(600_000), id = await v.add(ROOT, 'a.bin', src(bytes)); await v.sync(); const [n] = packs(p);
+  const ghost = `p${'A'.repeat(n.length - 1)}`; for (const w of [v]) { w.tree.apply({ o: 'pack', p: ghost, c: w.tree.packChunks(n) }); } await v.tidy(); assert.equal(v.tree.idle(n), undefined); c.t += 15 * 86_400_000; await v.tidy(); assert.ok(p.m.has(n)); assert.ok((await body(v, id)).equals(Buffer.from(bytes)));
+});
+
+test('of two parts that hold the same one goes after two weeks, and the one at the place stays', async () => {
+  const p = memoryPlace('p'), c = { t: Date.now() }, v = await vaultAt([p], { now: () => c.t }), bytes = random(600_000), id = await v.add(ROOT, 'a.bin', src(bytes)); await v.sync(); const [n] = packs(p), twin = `p${'A'.repeat(n.length - 1)}`; v.tree.apply({ o: 'pack', p: twin, c: v.tree.packChunks(n) }); p.m.set(twin, p.m.get(n)); await v.sync(); await v.tidy();
+  const idle = [n, twin].filter((x) => v.tree.idle(x) !== undefined); assert.equal(idle.length, 1, 'never both'); c.t += 15 * 86_400_000; await v.tidy(); assert.deepEqual(v.tree.packs().length, 1); void id;
+});
+
+test('a file added again on another device is really stored there, and not taken for the one that is damaged on the first', async () => {
+  const a = await shared(); await a.v.sync(); await a.v.sync(); await a.v.tidy(); await a.v.sync(); const i = a.said().indexOf('fail'), b = await a.other('bbb'); await b.sync(); await b.add(ROOT, 'again.bin', src(a.made[i].b)); await b.sync(); assert.equal(await a.reads(b), '11111'); await a.v.sync(); assert.equal(a.v.stand(a.ids[i]).s, 'safe');
+});
+
+test('what still opens here is missing elsewhere until it was packed anew: a full disk makes no Yes of it', async () => {
+  const local = memoryPlace('local'), p = memoryPlace('p'), v = await vaultAt([p], { local }), ids = []; for (let i = 0; i < 5; i++) ids.push(await v.add(ROOT, `${i}.bin`, src(random(600_000)), { more: i < 4 })); await v.sync(); await v.trash(ids); await v.sync(); assert.deepEqual([v.without(['p']).parts, v.without(['p']).lists], [0, 0]);
+  const [part] = packs(p); p.m.delete(part); spoil(local, part); const put = local.put; local.put = async () => { throw Object.assign(new Error('no room left'), { code: 'ENOSPC' }); }; await v.sync().catch(() => {}); await v.sync().catch(() => {});
+  assert.ok(v.without(['p']).parts > 0, 'pieces that open here lie nowhere else'); assert.deepEqual(v.without(['p']).whole, []); const open1 = []; for (const id of ids) open1.push(await v.read(id).then(() => 1, () => 0)); assert.deepEqual(v.spoiled().map((x) => x.id), ids.filter((_, i) => !open1[i]), 'only what does not open is called damaged');
+  local.put = put; await v.sync(); await v.sync(); assert.deepEqual([v.without(['p']).parts, v.without(['p']).lists], [0, 0]); assert.equal(v.spoiled().length, open1.filter((x) => !x).length);
+});
+
+test('where the parts are: one that is damaged here and lies nowhere is said to be so, and a saved one counts as here', async () => {
+  const a = await shared(); await a.v.sync(); await a.v.sync(); const said = a.said(); for (const [i, id] of a.ids.entries()) { const w = a.v.whereIs(id); assert.deepEqual([w.hurt > 0, w.here >= w.packs], said[i] === 'fail' ? [true, false] : [false, true], `${i} ${said[i]} ${JSON.stringify(w)}`); }
 });

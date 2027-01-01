@@ -219,7 +219,8 @@ function drawNow(): void {
   const s = settings.effective();
   const narrow = !!narrowQuery?.matches;
   document.documentElement.dataset.page = current.name;
-  document.documentElement.lang = s.language === 'yue' && !s.schoolMode ? 'zh-HK' : 'en';
+  // Written only when it is another one: the browser works out every style of the page again, also for the same language.
+  const speaks = s.language === 'yue' && !s.schoolMode ? 'zh-HK' : 'en'; if (document.documentElement.lang !== speaks) document.documentElement.lang = speaks;
   const over = ready() ? cover() : html`<div class="f-gate" aria-busy="true"></div>`; document.documentElement.toggleAttribute('data-gate', !!over);
   if (over) { render(html`<div class="app f-covered">${titleBar()}<main id="content" tabindex="-1">${over}</main></div>`, root); drawBusyOnly(); return; }
   render(html`<div class="app ${s.adhd.focus ? 'focus-mode' : ''}">

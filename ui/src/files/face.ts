@@ -13,9 +13,9 @@ import { veil } from './veil';
 export type Way = 'face-id' | 'touch-id' | 'finger' | 'face' | 'both' | 'code';
 /** `ready`: somebody can be asked at all. `denied`: Face ID is there, and this app may not use it. `shots`: covering the list of open apps also stops pictures of the screen. */
 export interface Phone { way: Way; ready: boolean; denied: boolean; pad: boolean; apple: boolean; shots: boolean }
-export type Why = '' | 'no' | 'cancel' | 'many' | 'gone' | 'new' | 'unkept' | 'none' | 'changed' | 'signin' | 'removed';
+export type Why = '' | 'no' | 'cancel' | 'many' | 'gone' | 'new' | 'unkept' | 'none' | 'changed' | 'signin' | 'removed' | 'off';
 /** After these only the password opens it, so there is no button that asks in vain. */
-const FINAL: Why[] = ['gone', 'new', 'unkept', 'none', 'changed', 'signin', 'removed'];
+const FINAL: Why[] = ['gone', 'new', 'unkept', 'none', 'changed', 'signin', 'removed', 'off'];
 
 const cap = (): any => (globalThis as any).Capacitor;
 export const isPhone = (): boolean => !!cap()?.isNativePlatform?.();
@@ -68,8 +68,8 @@ export const awaySince = (): number => gone;
 const rest = (): void => { busy = false; quiet = Date.now() + 1000; setTimeout(() => { if (!asking() && !gone && document.hidden) gone = quiet; }, 1050); };
 const wait = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
 
-/** Can the phone be asked here? Not without a code, and not for a key that no longer opens it. */
-export const canAsk = (): boolean => isPhone() && !!phone?.ready && !FINAL.includes(why) && !keptNow()?.why;
+/** Can the phone be asked here? Only for somebody who turned it on, not without a code, and not for a key that no longer opens it. */
+export const canAsk = (): boolean => isPhone() && !!phone?.ready && (!!keptNow() || faceOn()) && !FINAL.includes(why) && !keptNow()?.why;
 async function opening(op: string, o: object, yet: () => boolean): Promise<void> {
   if (busy) return; busy = true; why = ''; redraw(); await locking;
   const r: { yes: boolean; why?: Why } = await call(op, { ...o, why: reason() }).catch(() => ({ yes: false }));

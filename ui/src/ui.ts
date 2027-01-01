@@ -270,6 +270,20 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = '', 
   });
 }
 
+// Making one of these takes longer than using it a hundred times, and a list shows hundreds of times. They are made anew
+// every minute, because the computer may have moved to another time zone meanwhile.
+const clocks = new Map<string, Intl.DateTimeFormat>(); let clocksAt = 0;
+function clockFor(zone: string, clock: string): Intl.DateTimeFormat {
+  const at = Date.now(), k = `${zone} ${clock}`; if (Math.abs(at - clocksAt) > 60_000) { clocks.clear(); clocksAt = at; }
+  let f = clocks.get(k); if (!f) clocks.set(k, f = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone === 'device' ? undefined : zone,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: clock === '12' ? 'h12' : 'h23',
+    timeZoneName: 'short',
+  }));
+  return f;
+}
 /**
  * The one way to show a time. Uses the chosen zone (America/Toronto unless changed) and a 24-hour
  * clock unless the person picks 12-hour. Takes milliseconds.
@@ -277,13 +291,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = '', 
 export function formatTime(ms: number, o: { date?: boolean; seconds?: boolean; zone?: boolean } = {}): string {
   const s = settings.effective();
   const { date = true, seconds = false, zone = true } = o;
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: s.timeZone === 'device' ? undefined : s.timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hourCycle: s.clock === '12' ? 'h12' : 'h23',
-    timeZoneName: 'short',
-  }).formatToParts(new Date(ms));
+  const parts = clockFor(s.timeZone, s.clock).formatToParts(new Date(ms));
   const p = (type: Intl.DateTimeFormatPartTypes) => parts.find((x) => x.type === type)?.value ?? '';
   const half = s.clock === '12' ? (/^p/i.test(p('dayPeriod')) ? ' PM' : ' AM') : '';
   const time = `${p('hour')}:${p('minute')}${seconds ? ':' + p('second') : ''}${half}`;

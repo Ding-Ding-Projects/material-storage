@@ -189,7 +189,7 @@ f-line { display: contents; } f-mark { display: inline-block; vertical-align: mi
 .dot svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; } .dot .track { opacity: .35; } .f-photos f-mark { background: var(--pane); }
 .up .dot { margin: 0; color: inherit; } .dot-big { display: flex; align-items: center; gap: 12px; margin: 8px 0; } .dot-big > .dot { width: 56px; height: 56px; margin: 0; } .dot-big > .dot b { font-size: 40px; } .dot-big > span:last-child > * { display: block; overflow-wrap: anywhere; }
 .dot-first { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0; padding: 4px 6px; border: 1px solid var(--line); } .dot-key { margin: 0 0 10px; } .dot-key dd { margin: 0 0 6px 26px; }
-.menu-about { display: flex; align-items: center; padding: 4px 8px; } .leave-list { list-style: none; margin: 0; padding: 0; } .leave-list li { margin-bottom: 10px; } .leave-list li :is(b, span) { display: block; overflow-wrap: anywhere; } .leave-key { border: 1px solid var(--line); padding: 8px; margin: 8px 0; }
+.menu-about { display: flex; align-items: center; padding: 4px 8px; } .leave-list { list-style: none; margin: 0; padding: 0; } .leave-list li { margin-bottom: 10px; } .leave-list li :is(b, span) { overflow-wrap: anywhere; } .leave-list li > div > :is(b, span) { display: block; } .leave-key { border: 1px solid var(--line); padding: 8px; margin: 8px 0; }
 @media (forced-colors: active) { .dot { color: CanvasText !important; } }
 /* The document editor fills its panel. Its head, its tools and the Find box stay where they are, and only the page moves. */
 .dock-page > div:has(> .dx-host) { box-sizing: border-box; height: 100%; padding: 6px 8px; }

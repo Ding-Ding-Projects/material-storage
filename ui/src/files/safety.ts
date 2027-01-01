@@ -54,6 +54,10 @@ export const USE: Pair = ['Use again', '再用返'];
 /** What is missing is, or may be, at a place that rests. Trying again does not help there, using the place does. */
 export const resting = (why?: string): boolean => why === 'rest' || why === 'maybe';
 
+/** What is damaged on this device and lies nowhere else. Sending it again cannot help, only the original can. */
+export const ruined = (x: Pick<Item, 'stand'>): boolean => (x.stand as Stand | undefined)?.why?.reason === 'hurt';
+export const ADD: Pair = ['Add it again', '再加過'];
+
 // ---- The decision ----
 export function standing(s: State, o: Around = {}): Line {
   const now = o.now ?? Date.now(), device = o.device ?? 'computer', time = o.time ?? when, all = s.places ?? [], firm = firmOf(all), c = s.standing, y = s.sync, CONNECT = { do: 'connect' as const, label: two('Connect a place', '接駁地方') };
@@ -84,7 +88,7 @@ export function standing(s: State, o: Around = {}): Line {
   if (bad[0]?.trouble?.signIn) { const n = nameOf(bad[0]); return { kind: 'signin', tone: 'no', icon: 'warning', head: two(`${big(n[0])} needs you`, `${n[1]} 要你幫手`), text: wait(plus(two('It does not accept the sign-in any more.', '佢唔再收呢個登入。'), still(bad))), button: { do: 'reconnect', label: two('Connect again', '再接駁'), place: bad[0] } }; }
   if (bad[0]) { const n = nameOf(bad[0]); return { kind: 'full', tone: 'no', icon: 'warning', head: two(`${big(n[0])} is full`, `${n[1]} 滿咗`), text: wait(still(bad)), button: { do: 'places', label: two('See places', '睇吓啲地方') } }; }
   const fails = c.fails.filter((f) => ['refused', 'gone', 'rest', 'maybe', 'hurt'].includes(f.reason)), lost = fails.reduce((n, f) => n + f.n, 0), AGAIN = { do: 'again' as const, label: two('Try again', '再試') };
-  if (lost) { const f = fails[0], at = all.find((p) => p.id === f.place), n = nameOf(at), gone = f.reason === 'gone', rest = resting(f.reason); return { kind: 'failed', tone: 'no', icon: 'warning', head: two(lost === 1 ? '1 file was not sent' : `${lost} files were not sent`, `${lost} 個檔案送唔到`), text: plus(rest ? two(`${big(reason(f.reason, at)[0])}.`, `${reason(f.reason, at)[1]}。`) : f.reason === 'hurt' ? two('What is damaged on this device has to be added again from the original.', '喺呢部機壞咗嘅，要由原本嗰份再加過。') : gone ? two('A part is missing on this device and at the places.', '有一份呢部機同啲地方都冇。') : two(`${big(n[0])} did not accept ${lost === 1 ? 'it' : 'them'}.`, `${n[1]} 唔收。`), still(on.filter((p) => p.id === f.place))), button: rest ? { do: 'use', label: USE, place: at } : AGAIN }; }
+  if (lost) { const f = fails[0], at = all.find((p) => p.id === f.place), n = nameOf(at), gone = f.reason === 'gone', rest = resting(f.reason); return { kind: 'failed', tone: 'no', icon: 'warning', head: two(lost === 1 ? '1 file was not sent' : `${lost} files were not sent`, `${lost} 個檔案送唔到`), text: plus(rest ? two(`${big(reason(f.reason, at)[0])}.`, `${reason(f.reason, at)[1]}。`) : f.reason === 'hurt' ? two('What is damaged on this device has to be added again from the original.', '喺呢部機壞咗嘅，要由原本嗰份再加過。') : gone ? two('A part is missing on this device and at the places.', '有一份呢部機同啲地方都冇。') : two(`${big(n[0])} did not accept ${lost === 1 ? 'it' : 'them'}.`, `${n[1]} 唔收。`), still(f.reason === 'hurt' ? [] : on.filter((p) => p.id === f.place))), button: rest ? { do: 'use', label: USE, place: at } : fails.every((x) => x.reason === 'hurt') ? { do: 'sheet', label: two('See', '睇吓') } : AGAIN }; }
   if (odd) { const n = nameOf(odd); return { kind: 'odd', tone: 'no', icon: 'warning', head: two(`${big(n[0])} has a problem`, `${n[1]} 有啲問題`), text: wait(plus(two(odd.trouble!.message, inCantonese(odd.trouble!.message)), still([odd]))), button: AGAIN }; }
 
   // Then what it waits for. While something does go out, that is said instead.

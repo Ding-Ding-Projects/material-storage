@@ -67,7 +67,9 @@ export async function canLeave(o, fresh) {
   const left = others.filter((x) => !(x.safe > o.now() - KEPT)); if (left.length) why.push({ code: 'kept', n: left.length, accounts: left.map((x) => x.email) });
   const whole = vault.without(ids(good)).whole, first = host ? [] : whole.filter((id) => open.some((p) => p.id === id)).slice(0, 1);
   return {
-    yes: !why.length, why, files: v.files, places: ids(good), key,
+    yes: !why.length, why, files: v.files,
+    /** What the files were when this was answered. The state carries the same number, and a higher one there means that something changed since. */
+    stamp: vault.tree.stamp, places: ids(good), key,
     /** What the person needs on the next device. `sign`: the places whose sign-in is asked for there. */
     way: host ? { by: 'host', email: who.email, password: !!who.record.slots.password, google: !!who.record.slots.drive, sign: [] } : { by: 'key', sign: first.length ? first : ids(open.length ? [...open, ...good.filter((p) => !open.includes(p))] : good) },
     /** What is only on this device and goes with the app. */

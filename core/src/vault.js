@@ -92,10 +92,13 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
         if (!dead.has(c)) try { const b = await openRange(keys.obj, n, sizes.get(n), off, len, (a, e) => local.get(n, a, e)); await putChunk(z ? await inflate(b) : b.slice()); some = true; continue; } catch (e) { if (!(e instanceof Damaged)) throw e; dead.add(c); marks++; }
         stuck = true;
       }
-      if (!stuck) over.push(n);
+      // One that stays holds the saved pieces as well, and it lies nowhere. Marked as idle it stands in for no other part, here and on every other device.
+      if (!stuck) over.push(n); else if (tree.idle(n) === undefined) op({ o: 'idle', p: n, t: tree.tick() });
     }
     for (const n of over) op({ o: 'drop', p: n, t: tree.tick() }); await commit(); for (const n of over) { await local.remove(n); here.delete(n); hurt.delete(n); } if (over.length) marks++; return some;
   }
+  /** A piece that is lost for good: every part with it lies nowhere any more, and the damaged one here was tried and does not give it. */
+  const perished = (c) => { const l = tree.where(c).map(([p]) => p); return l.some((p) => hurt.get(p)?.has(c)) && l.every((p) => ruined(p) && (!here.has(p) || hurt.get(p)?.has(c))); };
   /** The whole part from the first of these places that has a good one. One that turns out to be damaged is remembered. */
   async function good(n, from, signal) { let last; for (const p of from) if (has(p, n)) try { const b = await p.get(n, 0, sizes.get(n), { signal }); if (await opens(n, b)) return { b }; doubt(p, n); last = new Damaged(); } catch (e) { signal?.throwIfAborted(); last = e; } return { last }; }
   /** One that could not be mended twice is left alone for an hour, then for two, and so on up to a day. */
@@ -159,17 +162,18 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     emit({ type: 'changed' });
     return name;
   }
-  const op = (o) => { took(o); ops.push(o); };
+  let backs = null; // while changes are made that may have to be taken back: item -> what puts it back
+  const op = (o) => { if (backs && o.n && !backs.has(o.n)) backs.set(o.n, tree.hold([o.n])); took(o); ops.push(o); };
   const set = (n, f, x) => op({ o: 'set', n, f, x, t: tree.tick() });
   /**
-   * Makes the changes of one save to these items and writes them down. When they cannot be written down they are taken
-   * back: the file then reads as it did before, and the next try finds the version it opened, not its own failed one.
+   * Makes changes to items and writes them down. When they cannot be written down they are taken back: nothing is shown
+   * as done that is kept nowhere, and the next try finds the version it opened, not its own failed one.
    */
-  async function record(ids, changes) {
-    const back = tree.hold(ids), from = ops.length;
-    changes();
-    const made = ops.slice(from);
-    try { await commit(); } catch (e) { if (made.some((o) => ops.includes(o))) { ops = ops.filter((o) => !made.includes(o)); back(); } throw e; }
+  async function record(changes) {
+    const from = ops.length, was = (backs = new Map()); let made = [], out;
+    const back = () => { if (!made.some((o) => ops.includes(o))) return; ops = ops.filter((o) => !made.includes(o)); for (const f of was.values()) f(); };
+    try { out = changes(); } catch (e) { made = ops.slice(from); back(); throw e; } finally { backs = null; }
+    made = ops.slice(from); try { await commit(); } catch (e) { back(); throw e; } return out;
   }
 
   // ---- Packs ----
@@ -197,7 +201,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   }
   async function putChunk(plain) {
     const id = b64(hash(16, keys.id, plain));
-    if (waiting.has(id) || tree.where(id).some(([p]) => tree.idle(p) === undefined && !(hurt.has(p) && ruined(p)))) return id;
+    if (waiting.has(id) || tree.where(id).some(([p]) => tree.idle(p) === undefined && !ruined(p))) return id;
     const small = (await shrinks(plain)) ? await deflate(plain) : null, z = !!small && small.length <= plain.length * 0.97, body = z ? small : plain.slice();
     if (pack && pack.size + body.length > MOST) await flush();
     pack ??= { list: [], parts: [], size: 0 };
@@ -340,15 +344,18 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     async load() { for (const [n, s] of await local.list()) { sizes.set(n, s); here.add(n); } for (const n of [...here].filter((x) => x[0] === 'l')) await learn(n, await local.get(n)); await recall(); return vault; },
     list: tree.list, item: tree.item, find: tree.find, versions: tree.versions,
 
-    folder: (parent, name) => inLine(async () => { const id = newNode(folder(parent), named(name), 'folder'); await commit(); return id; }),
+    folder: (parent, name) => inLine(() => record(() => newNode(folder(parent), named(name), 'folder'))),
     /** Makes a chain of folders and gives the last one. Folders that are there are used. */
-    folders: (parent, names) => inLine(async () => { let at = parent; for (const n of names) { const it = tree.named(at, n), have = it?.kind === 'folder' && !it.trash ? it : tree.list(at).find((x) => x.kind === 'folder' && x.name.toLowerCase() === n.normalize('NFC').toLowerCase()); at = have ? have.id : newNode(at, named(n), 'folder'); } await commit(); return at; }),
-    add: async (parent, name, source, o = {}) => { folder(parent); const n = named(name), { cs, c, size } = await store1(source, o); return inLine(async () => { const p = folder(parent), id = newId(), v = newId(), put = () => { newNode(p, n, 'file', id); op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); }; if (o.more) put(); else await record([id], put); return id; }); },
+    folders: (parent, names) => inLine(() => record(() => { let at = parent; for (const n of names) { const it = tree.named(at, n), have = it?.kind === 'folder' && !it.trash ? it : tree.list(at).find((x) => x.kind === 'folder' && x.name.toLowerCase() === n.normalize('NFC').toLowerCase()); at = have ? have.id : newNode(at, named(n), 'folder'); } return at; })),
+    add: async (parent, name, source, o = {}) => { folder(parent); const n = named(name), { cs, c, size } = await store1(source, o); return inLine(async () => { const p = folder(parent), id = newId(), v = newId(), put = () => { newNode(p, n, 'file', id); op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); }; if (o.more) put(); else await record(put); return id; }); },
     /** Whether a file holds just these bytes already, so taking it in again would only make a second one of it. */
-    async same(id, source) { const v = tree.version(id); if (!v || v.size !== source.size) return false; for (let i = 0, a = 0; a < v.size; i++, a += v.cs) if (b64(hash(16, keys.id, await source.read(a, Math.min(v.size, a + v.cs)))) !== v.c[i]) return false; return true; },
+    async same(id, source) { const v = tree.version(id); if (!v || v.size !== source.size) return false;
+      // One that no longer opens is not had, so the original is taken in again.
+      if (v.c.some((c) => !waiting.has(c) && !tree.where(c).some(([p]) => !ruined(p)))) return false;
+      for (let i = 0, a = 0; a < v.size; i++, a += v.cs) if (b64(hash(16, keys.id, await source.read(a, Math.min(v.size, a + v.cs)))) !== v.c[i]) return false; return true; },
     /** After several add(…, { more: true }): writes them down together. */
     done: () => inLine(commit),
-    write: async (id, source, o = {}) => { must(id); const { cs, c, size } = await store1(source, o); return inLine(async () => { must(id); const v = newId(), put = () => { op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); }; if (o.more) put(); else await record([id], put); return v; }); },
+    write: async (id, source, o = {}) => { must(id); const { cs, c, size } = await store1(source, o); return inLine(async () => { must(id); const v = newId(), put = () => { op({ o: 'ver', n: id, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(id, 'cur', v); }; if (o.more) put(); else await record(put); return v; }); },
     /**
      * A new version only if the file is still the one the writer opened. One that was changed, binned or removed in
      * the meantime is left as it is, and what was written goes into a second file beside it, so both are kept.
@@ -366,23 +373,23 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
           const to = folder(parent), made = (n = newId());
           put = () => newNode(to, as, 'file', made);
         }
-        await record([n], () => { put(); op({ o: 'ver', n, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(n, 'cur', v); });
+        await record(() => { put(); op({ o: 'ver', n, id: v, size, mtime: Math.round(o.mtime ?? now()), cs, c, t: tree.tick() }); set(n, 'cur', v); });
         return { id: n, version: v, kept: !same };
       }));
     },
-    rename: (id, name) => inLine(async () => { must(id); set(id, 'name', named(name)); await commit(); }),
-    move: (ids, parent) => inLine(async () => { folder(parent); for (const id of [].concat(ids)) { must(id); if (id === parent || tree.under(id).includes(parent)) throw new Error('A folder cannot go into itself.'); set(id, 'parent', parent); } await commit(); }),
-    copy: (id, parent, name) => inLine(async () => {
+    rename: (id, name) => inLine(() => record(() => { must(id); set(id, 'name', named(name)); })),
+    move: (ids, parent) => inLine(() => record(() => { folder(parent); for (const id of [].concat(ids)) { must(id); if (id === parent || tree.under(id).includes(parent)) throw new Error('A folder cannot go into itself.'); set(id, 'parent', parent); } })),
+    copy: (id, parent, name) => inLine(() => record(() => {
       const go = (from, to, as) => { const it = must(from), n = newNode(to, as ?? it.name, it.kind), v = it.kind === 'file' && tree.version(from); if (v) { const nv = newId(); op({ o: 'ver', n, id: nv, size: v.size, mtime: v.mtime, cs: v.cs, c: v.c, t: tree.tick() }); set(n, 'cur', nv); } return n; };
       const kids = tree.under(id), top = go(id, folder(parent), name), map = new Map([[id, top]]);
       for (const k of kids) if (!tree.inTrash(k)) { const p = map.get(tree.parentOf(k)); if (p) map.set(k, go(k, p)); }
-      await commit(); return top;
-    }),
-    mark: (ids, field, value) => inLine(async () => { if (!['star', 'color', 'note', 'tags'].includes(field)) throw new Error('Unknown field.'); for (const id of [].concat(ids)) { must(id); set(id, field, value); } await commit(); }),
-    trash: (ids, on = true) => inLine(async () => { for (const id of [].concat(ids)) { must(id); set(id, 'trash', on); } await commit(); }),
-    bringBack: (id, ver) => inLine(async () => { if (!tree.version(id, ver)) throw new Error('That version is not there.'); set(id, 'cur', ver); await commit(); }),
+      return top;
+    })),
+    mark: (ids, field, value) => inLine(() => record(() => { if (!['star', 'color', 'note', 'tags'].includes(field)) throw new Error('Unknown field.'); for (const id of [].concat(ids)) { must(id); set(id, field, value); } })),
+    trash: (ids, on = true) => inLine(() => record(() => { for (const id of [].concat(ids)) { must(id); set(id, 'trash', on); } })),
+    bringBack: (id, ver) => inLine(() => record(() => { if (!tree.version(id, ver)) throw new Error('That version is not there.'); set(id, 'cur', ver); })),
     /** Gone for good, with everything inside. The parts nobody needs any more go with tidy(). */
-    forget: (ids) => inLine(async () => { for (const id of [].concat(ids)) for (const n of [...tree.under(id), id]) op({ o: 'forget', n, t: tree.tick() }); await commit(); }),
+    forget: (ids) => inLine(() => record(() => { for (const id of [].concat(ids)) for (const n of [...tree.under(id), id]) op({ o: 'forget', n, t: tree.tick() }); })),
 
     async read(id, from = 0, length = Infinity, ver) {
       const v = tree.version(id, ver); if (!v) { if (ver && tree.version(id)) throw new Error('That version is not there.'); return new Uint8Array(0); }
@@ -402,8 +409,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       const mine = new Set(ids.flatMap((id) => tree.version(id)?.c ?? [])), clean = new Map(), good = (p) => { if (!clean.has(p)) clean.set(p, tree.idle(p) === undefined && tree.packChunks(p).every(([c]) => mine.has(c)) && has(p)); return clean.get(p); };
       return ids.map((id) => { const v = tree.version(id); let left = v.size; return v.c.map((c) => { const n = Math.min(v.cs, left); left -= n; const w = tree.where(c).find(([p]) => good(p)); return w ? { name: w[0], key: keyOf(keys.obj, w[0]), size: sizes.get(w[0]), off: w[1], len: w[2], plain: w[3], z: w[4] } : n; }); });
     },
-    /** Where the parts of a file are: { place id: how many of its packs }, and how many there are. */
-    whereIs(id) { const ps = new Set((tree.version(id)?.c ?? []).map((c) => tree.where(c)[0]?.[0]).filter(Boolean)), out = {}; for (const p of places) out[p.id] = [...ps].filter((x) => at.get(p.id).has(x)).length; return { packs: ps.size, places: out, here: [...ps].filter(mine).length }; },
+    /** Where the parts of a file are: { place id: how many of its packs }, and how many there are. `hurt`: how many are damaged here and have no good one anywhere. */
+    whereIs(id) { const best = (c) => { const l = tree.where(c).map(([p]) => p); return l.find(mine) ?? l.find((n) => places.some((p) => has(p, n))) ?? l[0]; }, ps = new Set((tree.version(id)?.c ?? []).map(best).filter(Boolean)), out = {}; for (const p of places) out[p.id] = [...ps].filter((x) => at.get(p.id).has(x)).length; return { packs: ps.size, places: out, here: [...ps].filter(mine).length, hurt: [...ps].filter((n) => hurt.has(n) && ruined(n)).length }; },
     /** Changes with everything that is learned about the places. */
     get known() { return marks; }, survey,
     /** How many rounds began, and when a place last said what it holds: { round, at }. `silent`: asked, and no answer yet. */
@@ -414,7 +421,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     stand: (id) => { const it = tree.item(id); return it?.kind === 'file' ? stand(it) : null; },
     standsAt(id) { const it = tree.item(id), pl = plan(it), keys = [...pl.need.flat(), `v ${it.version}`, `k ${it.id}`]; return Object.fromEntries(places.map((p) => { const t = when.get(p.id), { all, place, ...x } = standsAt(p, it, pl); let since; if (x.safe && t) for (const k of keys) for (const n of [k, ...names.get(k) ?? []]) { const y = t.get(n); if (y && (!since || y > since)) since = y; } const fault = [...bad.get(p.id) ?? []].find(([n]) => pl.need.some((l) => l.includes(n)) || keys.some((k) => names.get(k)?.has(n))); return [p.id, { ...x, here: all, since, known: knows(p), error: fault?.[1] ?? out.get(p.id), rest: fault && whyOf(p.id, fault[1], fault[0]).rest }]; })); },
     /** How many parts are at no storage place that counts, as far as the places have said. */
-    alone: () => { const firm = places.filter((p) => !p.extra); return tree.packs().filter((n) => !firm.some((p) => at.get(p.id).has(n))).length; },
+    alone: () => { const firm = places.filter((p) => !p.extra); return tree.packs().filter((n) => !firm.some((p) => at.get(p.id).has(n)) && !(hurt.has(n) && ruined(n))).length; },
     /** Whether any storage place has said what it holds since this was opened. */
     told: () => places.some((p) => asked.get(p.id) === true),
     /** Learns what another window wrote, before something is opened. Nothing to do where no other window shares the store. */
@@ -481,8 +488,12 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       if (holes().length || errorsIn()) return { done: false };
       const need = tree.needed(); let removed = 0;
       // First a part is only marked. It goes after two weeks, so a device that was away can still say it needs it.
-      const free = tree.packs().filter((p) => !tree.packChunks(p).some(([c]) => need.has(c) && !tree.where(c).some(([q]) => q !== p && tree.idle(q) === undefined)));
-      for (const p of free) if (tree.idle(p) === undefined) op({ o: 'idle', p, t: tree.tick() });
+      // Another part stands in for it only when that one really lies at as many places. One that is known by name alone may be damaged, or never have been sent.
+      const reach = (n) => firmOnes().filter((p) => has(p, n)).length, instead = (q, p) => tree.idle(q) === undefined && (reach(p) ? reach(q) >= Math.min(reach(p), copies) : reach(q) > 0 || mine(q));
+      const spare = (p) => !tree.packChunks(p).some(([c]) => need.has(c) && !tree.where(c).some(([q]) => q !== p && instead(q, p)));
+      // One after the other, the one at the fewest places first: of two that hold the same, one stays.
+      for (const p of tree.packs().sort((a, b) => reach(a) - reach(b))) if (tree.idle(p) === undefined && spare(p)) op({ o: 'idle', p, t: tree.tick() });
+      const free = tree.packs().filter((p) => tree.idle(p) !== undefined && spare(p));
       const drop = free.filter((p) => now() - tree.idle(p) >= grace);
       for (const p of drop) op({ o: 'drop', p, t: tree.tick() });
       await commit();
@@ -497,13 +508,15 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     async hold(name) { if (mine(name)) return; await lookFor(name); const { b, last } = await good(name, places); if (!b) throw last ?? new Error('No storage place has this part right now.'); await store(name, b); },
     /** What would be missing if nothing were left but these places: parts, also those of the bin and of older versions, and lists. `whole`: the places that have all of it alone. */
     without(ids) {
-      const packs = tree.packs().filter((n) => tree.idle(n) === undefined), named = [...seen].filter((n) => !covered(n)), maps = ids.map((id) => at.get(id)).filter(Boolean), gone = packs.filter((n) => !maps.some((m) => m.has(n)) && !(hurt.get(n)?.size && ruined(n)));
-      return { parts: gone.length, bytes: gone.reduce((n, x) => n + (sizes.get(x) ?? 0), 0), lists: named.filter((n) => !maps.some((m) => m.has(n))).length, whole: ids.filter((id) => { const m = at.get(id); return !!m && packs.every((n) => m.has(n) || (hurt.get(n)?.size && ruined(n))) && named.every((n) => m.has(n)); }) };
+      const named = [...seen].filter((n) => !covered(n)), maps = ids.map((id) => at.get(id)).filter(Boolean), pieces = [...tree.needed()].filter((c) => !perished(c)), unsaved = ops.some((o) => o.n) ? 1 : 0;
+      // Piece by piece: a part that lies there may hold what one that is missing holds too. What only waits to be packed is in no part at all.
+      const lack = (l) => { const gone = new Set(); for (const c of pieces) { const w = tree.where(c).map(([p]) => p); if (!w.some((n) => l.some((m) => m.has(n)))) gone.add(w.find(mine) ?? w[0] ?? c); } return gone; }, gone = [...lack(maps)];
+      return { parts: gone.length, bytes: gone.reduce((n, x) => n + (sizes.get(x) ?? waiting.get(x) ?? 0), 0), lists: named.filter((n) => !maps.some((m) => m.has(n))).length + unsaved, whole: ids.filter((id) => { const m = at.get(id); return !!m && !unsaved && !lack([m]).size && named.every((n) => m.has(n)); }) };
     },
     /** Parts and lists that are damaged at these places and were not mended yet, and at which ones. */
     damaged(ids) { const packs = new Set(tree.packs()), at = [], all = new Set(); for (const id of ids) { const l = [...doubts.get(id)?.keys() ?? []].filter((n) => packs.has(n) || (seen.has(n) && !covered(n))); if (l.length) at.push(id); for (const n of l) all.add(n); } return { parts: all.size, places: at }; },
     /** Files of which something does not open here and lies nowhere else: an older version, or one in the bin. The screens name the others themselves. */
-    spoiled() { if (![...hurt.values()].some((x) => x.size)) return []; const dead = (c) => tree.where(c).every(([p]) => hurt.has(p) && ruined(p)); return tree.all().filter((x) => x.kind === 'file' && tree.versions(x.id).some((v) => (v.id !== x.version || tree.inTrash(x.id)) && v.c.some(dead))).map(({ id, name }) => ({ id, name })); },
+    spoiled() { if (![...hurt.values()].some((x) => x.size)) return []; return tree.all().filter((x) => x.kind === 'file' && tree.versions(x.id).some((v) => (v.id !== x.version || tree.inTrash(x.id)) && v.c.some(perished))).map(({ id, name }) => ({ id, name })); },
     /** Waits until what was found damaged is written down, as far as that works. */
     settled: async () => { await recall(); },
     /** Somebody asked for it, so what could not be mended is tried again now. */

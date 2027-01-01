@@ -11,6 +11,7 @@ import { PlaceError } from '../src/places/memory.js';
 import { nodePlatform } from '../src/platform/node.js';
 import { random } from '../src/sodium.js';
 import { createStorage } from '../src/storage.js';
+import { githubStandIn } from './github-stand-in.mjs';
 import { googleStandIn } from './google-stand-in.mjs';
 import { registryStandIn } from './registry-stand-in.mjs';
 
@@ -221,4 +222,29 @@ test('chats and unfinished downloads of the other accounts are named, also when 
 test('an account nobody counted is said to take its chats along, without a number', async () => {
   const d = await docker(), dir = tmp(), one = await app({ dir, config: d.config }); await made(one, 'first@b.co'); await one.call('signOut'); const p = nodePlatform({ dir, secret, name: 'Phone', config: d.config }); await p.kv.delete('left here'); await one.close();
   const a = await app({ dir, config: d.config }); await made(a, 'second@b.co'); const r = await a.call('leave'); assert.deepEqual(r.gone.others, [{ email: 'first@b.co', chats: undefined, downloads: undefined }]);
+});
+
+// ---- What the question itself must never do ----
+const atGithub = async () => { const g = await githubStandIn(); open.push(g); const slow = { ms: 0 }, f = async (...a) => { if (slow.ms) await wait(slow.ms); return fetch(...a); }; return { g, slow, config: { github: { api: g.base, uploads: g.base, gap: 0 } }, fetch: f }; };
+test('asking never writes over the copy of another account that lies at the place', async () => {
+  const { g, slow, config, fetch: f } = await atGithub(), d = await docker(); Object.assign(config, d.config); const a = await begin({ config, more: { fetch: f } }); await a.call('write', { name: 'a.txt', text: 'hello' }); await a.call('place.github', { token: g.token }); await a.call('sync'); await a.call('key.check', { sheet: a.sheet }); const r0 = await a.call('leave'); assert.equal(r0.yes, true, JSON.stringify(r0.why));
+  const name = [...g.s.repos.keys()][0], record = () => JSON.parse(g.s.repos.get(name).files.get('record.json').data.toString()), first = record().vault, opens = async () => { const b = await app({ config }); await b.call('fromPlace', { place: { kind: 'github', token: g.token }, email: 'n@b.co', sheet: a.sheet, password: 'a whole new one 77' }); await b.call('sync').catch(() => {}); const ok = (await b.call('list')).items.some((x) => x.name === 'a.txt'); await b.close(); return ok; };
+  await a.call('signOut'); slow.ms = 400; await a.call('create', { email: 'second@b.co', password: PW, host: { kind: 'device' } }); await a.call('write', { name: 'b.txt', text: 'mine' }); await a.call('key.have', { yes: true }); await a.call('place.github', { token: g.token }); await wait(300); let r = await a.call('leave'); assert.equal(r.yes, false); assert.equal(record().vault, first, 'it is still the one of the first account'); await a.call('sync').catch(() => {}); r = await a.call('leave'); assert.equal(r.yes, false); slow.ms = 0; assert.equal(record().vault, first);
+  // Then the second one goes elsewhere. The first one is only called safe because it still is.
+  const [p] = (await a.call('state')).places; await a.call('place.remove', { id: p.id, now: true }); await a.call('copies', { n: 1 }); await a.call('place.docker', d.place); await a.call('sync'); r = await a.call('leave'); assert.equal(r.yes, true, JSON.stringify(r.why)); assert.deepEqual(r.others.map((x) => x.email), ['a@b.co']); assert.ok(await opens(), 'the recovery key of the first account still opens it');
+});
+
+test('a change that could not be written down is not shown as done, and with any that waits there is no Yes', async () => {
+  let full = false; const d = await docker(), dir = tmp(), a = await app({ dir, config: d.config, more: (() => { const p = nodePlatform({ dir, secret, name: 'Phone' }), parts = p.parts; return { parts: async (v) => { const own = await parts.call(p, v), put = own.put; own.put = async (...o) => { if (full) throw Object.assign(new Error('no room left'), { code: 'ENOSPC' }); return put.call(own, ...o); }; return own; } }; })() });
+  await a.call('create', { email: 'a@b.co', password: PW, host: { kind: 'device' } }); const { id } = await a.call('write', { name: 'a.txt', text: 'hello' }), { id: other } = await a.call('write', { name: 'b.txt', text: 'more' }); await a.call('copies', { n: 1 }); await a.call('place.docker', d.place); await a.call('sync'); await a.call('key.have', { yes: true }); assert.equal((await a.call('leave')).yes, true);
+  full = true; const was = JSON.stringify(a.vault.tree.dump()); for (const [op, o] of [['rename', { id, name: 'new.txt' }], ['trash', { ids: [other] }], ['star', { ids: [id] }], ['folder', { name: 'Trip' }], ['copy', { ids: [id] }]]) await assert.rejects(a.call(op, o), undefined, op);
+  for (const f of [() => a.vault.forget([other]), () => a.vault.mark([id], 'star', true), () => a.vault.move([id], ROOT), () => a.vault.folders(ROOT, ['x', 'y'])]) await assert.rejects(f()); assert.equal((await a.call('item', { id })).name, 'a.txt'); assert.equal((await a.call('item', { id: other })).trash, false); assert.equal((await a.call('list')).items.length, 2); assert.equal(JSON.stringify(a.vault.tree.dump()), was, 'nothing of it stays');
+  assert.equal((await a.call('leave', { fresh: false })).yes, true, 'all that is shown is safe'); await a.vault.add(ROOT, 'c.txt', bytesSource(new Uint8Array(0)), { more: true }); await assert.rejects(a.vault.done()); assert.equal((await a.call('leave', { fresh: false })).yes, false, 'this one waits to be written down');
+  full = false; await a.call('rename', { id, name: 'new.txt' }); await a.call('sync'); assert.equal((await a.call('leave')).yes, true); assert.equal((await a.call('item', { id })).name, 'new.txt');
+});
+
+test('the answer and the state carry one number that goes up with every change, so a sheet knows when its answer is from before', async () => {
+  const d = await docker(), a = await begin({ config: d.config }); await a.call('place.docker', d.place);
+  await a.call('write', { name: 'a.txt', text: 'one' }); await a.call('sync'); const v = await a.call('leave'), now = async () => (await a.call('state')).standing.stamp; assert.ok(v.stamp > 0); assert.equal(await now(), v.stamp);
+  await a.call('write', { name: 'b.txt', text: 'two' }); assert.ok(await now() > v.stamp); await a.call('sync'); assert.equal((await a.call('leave')).stamp, await now());
 });

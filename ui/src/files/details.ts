@@ -12,9 +12,9 @@ import { bigDot, dotFrom, dotKey, dotPicture, fresh, menuHead } from './dot';
 import { openLeave, question } from './leave';
 import { openModal, type Modal } from '../modal';
 import * as pick from './pick';
-import { details, exportThem, go, menuFor, openItem, share, star, bin } from './actions';
+import { choose, details, exportThem, go, menuFor, openItem, share, star, bin } from './actions';
 import { iconFor, kindOf, toneFor } from './kinds';
-import { nameOf, named, Pair, reason, when, wordFor } from './safety';
+import { ADD, nameOf, named, Pair, reason, ruined, when, wordFor } from './safety';
 import { view } from './viewer';
 
 export const placeName = (p: Pick<Place, 'kind' | 'dir' | 'base'>): string => (p.kind === 'github' ? 'GitHub' : p.kind === 'dockerhub' ? 'Docker Hub' : p.kind === 'quay' ? 'Quay.io' : p.kind === 'huggingface' ? 'Hugging Face' : p.kind === 'telegram' ? 'Telegram' : p.kind === 'radicle' ? 'Radicle' : p.kind === 'host' ? tp('Your own host', '你自己部機') : tp('A folder', '資料夾'));
@@ -66,7 +66,7 @@ function answer(s: FolderStand): TemplateResult {
 }
 const verdictBox = (q: string, head: Pair, text: Pair, yes: boolean, bad: boolean): TemplateResult => html`<section><h3>${q}</h3><div class="up-verdict ${yes ? 'ok' : bad ? 'no' : 'me'}">${plain() ? nothing : icon(yes ? 'check' : bad ? 'warning' : 'schedule')}<span class="up-text"><b>${tp(...head)}</b><span>${tp(...text)}</span></span></div></section>`;
 /** What the dots mean, and the question about the whole app. */
-const foot = (): TemplateResult => html`<section><h3>${tp('What the dots mean', '啲點係乜意思')}</h3>${dotKey()}</section>${btn(question(), openLeave, { kind: 'text', icon: 'help' })}`;
+const foot = (): TemplateResult => html`<section><h3>${tp('What the dots mean', '啲點係乜意思')}</h3>${dotKey()}</section><p class="f-question">${btn(question(), openLeave, { kind: 'text', icon: 'help' })}</p>`;
 // ---- Where the copies of one file are ----
 const PART = (p: AtPlace): Pair => [`${p.parts} of ${p.of} parts${p.size ? `, ${Math.floor((p.bytes / p.size) * 100)}%` : ''}`, `${p.of} 份有 ${p.parts} 份${p.size ? `，${Math.floor((p.bytes / p.size) * 100)}%` : ''}`];
 /** The head of it: safe or not, and what is still missing. */
@@ -102,11 +102,12 @@ export function detailsOf(was: Full, close: () => void): TemplateResult {
   const w = x.where, on = places().filter((p) => !p.off);
   return html`<header>${plain() ? nothing : html`<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span>`}<h2 data-user-text>${x.name}</h2>${iconBtn('close', tp('Close details', '閂咗詳情'), close)}</header>${bigDot(x)}${x.kind === 'file' ? verdict(x) : sums?.files ? answer(sums) : nothing}
     ${x.kind === 'file' ? html`<button class="f-big" aria-label=${tp(`Open ${x.name}`, `打開 ${x.name}`)} @click=${() => openItem(x)}><f-thumb .file=${x}></f-thumb></button>` : nothing}
+    ${x.kind === 'file' && ruined(x) ? btn(tp(...ADD), () => choose(x.parent ?? 'root', 'files'), { kind: 'tonal', icon: 'upload_file' }) : nothing}
     <div class="row wrap f-quick">${x.kind === 'file' ? nothing : btn(tp('Open', '打開'), () => go(x.id), { kind: 'tonal', icon: 'folder_open' })}${btn(tp('Share', '分享'), () => share([x]), { kind: 'tonal', icon: 'link' })}${btn(tp('Export', '匯出'), () => exportThem([x]), { kind: 'outlined', icon: 'ios_share' })}${iconBtn(x.star ? 'star' : 'star_border', x.star ? tp('Take the star off', '除咗粒星') : tp('Star', '加星'), () => void star([x]))}${iconBtn('more_vert', tp('More', '更多'), (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, menuFor([x], 'list'), '', menuHead([x])); })}</div>
     ${x.note ? html`<p class="f-note" data-user-text>${x.note}</p>` : nothing}${x.tags.length ? html`<p class="f-tags">${x.tags.map((g) => html`<span class="badge" data-user-text>${g}</span>`)}</p>` : nothing}
     <section><h3>${tp('About it', '關於佢')}</h3>${row('category', tp('Kind', '種類'), kindOf(x))}${row('data_usage', tp('Size', '大細'), x.kind === 'file' ? bytes(x.size) : tp(`${bytes(x.inside.size)} in ${x.inside.files} ${x.inside.files === 1 ? 'file' : 'files'}`, `${x.inside.files} 個檔案，${bytes(x.inside.size)}`))}${row('schedule', tp('Changed', '改過'), formatTime(x.mtime))}${row('folder', tp('In', '喺'), html`<a href=${x.path.length > 1 ? `#/files/${x.path.at(-2)!.id}` : '#/files'} data-user-text>${x.path.length > 1 ? x.path.at(-2)!.name : tp('My files', '我的檔案')}</a>`)}${x.kind === 'file' ? row('history', tp('Versions', '版本'), String(Math.max(1, x.versions))) : nothing}</section>
     ${sums ? perPlace(sums, on) : nothing}
-    ${x.kind === 'file' ? html`<section><h3>${tp('Where it is', '擺咗喺邊')}</h3>${row('computer', tp('This device', '呢部機'), !w || w.here >= w.packs ? tp('All of it, locked', '成個喺度，鎖住咗') : w.here ? tp('A part of it. The rest is fetched when you open it.', '有一部分，其餘開嘅時候先攞。') : tp('Not here. Fetched when you open it.', '唔喺度，開嘅時候先攞。'))}
+    ${x.kind === 'file' ? html`<section><h3>${tp('Where it is', '擺咗喺邊')}</h3>${row('computer', tp('This device', '呢部機'), w?.hurt ? tp('Damaged here, and no good copy is anywhere. Add it again from the original.', '喺呢部機壞咗，其他地方都冇好嘅副本。要由原本嗰份再加過。') : !w || w.here >= w.packs ? tp('All of it, locked', '成個喺度，鎖住咗') : w.here ? tp('A part of it. The rest is fetched when you open it.', '有一部分，其餘開嘅時候先攞。') : tp('Not here. Fetched when you open it.', '唔喺度，開嘅時候先攞。'), !!w?.hurt)}
       ${on.map((p) => { const e = w?.each?.[p.id], t = atPlace(p, x), tone = e?.safe ? 'ok' : t[0].startsWith('Not sent') ? 'no' : ''; return html`<div class="f-fact wide ${ON[tone] ?? ''}">${plain() ? nothing : icon(placeIcon(p.kind))}<span>${placeName(p)}</span><small>${tp(...t)}</small>${placeDot(p, x)}</div>`; })}
       ${on.length ? html`<p class="muted">${tp('A file is safe at a place once all its parts and the list that names it have arrived there.', '一個檔案嘅每一份，同埋寫住佢個名嘅清單都到咗，先算喺嗰度穩陣。')}</p>` : nothing}
       ${on.length ? nothing : html`<p class="muted">${tp('Only on this device. Connect a storage place so a lost device loses nothing.', '淨係喺呢部機。接駁個儲存地方，冇咗部機都唔怕。')} </p>${btn(tp('Connect one', '接駁'), (e) => void addPlace(e), { kind: 'text', icon: 'add_link' })}`}</section>

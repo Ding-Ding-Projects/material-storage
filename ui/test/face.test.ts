@@ -64,7 +64,7 @@ describe('the offer', () => {
     await p.face.turnOff(); await settle(); expect(localStorage.getItem(IDLE)).toBe('15'); expect(p.text()).toBe('');
   });
   it('says what it does not do: it asks only after signing out, and an unlocked phone opens the app', async () => {
-    const t = (await phone()).text(); expect(t).toContain('It asks only after you sign out, never when the app starts or when you come back.'); expect(t).toContain('While you are signed in, anybody who can use this unlocked device can open the app.'); expect(t).toContain('Settings has one: Lock by itself.'); expect(t).not.toContain('10 seconds');
+    const t = (await phone()).text(); expect(t).toContain('While you are signed in it never asks, not when the app starts and not when you come back. After you sign out it asks each time the app opens.'); expect(t).not.toContain('never when the app starts'); expect(t).toContain('While you are signed in, anybody who can use this unlocked device can open the app.'); expect(t).toContain('Settings has one: Lock by itself.'); expect(t).not.toContain('10 seconds');
   });
   it('stays away after "Not now", also at the next start', async () => {
     const p = await phone(); await p.press('Not now'); expect(p.text()).toBe(''); expect(p.count('face.on')).toBe(0); expect((await phone()).text()).toBe('');
@@ -97,6 +97,10 @@ describe('the names', () => {
 
 const LOCKED = { state: { locked: true, face: 'bound' } };
 describe('the lock screen', () => {
+  it('offers the face only to somebody who turned it on: never asked for or turned off, it takes the password alone', async () => {
+    let p = await phone({ state: { locked: true } }); await settle(80); expect(p.text()).toContain('Locked'); expect(p.text()).not.toContain('Open with Face ID'); expect(p.el.querySelector('#unlock')).not.toBeNull(); expect(p.count('face.open')).toBe(0);
+    p = await phone({ state: { face: 'bound' } }); await p.face.turnOff(); await settle(); p.tell({ locked: true }); await settle(80); expect(p.text()).toContain('Locked'); expect(p.text()).not.toContain('Open with Face ID');
+  });
   it('never asks by itself: not at a start, not after a lock by hand, and not when the app comes back', async () => {
     let p = await phone(LOCKED); await settle(80); for (let i = 0; i < 3; i++) { p.draw(); await settle(10); } await p.leave(3000); await p.leave(20_000); await settle(60); expect(p.count('face.open')).toBe(0); expect(p.text()).toContain('Open with Face ID');
     await p.press('Open with Face ID'); await settle(80); expect(p.count('face.open')).toBe(1); expect(p.text()).toBe(''); expect(p.count('unlock')).toBe(0);
@@ -112,8 +116,8 @@ describe('the lock screen', () => {
     const p = await phone({ ...LOCKED, says: { yes: false, why: 'cancel' } }); let go = () => {}; p.slow = new Promise<void>((r) => { go = r; });
     await p.press('Open with Face ID'); expect(p.text()).toContain('Asking'); expect(p.el.querySelector('[aria-busy=true]')).toBeTruthy(); await p.leave(20_000); go(); await settle(60); await p.leave(500); expect(p.count('face.open')).toBe(1);
   });
-  it('keeps the button and does not ask by itself when only "Lock by itself" is on', async () => {
-    const p = await phone({ state: { locked: true } }); await settle(60); expect(p.count('face.open')).toBe(0); expect(p.text()).toContain('Open with Face ID'); await p.press('Open with Face ID'); expect(p.count('face.open')).toBe(1);
+  it('keeps the button and does not ask by itself after "Lock by itself", with the face on', async () => {
+    const p = await phone(LOCKED); await settle(60); expect(p.count('face.open')).toBe(0); expect(p.text()).toContain('Open with Face ID'); await p.press('Open with Face ID'); expect(p.count('face.open')).toBe(1);
   });
   it('says why, and keeps the password', async () => {
     for (const [why, words, button] of [['many', 'Too many tries.', true], ['gone', 'This device no longer has the key for Face ID.', false], ['unkept', 'This device could not keep the key for Face ID. Type your password.', false], ['none', 'This device has no code any more', false], ['new', 'The faces or fingers of this device were changed.', false], ['changed', 'The password of this account was changed on another device.', false], ['signin', 'The password may have been changed on another device.', false], ['removed', 'This account is not at its host any more.', false]] as [string, string, boolean][]) {

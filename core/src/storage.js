@@ -116,6 +116,8 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     /** Opens a locked screen after the device saw its owner. While the files are open behind it, only the question is asked. */
     'face.open': async ({ why } = {}) => {
       if (!me) throw new AccountError('signed-out', 'Sign in first.'); if (!platform.guard) return noGuard;
+      // Somebody who never turned it on, or turned it off, is not asked, and a face alone opens nothing then.
+      if (!me.face) return { yes: false, why: 'off' };
       if (!me.hold) { const r = await askOwner(why); return { yes: !!r.yes, why: r.why }; }
       // A sign-in that the key store lost cannot come back without the password, so nothing is asked in vain.
       // "gone" means that the password mends it, and "unkept" that the key store already refused to keep anything.
@@ -274,7 +276,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       files: v.files, waiting: v.waiting, short: v.short, failed: v.failed, fails: v.fails.slice(0, 5).map((f) => ({ ...why(f), n: f.n })), unknown: v.unknown, spread: v.spread, open: v.undone.length, least: Number.isFinite(v.least) ? v.least : 0, checked: v.checked, places: firm.map((p) => p.id),
       everywhere: v.everywhere, used: v.used, spreadAt: v.spreadAt, held: v.held, since: times.length && times.every(Boolean) ? Math.min(...times) : 0,
       batch: batch && { files: batch.files.size + batch.done, done: batch.done, bytes: batch.sent, total: Math.max(batch.sent, batch.total), parts: batch.parts, of: Math.max(batch.parts, batch.of), rate: enough ? size / (ms / 1000) : undefined, last: batch.last ?? 0 },
-      finished: lastEnd, signedOut, mark: vault.known,
+      finished: lastEnd, signedOut, mark: vault.known, stamp: vault.tree.stamp,
     };
   }
   let stateTimer, workEnd = 0; const tellNow = () => { clearTimeout(stateTimer); stateTimer = undefined; emit('state', state()); tellDots(); }, tellState = () => { stateTimer ??= setTimeout(tellNow, breath() + 40); };
@@ -326,15 +328,19 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     })();
     return going;
   }
-  /** Each place also gets the copy that opens with the recovery key, for the day the host is gone. */
+  /** The copy of the account that lies at a place. One that cannot be read at all opens for nobody, so it counts as none. */
+  const recordOf = async (p) => { try { return await p.readRecord(); } catch (e) { if (e instanceof SyntaxError) return null; throw e; } };
+  /** Each place also gets the copy that opens with the recovery key, for the day the host is gone. One of another account that
+   *  lies there is never written over: it is that account's only way back in. Gives false then. */
   async function copyRecord(p) {
-    if (p.kind === 'host' || p.reads || copied.get(p.id) === me.record.rev) return;
-    await p.writeRecord(publicCopy(me.record, me.vk)); copied.set(p.id, me.record.rev);
+    if (p.kind === 'host' || p.reads || copied.get(p.id) === me.record.rev) return true;
+    const mine = me.vault, r = await recordOf(p); need(); if (me.vault !== mine || (r?.vault && r.vault !== mine)) return false;
+    const { rev } = me.record; await p.writeRecord(publicCopy(me.record, me.vk)); copied.set(p.id, rev); return true;
   }
   /** Whether that copy really lies at the place, as read back from there. One that is gone or older is written again. */
   async function recordAt(p) {
-    const { rev, slots } = publicCopy(me.record, me.vk), has = (r) => r?.vault === me.vault && r.rev >= rev; await copyRecord(p); need(); let r = await p.readRecord(); need();
-    if (!has(r)) { copied.delete(p.id); await copyRecord(p); r = await p.readRecord(); need(); }
+    const { rev, slots } = publicCopy(me.record, me.vk), has = (r) => r?.vault === me.vault && r.rev >= rev; if (!await copyRecord(p)) return false; need(); let r = await recordOf(p); need();
+    if (!has(r)) { copied.delete(p.id); if (!await copyRecord(p)) return false; r = await recordOf(p); need(); }
     return has(r) && JSON.stringify(r.slots?.recovery) === JSON.stringify(slots.recovery);
   }
   const copied = new Map(), dressed = new Set();

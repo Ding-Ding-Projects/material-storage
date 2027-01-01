@@ -148,9 +148,11 @@ export function applyVocabulary(text: string): string {
   });
 }
 
+let read = '', school = false;
 function isSchoolMode(): boolean {
   try {
-    return JSON.parse(localStorage.getItem('material-storage.settings.v1') ?? '{}').schoolMode === true;
+    // Asked for every word on a page, so the settings are only read again when they are others than last time.
+    const s = localStorage.getItem('material-storage.settings.v1') ?? '{}'; if (s !== read) { school = JSON.parse(s).schoolMode === true; read = s; } return school;
   } catch {
     return false;
   }

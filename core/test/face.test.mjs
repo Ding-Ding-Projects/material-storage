@@ -109,9 +109,14 @@ test('turning it off asks nothing and puts everything back', async () => {
   const k = await kept(s); assert.ok(k.inside.vk); assert.equal(k.face, undefined); assert.equal(k.guard, undefined); await s.close(); const b = await app(p, s.dir); assert.equal((await state(b)).locked, false); assert.equal(await reads(b), 'mine'); await b.close();
 });
 
-test('what an older version kept still opens, and a locked one opens with the face as before', async () => {
+test('what an older version kept still opens, and a locked one opens with its password, because nobody turned the face on', async () => {
   const p = phone(), s = await made(null); await s.close(); const b = await app(p, s.dir); assert.equal((await state(b)).locked, false); assert.equal((await state(b)).face, undefined); await b.call('lock'); await b.close();
-  const c = await app(p, s.dir); assert.equal((await state(c)).locked, true); assert.deepEqual(await c.call('face.open'), { yes: true }); assert.equal(await reads(c), 'mine'); await c.close();
+  const c = await app(p, s.dir); assert.equal((await state(c)).locked, true); assert.deepEqual(await c.call('face.open'), { yes: false, why: 'off' }); assert.deepEqual(p.asked, []); await c.call('unlock', { password: PW }); assert.equal(await reads(c), 'mine'); await c.close();
+});
+
+test('a face that was never turned on, or was turned off, opens nothing and is not asked', async () => {
+  const p = phone(), s = await made(p); await s.call('lock'); assert.deepEqual(await s.call('face.open'), { yes: false, why: 'off' }); assert.equal((await state(s)).locked, true); await s.call('unlock', { password: PW });
+  await s.call('face.on'); await s.call('lock'); assert.deepEqual(await s.call('face.open'), { yes: true }); await s.call('face.off'); p.asked.length = 0; await s.call('lock'); assert.deepEqual(await s.call('face.open'), { yes: false, why: 'off' }); assert.equal((await state(s)).locked, true); assert.deepEqual(p.asked, []); await s.call('unlock', { password: PW }); await s.close();
 });
 
 test('the password opens it while the host is away, and the sign-in there is not lost', async () => {

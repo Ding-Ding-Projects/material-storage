@@ -123,6 +123,15 @@ describe('Can I delete the app?', () => {
     try { press(s, 'Look again'); await settle(); expect(text(s)).toContain('Looking once more. This answer is from before.'); go(new Error('The app did not answer.')); await settle(); const t = text(s); expect(t).toContain('The app did not answer.'); expect(t).not.toContain('Yes, you can'); expect(t).not.toContain('looked at just now'); } finally { answers.leave = was; }
     press(s, 'Try again'); await settle(); expect(text(s)).toContain('Yes, you can'); expect(text(s)).not.toContain('The app did not answer.');
   });
+  it('a yes does not stand there while something is on its way, and the next answer comes when it is done', async () => {
+    leave = { ...YES, stamp: 5 }; const at = (c: object, o: object = {}) => { now = state({ standing: { ...calm, stamp: 5, ...c }, ...o }); ears.get('state')!(now); ears.get('files')!({ stamp: Math.random() * 100 }); }, n = () => asked.filter(([op]) => op === 'leave').length; at({}); const s = await sheet(); expect(text(s)).toContain('Yes, you can');
+    at({ open: 1, waiting: 1, stamp: 6, mark: 8 }, { sync: { ...IDLE, state: 'working' } }); await settle(); let t = text(s); for (const x of ['Not now, something is still on its way', '1 file is not uploaded yet.']) expect(t).toContain(x); for (const x of ['Yes, you can', 'looked at just now']) expect(t).not.toContain(x); expect(s.querySelector('.up-verdict.ok')).toBeNull(); expect(n()).toBe(1);
+    leave = { ...YES, stamp: 6, files: 129 }; at({ stamp: 6, mark: 9 }); await settle(200); expect(n()).toBe(2); expect(text(s)).toContain('All 129 files are at GitHub'); expect(text(s)).not.toContain('Not now');
+  });
+  it('a change that is not being sent is looked at once, and the answer says what it waits for', async () => {
+    leave = { ...YES, stamp: 5 }; now = state({ standing: { ...calm, stamp: 5 } }); ears.get('state')!(now); const s = await sheet(), n = () => asked.filter(([op]) => op === 'leave').length; expect(text(s)).toContain('Yes, you can');
+    leave = { ...NO, stamp: 6, why: [{ code: 'waiting', n: 1, bytes: MB }] }; now = state({ standing: { ...calm, stamp: 6, open: 1, waiting: 1 } }); ears.get('state')!(now); ears.get('files')!({ stamp: 77 }); await settle(200); expect(text(s)).toContain('1 file is not uploaded yet'); expect(text(s)).toContain('No, not yet'); expect(n()).toBe(2); ears.get('files')!({ stamp: 78 }); await settle(200); expect(n(), 'never in a circle').toBe(2);
+  });
   it('names the other accounts on this device, those that were safe elsewhere too, and documents that are not saved', async () => {
     leave = { ...YES, yes: false, why: [{ code: 'draft', n: 1, drafts: [{ id: 'c', name: 'Plan.txt' }] }, { code: 'kept', n: 1, accounts: ['first@b.co'] }], others: [{ email: 'third@b.co', at: NOW }] }; const s = await sheet(), t = text(s);
     for (const x of ['No, not yet', '2 things are missing.', 'A document holds words that are not saved', 'Plan.txt', 'Another account is on this device too', 'first@b.co', 'Sign out here, open that account', 'Safe elsewhere when it signed out', 'third@b.co']) expect(t, x).toContain(x);
@@ -134,6 +143,10 @@ describe('Can I delete the app?', () => {
     for (const x of ['first@b.co: 2 chats with models, 1 download that is not finished', 'third@b.co: Its chats and unfinished downloads go as well, if it has any.']) expect(t, x).toContain(x); expect(t).not.toContain('empty@b.co'); expect(text(s)).not.toContain('Nothing else.'); await close();
     leave = { ...YES, gone: { ...none, others: [], spoiled: [{ id: 'x', name: 'Old.txt' }] } }; s = await sheet(); expect(text(s)).toContain('Old.txt: An older version, or the one in the bin, is damaged on this device'); await close();
     leave = { ...YES, gone: none }; expect(text(await sheet())).toContain('Nothing else.');
+  });
+  it('More info of a file that is damaged here never says that it can be fetched, and offers to add it again', async () => {
+    const was = answers.item, x = item('e', 'Odd.bin', { s: 'fail', at: [], size: MB, sent: 0, t: 1, place: 'g', why: { place: 'g', reason: 'hurt' } }); answers.item = () => ({ ...full(x), where: { packs: 1, here: 0, hurt: 1, places: {}, each: {} } });
+    try { ears.get('files')!({ stamp: 31 }); detailsSheet(x); await settle(); await settle(); const s = document.querySelector('.f-details')!, t = text(s); expect(t).toContain('Damaged here, and no good copy is anywhere. Add it again from the original.'); expect(t).not.toContain('Fetched when you open it'); expect([...s.querySelectorAll('md-filled-tonal-button')].map((b) => b.textContent!.trim()).join()).toContain('Add it again'); } finally { answers.item = was; }
   });
   it('a file that is damaged on this device says so, and what to do', () => {
     const x = item('s', 'One.txt', { s: 'fail', at: [], size: MB, sent: 0, t: 1, place: 'g', why: { place: 'g', reason: 'hurt' } } as any); expect(wordFor(x, [G, D])).toMatchObject({ tone: 'no', text: ['Not sent: damaged on this device, add it again', '未送到：喺呢部機壞咗，要再加過'] });
