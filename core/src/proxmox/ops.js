@@ -61,7 +61,7 @@ export function proxmoxOps({ platform, now, need, change, emit, vault }) {
     /** Reads the certificate. Nothing is sent. */
     'pve.look': async ({ address }) => { const to = addressOf(address); return { ...to, ...(await net().look(to)) }; },
     'pve.find': async () => net().find(),
-    'pve.allow': async (o) => net().allow(o),
+    'pve.allow': async ({ address }) => net().allow(addressOf(address)),
     'pve.realms': async ({ host, port, pin }) => { const r = answer(await raw({ host, port, pin }, { path: '/api2/json/access/domains', headers: { accept: 'application/json' } })); if (r.message) throw new Error(r.message); return r.data; },
     /** With `id` for a server on the list, else for one that is being added. Answers with what is still missing, or `{ session }`. */
     'pve.sign': async ({ id, host, port, pin, user, password, challenge, code, kind = 'totp' }) => {
