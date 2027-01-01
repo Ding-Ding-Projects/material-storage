@@ -49,7 +49,7 @@ private struct Words: View {
     let s: LiveAttributes.ContentState, old: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(s.title).font(Ink.face(16.5, 620)).foregroundStyle(Ink.on).lineLimit(2).minimumScaleFactor(0.85)
+            Text(s.title).font(Ink.face(16.5, 620)).foregroundStyle(Ink.on).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             Text(old ? s.old : s.sub).font(Ink.face(13.5)).foregroundStyle(old ? Ink.cream : Ink.words(s.mood)).lineLimit(2).minimumScaleFactor(0.85)
         }.accessibilityElement(children: .combine)
     }
@@ -63,7 +63,7 @@ private extension LiveAttributes.ContentState {
 private struct Figure: View {
     let s: LiveAttributes.ContentState, size: CGFloat, old: Bool
     var body: some View {
-        if let r = s.span { Text(timerInterval: r, countsDown: true).font(Ink.face(size, 680, wide: 110)).monospacedDigit().foregroundStyle(Ink.on).multilineTextAlignment(.trailing).frame(maxWidth: size * 4.4, alignment: .trailing) }
+        if let r = s.span { Text(timerInterval: r, countsDown: true).font(Ink.face(size, 680, wide: 110)).monospacedDigit().foregroundStyle(Ink.on).multilineTextAlignment(.trailing).lineLimit(1).minimumScaleFactor(0.7).frame(width: size * 4.2, alignment: .trailing) }
         else if let f = s.figure { Text(f).font(Ink.face(size, 680, wide: 110)).monospacedDigit().foregroundStyle(old ? Ink.grey : Ink.on).lineLimit(1).fixedSize() }
     }
 }
