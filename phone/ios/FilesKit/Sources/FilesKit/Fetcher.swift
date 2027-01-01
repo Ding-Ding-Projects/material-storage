@@ -192,12 +192,13 @@ public final class Fetcher: NSObject, @unchecked Sendable {
     private func trouble(_ r: Refusal) -> Trouble {
         func h(_ n: String) -> String? { r.answer.value(forHTTPHeaderField: n) }
         let after = h("Retry-After").flatMap(Double.init)
-        switch r.status {
-        case 429, 403 where after != nil || h("X-RateLimit-Remaining") == "0":
+        if r.status == 429 || (r.status == 403 && (after != nil || h("X-RateLimit-Remaining") == "0")) {
             let reset = h("X-RateLimit-Reset").flatMap(Double.init).map { Date(timeIntervalSince1970: $0) }
             let until = after.map { rules.now().addingTimeInterval($0) } ?? reset.flatMap { $0 > rules.now() ? $0 : nil } ?? rules.now().addingTimeInterval(60)
             if let host = r.answer.url?.host { lock.withLock { pauses[host] = until } }
             return .pause(until: until)
+        }
+        switch r.status {
         case 408, 500...: return .away
         case 401, 403, 404, 410, 451: return .missing
         default: return .damaged

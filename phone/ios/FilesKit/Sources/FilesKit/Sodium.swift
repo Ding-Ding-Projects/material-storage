@@ -9,7 +9,8 @@ enum Sodium {
 /// BLAKE2b with 16 bytes and a key, over bytes that come in parts.
 final class PieceName {
     private let state: UnsafeMutableRawPointer
-    private var hash: UnsafeMutablePointer<crypto_generichash_state> { state.assumingMemoryBound(to: crypto_generichash_state.self) }
+    /// Swift cannot see inside this C type, and does not have to.
+    private var hash: OpaquePointer { OpaquePointer(state) }
 
     init(key: [UInt8]) {
         precondition(Sodium.ready)
