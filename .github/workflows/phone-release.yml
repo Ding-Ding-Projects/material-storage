@@ -102,10 +102,10 @@ jobs:
         with: { name: ios-try, path: try, if-no-files-found: ignore }
       - name: Build the app
         run: |
+          # The pretend iPhone is switched off first: beside it everything here is far slower, and the build hung for good now and then. One that hangs all the same is stopped and begun once more.
+          xcrun simctl shutdown all || true; killall Simulator 2>/dev/null || true
           npm run build --workspace ui
           (cd phone && npm run sync -- ios)
-          # The pretend iPhone is switched off first: beside it this build hung for good now and then. One that hangs all the same is stopped and begun once more.
-          xcrun simctl shutdown all || true; killall Simulator 2>/dev/null || true
           limit() { perl -e 'my $s = shift; my $p = fork; if (!$p) { setpgrp(0, 0); exec @ARGV } $SIG{ALRM} = sub { print "It hangs, so it is stopped.\n"; kill(-9, $p) }; alarm $s; waitpid($p, 0); exit($? ? 1 : 0)' "$@"; }
           build() { limit 900 xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" MARKETING_VERSION="0.1.$BUILD_NUMBER" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build; }
           build || { killall -9 xcodebuild XCBBuildService SWBBuildService 2>/dev/null || true; build; }
