@@ -42,6 +42,7 @@ export async function answer(_n: number, op: string, o: any): Promise<Answer> {
     if (op === 'seal') return [{ value: (await ask('seal', o)).box }, []];
     if (op === 'open') return [{ value: (await ask('open', o)).text }, []];
     if (op.startsWith('keep.')) { const v = await keep(op, o); return [{ value: v }, v instanceof ArrayBuffer ? [v] : []]; }
+    if (op.startsWith('pve.')) { const r = await cap().nativePromise('Proxmox', op.slice(4), o.data ? { ...o, data: base64(o.data) } : o); for (const k of ['der', 'data']) if (r?.[k]) r[k] = unbase64(r[k]); return [{ value: r ?? {} }, r?.data ? [r.data.buffer] : []]; }
     if (op !== 'request') throw new Error('Unknown question.');
     const body = o.body ? await put(o.body) : undefined; let r: any;
     try { r = await ask('request', { url: o.url, method: o.method, headers: o.headers, body }); } finally { if (body) void ask('drop', { id: body }).catch(() => {}); }
