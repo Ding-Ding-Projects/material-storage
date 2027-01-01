@@ -220,11 +220,17 @@ function codePanel(d: Data): TemplateResult {
     <div class="row">${btn(t('api.code.copy'), () => void copy(text, t('api.code')), { kind: 'tonal', icon: 'content_copy' })}<span class="muted">${t('api.code.secrets')}</span></div></section>`;
 }
 
+/** Where the first request stands, in the collection itself or in one of its folders. */
+export function firstRequest(list: PmItem[], at: number[] = []): number[] | undefined {
+  for (const [i, x] of list.entries()) { const found = x.item ? firstRequest(x.item, [...at, i]) : [...at, i]; if (found) return found; }
+  return undefined;
+}
+
 function requestsPage(d: Data): TemplateResult {
   if (!open || !itemAt(collectionAt(d, open.c), open.path)) open = null;
-  // The first visit opens the host's own repository list, so the page starts on real work.
-  const first = HOST_COLLECTION.item.findIndex((i) => i.name === 'Repositories');
-  if (!open && !started) open = { c: -1, path: [first, 0], spec: toSpec(HOST_COLLECTION.item[first].item![0]), part: 'params', busy: false, code: false };
+  // The first visit opens the first request that came with the app, so the page starts on real work.
+  const first = firstRequest(HOST_COLLECTION.item);
+  if (!open && !started && first) open = { c: -1, path: first, spec: toSpec(itemAt(HOST_COLLECTION, first)!), part: 'params', busy: false, code: false };
   started = true;
   if (!open) return html`<div class="api-bench">${tree(d)}<div class="api-work">${empty(t('api.pick'), 'send', btn(t('api.newCollection'), addCollection, { kind: 'tonal', icon: 'add' }))}</div></div>`;
   const spec = open.spec;

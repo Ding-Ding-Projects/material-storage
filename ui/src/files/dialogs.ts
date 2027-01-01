@@ -10,7 +10,9 @@ import { filterBy, newSearch, searchBox } from '../regex/search-box';
 import { bytes } from '../kit/format';
 import { call, inApp, Item } from './client';
 import { act, everything, folders, me, places } from './state';
-import { FOLDER_COLORS } from './kinds';
+import { FOLDER_COLORS, toneFor } from './kinds';
+import { OWN } from './tone';
+import { openPicker } from '../personal/picker';
 
 const head = (m: Modal, title: string) => html`<div class="sheet-head"><h2 data-user-text>${title}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${() => m.close()}>×</button></div>`;
 
@@ -61,7 +63,11 @@ export function askClash(names: string[]): Promise<'version' | 'both' | 'skip' |
   return new Promise((ok) => { let out: 'version' | 'both' | 'skip' | null = null; const title = names.length === 1 ? tp(`${names[0]} is here already`, `${names[0]} 已經喺度`) : tp(`${names.length} names are here already`, `有 ${names.length} 個名已經喺度`), ways: ['version' | 'both' | 'skip', string, string, string][] = [['version', 'history', tp('Make a new version', '做新版本'), tp('The old one stays under Versions.', '舊嗰個留喺「版本」入面。')], ['both', 'file_copy', tp('Keep both', '兩個都留'), tp('The new one gets a number behind its name.', '新嗰個個名後面會加個數字。')], ['skip', 'block', tp('Leave those out', '跳過佢哋'), tp('Only what is not here yet goes in.', '淨係放未有嘅嘢入去。')]];
     openModal((m) => html`${head(m, title)}<div class="f-ways">${ways.map(([id, i, a, b]) => html`<button @click=${() => { out = id; m.close(); }}>${icon(i)}<span><strong>${a}</strong><small>${b}</small></span></button>`)}</div>`, { label: title, className: 'sheet f-small', onClose: () => ok(out) }); });
 }
-export function askColor(l: Item[]): void { openModal((m) => html`${head(m, tp('Folder colour', '資料夾顏色'))}<div class="f-colors">${FOLDER_COLORS.map(([id, en, yue]) => html`<button aria-pressed=${String(l.every((x) => x.color === id))} @click=${() => { void act('mark', { ids: l.map((x) => x.id), field: 'color', value: id }); m.close(); }}><span class="f-ic" data-tone=${id || 'folder'}>${icon('folder')}</span>${tp(en, yue)}</button>`)}</div>`, { label: tp('Folder colour', '資料夾顏色'), className: 'sheet f-small' }); }
+export function askColor(l: Item[]): void {
+  const give = (value: string) => void act('mark', { ids: l.map((x) => x.id), field: 'color', value }), now = l.every((x) => x.color === l[0].color) ? l[0].color : '', own = OWN.test(now) ? now : '', from = document.activeElement;
+  openModal((m) => html`${head(m, tp('Folder colour', '資料夾顏色'))}<div class="f-colors">${FOLDER_COLORS.map(([id, en, yue]) => html`<button aria-pressed=${String(l.every((x) => x.color === id))} @click=${() => { give(id); m.close(); }}><span class="f-ic" data-tone=${id || 'folder'}>${icon('folder')}</span>${tp(en, yue)}</button>`)}
+    <button class="wide" aria-pressed=${String(!!own)} @click=${() => { m.close(); openPicker({ title: tp('Folder colour', '資料夾顏色'), value: own || '#1a66d2', anchor: from, confirm: tp('Use this colour', '用呢隻色'), onPick: (hex) => give(hex.toLowerCase()) }); }}><span class="f-ic" data-tone=${toneFor({ kind: 'folder', name: '', color: own })}>${icon('palette')}</span>${tp('Any colour…', '任何顏色…')}</button></div>`, { label: tp('Folder colour', '資料夾顏色'), className: 'sheet f-small' });
+}
 export function askNote(x: Item): void {
   let note = x.note, tags = x.tags.join(', ');
   openModal((m) => html`${head(m, x.name)}<div class="f-form">${textField(tp('Tags', '標籤'), tags, (v) => { tags = v; }, { supporting: tp('Words with a comma between them. Search finds them.', '用逗號分開，搵嘢都搵到。') })}${textField(tp('Note', '備註'), note, (v) => { note = v; }, { multiline: true, rows: 4 })}

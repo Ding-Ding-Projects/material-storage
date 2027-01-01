@@ -64,8 +64,11 @@ export interface Rule extends Style { selector: string; page: string; name: stri
 export interface Appearance { rules: Rule[]; presets: { name: string; style: Style }[] }
 
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+/** In place of a colour: one that moves. The style sheets animate --mr-rainbow on the element itself. */
+export const RAINBOW = 'rainbow', MOVING = 'var(--mr-rainbow)';
+const end = (v: unknown): v is string => typeof v === 'string' && (v === RAINBOW || HEX.test(v));
 export const validValue = (p: Property, v: string): boolean =>
-  p.kind === 'colour' ? HEX.test(v) : p.kind === 'choice' ? p.options!.includes(v) : p.kind === 'flag' ? v === 'on' : v !== '' && Number.isFinite(Number(v)) && Number(v) >= p.min! && Number(v) <= p.max!;
+  p.kind === 'colour' ? v === RAINBOW || HEX.test(v) : p.kind === 'choice' ? p.options!.includes(v) : p.kind === 'flag' ? v === 'on' : v !== '' && Number.isFinite(Number(v)) && Number(v) >= p.min! && Number(v) <= p.max!;
 
 export function cleanStyle(raw: unknown): Style {
   const r = obj(raw);
@@ -74,7 +77,7 @@ export function cleanStyle(raw: unknown): Style {
     const entries = Object.entries(obj(obj(r.values)[state])).filter(([id, v]) => { const p = PROPERTIES.find((x) => x.id === id); return !!p && typeof v === 'string' && validValue(p, v); });
     if (entries.length) values[state] = Object.fromEntries(entries) as Record<string, string>;
   }
-  const layers = (Array.isArray(r.layers) ? r.layers : []).slice(0, 8).map(obj).filter((l) => HEX.test(l.from) && HEX.test(l.to)).map((l) => ({
+  const layers = (Array.isArray(r.layers) ? r.layers : []).slice(0, 8).map(obj).filter((l) => end(l.from) && end(l.to)).map((l) => ({
     on: l.on !== false, from: l.from as string, to: l.to as string, angle: num(l.angle, 0, 360, 135), opacity: num(l.opacity, 0, 100, 100), blend: (BLENDS as readonly string[]).includes(l.blend) ? (l.blend as Layer['blend']) : 'normal' as const,
   }));
   return { values, layers };
@@ -100,17 +103,23 @@ export const appearance = createStore<Appearance>('material-storage.appearance.v
 }));
 
 const scoped = (r: Rule, suffix: string) => `${r.page === '*' || r.selector.startsWith(IN_PAGE) ? '' : `html[data-page="${r.page}"] `}${r.selector}${suffix}`;
-const hexAlpha = (hex: string, opacity: number) => `${hex.slice(0, 7)}${Math.round(opacity * 2.55).toString(16).padStart(2, '0')}`;
+const hexAlpha = (hex: string, opacity: number) => hex === RAINBOW ? `color-mix(in srgb, ${MOVING} ${opacity}%, transparent)` : `${hex.slice(0, 7)}${Math.round(opacity * 2.55).toString(16).padStart(2, '0')}`;
 
 export function appearanceCss(a: Appearance, reduced: boolean): string {
   const frames = '@keyframes mr-el-fade { from { opacity: 0 } } @keyframes mr-el-rise { from { opacity: 0; translate: 0 16px } } @keyframes mr-el-pop { from { opacity: 0; scale: .85 } }';
   const rules = a.rules.map((r) => STATES.map((state) => {
     const set = r.values[state] ?? {};
-    const lines = PROPERTIES.filter((p) => p.id in set && !(reduced && p.group === 'motion')).map((p) => `${p.css(set[p.id]).split('; ').join(' !important; ')} !important;`);
+    const lines = PROPERTIES.filter((p) => p.id in set && !(reduced && p.group === 'motion')).map((p) => `${p.css(p.kind === 'colour' && set[p.id] === RAINBOW ? MOVING : set[p.id]).split('; ').join(' !important; ')} !important;`);
     if (state === 'default') {
       const layers = r.layers.filter((l) => l.on);
       // The first layer in the list is the top one, as in an image editor.
       if (layers.length) lines.push(`background-image: ${layers.map((l) => `linear-gradient(${l.angle}deg, ${hexAlpha(l.from, l.opacity)}, ${hexAlpha(l.to, l.opacity)})`).join(', ')} !important;`, `background-blend-mode: ${layers.map((l) => l.blend).join(', ')} !important;`);
+    }
+    // Movement comes as lists, so an entrance and a rainbow can go on at once.
+    const all = { ...r.values.default, ...set }, enters = 'enter' in all, turns = Object.values(set).includes(RAINBOW) || (state === 'default' && r.layers.some((l) => l.on && [l.from, l.to].includes(RAINBOW)));
+    if (!reduced && (turns || (enters && 'enter' in set))) {
+      const pair = (a: string, b: string) => [enters ? a : '', turns ? b : ''].filter(Boolean).join(', ');
+      lines.push(`animation: ${pair(`${all.enter} ${all.enterDuration ?? 400}ms ${all.easing ?? 'ease'} ${all.enterDelay ?? 0}ms ${all.iterations ?? 1} backwards`, 'mr-rainbow var(--rainbow-time, 12s) linear infinite')} !important;`);
     }
     return lines.length ? `${scoped(r, PSEUDO[state])} { ${lines.join(' ')} }` : '';
   }).filter(Boolean).join('\n')).filter(Boolean).join('\n');
