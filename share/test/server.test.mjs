@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -73,4 +74,20 @@ test('what does not fit is made in portions, and one visitor cannot fill the dis
 });
 test('each visitor is shown only what is kept about them', async () => {
   const x = await shop(), a = await x.ask('api/orders', { parts: [x.s.id], code: 'A'.repeat(16) }, 'POST', 'one'); await x.ask('api/orders', { parts: [x.s.id] }, 'POST', 'two'); const me = await x.ask('api/me', undefined, 'GET', 'one'); assert.deepEqual(me.numbers, [a.number]); assert.deepEqual(me.codes, ['A'.repeat(16)]); assert.equal(me.orders, 1); assert.ok(!JSON.stringify(me).includes('one')); await x.server.stop();
+});
+test('everything is collected before anyone orders, stays until the end, makes room for orders and goes first to nobody else', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ahead-')), blobs = new Map(); const asked = []; const near = createServer(async (q, r) => { asked.push(q.url.slice(1)); r.end(await blobs.get(q.url.slice(1))()); }); await new Promise((ok) => near.listen(0, '127.0.0.1', ok)); const port = near.address().port;
+  const make = async (most, more = {}) => shop({ more: (s) => { const names = partsOf(s), far = new Map(names.slice(1).map((n) => [n, { size: s.size(n), from: [{ url: `http://127.0.0.1:${port}/${n}` }] }])); for (const n of names) blobs.set(n, async () => Buffer.from(await s.part(n))); return { whole: false, ahead: true, have: (n) => (n === s.id ? s.size(n) : undefined), far, store: folderStore(join(dir, String(most)), most), ...more }; } });
+  const full = async (x) => { for (let i = 0; i < 100; i++) { const a = x.server.status().ahead; if (a.done === a.total) return a; await sleep(50); } throw new Error('It was not collected.'); };
+  // Nobody asked for anything, and all of it is there. An order is ready the moment it is placed.
+  const x = await make(50e6), n = partsOf(x.s).slice(1); await sleep(50); const a = await full(x); assert.ok(a.on && a.fits && a.total > 500_000); assert.equal(asked.length, n.length, 'each part is fetched once'); assert.equal(x.server.status().used, a.total, 'the room it takes is told'); near.removeAllListeners('request'); near.on('request', (q, r) => { r.destroy(); });
+  const o = await x.ask('api/orders', { parts: n }); assert.equal(o.done, o.total); assert.equal(o.until, x.server.until, 'it waits as long as the share is open'); assert.equal((await x.ask('api/share')).collects, false);
+  // A day later the order is gone and the parts are still there, because the share was given more time.
+  await x.ask(`api/orders/${o.id}`, undefined, 'DELETE'); x.server.extend(x.server.until + 24 * 3_600_000); x.move(20 * 3_600_000); assert.equal(x.server.status().ahead.done, a.total); assert.equal((await x.ask('api/orders', { parts: n.slice(0, 2) })).done > 0, true);
+  // Turned off, only what is ordered stays.
+  x.server.limit({ ahead: false }); const left = x.server.status(); assert.ok(left.used > 0 && left.used < a.total); assert.equal(left.ahead.on, false); await x.server.stop();
+  near.removeAllListeners('request'); near.on('request', async (q, r) => { asked.push(q.url.slice(1)); r.end(await blobs.get(q.url.slice(1))()); });
+  // With less room than the share has, orders push out what was only collected ahead.
+  const y = await make(200_000), m = partsOf(y.s).slice(1); await sleep(600); const s1 = y.server.status(); assert.ok(!s1.ahead.fits && s1.used > 60_000 && s1.used <= 200_000); const last = m.slice(-2), p = await y.ask('api/orders', { parts: last }); assert.equal(p.status, 201); assert.equal(p.more, undefined);
+  for (let i = 0; i < 60; i++) { const v = await y.ask(`api/orders/${p.id}`); if (v.done === v.total) break; await sleep(50); } assert.equal((await y.ask(`api/orders/${p.id}`)).ready.length, 2); assert.ok(y.server.status().used <= 200_000); assert.ok(p.until <= Date.now() + 6 * 3_600_000 + 5000); await y.server.stop(); near.close(); rmSync(dir, { recursive: true, force: true });
 });

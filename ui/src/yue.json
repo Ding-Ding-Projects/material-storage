@@ -2584,5 +2584,6 @@
   "A file is not as large as it said.": "有個檔案嘅實際大細同佢報嘅唔同。",
   "It ended early.": "太早完咗。",
   "This works in the desktop app. A web page may not read files of other sites.": "要電腦版先用到。網頁讀唔到其他網站嘅檔案。",
-  "That is not in the list any more.": "呢個已經唔喺名單。"
+  "That is not in the list any more.": "呢個已經唔喺名單。",
+  "A file is not as large as it said.": "有個檔案嘅大細同佢講嘅唔同。"
 }

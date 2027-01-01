@@ -11,4 +11,18 @@ A share straight from a computer gets its address from Cloudflare's free tunnel,
 
 The order is packed in the visitor's browser first, and only then does the page offer to save it. After a refresh, or when the page was closed, it goes back to the same order and uses what was fetched already. What is packed stays in that browser until the share is over and the page is opened again. A browser without room for the whole order asks for a place first and packs straight into it; then the page has to stay open.
 
+## As a zip, a Windows disk, or file by file
+
+Everyone picks how to take an order, before ordering or afterwards. Each way is made of the same locked parts, so changing your mind fetches nothing twice.
+
+- **Zip:** opens on every phone and computer, Macs too.
+- **Windows disk (VHDX):** opens as a drive of its own. Only for Windows, and Windows itself may ask for an administrator when someone opens it. Making it asks for none, neither here nor there.
+- **File by file:** each one by itself.
+
+## Ready before anyone orders
+
+When a share runs in Docker, everything is collected there before anyone asks and stays, locked, until the link ends. Orders are ready at once. With Docker on another computer your own may be off, and visitors can close their page and come back with the way back. **Shared** shows how far it is and how much room it takes there, and has the switch. More time for the link keeps what is ready, and the room comes back when the link ends.
+
+The computer that shares never has the key. That is why the last step, unlocking and putting the files into the zip or disk, happens in the visitor's browser while they save.
+
 **Shared** lists everything that is open, with the orders. There you add time or stop it. A copy that someone already took stays with them.

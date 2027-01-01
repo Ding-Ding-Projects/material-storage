@@ -443,7 +443,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       }, { total }); return w.ended;
     },
     /** Straight from a computer: the locked parts and the page lie in a folder of their own, and a tunnel leads there. Nothing else can be reached through it. */
-    shareLive: ({ ids, run, where, hours = 6 }) => {
+    shareLive: ({ ids, run, where, hours = 6, ahead }) => {
       need(); const L = platform.live; if (!L) throw new Error('This works in the Windows and Linux app.'); const { list, folders, name, total } = picked(ids), until = now() + Math.min(Math.max(hours, 1), 168) * 3_600_000;
       return work.start('share', name, async (h) => {
         const step = (detail) => { void h.step({ detail }).catch(() => {}); }, facts = { run, where, until, size: total, signal: h.signal, step }; let on, s;
@@ -451,7 +451,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
           // The app itself makes each part when it is asked for, so even many gigabytes start at once and take no room.
           if (run === 'app') { const still = vault, plan = planBundle({ title: name, files: list, folders, until, look: lookOf() }); s = plan; on = await L.start({ ...facts, id: s.id, part: (n) => { if (vault !== still) throw new Error('Locked.'); return plan.part(n); }, size: plan.size }); }
           else {
-            const there = await lying(list, h.signal), copied = there.list.reduce((n, e) => n + (e.lies ? e.lies.reduce((k, c) => k + (typeof c === 'number' ? c : 0), 0) : e.size), 0), box = await L.open({ ...facts, size: copied, ...(Object.keys(there.far).length ? { far: there.far } : {}) }); on = { stop: box.stop };
+            const there = await lying(list, h.signal), copied = there.list.reduce((n, e) => n + (e.lies ? e.lies.reduce((k, c) => k + (typeof c === 'number' ? c : 0), 0) : e.size), 0), box = await L.open({ ...facts, ahead, size: copied, ...(Object.keys(there.far).length ? { far: there.far } : {}) }); on = { stop: box.stop };
             s = await makeBundle({ title: name, files: there.list, folders, until, look: lookOf() }, (n, b) => box.put(n, b), { signal: h.signal, onPart: (done, all) => { void h.step({ done, total: all, detail: 'Sending the locked files' }).catch(() => {}); } });
             on = { ...on, ...(await box.start(s.id)) };
           }
@@ -473,6 +473,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       if (!hours) { await L.answer(s, ask, null); return { until: look.until }; } const until = Math.max(look.until, now()) + Math.min(Math.max(hours, 0.25), 168) * 3_600_000; if (ask) await L.answer(s, ask, until); else await L.extend(s, until);
       await change((d) => ({ ...d, shares: (d.shares ?? []).map((x) => (x.id === id ? { ...x, live: { ...x.live, until } } : x)) })); return { until };
     },
+    shareAhead: async ({ id, on }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (s?.live) await platform.live?.ahead(s, on); return {}; },
     shareAllow: async ({ id, mark }) => { need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (s?.live) await platform.live?.allow(s, mark); return {}; },
     unshare: async ({ id, forget }) => {
       need(); const s = (me.data.shares ?? []).find((x) => x.id === id); if (!s) return {}; let gone = false;

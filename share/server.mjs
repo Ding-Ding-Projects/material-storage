@@ -19,11 +19,12 @@ const MOST_ORDERS = 1000, AT_ONCE = 3, ASKS = 12, KEEP = 6 * 3_600_000, EXTRA = 
 
 /** Who asks. The server listens only to the tunnel beside it, and Cloudflare writes this header itself, over whatever a visitor sent. Kept as a mixed-up mark in memory, never on disk. */
 export const visitor = (req) => { const a = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? ''); return a.includes(':') && !a.includes('.') ? a.split(':').slice(0, 4).join(':') : a; };
-export function createShareServer({ page, list, have, read, far = new Map(), store, until, now = Date.now, fetch = globalThis.fetch, saved, save = () => {}, onEnd = () => {}, speed = 0, cores = 0, cooks = 3, whole = false, who = visitor, rules = RULES, work = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; } }) {
+export function createShareServer({ page, list, have, read, far = new Map(), store, until, now = Date.now, fetch = globalThis.fetch, saved, save = () => {}, onEnd = () => {}, speed = 0, cores = 0, cooks = 3, ahead = false, whole = false, who = visitor, rules = RULES, work = () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000; } }) {
   const packed = gzipSync(page, { level: 9 }); page = Buffer.from(page);
   const secret = saved?.secret ? Buffer.from(saved.secret, 'base64url') : randomBytes(24), grandma = createGrandma({ now, rules, secret, saved: saved?.grandma }), late = monitorEventLoopDelay({ resolution: 20 }); late.enable();
   const orders = new Map(saved?.orders ?? []), asks = new Map(saved?.asks ?? []), running = new Set(); let end = until, chosen = saved?.chosen ?? until, closed = false, busy = 0, trouble = null, timer, cooking = 0, rest = 0;
   const known = (n) => NAME.test(n) && (have(n) !== undefined || far.has(n));
+  const warm = (n) => ahead && !whole && far.has(n) && have(n) === undefined, wanted = () => new Set([...orders.values()].flatMap((o) => o.parts));
   const here = (n) => have(n) !== undefined || !!store?.has(n), sizeOf = (n) => have(n) ?? far.get(n)?.size ?? 0;
   const over = () => closed || now() >= end;
   const keep = () => save({ until: end, chosen, orders: [...orders], asks: [...asks], grandma: grandma.save(), secret: secret.toString('base64url') });
@@ -55,10 +56,18 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
     throw last ?? new Error('That part is nowhere.');
   }
   /** Collects what the orders want, a few parts at a time and in turns, so a small order never waits behind a large one. */
-  function cook() { while (cooking < AT_ONCE && !over()) { const o = turn(); if (!o) return; const n = o.parts.find((x) => !here(x) && !running.has(x)); running.add(n); cooking++; void fetchOne(n).finally(() => { running.delete(n); cooking--; keep(); cook(); }); } }
+  function cook() { while (cooking < AT_ONCE && !over()) { const o = turn(), n = o ? o.parts.find((x) => !here(x) && !running.has(x)) : early(); if (!n) return; if (o) clear(sizeOf(n) + soon()); running.add(n); cooking++; void fetchOne(n).finally(() => { running.delete(n); cooking--; keep(); cook(); }); } }
   // Only a few orders are cooked at once. The others stand in line, and each knows its place.
   const waiting = () => { const n = new Map(), rank = (o) => { const k = o.code ?? o.id, c = n.get(k) ?? 0; n.set(k, c + 1); return (o.back ? 1000 : 0) + (c < rules.sameCode ? 0 : c); }; return [...orders.values()].filter((o) => now() < o.until && o.parts.some((x) => !here(x))).map((o) => [rank(o), o]).sort((a, b) => a[0] - b[0]).map(([, o]) => o); }, line = (o) => Math.max(0, waiting().indexOf(o) - cooks + 1);
   let last = 0; const turn = () => { const l = waiting().slice(0, cooks).filter((o) => o.parts.some((n) => !here(n) && !running.has(n))); return l.length ? l[last++ % l.length] : null; };
+  // ---- Before anyone orders ----
+  /** Everything of the share is collected while nobody waits, and stays until the share ends. So an order is ready at once, and the computer it came from, or the visitor's, may be off. Orders always go first. */
+  const all = () => [...far.keys()].filter(warm); let whatAhead = null; const list2 = () => (whatAhead ??= all());
+  const soon = () => [...running].filter((n) => !here(n) && !store?.comes?.(n)).reduce((a, n) => a + sizeOf(n), 0);
+  function early() { if (!ahead || !store || store.full) return; const owed = [...wanted()].filter((n) => !here(n)).reduce((a, n) => a + sizeOf(n), 0); return list2().find((n) => !here(n) && !running.has(n) && sizeOf(n) <= store.room() - owed - soon()); }
+  /** What was only collected ahead makes room for what somebody ordered. */
+  function clear(need) { if (!store || store.room() >= need) return; const w = wanted(); for (const n of store.names().reverse()) { if (store.room() >= need) return; if (!w.has(n) && !running.has(n)) store.drop(n); } }
+  const aheadNow = () => { let done = 0, total = 0; for (const n of list2()) { const s = sizeOf(n); total += s; done += store?.has(n) ? s : store?.partly?.(n) ?? 0; } return { on: ahead, done, total, fits: !store || total <= store.most, waits: trouble && trouble.until > now() && done < total ? (trouble.status === 429 || trouble.status === 403 ? 'limit' : 'away') : undefined }; };
   const stop = new AbortController();
   async function fetchOne(name) {
     for (let i = 0; !over(); i++) try {
@@ -71,17 +80,19 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   // ---- Orders ----
   function sweep() {
     for (const [id, o] of orders) if (now() >= o.until) orders.delete(id);
-    if (store) { const used = new Set([...orders.values()].flatMap((o) => o.parts)); for (const n of store.names()) if (!used.has(n) && !running.has(n)) store.drop(n); }
+    if (store) { const used = new Set([...orders.values()].flatMap((o) => o.parts)); for (const n of store.names()) if (!used.has(n) && !running.has(n) && !warm(n)) store.drop(n); }
   }
   // A part whose last bytes came is not put away yet, so it counts as one byte short: an order is only full when all of it can be fetched.
   const view = (o) => { let done = 0, total = 0; const ready = []; for (const n of o.parts) { const s = sizeOf(n); total += s; if (here(n)) { done += s; ready.push(n); } else done += Math.min(store?.partly?.(n) ?? 0, s - 1); } return { id: o.id, number: o.number, line: done < total ? line(o) || undefined : undefined, ask: ((a) => a && { hours: a.hours, said: a.said, at: a.at })(asks.get(o.id)), made: o.made, until: Math.min(o.until, end), done, total, ready, more: o.more || undefined, waits: trouble && trouble.until > now() && done < total ? { until: trouble.until, why: trouble.status === 429 || trouble.status === 403 ? 'limit' : 'away' } : undefined }; };
+  /** When all of it fits there, an order waits as long as the share is open. Otherwise its room is needed again. */
+  const lasts = () => ahead && !whole && aheadNow().fits;
   function place(names, by, code, answer) {
     sweep(); const may = grandma.order(by, { open: [...orders.values()].filter((o) => o.by === by).length, answer }); if (!may.ok) throw Object.assign(no(may.why === 'puzzle' ? 428 : may.why === 'hot' ? 503 : 429, may.why), { wait: may.wait, puzzle: may.puzzle }); const parts = [...new Set(names)].filter(known); if (!parts.length) throw no(400, 'nothing'); if (orders.size >= MOST_ORDERS) throw no(429, 'many');
     // What does not fit at once is made ready in portions: the browser asks for the next one when it has saved this one.
-    let left = store ? store.room() - [...orders.values()].flatMap((o) => o.parts).filter((n, i, l) => l.indexOf(n) === i && !here(n)).reduce((n, x) => n + sizeOf(x), 0) : 0; const take = []; let more = 0;
+    const w = wanted(); let left = store ? store.room() + store.names().reduce((n, x) => n + (w.has(x) || parts.includes(x) ? 0 : sizeOf(x)), 0) - [...orders.values()].flatMap((o) => o.parts).filter((n, i, l) => l.indexOf(n) === i && !here(n)).reduce((n, x) => n + sizeOf(x), 0) : 0; const take = []; let more = 0;
     for (const n of parts) { const s = here(n) ? 0 : sizeOf(n); if (s <= left || !s) { take.push(n); left -= s; } else more++; }
     if (!take.length) throw no(507, 'full');
-    const id = randomBytes(24).toString('hex').slice(0, 32), o = { id, number: 100 + Math.floor(Math.random() * 9900), made: now(), until: Math.min(now() + KEEP, end), parts: take, more, by, ...(may.back ? { back: true } : {}), ...(code ? { code } : {}) }; orders.set(id, o); keep(); cook(); return view(o);
+    const id = randomBytes(24).toString('hex').slice(0, 32), o = { id, number: 100 + Math.floor(Math.random() * 9900), made: now(), until: lasts() ? end : Math.min(now() + KEEP, end), parts: take, more, by, ...(may.back ? { back: true } : {}), ...(code ? { code } : {}) }; orders.set(id, o); keep(); cook(); return view(o);
   }
 
   // ---- The door ----
@@ -118,7 +129,7 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
       const u = new URL(req.url, 'http://x'), p = u.pathname, me = grandma.mark(who(req)); let m; const may = grandma.request(me, p === '/' ? 'open' : 'other'); if (!may.ok) throw Object.assign(no(429, may.why), { wait: may.wait });
       if (over()) { if (p === '/' && req.method === 'GET') { res.writeHead(410, { ...HEAD, 'content-type': 'text/html; charset=utf-8' }); res.end(page); return; } throw no(410, 'over'); }
       if ((p === '/' || p === '/index.html') && /^(GET|HEAD)$/.test(req.method)) { const small = /\bgzip\b/.test(req.headers['accept-encoding'] ?? ''), b = small ? packed : page; res.writeHead(200, { ...HEAD, 'content-type': 'text/html; charset=utf-8', 'content-length': b.length, vary: 'accept-encoding', ...(small ? { 'content-encoding': 'gzip' } : {}), 'x-frame-options': 'DENY' }); res.end(req.method === 'HEAD' ? undefined : b); return; }
-      if (p === '/api/share' && req.method === 'GET') { sweep(); json(res, 200, { list, now: now(), until: end, orders: orders.size, collects: far.size > 0 }); return; }
+      if (p === '/api/share' && req.method === 'GET') { sweep(); json(res, 200, { list, now: now(), until: end, orders: orders.size, collects: far.size > 0 && !(ahead && list2().every(here)) }); return; }
       if ((m = /^\/p\/([a-z0-9]{27})\.bin$/.exec(p)) && /^(GET|HEAD)$/.test(req.method)) { await part(req, res, m[1], me); return; }
       // Everything that is kept about whoever asks, read from where it is kept. Only their own.
       if (p === '/api/me' && req.method === 'GET') { const l = [...orders.values()].filter((o) => o.by === me); json(res, 200, { ...grandma.knows(me), codes: [...new Set(l.map((o) => o.code).filter(Boolean))], numbers: l.map((o) => o.number), hot: grandma.hot || undefined, ends: end, now: now() }); return; }
@@ -136,13 +147,13 @@ export function createShareServer({ page, list, have, read, far = new Map(), sto
   timer = setInterval(() => { if (over() && !busy) void finish(); else { sweep(); grandma.tidy(); grandma.busy({ line: waiting().length, late: late.percentile(95) / 1e6 }); late.reset(); cook(); } }, 1000); timer.unref?.();
   return {
     server, listen: (port = 0, host = '127.0.0.1') => new Promise((ok, bad) => { server.once('error', bad); server.listen(port, host, () => { cook(); ok(server.address().port); }); }),
-    get until() { return end; }, extend(t) { if (over()) return false; const was = end; end = chosen = t; for (const o of orders.values()) if (o.until >= was) o.until = Math.min(o.made + KEEP + (t - was), end); keep(); return true; },
+    get until() { return end; }, extend(t) { if (over()) return false; const was = end; end = chosen = t; for (const o of orders.values()) if (o.until >= was) o.until = lasts() ? end : Math.min(o.made + KEEP + (t - was), end); keep(); return true; },
     /** The answer to a question for more time: a new end, or no. */
     answer(number, t) { for (const a of asks.values()) if (a.number === number && !a.said) { a.said = t ? 'yes' : 'no'; if (t) this.extend(t); keep(); return true; } return false; },
     allow: (m) => { grandma.allow(m); keep(); },
-    limit(o) { if (o.speed !== undefined) speed = o.speed; if (o.cores !== undefined) cores = o.cores; },
+    limit(o) { if (o.speed !== undefined) speed = o.speed; if (o.cores !== undefined) cores = o.cores; if (o.ahead !== undefined) { ahead = !!o.ahead; whatAhead = null; sweep(); cook(); } },
     /** By hand: everything ends at once, also what is being saved right now. */
     async stop() { closed = true; await finish(); },
-    status: () => { sweep(); return { until: end, now: now(), saving: busy, orders: [...orders.values()].map((o) => { const v = view(o); return { number: v.number, made: v.made, done: v.done, total: v.total, until: v.until, waits: v.waits }; }), asks: [...asks.values()].filter((a) => !a.said).map(({ number, hours, at }) => ({ number, hours, at })), grandma: grandma.report(), used: store?.used() ?? 0, most: store?.most ?? 0 }; },
+    status: () => { sweep(); return { until: end, now: now(), saving: busy, orders: [...orders.values()].map((o) => { const v = view(o); return { number: v.number, made: v.made, done: v.done, total: v.total, until: v.until, waits: v.waits }; }), asks: [...asks.values()].filter((a) => !a.said).map(({ number, hours, at }) => ({ number, hours, at })), grandma: grandma.report(), used: store?.used() ?? 0, most: store?.most ?? 0, ahead: far.size && store && !whole ? aheadNow() : undefined }; },
   };
 }

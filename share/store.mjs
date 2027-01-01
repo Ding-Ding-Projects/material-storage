@@ -8,7 +8,7 @@ export function folderStore(dir, most) {
   for (const f of readdirSync(dir)) if (/^[sp][a-z2-7]{26}\.bin$/.test(f)) all.set(f.slice(0, -4), statSync(join(dir, f)).size); else rmSync(join(dir, f), { force: true, recursive: true });
   const used = () => [...all.values()].reduce((a, b) => a + b, 0) + [...coming.values()].reduce((a, c) => a + c.size, 0);
   return {
-    most, used, has: (n) => all.has(n), names: () => [...all.keys()], partly: (n) => coming.get(n)?.got ?? 0, room: () => Math.max(0, most - used()),
+    most, used, has: (n) => all.has(n), names: () => [...all.keys()], partly: (n) => coming.get(n)?.got ?? 0, comes: (n) => coming.has(n), room: () => Math.max(0, most - used()),
     async put(n, stream, size) {
       const c = { size, got: 0 }, part = `${at(n)}.part`; coming.set(n, c);
       try {
