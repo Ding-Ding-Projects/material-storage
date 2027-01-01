@@ -22,7 +22,7 @@ Real pictures, taken by GitHub Actions on Windows Server 2025. What it shares wi
 One account can hold many drives, each with its own files, its own key and its own storage places. Each one in use here gets a folder of its own beside the first, such as `Material Storage - Family photos`, up to 12 by themselves. All of them work at the same time.
 
 - **The small window** beside the clock names the drive it shows. Press the name to see the others and change to one. With a single drive nothing about drives is shown.
-- **Before the first file of a drive is sent**, the account's own record with the key of that drive is at the storage place. So a lost disk never leaves files behind that nobody can open.
+- **Before the first file of a drive is sent**, the account's own record with the key of that drive is at the storage place. So a lost disk never leaves files behind that nobody can open. When that record is missing there and the account's host does not answer, the files of that drive wait, and the drive says why. Only a record that the host has just confirmed replaces the one at a place.
 - **A drive that is set aside or removed** is no longer kept up on this computer. Its online-only files go from the folder, and the files that are here stay as ordinary files.
 
 ## How it keeps up
@@ -78,3 +78,9 @@ An account that is kept only on one computer is lost with it. The recovery key a
 `drive\test\build.ps1` on Windows with Visual Studio, vcpkg and Node after `npm ci`. The engine and its tests also build on Linux: `cmake -S drive/engine -B build -G Ninja && ninja -C build`.
 
 What it does beside other drives for desktops: [FEATURES.md](FEATURES.md).
+
+## Quay.io and Hugging Face on Windows
+
+In Storage places, connect Quay.io with a robot account that can write to a dedicated public repository. The name before the plus sign identifies the namespace. Leave the repository field empty for `material-storage-files` or enter the existing name. The drive checks public visibility and rejects unrelated image tags before saving the connection.
+
+Connect a regular destination before adding Hugging Face. Use a dedicated private bucket and its S3 access pair. The drive checks access and privacy and writes a description in `README.md`. This destination is an extra copy. It cannot by itself make a file safe to remove locally. Keep sign-in values out of support reports.

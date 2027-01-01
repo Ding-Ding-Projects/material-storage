@@ -162,3 +162,5 @@ Codex itself shows your own times. Type them into the Codex reset meter and it c
 - `python3 core/test/second-reader.py` reads an example vault with none of our code (needs PyNaCl)
 
 MIT with additional terms, see [LICENSE](LICENSE).
+
+The Windows drive [storage connection guide](drive/README.md#quayio-and-hugging-face-on-windows) covers Quay.io and private Hugging Face buckets.

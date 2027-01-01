@@ -37,7 +37,11 @@ struct GithubAt { std::string api = "https://api.github.com", uploads = "https:/
 PlacePtr githubPlace(Http& http, const std::string& owner, const std::string& repo, const std::string& token, const GithubAt& at = {});
 /// Finds or makes the repository. Gives what the account record keeps about it.
 json prepareGithub(Http& http, const std::string& token, bool make, const GithubAt& at = {}, const Stop* s = nullptr, const std::string& repo = "material-storage-files");
-struct DockerAt { std::string registry = "https://registry-1.docker.io", hub = "https://hub.docker.com"; int gap = 300; };
+struct DockerAt { std::string registry = "https://registry-1.docker.io", hub = "https://hub.docker.com"; int gap = 300; bool quay = false; };
+json providerDetails(const std::string& kind, const json& input);
+DockerAt quayAt(const json& config);
+void checkQuay(Http& h, const json& p, const DockerAt& at);
+PlacePtr hfPlace(Http& h, const json& p, const json& config, bool check = false);
 PlacePtr dockerPlace(Http& http, const std::string& user, const std::string& repo, const std::string& token, const DockerAt& at = {});
 void checkDocker(Http& http, const std::string& user, const std::string& token, const DockerAt& at = {}, const Stop* s = nullptr);
 PlacePtr radiclePlace(Http& http, const std::string& rid, const std::vector<std::string>& seeds = {"https://iris.radicle.network", "https://rosa.radicle.network"});

@@ -32,6 +32,14 @@ int main() {
       if (k == "folder") p = folderPlace(pathOf(s("dir")), s("dir")); else if (k == "host") p = hostPlace(http, s("base"), [&] { return account.session.contains("token") ? account.session["token"].get<std::string>() : token; }, "host " + s("base"));
       else if (k == "github") { GithubAt a{s("api"), s("api"), s("api"), 0, o.value("perRelease", size_t(990))}; json i = prepareGithub(http, s("token"), true, a); p = githubPlace(http, i["owner"], i["repo"], i["token"], a); }
       else if (k == "docker") { DockerAt a{s("base"), s("base"), 0}; checkDocker(http, s("user"), s("token"), a); p = dockerPlace(http, s("user"), "material-storage-files", s("token"), a); }
+      else if (k == "quay" || k == "huggingface") {
+        auto details = providerDetails(k, o);
+        if (k == "quay") {
+          DockerAt at{s("base"), "", 0, true};
+          checkQuay(http, details, at);
+          p = dockerPlace(http, details.at("user"), details.at("repo"), details.at("token"), at);
+        } else p = hfPlace(http, details, {{"huggingface", {{"base", s("base")}, {"site", s("base")}, {"gap", 0}}}}, true);
+      }
       if (names) p = hiddenPlace(p, names); places.push_back(p); v->setPlaces(places, o.value("copies", 1)); return p->id;
     }
     if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }
