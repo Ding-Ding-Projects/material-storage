@@ -17,16 +17,28 @@ export interface Question { ask: number; job?: string; kind: 'new' | 'changed' |
 
 export const ssh: { all?: All; error?: Error; busy: boolean; at: number } = { busy: false, at: 0 };
 export const drawn = (): void => { redraw(); redrawModals(); };
-export const tell = <T = any>(op: string, o?: unknown): Promise<T> => { listen(); return call<T>(`ssh.${op}`, o); };
+let letting: Promise<boolean> | undefined, letter: ((to: { host: string; port: number; owner: boolean }) => Promise<boolean>) | undefined;
+/** How a person is asked whether their own host may reach a server. */
+export const onBlocked = (f: typeof letter): void => { letter = f; };
+/** In the web version a host of one's own carries the lines. Its owner lets it reach a new server with one press, and what was asked for goes on. */
+export const tell = async <T = any>(op: string, o?: unknown): Promise<T> => {
+  listen(); try { return await call<T>(`ssh.${op}`, o); } catch (e) {
+    if ((e as Refused)?.code !== 'ssh-blocked' || !letter) throw e;
+    const yes = await (letting ??= (async () => { const to = await call<{ host: string; port: number; owner: boolean }>('ssh.blocked'); if (!await letter!(to)) return false; await call('ssh.allow', to); return true; })().finally(() => { letting = undefined; })); if (!yes) throw e;
+    return tell<T>(op, o);
+  }
+};
 export async function fresh(): Promise<All | undefined> { ssh.busy = true; try { ssh.all = await tell<All>('list'); ssh.error = undefined; keepNames(ssh.all.hosts.flatMap((h) => [h.name, h.host, h.user, h.group ?? '']).concat(ssh.all.keys.map((k) => k.name), ssh.all.snippets.map((x) => x.name)).filter(Boolean)); } catch (e) { ssh.error = e as Error; } ssh.busy = false; ssh.at = Date.now(); drawn(); return ssh.all; }
 /** Asks for the list once, and hands out what is known. */
 export function known(): All | undefined { if (!ssh.at && !ssh.busy) { ssh.busy = true; void Promise.resolve().then(fresh); } return ssh.all; }
+/** A phone puts an app to sleep once it is left, and its lines with it. */
+export const onPhone = (): boolean => !!(globalThis as any).Capacitor?.isNativePlatform?.();
 export const hostOf = (id: string): Host | undefined => ssh.all?.hosts.find((h) => h.id === id);
 export const codeOf = (e: unknown): string => (e as Refused)?.code ?? '';
 
 // ---- News from the servers ----
 type Ear = (v: any) => void;
-const ears = new Set<Ear>(); let heard = false, asker: ((q: Question) => Promise<unknown>) | undefined, line: Promise<unknown> = Promise.resolve(), later: ReturnType<typeof setTimeout> | undefined;
+const ears = new Set<Ear>(); let heard = false, woken = false, asker: ((q: Question) => Promise<unknown>) | undefined, line: Promise<unknown> = Promise.resolve(), later: ReturnType<typeof setTimeout> | undefined;
 /** A password typed on a page of ours a moment ago, for the one sign-in it was typed for. Never saved. */
 export const ready = new Map<string, string>();
 const quick = (q: Question): unknown => { const p = q.job ? ready.get(q.job) : undefined; if (p === undefined || (q.round ?? 1) > 1) return undefined; return q.kind === 'password' ? { value: p, keep: false } : q.kind === 'questions' && q.questions?.length === 1 && !q.questions[0].shown && /password/i.test(q.questions[0].text) ? [p] : undefined; };
@@ -34,7 +46,7 @@ const quick = (q: Question): unknown => { const p = q.job ? ready.get(q.job) : u
 export const onQuestion = (f: (q: Question) => Promise<unknown>): void => { asker = f; };
 export const hear = (f: Ear): (() => void) => { listen(); ears.add(f); return () => ears.delete(f); };
 function listen(): void {
-  if (heard) return; heard = true;
+  if (heard) return; heard = true; if (!woken) { woken = true; document.addEventListener('visibilitychange', () => { if (!document.hidden && heard && ssh.all?.up.length) void call('ssh.awake').catch(() => {}); }); }
   on('ssh' as never, (v: any) => {
     if (v.ask) { line = line.then(async () => { const value = quick(v as Question) ?? await asker?.(v as Question); await call('ssh.answer', { ask: v.ask, value }); }).catch(() => {}); return; }
     for (const f of [...ears]) f(v); if (v.up || v.gone || v.door) { clearTimeout(later); later = setTimeout(() => void fresh(), 80); }
