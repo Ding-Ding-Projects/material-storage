@@ -34,12 +34,29 @@ async function keep(op: string, o: any): Promise<unknown> {
   const end = Math.min(o.to ?? Infinity, first.size), out = new Uint8Array(Math.max(0, end - at)); let r = first, n = 0;
   for (;;) { const b = unbase64(r.data); out.set(b.subarray(0, out.length - n), n); n += b.length; at += b.length; if (n >= out.length) return out.buffer; if (!b.length) throw new Error('The file changed while it was read.'); r = await ask('keepRead', { dir, name, at, length: Math.min(PIECE, end - at) }); }
 }
+const picker = (what: string, o: object = {}): Promise<any> => cap().nativePromise('Pick', what, o);
+/** Bytes of a file that was picked, piece by piece, straight from where the phone has it. */
+async function picked(op: string, o: any): Promise<unknown> {
+  if (op === 'pick.open') return picker('open', { id: o.id });
+  if (op === 'pick.close') return picker('close', { id: o.id });
+  if (op === 'pick.done') return picker('done', { ids: o.ids });
+  const out = new Uint8Array(o.to - o.from); let n = 0;
+  while (n < out.length) { const b = unbase64((await picker('read', { id: o.id, at: o.from + n, length: Math.min(PIECE, out.length - n) })).data); if (!b.length) throw new Error('The file changed while it was read.'); out.set(b, n); n += b.length; }
+  return out.buffer;
+}
+export interface Picked { id: string; name: string; path: string[]; size?: number }
+/** The phone's own picker, where it has one that is better than the one of a page. Undefined when it has none. */
+export async function pickHere(what: 'files' | 'folder' | 'photo'): Promise<Picked[] | undefined> {
+  if (cap().getPlatform() !== 'ios' || !cap().isPluginAvailable?.('Pick')) return undefined;
+  return (await picker('pick', { what: what === 'files' ? 'ask' : what === 'photo' ? 'camera' : 'folder', words: { photos: tp('Photos and videos', '相同影片'), camera: tp('Take a photo or video', '影相或者拍片'), files: tp('Files', '檔案'), cancel: tp('Cancel', '取消') } })).items;
+}
 type Answer = [{ value?: unknown; failed?: string }, Transferable[]];
 /** What the worker needs from the phone. */
 export async function answer(_n: number, op: string, o: any): Promise<Answer> {
   try {
     if (op === 'seal') return [{ value: (await ask('seal', o)).box }, []];
     if (op === 'open') return [{ value: (await ask('open', o)).text }, []];
+    if (op.startsWith('pick.')) { const v = await picked(op, o); return [{ value: v }, v instanceof ArrayBuffer ? [v] : []]; }
     if (op.startsWith('keep.')) { const v = await keep(op, o); return [{ value: v }, v instanceof ArrayBuffer ? [v] : []]; }
     if (op !== 'request') throw new Error('Unknown question.');
     const body = o.body ? await put(o.body) : undefined; let r: any;
