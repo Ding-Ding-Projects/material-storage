@@ -131,21 +131,29 @@ function lineSize(e: El): number {
   }
   return n;
 }
+/** The cells of a table as they are read: its rows wherever they sit, and the cells directly in each. */
+const rowsOf = (table: El): El[] => all(table, 'table:table-row');
+const cellsOf = (row: El): El[] => elements(row).filter((c) => c.tag === 'table:table-cell' || c.tag === 'table:covered-table-cell');
+
 /** The text under an element, each line counted as one more; a box with too much is refused. */
 function textSize(e: El): number {
   let total = 0;
-  const walk = (parent: El, box: { n: number }) => {
+  // `items` says the children are the items of a list (see linesOf): none of them is a box of its own
+  // or a line, whatever it is, and the paragraphs inside one are, also when it is a list itself.
+  const walk = (parent: El, box: { n: number }, items: boolean) => {
     for (const k of elements(parent)) {
-      // Whatever a list holds directly is read as one of its items (see linesOf), so it is no box of
-      // its own, and even a paragraph there is no line: the paragraphs inside it are.
-      if (parent.tag === 'text:list') { walk(k, box); continue; }
-      if (k.tag !== 'text:p' && k.tag !== 'text:h') { walk(k, BOXES.has(k.tag) ? { n: 0 } : box); continue; }
-      const n = 1 + lineSize(k);
-      box.n = inBox(box.n + n);
-      total += n;
+      if (items) { walk(k, box, false); continue; }
+      if (k.tag === 'text:p' || k.tag === 'text:h') {
+        const n = 1 + lineSize(k);
+        box.n = inBox(box.n + n);
+        total += n;
+      } else if (k.tag === 'table:table') {
+        // A row inside a paragraph is read too, so a table is counted cell by cell.
+        for (const row of rowsOf(k)) for (const cell of cellsOf(row)) walk(cell, { n: 0 }, false);
+      } else walk(k, BOXES.has(k.tag) ? { n: 0 } : box, k.tag === 'text:list');
     }
   };
-  walk(e, { n: 0 });
+  walk(e, { n: 0 }, e.tag === 'text:list');
   return total;
 }
 /** The text of each page of content.xml, with the master it takes. */
@@ -351,7 +359,13 @@ export function readShape(node: El, where: Where): Item | undefined {
     let places = all.get(master);
     if (!places) all.set(master, (places = byName(elements(master), 'presentation:class')));
     const m = places.get(cls);
-    at = m && placeOf(m);
+    if (m) {
+      // A place of the master is measured once for all the shapes and slides that take it: a group
+      // there can hold more shapes than a slide does.
+      const measured = pkg.memo('master-places', [STYLES], () => new Map<El, Place | undefined>());
+      if (!measured.has(m)) measured.set(m, placeOf(m, measured));
+      at = measured.get(m);
+    }
   }
   const item: Item = { id: where.ids.get(node) ?? '', name: attrOf(node, 'draw:name') ?? '', kind: 'shape', placeholder: cls, ...(at ?? { x: 0, y: 0, w: 0, h: 0, rot: 0 }), canRotate: !['draw:g', 'draw:line', 'draw:connector', 'draw:measure'].includes(node.tag) };
   if (node.tag === 'draw:g') {
@@ -382,10 +396,11 @@ export function readShape(node: El, where: Where): Item | undefined {
     if (table) return readTable(item, table, node, where);
     if (object) {
       const folder = attrOf(object, 'xlink:href')?.replace(/^\.\//, '');
-      const inner = folder ? pkg.xml(`${folder}/content.xml`)?.root : undefined;
       const charted = (e: El) => !!find(e, (k) => k.tag === 'office:chart');
-      // One object may be shown by many frames; it is looked through once.
-      const chart = inner ? pkg.memo(`chart:${folder}`, [`${folder}/content.xml`], () => charted(inner)) : charted(node);
+      // One object may be shown by many frames; it is looked through once. One that cannot be read
+      // is shown as an object and does not stop the slide.
+      const part = `${folder}/content.xml`;
+      const chart = folder && pkg.has(part) ? pkg.measure(part, charted) : charted(node);
       return { ...item, kind: 'unknown', label: chart ? 'chart' : 'object', picture: href(image) };
     }
     if (child(node, 'draw:plugin')) return { ...item, kind: 'unknown', label: 'media', picture: href(image) };
@@ -413,10 +428,10 @@ function readTable(item: Item, table: El, frame: El, where: Where): Item {
   const size = (e: El, family: string, kind: string, prop: string) => points(styles.props(family, attrOf(e, 'table:style-name'), kind)[prop]);
   const columns: El[] = [];
   for (const c of all(table, 'table:table-column')) for (let i = clamp(number(attrOf(c, 'table:number-columns-repeated'), 1), 1, 200, 1); i > 0 && columns.length < 200; i--) columns.push(c);
-  const rows = all(table, 'table:table-row').slice(0, 2000);
+  const rows = rowsOf(table).slice(0, 2000);
   item.cols = columns.map((c) => size(c, 'table-column', 'table-column', 'style:column-width') || item.w / Math.max(1, columns.length));
   item.rows = rows.map((r) => size(r, 'table-row', 'table-row', 'style:row-height') || item.h / Math.max(1, rows.length));
-  item.cells = rows.map((r) => elements(r).filter((c) => c.tag === 'table:table-cell' || c.tag === 'table:covered-table-cell').slice(0, 200).map((c): Cell => {
+  item.cells = rows.map((r) => cellsOf(r).slice(0, 200).map((c): Cell => {
     if (--where.count.left < 0) return { text: [], colSpan: 1, rowSpan: 1, hidden: true };
     const props = styles.props('table-cell', attrOf(c, 'table:style-name'), 'graphic');
     return {

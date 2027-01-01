@@ -432,62 +432,115 @@ function readTable(item: Item, table: El, where: Where): Item {
 
 /* A whole slide */
 
-/** What every slide of one layout takes from it, its master and its theme. */
-interface Shared {
-  layoutPart?: string; masterPart?: string; layout?: El; master?: El; theme: Theme; defaults?: El; styles?: El;
-  places: { layout: Places; master: Places };
-  /** The shapes the master and the layout put behind a slide: none of their empty places. */
-  drawn: { master: El[]; layout: El[] };
-  /** One for each different way the slides map the theme's colours. */
-  mapped: Map<string, Around>;
-}
-interface Around extends Shared {
-  ctx: Ctx;
-  /** The layout's and the master's own drawings, read once, with and without the master's. */
-  behind: Map<boolean, Item[]>;
-}
-
 const SLOTS = ['bg1', 'tx1', 'bg2', 'tx2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
 const SCHEME = new Set(['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink']);
 /**
- * Real decks map the colours of a layout in one or two ways. A file that maps them in very many
- * would have the master drawn again for each slide, so further ways are shown as the layout has them.
+ * Real decks map the colours under one master in one or two ways. A file that maps them in very many
+ * would have the master drawn again for each, so further ways are shown as the layout or else the
+ * master has them.
  */
 const MAPS = 32;
 
-function shared(pkg: Package, layoutPart: string | undefined): Shared {
-  const masterPart = layoutPart ? related(pkg, layoutPart, 'slideMaster') : undefined;
-  const themePart = masterPart ? related(pkg, masterPart, 'theme') : undefined;
+type Colours = Record<string, string>;
+/** The slots a colour mapping sets. Only the names it may use are taken, so an odd value makes no new way. */
+function mapping(e: El | undefined): Colours {
+  const out: Colours = {};
+  for (const slot of SLOTS) { const v = attrOf(e, slot); if (v !== undefined && SCHEME.has(v)) out[slot] = v; }
+  return out;
+}
+const named = (map: Colours) => JSON.stringify(SLOTS.map((slot) => map[slot]));
+
+/** One way of mapping the theme's colours under a master, shared by all its layouts and slides that use it. */
+interface Way {
+  ctx: Ctx;
+  /** What the master draws, read once, and how many more boxes a layout may draw over it. */
+  behind?: { items: Item[]; left: number };
+}
+/** What all the layouts of one master take from it and from its theme. */
+interface Master {
+  part?: string; root?: El; theme: Theme; defaults?: El; styles?: El;
+  map: Colours;
+  places: Places;
+  /** The shapes it puts behind a slide: none of its empty places. */
+  drawn: El[];
+  ways: Map<string, Way>;
+  from: string[];
+}
+/** What all the slides of one layout take from it. */
+interface Layout {
+  part?: string; root?: El; master: Master;
+  map: Colours;
+  places: Places;
+  drawn: El[];
+  /** What is behind its slides, for each way of colouring it. */
+  behind: Map<Way, Item[]>;
+}
+
+const drawnOf = (doc: El | undefined) => elements(tree(doc)).filter((n) => n.tag === 'mc:AlternateContent' || (SHAPES.has(n.tag) && !phOf(n))).slice(0, LIMITS.items);
+
+/** A theme may serve many masters; it is read once. */
+const themeOf = (pkg: Package, part: string | undefined): Theme => pkg.memo(`theme:${part ?? ''}`, part ? [part] : [], () => readTheme(pkg, part));
+
+function masterData(pkg: Package, part: string | undefined): Master {
+  const themePart = part ? related(pkg, part, 'theme') : undefined;
   const pres = presentationPart(pkg);
-  const from = [layoutPart, masterPart, themePart, pres].filter((p): p is string => !!p);
-  return pkg.memo(`layout:${layoutPart}`, [...from, ...from.map(relsOf)], () => {
-    const layout = layoutPart ? pkg.xml(layoutPart)?.root : undefined;
-    const master = masterPart ? pkg.xml(masterPart)?.root : undefined;
-    const root = pkg.xml(pres)?.root;
-    const drawn = (doc: El | undefined) => elements(tree(doc)).filter((n) => n.tag === 'mc:AlternateContent' || (SHAPES.has(n.tag) && !phOf(n))).slice(0, LIMITS.items);
+  const parts = [part, themePart, pres].filter((p): p is string => !!p);
+  const from = [...parts, ...parts.map(relsOf)];
+  return pkg.memo(`master:${part ?? ''}`, from, () => {
+    const root = part ? pkg.xml(part)?.root : undefined;
+    const defaults = pkg.memo('defaults', [pres], () => child(pkg.xml(pres)?.root, 'p:defaultTextStyle'));
     return {
-      layoutPart, masterPart, layout, master, theme: readTheme(pkg, themePart), defaults: child(root, 'p:defaultTextStyle'), styles: child(master, 'p:txStyles'),
-      places: { layout: placesOf(layout), master: placesOf(master) }, drawn: { master: drawn(master), layout: drawn(layout) }, mapped: new Map(),
+      part, root, theme: themeOf(pkg, themePart), defaults, styles: child(root, 'p:txStyles'),
+      map: { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2', ...mapping(child(root, 'p:clrMap')) },
+      places: placesOf(root), drawn: drawnOf(root), ways: new Map(), from,
     };
   });
 }
 
-/** What slides of one layout share. Slides that map the theme's colours alike share all of it. */
-function around(pkg: Package, layoutPart: string | undefined, slide?: El): Around {
-  const base = shared(pkg, layoutPart);
-  const map: Record<string, string> = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
-  // Only the names a mapping may use are taken, so an odd value makes no new kind of slide.
-  const apply = (e: El | undefined) => { for (const slot of SLOTS) { const v = attrOf(e, slot); if (v !== undefined && SCHEME.has(v)) map[slot] = v; } };
-  apply(child(base.master, 'p:clrMap'));
-  apply(path(base.layout, 'p:clrMapOvr', 'a:overrideClrMapping'));
-  const own = JSON.stringify(SLOTS.map((slot) => map[slot]));
-  const plain = { ...map };
-  apply(path(slide, 'p:clrMapOvr', 'a:overrideClrMapping'));
-  let key = JSON.stringify(SLOTS.map((slot) => map[slot]));
-  let used = map;
-  if (!base.mapped.has(key) && key !== own && base.mapped.size >= MAPS) { key = own; used = plain; }
-  let out = base.mapped.get(key);
-  if (!out) base.mapped.set(key, (out = { ...base, behind: new Map(), ctx: { pkg, theme: base.theme, map: used, defaults: base.defaults, styles: base.styles, kept: new WeakMap() } }));
+function layoutData(pkg: Package, part: string | undefined): Layout {
+  const master = masterData(pkg, part ? related(pkg, part, 'slideMaster') : undefined);
+  const from = part ? [part, relsOf(part), ...master.from] : master.from;
+  return pkg.memo(`layout:${part ?? ''}`, from, () => {
+    const root = part ? pkg.xml(part)?.root : undefined;
+    return { part, root, master, map: mapping(path(root, 'p:clrMapOvr', 'a:overrideClrMapping')), places: placesOf(root), drawn: drawnOf(root), behind: new Map() };
+  });
+}
+
+/** The way a slide of a layout colours what it takes. */
+function around(pkg: Package, layoutPart: string | undefined, slide: El): { layout: Layout; way: Way } {
+  const layout = layoutData(pkg, layoutPart);
+  const { master } = layout;
+  const usual = { ...master.map, ...layout.map };
+  let map = { ...usual, ...mapping(path(slide, 'p:clrMapOvr', 'a:overrideClrMapping')) };
+  let key = named(map);
+  if (!master.ways.has(key) && master.ways.size >= MAPS) {
+    map = master.ways.has(named(usual)) ? usual : master.map;
+    key = named(map);
+  }
+  let way = master.ways.get(key);
+  if (!way) master.ways.set(key, (way = { ctx: { pkg, theme: master.theme, map, defaults: master.defaults, styles: master.styles, kept: new WeakMap() } }));
+  return { layout, way };
+}
+
+/** The layout's and the master's own drawings, never their empty places. */
+function behindOf(layout: Layout, way: Way): Item[] {
+  let out = layout.behind.get(way);
+  if (out) return out;
+  const { master } = layout;
+  const drawings = (nodes: El[], part: string | undefined, count: { left: number }) => (part ? nodes.flatMap((n) => readNode(n, { part, ctx: way.ctx, count }) ?? []) : []);
+  let under: Item[] = [];
+  const count = { left: LIMITS.items };
+  if (attrOf(layout.root, 'showMasterSp') !== '0') {
+    if (!way.behind) {
+      const all = { left: LIMITS.items };
+      way.behind = { items: drawings(master.drawn, master.part, all), left: all.left };
+    }
+    under = way.behind.items;
+    count.left = way.behind.left;
+  }
+  const over = drawings(layout.drawn, layout.part, count);
+  // A layout that draws nothing of its own shows the master's list itself, not a copy of it.
+  layout.behind.set(way, (out = over.length ? under.concat(over) : under));
   return out;
 }
 
@@ -522,19 +575,10 @@ export const readSlide = (pkg: Package, ref: SlideRef): Slide => pkg.memo(`slide
 
 function readPart(pkg: Package, ref: SlideRef): Slide {
   const root = pkg.xml(ref.part)!.root;
-  const a = around(pkg, related(pkg, ref.part, 'slideLayout'), root);
-  const read = (nodes: El[], part: string, layout?: Places, master?: Places, count = { left: LIMITS.items }) => nodes.flatMap((n) => readNode(n, { part, layout, master, ctx: a.ctx, count }) ?? []);
-  const items = read(elements(tree(root)), ref.part, a.places.layout, a.places.master);
-  const showMaster = attrOf(root, 'showMasterSp') !== '0';
-  let behind = showMaster ? a.behind.get(attrOf(a.layout, 'showMasterSp') !== '0') : [];
-  if (!behind) {
-    const withMaster = attrOf(a.layout, 'showMasterSp') !== '0';
-    // The layout's and the master's own drawings, never their empty places.
-    const count = { left: LIMITS.items };
-    const drawings = (nodes: El[], part: string | undefined) => (part ? read(nodes, part, undefined, undefined, count) : []);
-    behind = [...(withMaster ? drawings(a.drawn.master, a.masterPart) : []), ...drawings(a.drawn.layout, a.layoutPart)];
-    a.behind.set(withMaster, behind);
-  }
+  const { layout: a, way } = around(pkg, related(pkg, ref.part, 'slideLayout'), root);
+  const count = { left: LIMITS.items };
+  const items = elements(tree(root)).flatMap((n) => readNode(n, { part: ref.part, layout: a.places, master: a.master.places, ctx: way.ctx, count }) ?? []);
+  const behind = attrOf(root, 'showMasterSp') !== '0' ? behindOf(a, way) : [];
   const notesPart = related(pkg, ref.part, 'notesSlide');
   const notes = notesPart ? notesText(pkg, notesPart) : '';
   const extras: Slide['extras'] = [];
@@ -544,8 +588,8 @@ function readPart(pkg: Package, ref: SlideRef): Slide {
   return {
     id: ref.part, items, behind, notes, extras,
     name: title?.text?.map((p) => p.runs.map((r) => r.text).join('')).join(' ').trim() ?? '',
-    background: background(pkg, [[root, ref.part], [a.layout, a.layoutPart], [a.master, a.masterPart]], a.ctx),
+    background: background(pkg, [[root, ref.part], [a.root, a.part], [a.master.root, a.master.part]], way.ctx),
     hidden: attrOf(root, 'show') === '0',
-    layout: a.layoutPart,
+    layout: a.part,
   };
 }

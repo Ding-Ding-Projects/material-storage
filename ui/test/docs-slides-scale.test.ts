@@ -77,6 +77,81 @@ describe('parts that many slides share', () => {
   });
 });
 
+/** `n` slides, each with a layout of its own, all under the one master. */
+const layouts = (p: Entries, n: number) => {
+  for (let i = 0; i < n; i++) {
+    p[`ppt/slides/s${i}.xml`] = p[S2];
+    p[`ppt/slides/_rels/s${i}.xml.rels`] = b(t(p['ppt/slides/_rels/slide2.xml.rels']).replace('slideLayout1.xml', `l${i}.xml`));
+    p[`ppt/slideLayouts/l${i}.xml`] = p[LAYOUT];
+    p[`ppt/slideLayouts/_rels/l${i}.xml.rels`] = p['ppt/slideLayouts/_rels/slideLayout1.xml.rels'];
+  }
+  edit(p, 'ppt/_rels/presentation.xml.rels', '</Relationships>', `${many(n, (i) => `<Relationship Id="s${i}" Type="a/slide" Target="slides/s${i}.xml"/>`).join('')}</Relationships>`);
+  edit(p, 'ppt/presentation.xml', '</p:sldIdLst>', `${many(n, (i) => `<p:sldId id="${300 + i}" r:id="s${i}"/>`).join('')}</p:sldIdLst>`);
+};
+const MASTER = 'ppt/slideMasters/slideMaster1.xml';
+
+describe('a master that many layouts share', () => {
+  it('draws it and finds its places and colours once, not for every layout', () => {
+    const n = 300;
+    const file = pptx((p) => {
+      layouts(p, n);
+      edit(p, MASTER, '<p:cSld>', `${'<a:x/>'.repeat(200_000)}<p:cSld>`);
+      edit(p, MASTER, '</p:spTree>', `${'<p:sp><p:nvSpPr><p:cNvPr id="50" name="s"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp>'.repeat(3000)}</p:spTree>`);
+    });
+    const deck = open(file);
+    quickly(() => { expect(deck.slides).toHaveLength(n + 2); }, 5000);
+    quickly(() => { moveFirst(deck); expect(deck.slides).toHaveLength(n + 2); }, 5000);
+    // Every layout still shows the master's drawing and its own.
+    expect(deck.slide(2).behind).toHaveLength(3001);
+    expect(deck.slide(n + 1).behind).toEqual(deck.slide(2).behind);
+  });
+
+  it('reads the theme once, however many masters take it', () => {
+    const n = 300;
+    const file = pptx((p) => {
+      layouts(p, n);
+      edit(p, 'ppt/theme/theme1.xml', '<a:clrScheme name="c">', `<a:clrScheme name="c">${'<a:x/>'.repeat(200_000)}`);
+      for (let i = 0; i < n; i++) {
+        p[`ppt/slideMasters/m${i}.xml`] = p[MASTER];
+        p[`ppt/slideMasters/_rels/m${i}.xml.rels`] = p['ppt/slideMasters/_rels/slideMaster1.xml.rels'];
+        edit(p, `ppt/slideLayouts/_rels/l${i}.xml.rels`, 'slideMaster1.xml', `m${i}.xml`);
+      }
+    });
+    const deck = open(file);
+    quickly(() => { expect(deck.slides).toHaveLength(n + 2); }, 5000);
+  });
+
+  it('stops drawing it again when very many layouts each map the colours their own way', () => {
+    const n = 300, slots = ['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4'];
+    const file = pptx((p) => {
+      layouts(p, n);
+      for (let i = 0; i < n; i++) edit(p, `ppt/slideLayouts/l${i}.xml`, '</p:cSld>', `</p:cSld><p:clrMapOvr><a:overrideClrMapping accent1="${slots[i % 8]}" accent2="${slots[(i >> 3) % 8]}" accent3="${slots[(i >> 6) % 8]}"/></p:clrMapOvr>`);
+      edit(p, MASTER, '</p:spTree>', `${'<p:sp><p:nvSpPr><p:cNvPr id="9" name="r"/></p:nvSpPr><p:spPr><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></p:spPr></p:sp>'.repeat(3000)}</p:spTree>`);
+    });
+    const deck = open(file);
+    quickly(() => { expect(deck.slides).toHaveLength(n + 2); }, 5000);
+    const own = (i: number) => deck.slide(i).behind.find((x) => x.name === 'r')!.fill;
+    expect(own(2)).not.toEqual(own(3));
+  });
+});
+
+describe('a place taken from an .odp master that is a group', () => {
+  const group = (p: Entries, k: number) => edit(p, 'styles.xml', /<draw:frame presentation:class="title".*?<\/draw:frame>/, `<draw:g presentation:class="title">${rect().repeat(k)}</draw:g>`);
+  const titles = '<draw:frame presentation:class="title"><draw:text-box/></draw:frame>';
+
+  it('measures the group once for all the shapes of a slide', () => {
+    const file = odp((p) => { group(p, 10_000); edit(p, 'content.xml', '<draw:page draw:name="one" draw:master-page-name="Default">', `<draw:page draw:name="one" draw:master-page-name="Default">${titles.repeat(5000)}`); });
+    quickly(() => { expect(open(file).slide(0).items[0]).toMatchObject({ w: 28.346456692913385 }); });
+  });
+
+  it('measures it once for all the slides, and again after an edit', () => {
+    const file = odp((p) => { group(p, 10_000); edit(p, 'content.xml', '</office:presentation>', `${`<draw:page draw:master-page-name="Default">${titles}</draw:page>`.repeat(1500)}</office:presentation>`); });
+    const deck = open(file);
+    quickly(() => { expect(deck.slides).toHaveLength(1502); }, 4000);
+    quickly(() => { deck.run({ type: 'text', slide: 1, id: 'keep', text: 'x' }); expect(deck.slides).toHaveLength(1502); }, 4000);
+  });
+});
+
 describe('work for each box and line', () => {
   it('finds the place of each box in a large layout at once', () => {
     const holder = (i: number, body = '') => `<p:sp><p:nvSpPr><p:cNvPr id="${100 + i}" name="h"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="${100 + i}"/></p:nvPr></p:nvSpPr><p:spPr/>${body}</p:sp>`;
@@ -108,6 +183,23 @@ describe('work for each box and line', () => {
     });
     const deck = open(file);
     quickly(() => { deck.slide(1); });
+  });
+});
+
+describe('an embedded object that cannot be read', () => {
+  const object = '<draw:frame svg:width="1cm" svg:height="1cm"><draw:object xlink:href="./Object 1"/></draw:frame>';
+
+  it('is shown as an object, and does not stop the slide or the master behind it', () => {
+    const file = odp((p) => {
+      p['Object 1/content.xml'] = b('<broken');
+      page(p, object);
+      edit(p, 'styles.xml', '<draw:rect ', `${'<draw:rect svg:width="1cm" svg:height="1cm"/>'.repeat(4000)}${object}<draw:rect `);
+      edit(p, 'content.xml', '</office:presentation>', `${'<draw:page draw:master-page-name="Default"/>'.repeat(1900)}</office:presentation>`);
+    });
+    const deck = open(file);
+    quickly(() => { expect(deck.slides).toHaveLength(1902); }, 5000);
+    expect(deck.slide(1).items[0]).toMatchObject({ kind: 'unknown', label: 'object' });
+    expect(deck.slide(0).behind).toHaveLength(4002);
   });
 });
 

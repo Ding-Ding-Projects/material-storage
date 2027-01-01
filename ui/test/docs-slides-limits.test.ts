@@ -39,6 +39,22 @@ describe('the limit on text', () => {
     expect(() => open(odpWith(frame(many)))).toThrow(MANY);
   });
 
+  it('counts the lines of a list that sits directly in a list', () => {
+    // The reader takes the inner list as an item, so its paragraphs are lines of their own.
+    const inner = (runs: number) => `<text:list><text:p>${spaces(runs)}</text:p></text:list>`;
+    expect(() => open(odpWith(frame(`<text:list>${inner(402)}</text:list>`)))).toThrow(MANY);
+    expect(() => open(odpWith(frame(`<text:list>${inner(380).repeat(2)}</text:list>`)))).toThrow(MANY);
+    const deck = open(odpWith(frame(`<text:list>${inner(380)}</text:list>`)));
+    expect(plainText(deck.slide(1).items[0].text)).toHaveLength(190_000);
+  });
+
+  it('counts a table as the reader finds its rows, wherever they sit', () => {
+    const table = (inside: string) => `<draw:frame><table:table>${inside}</table:table></draw:frame>`;
+    const row = (runs: number) => `<table:table-row><table:table-cell><text:p>${spaces(runs)}</text:p></table:table-cell></table:table-row>`;
+    for (const holder of ['text:p', 'text:h']) expect(() => open(odpWith(table(`<${holder}>${row(402)}</${holder}>`)))).toThrow(MANY);
+    expect(() => open(odpWith(table(`<text:p>${row(380).repeat(11)}</text:p>`)))).toThrow(MANY);
+  });
+
   it('counts a placeholder inside a group of the master, which is drawn behind every slide', () => {
     const held = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="60" name="g"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="61" name="h"/><p:cNvSpPr/><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>${'x'.repeat(190_000)}</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp>`;
     expect(() => open(pptx((p) => {
