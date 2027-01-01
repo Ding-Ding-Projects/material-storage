@@ -127,6 +127,46 @@
    "name": "Plain look"
   },
   {
+   "id": "SignNew",
+   "name": "New account"
+  },
+  {
+   "id": "SignSecond",
+   "name": "Second device"
+  },
+  {
+   "id": "SignWorking",
+   "name": "Signing in"
+  },
+  {
+   "id": "SignWrong",
+   "name": "Wrong password"
+  },
+  {
+   "id": "SignOffline",
+   "name": "No connection"
+  },
+  {
+   "id": "SignForgot",
+   "name": "Forgotten password"
+  },
+  {
+   "id": "SignedIn",
+   "name": "Signed in"
+  },
+  {
+   "id": "SignGoogle",
+   "name": "Planned: Google"
+  },
+  {
+   "id": "OrderPacked",
+   "name": "Visitor: packed ahead"
+  },
+  {
+   "id": "SharePacks",
+   "name": "Share: packed ahead"
+  },
+  {
    "id": "PhoneSignIn",
    "name": "Phone: start"
   },
@@ -141,6 +181,38 @@
   {
    "id": "PhoneShare",
    "name": "Phone: share"
+  },
+  {
+   "id": "PhoneSignNew",
+   "name": "Phone: new account"
+  },
+  {
+   "id": "PhoneSignSecond",
+   "name": "Phone: same account"
+  },
+  {
+   "id": "PhoneSignWorking",
+   "name": "Phone: signing in"
+  },
+  {
+   "id": "PhoneSignWrong",
+   "name": "Phone: wrong password"
+  },
+  {
+   "id": "PhoneSignOffline",
+   "name": "Phone: no connection"
+  },
+  {
+   "id": "PhoneSignForgot",
+   "name": "Phone: forgotten"
+  },
+  {
+   "id": "PhoneSignedIn",
+   "name": "Phone: signed in"
+  },
+  {
+   "id": "PhoneOrderPacked",
+   "name": "Phone: packed order"
   },
   {
    "id": "PhoneVisit",
@@ -438,6 +510,106 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "SignNew.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "New account",
+   "page": "SignNew",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SignSecond.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "Second device",
+   "page": "SignSecond",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SignWorking.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "Signing in",
+   "page": "SignWorking",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SignWrong.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "Wrong password",
+   "page": "SignWrong",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SignOffline.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "No connection",
+   "page": "SignOffline",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SignForgot.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 860,
+   "title": "Forgotten password",
+   "page": "SignForgot",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SignedIn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Signed in",
+   "page": "SignedIn",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SignGoogle.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 820,
+   "title": "Planned: Google",
+   "page": "SignGoogle",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "OrderPacked.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1360,
+   "h": 1080,
+   "title": "Visitor: packed ahead",
+   "page": "OrderPacked",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SharePacks.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1000,
+   "title": "Share: packed ahead",
+   "page": "SharePacks",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "PhoneSignIn.dc.html": {
    "x": 0,
    "y": 0,
@@ -475,6 +647,86 @@
    "h": 844,
    "title": "Phone: share",
    "page": "PhoneShare",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignNew.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: new account",
+   "page": "PhoneSignNew",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignSecond.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: same account",
+   "page": "PhoneSignSecond",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignWorking.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: signing in",
+   "page": "PhoneSignWorking",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignWrong.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: wrong password",
+   "page": "PhoneSignWrong",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignOffline.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: no connection",
+   "page": "PhoneSignOffline",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignForgot.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: forgotten",
+   "page": "PhoneSignForgot",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignedIn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: signed in",
+   "page": "PhoneSignedIn",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneOrderPacked.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: packed order",
+   "page": "PhoneOrderPacked",
    "is_interactive": true,
    "radius": 36
   },
@@ -519,10 +771,28 @@
   "Host.dc.html",
   "Duck.dc.html",
   "Plain.dc.html",
+  "SignNew.dc.html",
+  "SignSecond.dc.html",
+  "SignWorking.dc.html",
+  "SignWrong.dc.html",
+  "SignOffline.dc.html",
+  "SignForgot.dc.html",
+  "SignedIn.dc.html",
+  "SignGoogle.dc.html",
+  "OrderPacked.dc.html",
+  "SharePacks.dc.html",
   "PhoneSignIn.dc.html",
   "PhoneFiles.dc.html",
   "PhonePhotos.dc.html",
   "PhoneShare.dc.html",
+  "PhoneSignNew.dc.html",
+  "PhoneSignSecond.dc.html",
+  "PhoneSignWorking.dc.html",
+  "PhoneSignWrong.dc.html",
+  "PhoneSignOffline.dc.html",
+  "PhoneSignForgot.dc.html",
+  "PhoneSignedIn.dc.html",
+  "PhoneOrderPacked.dc.html",
   "PhoneVisit.dc.html"
  ],
  "notes": {
@@ -787,6 +1057,96 @@
    "fill": "blue",
    "size": "m"
   },
+  "n-SignNew": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "The first screen with the shared host chosen from the start. It needs no setup and costs nothing.",
+   "page": "SignNew",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SignSecond": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Only the email and the password. Files, places and settings come along.",
+   "page": "SignSecond",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SignWorking": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Making the key takes a moment on purpose, so guessing passwords is slow.",
+   "page": "SignWorking",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SignWrong": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "It says so and opens nothing. It does not tell which of the two is wrong.",
+   "page": "SignWrong",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SignOffline": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "The form keeps what was typed.",
+   "page": "SignOffline",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SignForgot": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "The recovery key and the link from the mail. The link is pasted here and not opened.",
+   "page": "SignForgot",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SignedIn": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Where the account lives, what the host sees, and which devices know it.",
+   "page": "SignedIn",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SignGoogle": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Not built yet. The key lies in a folder of the person's own Drive, and they see it before it is saved.",
+   "page": "SignGoogle",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-OrderPacked": {
+   "x": 1440,
+   "y": 0,
+   "w": 360,
+   "text": "Zip, Windows disk or single files, all from the same locked parts. The page may be closed and opened again.",
+   "page": "OrderPacked",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SharePacks": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Everything is collected before anyone orders and stays until the link ends. It shows how much room that takes.",
+   "page": "SharePacks",
+   "fill": "blue",
+   "size": "m"
+  },
   "n-PhoneSignIn": {
    "x": 470,
    "y": 0,
@@ -820,6 +1180,78 @@
    "w": 360,
    "text": "The file itself, or a locked link.",
    "page": "PhoneShare",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignNew": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The same form in one column.",
+   "page": "PhoneSignNew",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignSecond": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Email and password bring everything to the phone.",
+   "page": "PhoneSignSecond",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignWorking": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The key is made on the phone itself.",
+   "page": "PhoneSignWorking",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignWrong": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Said right above the button.",
+   "page": "PhoneSignWrong",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignOffline": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Nothing typed is lost.",
+   "page": "PhoneSignOffline",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignForgot": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Recovery key and the pasted link.",
+   "page": "PhoneSignForgot",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignedIn": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "What the host keeps, in two sentences.",
+   "page": "PhoneSignedIn",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneOrderPacked": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Zip comes first on a phone.",
+   "page": "PhoneOrderPacked",
    "fill": "blue",
    "size": "m"
   },
