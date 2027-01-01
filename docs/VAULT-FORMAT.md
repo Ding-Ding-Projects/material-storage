@@ -177,7 +177,8 @@ A new face or finger does not end that key, and the code of the phone opens it t
 on that phone. The password never needs either box. When the key is gone, as after a copy of the app with another
 signature, the password opens the files once and a new key is made. On Android 8 to 10, and on phones whose face unlock Android
 calls weak, the key cannot be tied to the answer. The vault key then stays in the first box, the phone still asks, and Settings
-says that only the screen is guarded. While files are open, their key is in the memory of the app.
+says that only the screen is guarded. While files are open, their key is in the memory of the app. A sign-in at a storage place
+that was begun before the lock, and files that were picked while the app was away, wait in that memory until the files are open again.
 
 ## 7. What this does not hide
 

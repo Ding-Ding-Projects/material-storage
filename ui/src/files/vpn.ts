@@ -11,6 +11,7 @@ import { bytes } from '../kit/format';
 import { filterBy, newSearch, searchBox } from '../regex/search-box';
 import { redraw } from '../load';
 import { call, on, Vpn, VpnFile, VpnNow } from './client';
+import { whenOpen } from './face';
 import { act, me } from './state';
 
 const none: Vpn = { can: false, use: null, up: true, down: true, list: [], now: { state: 'off', why: '', code: '', server: '', since: 0, sent: 0, got: 0 } };
@@ -50,6 +51,7 @@ export function addVpn(first: File[] = []): void {
   let list: Pending[] = [], busy = false, wrong = '', m: Modal;
   const take = async (files: Iterable<File>) => {
     const got = await Promise.all([...files].slice(0, 50).map(async (f) => ({ name: f.name, bytes: f.size > 1 << 20 ? new ArrayBuffer(300_000) : await f.arrayBuffer() }))); if (!got.length) return;
+    if (!(await whenOpen())) return;
     try { const r = await call<any[]>('vpn.read', { files: got }); const same = list.find((p) => p.who); list = [...list, ...r.map((x, i) => ({ ...x, bytes: got[i].bytes, as: x.name, who: x.user && same ? same.who : '', word: x.user && same ? same.word : '' }))]; } catch (e) { wrong = zh((e as Error).message); }
     m.redraw();
   };
@@ -67,7 +69,7 @@ export function addVpn(first: File[] = []): void {
         ${textField(tp('Name', '名'), p.as, (v) => { p.as = v; })}${p.user ? html`<div class="f-two">${textField(tp('User name for manual setup', '手動設定用嘅用戶名'), p.who, (v) => { p.who = v; })}${textField(tp('Password for manual setup', '手動設定用嘅密碼'), p.word, (v) => { p.word = v; }, { type: 'password' })}</div>${needs.length > 1 && needs[0] === p ? btn(tp('Use the same for the others', '其他都用呢個'), () => { for (const q of needs) { q.who = p.who; q.word = p.word; } m.redraw(); }, { kind: 'text' }) : nothing}` : nothing}</section>`
       : html`<section class="f-vpn-new bad"><header>${plain() ? nothing : icon('warning')}<div><strong><span data-user-text>${p.file.replace(/^.*[\\/]/, '')}</span> ${tp("can't be used here", '喺度用唔到')}</strong><small>${zh(p.why)}</small></div>${iconBtn('close', tp('Close', '閂'), () => { list = list.filter((q) => q !== p); m.redraw(); })}</header></section>`)}
     ${needs.length ? html`<p class="muted">${tp('A VPN often gives other words here than for its own app. NordVPN shows them under manual setup in your account.', 'VPN 俾手動設定用嘅名同密碼，好多時同佢自己個程式唔同。NordVPN 喺你戶口嘅手動設定嗰度有。')}</p>` : nothing}
-    ${wrong ? html`<p class="f-wrong" role="alert">${wrong}</p>` : nothing}<div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(good().length > 1 ? tp(`Add ${good().length} files`, `加 ${good().length} 個檔案`) : tp('Add the file', '加入檔案'), () => void save(), { disabled: busy || !good().length })}</div></div>`; }, { label: tp('Add connection files', '加連線檔案'), className: 'sheet' });
+    ${wrong ? html`<p class="f-wrong" role="alert">${wrong}</p>` : nothing}<div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(good().length > 1 ? tp(`Add ${good().length} files`, `加 ${good().length} 個檔案`) : tp('Add the file', '加入檔案'), () => void save(), { disabled: busy || !good().length })}</div></div>`; }, { label: tp('Add connection files', '加連線檔案'), className: 'sheet', stays: true });
   if (first.length) void take(first);
 }
 

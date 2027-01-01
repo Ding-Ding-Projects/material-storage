@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStorage } from '../src/storage.js';
 import { nodePlatform } from '../src/platform/node.js';
+import { githubStandIn } from './github-stand-in.mjs';
 
 const PW = 'three small boats at noon', cost = { ops: 2, mem: 64 << 20 }, open = [], dirs = [];
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'ms-face-')); dirs.push(d); return d; };
@@ -24,7 +25,7 @@ function phone(o = {}) {
   };
   return p;
 }
-async function app(p, dir = tmp(), more = {}) { const s = await createStorage(nodePlatform({ dir, secret, name: 'Phone', ...(p ? { guard: p.guard } : {}), ...more }), { cost, emit: () => {} }); open.push(s); return Object.assign(s, { dir, kv: nodePlatform({ dir, secret }).kv }); }
+async function app(p, dir = tmp(), { emit = () => {}, ...more } = {}) { const s = await createStorage(nodePlatform({ dir, secret, name: 'Phone', ...(p ? { guard: p.guard } : {}), ...more }), { cost, emit }); open.push(s); return Object.assign(s, { dir, kv: nodePlatform({ dir, secret }).kv }); }
 const kept = async (s) => { const m = await s.kv.get('me'); return { ...m, inside: m.secret ? JSON.parse(await secret.get(m.secret)) : null }; };
 const state = (s) => s.call('state');
 async function made(p, more) { const s = await app(p, undefined, more); await s.call('create', { email: 'a@b.co', password: PW, host: { kind: 'device' } }); await s.call('write', { name: 'n.txt', text: 'mine' }); return s; }
@@ -96,4 +97,24 @@ test('a covered screen: the owner is asked, and the password is really checked',
 test('signing out takes the key and the choice with it', async () => {
   const p = phone(), s = await made(p); await s.call('face.on'); await s.call('signOut'); assert.equal(p.key, 0); assert.equal(await s.kv.get('me'), undefined);
   await s.call('signIn', { email: 'a@b.co', password: PW, host: { kind: 'device' } }); assert.equal((await state(s)).face, undefined); assert.ok((await kept(s)).inside.vk);
+});
+
+test('a phone that lost both boxes takes the password once', async () => {
+  const p = phone(), s = await made(p); await s.call('face.on'); await s.close(); p.key = 0; // a copy on a new phone: neither box can be read there
+  const b = await app(p, s.dir, { secret: { ...secret, get: async () => { throw new Error('The box did not open.'); } } }); assert.deepEqual(await b.call('face.open'), { yes: false, why: 'gone' });
+  await b.call('unlock', { password: PW }); p.asked.length = 0; await b.call('lock'); assert.deepEqual(await b.call('face.open'), { yes: true }); assert.deepEqual(p.asked, ['open']); assert.equal(await reads(b), 'mine'); await b.close();
+});
+
+test('a yes at GitHub that comes while the screen is locked waits for open files', async () => {
+  const g = await githubStandIn(), told = [], waits = [], until = async (f) => { for (let i = 0; i < 400 && !f(); i++) await new Promise((ok) => setTimeout(ok, 10)); assert.ok(f()); };
+  const config = { githubClient: 'c', github: { api: g.base, uploads: g.base }, githubSite: { site: g.base, wait: () => new Promise((ok) => waits.push(ok)) } }, more = { config, emit: (n, v) => { if (n === 'place') told.push(v); } };
+  try {
+    const p = phone(), s = await made(p, more); await s.call('face.on');
+    assert.equal((await s.call('place.code', {})).code, 'WDJB-MJHT'); await s.call('lock'); waits.shift()(); await until(() => g.s.repos.size === 1); await new Promise((ok) => setTimeout(ok, 50)); assert.deepEqual(told, []); assert.equal((await state(s)).locked, true);
+    assert.deepEqual(await s.call('face.open'), { yes: true }); await until(() => told.length); assert.equal(told[0].ok, true); assert.deepEqual((await state(s)).places.map((x) => x.kind), ['github']); assert.ok(!(await state(s)).code);
+    // A no waits as well, so that it is seen.
+    g.s.answers.push({ error: 'access_denied' }); await s.call('place.code', {}); await s.call('lock'); waits.shift()(); await new Promise((ok) => setTimeout(ok, 100)); assert.equal(told.length, 1); await s.call('unlock', { password: PW }); await until(() => told.length === 2); assert.match(told[1].error.message, /You said no/);
+    // Signing out while it waits calls it off, and the next account gets nothing of it.
+    await s.call('place.code', {}); await s.call('lock'); waits.shift()(); await new Promise((ok) => setTimeout(ok, 100)); await s.call('signOut'); await s.call('create', { email: 'c@d.co', password: PW, host: { kind: 'device' } }); await new Promise((ok) => setTimeout(ok, 50)); assert.equal(told.length, 2); assert.deepEqual((await state(s)).places, []); await s.close();
+  } finally { await g.close(); }
 });

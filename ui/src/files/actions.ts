@@ -11,6 +11,7 @@ import { askShare } from './share';
 import { view } from './viewer';
 import { shows } from './kinds';
 import { canHand } from './save';
+import { whenOpen } from './face';
 
 export const go = (id: string): void => { location.hash = id === 'root' ? '#/files' : `#/files/${id}`; };
 export function openItem(x: Item): void { if (x.kind === 'folder') go(x.id); else view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
@@ -33,7 +34,8 @@ export async function paste(parent: string): Promise<void> { const { ids, cut: c
 // ---- Files coming in ----
 const topNames = (l: File[]) => [...new Set(l.map((f) => ((f as any).webkitRelativePath || f.name).split('/')[0]))];
 async function clashFor(parent: string, list: string[]): Promise<'version' | 'both' | 'skip' | null> { const same = await act<string[]>('clashes', { parent, names: list }); return same?.length ? askClash(same) : 'version'; }
-export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length) return; const clash = await clashFor(parent, topNames(files)); if (!clash) return; const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; await act('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); }
+/** Choosing may hide the app for so long that it locks. What was picked waits until the files are open again. */
+export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length || !(await whenOpen())) return; const clash = await clashFor(parent, topNames(files)); if (!clash || !(await whenOpen())) return; const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; await act('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); }
 export function choose(parent: string, what: 'files' | 'folder' | 'photo'): void {
   const i = document.createElement('input'); i.type = 'file'; i.multiple = true; if (what === 'folder') (i as any).webkitdirectory = true; if (what === 'photo') { i.accept = 'image/*'; i.capture = 'environment'; i.multiple = false; }
   i.onchange = () => void bringFiles(parent, [...(i.files ?? [])]); i.click();

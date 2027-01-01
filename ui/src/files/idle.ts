@@ -1,5 +1,6 @@
 // Locks the files by itself after a while without a touch, or as soon as the app is left. The choice stays on this device.
-import { asking, awaySince, back, faceOn, left, shut, uncovered, working } from './face';
+import { on } from './client';
+import { asking, awaySince, back, faceOn, home, left, leftAsking, returned, shut, uncovered, working } from './face';
 import { me, open } from './state';
 import { veil } from './veil';
 const KEY = 'material-storage.idle.v1';
@@ -17,5 +18,6 @@ export function look(now = Date.now()): void { if (asking()) return; if (veil.on
 export function start(): void {
   for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(e, () => { last = Date.now(); }, { passive: true, capture: true });
   // A phone stops the clock of a page that is not shown, so the time away is looked at again on coming back.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) uncovered(); if (asking()) return; if (document.hidden) left(); else { look(); back(); } }); setInterval(() => look(), 5000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (asking()) leftAsking(); else left(); return; } uncovered(); returned(); if (asking()) return; look(); back(); }); setInterval(() => look(), 5000);
+  on('state', home);
 }

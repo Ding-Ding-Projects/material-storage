@@ -1,7 +1,7 @@
 // Opening with a face, a finger or the code of the phone: what this phone has, when it is asked, and what lies over
 // the files while nobody has answered yet. The engine keeps the keys and begins every start locked; this only asks.
 import { redraw } from '../load';
-import { closeLayers } from '../layers';
+import { closeLayers, layersBack, layersEnd } from '../layers';
 import { tp } from '../i18n';
 import { toast } from '../ui';
 import { call, on } from './client';
@@ -55,15 +55,16 @@ export const faceOn = (): boolean => !!me().face;
 function giveBack(): void { const was = read(BEFORE); if (was !== null) { setIdle(Number(was)); write(BEFORE, null); } }
 
 // ---- Asking ----
-let busy = false, quiet = 0, why: Why = '', asked = false, byHand = false, locking: Promise<unknown> | undefined, refused = false, gone = 0;
+let was = false, hid = false, busy = false, quiet = 0, why: Why = '', asked = false, byHand = false, locking: Promise<unknown> | undefined, refused = false, gone = 0;
 /** The window of the phone hides the page on some phones. That is not leaving the app. */
 export const asking = (): boolean => busy || Date.now() < quiet;
 export const busyNow = (): boolean => busy;
 export const whyNot = (): Why => why;
 export const wasRefused = (): boolean => refused;
-/** When the app was left, or 0. Set here too when it was left while the phone was asking. */
+/** When the app was left, or 0. */
 export const awaySince = (): number => gone;
-const rest = (): void => { busy = false; quiet = Date.now() + 1000; setTimeout(() => { if (!gone && document.hidden) gone = Date.now(); }, 1050); };
+/** A page that is still hidden a second after the answer was left by the person. A phone may stop this clock, so coming back looks at it as well. */
+const rest = (): void => { busy = false; quiet = Date.now() + 1000; setTimeout(() => { if (!asking() && !gone && document.hidden) gone = quiet; }, 1050); };
 const wait = (ms: number) => new Promise((r) => { setTimeout(r, ms); });
 
 /** Can the phone be asked here? Not without a code, and not for a key that it no longer has. */
@@ -71,15 +72,15 @@ export const canAsk = (): boolean => isPhone() && !!phone?.ready && why !== 'gon
 export async function openWithFace(): Promise<void> {
   if (busy) return; busy = asked = true; why = ''; redraw(); await locking;
   const r: { yes: boolean; why?: Why } = await call('face.open', { why: reason() }).catch(() => ({ yes: false }));
-  if (r.yes) { touched(); veil.on = false; for (let i = 0; me().locked && i < 40; i++) await wait(50); if (!me().locked) asked = byHand = false; } else why = r.why || 'no';
+  if (r.yes) { touched(); veil.on = false; for (let i = 0; me().locked && i < 40; i++) await wait(50); if (!me().locked) asked = byHand = false; home(); } else why = r.why || 'no';
   rest(); if (why === 'none') void look(); redraw();
 }
 /** Once for each time the lock screen appears. After a no, only the person asks again. */
 export function askByItself(): void {
-  if (!faceOn() || asked || byHand || busy || document.hidden || !canAsk()) return; asked = true; queueMicrotask(() => void openWithFace());
+  if (me().locked) was = true; if (!faceOn() || asked || byHand || busy || document.hidden || !canAsk()) return; asked = true; queueMicrotask(() => void openWithFace());
 }
 /** The password opened it, or the files were open all along: the next lock screen begins anew. */
-export function lifted(): void { veil.on = false; asked = byHand = false; why = ''; redraw(); }
+export function lifted(): void { veil.on = false; asked = byHand = false; why = ''; home(); redraw(); }
 
 export async function turnOn(): Promise<boolean> {
   if (busy) return false; busy = true; refused = false; redraw();
@@ -105,19 +106,32 @@ export const working = (): boolean => jobsNow().some((w) => !w.ended) || (faceOn
 /** Nothing that shows a file stays above the lock screen. What was being written is saved first. */
 export function shut(): void {
   if (locking) return; if (faceOn()) { veil.on = true; document.querySelectorAll('.toast-host > *').forEach((e) => e.remove()); }
-  locking = closeLayers().then(() => (working() && veil.on ? undefined : call('lock'))).catch(() => {}).finally(() => { locking = undefined; redraw(); }); redraw();
+  lock(() => (working() && veil.on ? undefined : call('lock'))); redraw();
 }
+/** While this runs nothing that was put aside comes back. It ends when this page has heard that the files are locked. A lock that failed leaves them open. */
+function lock(f: () => unknown): Promise<unknown> {
+  const run = async () => { await closeLayers(); const r = await f(); for (let i = 0; r && open() && i < 40; i++) await wait(50); };
+  return (locking = run().catch(() => {}).finally(() => { locking = undefined; home(); redraw(); }));
+}
+const free = (): boolean => open() && !veil.on && !locking;
+/** What was put aside for the lock screen comes back once the files are open, and is gone when nobody is signed in. */
+export function home(): void { if (free()) layersBack(); else if (!me().signedIn) layersEnd(); }
+/** Waits for open files in front of a person who is here, for what was picked while the app was away. False when nobody is signed in any more. */
+export async function whenOpen(): Promise<boolean> { for (;;) { if (!me().signedIn) return false; if (free() && !gone && !hid) return true; await wait(100); } }
 /** By hand: the phone is not asked before the person has gone away and come back. */
-export async function lockNow(): Promise<void> { byHand = true; await closeLayers(); await act('lock'); }
+export async function lockNow(): Promise<void> { byHand = true; await locking; if (open()) await lock(() => act('lock')); }
 
 // ---- Going away and coming back ----
 export function left(): void { gone = Date.now(); }
+/** Hidden while the phone asks or has just asked: that may be its own window, and only coming back can tell. */
+export function leftAsking(): void { hid = true; }
+export function returned(): void { if (hid && !gone && !asking()) gone = quiet; hid = false; }
 export function back(): void { const long = gone && Date.now() - gone > 10_000; gone = 0; byHand = false; if (long) { asked = false; if (why !== 'gone') why = ''; } void look(); redraw(); }
 /** The phone holds its own cover over the app until the lock screen stands. */
 export const uncovered = (): void => { if (isPhone()) setTimeout(() => void native('uncovered').catch(() => {}), 60); };
 
 export function start(): void {
-  if (!isPhone()) return; void look(); let said: boolean | undefined, was = false;
+  if (!isPhone()) return; void look(); let said: boolean | undefined;
   on('state', (s) => {
     if (!s.signedIn) { write(KEY, null); giveBack(); veil.on = offered = refused = asked = byHand = false; why = ''; }
     else if (s.locked) { veil.on = false; was = true; } else if (!s.opening && was) { was = asked = byHand = false; why = ''; }

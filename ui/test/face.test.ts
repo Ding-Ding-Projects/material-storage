@@ -24,7 +24,7 @@ async function phone(o: Set = {}) {
   p.tell = (x: any) => { p.state = { ...p.state, ...x }; tell('state', p.state); }; p.jobs = (l: any[]) => { p.work = l; tell('work', l); };
   (globalThis as any).Capacitor = { isNativePlatform: () => true, getPlatform: () => o.platform ?? 'ios', nativePromise: async (_: string, what: string, x: any) => { p.native.push([what, x]); return what === 'about' ? p.about : {}; } };
   const answers: Record<string, (x: any) => any> = {
-    state: () => p.state, work: () => p.work,
+    state: () => p.state, work: () => p.work, clashes: () => p.same ?? [],
     'face.on': async () => { await p.slow; if (p.says.yes) setTimeout(() => p.tell({ face: p.says.bound === false ? 'screen' : 'bound' }), 5); return p.says; },
     'face.off': () => { p.tell({ face: undefined }); return {}; },
     'face.open': async () => { await p.slow; if (p.says.yes && p.state.locked) setTimeout(() => p.tell({ locked: false }), 20); return p.says; },
@@ -100,7 +100,7 @@ describe('the lock screen', () => {
   });
   it('is not fooled by the window of the phone that hides the page', async () => {
     const p = await phone({ ...LOCKED, says: { yes: false, why: 'cancel' } }); let go = () => {}; p.slow = new Promise<void>((r) => { go = r; });
-    await p.press('Open with Face ID'); expect(p.text()).toContain('Asking'); expect(p.el.querySelector('[aria-busy=true]')).toBeTruthy(); await p.leave(20_000); go(); await settle(60); await p.leave(20_000); expect(p.count('face.open')).toBe(2);
+    await p.press('Open with Face ID'); expect(p.text()).toContain('Asking'); expect(p.el.querySelector('[aria-busy=true]')).toBeTruthy(); await p.leave(20_000); go(); await settle(60); await p.leave(500); expect(p.count('face.open')).toBe(2);
   });
   it('asks anew after the app was away for long, not after a moment', async () => {
     const p = await phone({ ...LOCKED, says: { yes: false, why: 'no' } }); await settle(1100); await p.leave(3000); expect(p.count('face.open')).toBe(1); await p.leave(20_000); expect(p.count('face.open')).toBe(2);
@@ -147,6 +147,48 @@ describe('leaving the app', () => {
     let asked = 0; openModal(() => html`<p>secret plans.pdf</p>`, { label: 'x', leave: async () => { asked++; return false; } }); contextMenu(0, 0, [{ label: 'secret plans.pdf', run: () => {} }]); await p.leave(20_000); expect(document.body.textContent).not.toContain('secret plans'); expect(asked).toBe(0); expect(document.getElementById('app')!.hasAttribute('inert')).toBe(false);
   });
   it('without the switch, work still holds off the lock and nothing is covered', async () => { localStorage.setItem(IDLE, '-1'); localStorage.setItem(KEY, 'off'); const p = await phone({ work: [JOB] }); await p.leave(20_000); expect(p.count('lock')).toBe(0); expect(p.text()).toBe(''); });
+});
+
+describe('what goes on while the app is away', () => {
+  const NO: Yes = { yes: false, why: 'cancel' }, CODE = { code: 'WDJB-MJHT', page: 'https://github.com/login/device', minutes: 15 }, dialog = () => document.querySelector('[role=dialog]')?.textContent ?? '', ops = (p: any) => p.asked.map(([x]: [string]) => x).filter((x: string) => ['clashes', 'bring', 'lock', 'face.open', 'unlock', 'place.stop'].includes(x));
+  const password = async (p: any) => { p.draw(); p.type('right'); p.el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle(200); };
+  /** Hidden while something of the phone is open, then back after this long. */
+  const away = async (ms: number, meanwhile: () => unknown) => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); meanwhile(); await settle(); const now = Date.now(); hidden = false; const t = vi.spyOn(Date, 'now').mockReturnValue(now + ms); document.dispatchEvent(new Event('visibilitychange')); t.mockRestore(); await settle(80); };
+  const connecting = async (kind: 'github' | 'dockerhub', o: Set) => { localStorage.setItem(IDLE, '-1'); const p = await phone(o), { connect } = await import('../src/files/places-page'); connect(kind); await settle(); return p; };
+
+  it('a sign-in with a code goes on behind the lock screen, and its steps come back', async () => {
+    for (const face of ['bound', undefined]) {
+      localStorage.setItem(KEY, 'off'); const p = await connecting('github', { state: { face, ready: { github: true }, code: CODE }, says: NO }); expect(dialog()).toContain('WDJB-MJHT');
+      await p.leave(20_000); expect(p.state.locked).toBe(true); expect(document.querySelector('[role=dialog]')).toBeNull(); expect(document.body.textContent).not.toContain('WDJB-MJHT'); expect(document.getElementById('app')!.hasAttribute('inert')).toBe(false);
+      await password(p); expect(p.count('place.stop')).toBe(0); expect(document.querySelectorAll('[role=dialog]')).toHaveLength(1); expect(dialog()).toContain('WDJB-MJHT'); expect(document.getElementById('app')!.hasAttribute('inert')).toBe(true); expect(document.querySelector('[role=dialog]')!.contains(document.activeElement)).toBe(true);
+      await p.leave(20_000); expect(document.querySelector('[role=dialog]')).toBeNull(); await password(p); expect(document.querySelectorAll('[role=dialog]')).toHaveLength(1);
+      p.tell({ code: undefined, places: [{ id: 'github sam/x', kind: 'github', owner: 'sam', repo: 'x' }] }); await settle(); expect(document.querySelector('[role=dialog]')).toBeNull(); expect(document.getElementById('app')!.hasAttribute('inert')).toBe(false);
+    }
+  });
+  it('keeps what was typed in a form that sends the person to a website', async () => {
+    const p = await connecting('dockerhub', { state: { face: 'bound' } }); const f = document.querySelector<any>('[role=dialog] md-outlined-text-field, [role=dialog] input')!; f.value = 'sam'; f.dispatchEvent(new Event('input', { bubbles: true })); await p.leave(20_000); await settle(150);
+    expect(p.count('lock')).toBe(1); expect(p.state.locked).toBe(false); [...document.querySelectorAll<HTMLElement>('[role=dialog] .actions > *')].at(-1)!.click(); await settle(); expect(p.asked.find(([x]: [string]) => x === 'place.docker')?.[1].user).toBe('sam');
+  });
+  it('brings nothing back after signing out', async () => {
+    const p = await connecting('github', { state: { face: 'bound', ready: { github: true }, code: CODE }, says: NO }); await p.leave(20_000); p.tell({ signedIn: false, locked: false }); await settle(); p.tell({ signedIn: true, face: undefined }); await settle(); expect(document.querySelector('[role=dialog]')).toBeNull();
+  });
+  it('files that were picked while the app was away wait until it is open', async () => {
+    localStorage.setItem(IDLE, '-1'); const p = await phone({ state: { face: 'bound' }, says: NO }), { bringFiles } = await import('../src/files/actions'), file = new File(['x'], 'a.txt');
+    await away(20_000, () => void bringFiles('root', [file])); await settle(150); expect(ops(p)).toEqual(['lock', 'face.open']); await password(p); await settle(150); expect(ops(p)).toEqual(['lock', 'face.open', 'unlock', 'clashes', 'bring']); expect(p.asked.find(([x]: [string]) => x === 'bring')[1].from.files[0].file).toBe(file);
+    // Back soon enough: nothing locks, and they go in at once. Signed out instead: they go nowhere.
+    await away(3000, () => void bringFiles('root', [file])); await settle(150); expect(p.count('bring')).toBe(2); expect(p.count('lock')).toBe(1);
+    await away(20_000, () => void bringFiles('root', [file])); p.tell({ signedIn: false, locked: false }); await settle(150); p.tell({ signedIn: true, face: undefined }); await settle(150); expect(p.count('bring')).toBe(2);
+  });
+  it('the question about a name that is there already comes back too', async () => {
+    localStorage.setItem(IDLE, '-1'); const p = await phone({ state: { face: 'bound' }, says: NO }), { bringFiles } = await import('../src/files/actions'); p.same = ['a.txt']; void bringFiles('root', [new File(['x'], 'a.txt')]); await settle(); expect(dialog()).toContain('a.txt is here already');
+    await p.leave(20_000); expect(document.body.textContent).not.toContain('a.txt'); await password(p); expect(dialog()).toContain('a.txt is here already'); [...document.querySelectorAll<HTMLElement>('.f-ways button')][1].click(); await settle(150); expect(p.asked.find(([x]: [string]) => x === 'bring')[1].clash).toBe('both');
+  });
+  it('a lost key is forgotten after the password, also when the app began locked', async () => {
+    localStorage.setItem(IDLE, '-1'); const p = await phone({ ...LOCKED, says: { yes: false, why: 'gone' } }); await settle(1100); expect(p.text()).toContain('no longer has the key'); await password(p); expect(p.text()).toBe(''); p.says = NO; await p.leave(20_000); expect(p.count('face.open')).toBe(2); expect(p.text()).not.toContain('no longer has the key'); expect(p.text()).toContain('Open with Face ID');
+  });
+  it('locks when it was left right after the face opened it and the phone stopped its clock', async () => {
+    localStorage.setItem(IDLE, '-1'); const p = await phone(LOCKED); await settle(80); expect(p.text()).toBe(''); p.says = NO; await p.leave(3_600_000); expect(p.count('lock')).toBe(1); expect(p.text()).toContain('Locked');
+  });
 });
 
 describe('the switch', () => {

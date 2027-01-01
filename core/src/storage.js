@@ -65,6 +65,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     return false;
   }
   const need = () => { if (!me || !vault || me.hold) throw new AccountError('signed-out', 'Sign in first.'); return me; };
+  /** What was agreed to before the screen locked waits here until the files are open again. Signing out calls it off. */
+  const openers = new Set(), wakeUp = () => { for (const f of [...openers]) f(); openers.clear(); };
+  async function opened(who) { while (me === who && me.hold) await new Promise((ok) => { openers.add(ok); }); if (me !== who) throw new AccountError('signed-out', 'Sign in first.'); }
 
   // ---- What this device remembers ----
   async function remember() {
@@ -269,7 +272,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     for (const id of ids) { const it = vault.item(id); if (!it) continue; const dot = it.kind === 'file' ? it.name.lastIndexOf('.') : -1, a = dot > 0 ? it.name.slice(0, dot) : it.name, b = dot > 0 ? it.name.slice(dot) : ''; let n = it.name; for (let i = 2; used.has(n.toLowerCase()); i++) n = `${a} (${i})${b}`; used.add(n.toLowerCase()); yield* go(id, [], n); }
   }
 
-  function addPlace(p) { const x = { ...p, id: p.id ?? idOf(p), added: now() }; return change((d) => ({ ...d, places: [...(d.places ?? []).filter((y) => y.id !== x.id), x], off: (d.off ?? []).filter((y) => y !== x.id) })).then(() => { usePlaces(); tellState(); soon(100); return { id: x.id }; }); }
+  async function addPlace(p, who) { await opened(who); const x = { ...p, id: p.id ?? idOf(p), added: now() }; return change((d) => ({ ...d, places: [...(d.places ?? []).filter((y) => y.id !== x.id), x], off: (d.off ?? []).filter((y) => y !== x.id) })).then(() => { usePlaces(); tellState(); soon(100); return { id: x.id }; }); }
   function dockerSignIn(user, token, repo) { const p = { user: String(user ?? '').trim().toLowerCase(), repo: String(repo ?? '').trim().toLowerCase() || DOCKER_REPO, token: String(token ?? '').trim() }; if (!/^[a-z0-9]{3,39}$/.test(p.user)) throw new PlaceError('That is not a Docker Hub user name.'); if (p.repo.length > 200 || !/^[a-z0-9]+(?:[._-]+[a-z0-9]+)*$/.test(p.repo)) throw new PlaceError('That is not the name of a repository. Use letters, digits, dots and dashes.'); return p; }
   const cleanSettings = (s) => { if (!s || typeof s !== 'object' || JSON.stringify(s).length > 200_000) throw new Error('Those settings are too large to keep.'); return s; };
 
@@ -309,7 +312,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   const endOf = (e) => (e?.code === 'stopped' ? 'stopped' : 'failed');
   const webFind = async (id) => { const r = (await webList()).find((x) => x.id === id); if (!r) throw new Error('That is not in the list any more.'); return r; };
 
-  async function reopen(o) { me.vk = o.vk; me.data = o.data; if (!me.google && me.drive) me.google = ofVault(o.vk, me.drive); me.drive = undefined; await openIt(); me.hold = false; tellState(); await remember(); soon(200); }
+  async function reopen(o) { me.vk = o.vk; me.data = o.data; if (!me.google && me.drive) me.google = ofVault(o.vk, me.drive); me.drive = undefined; await openIt(); me.hold = false; tellState(); await remember(); wakeUp(); soon(200); }
   const ops = {
     ...googleOps({ platform, config, fetch: fetcher, emit, now, cost, hostOf, need, begin, reopen, me: () => me, inLine: (f) => { const r = writing.then(f); writing = r.catch(() => {}); return r; }, took: async (o) => { me.record = o.record; if (o.google !== undefined) me.google = o.google ?? undefined; await remember(); tellState(); } }),
     ...faceOps, state,
@@ -351,7 +354,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     async signOut({ wipe = true } = {}) {
       if (!me) return {}; webTurn++; work.stopAll(); stop.abort(new Stopped()); clearTimeout(timer); await going?.catch(() => {});
       const { host, session, vault: v } = me; await platform.drive?.unmount().catch(() => {});
-      await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); me = null; vault = null; places = []; live = false; trouble.clear(); copied.clear();
+      await platform.live?.close?.().catch(() => {}); if (host.kind !== 'device') await host.signOut(session).catch(() => {}); code?.stop.abort(); code = null; me = null; wakeUp(); vault = null; places = []; live = false; trouble.clear(); copied.clear();
       vpn.stop(); await forgetMe(); await Promise.resolve(platform.guard?.drop()).catch(() => {}); if (wipe && host.kind !== 'device') await platform.wipe?.(v); tellState(); return {};
     },
     /** Locks the screen: the keys leave the memory until the password is typed, or the device says yes. */
@@ -405,16 +408,24 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     sync: () => syncNow(),
     copies: async ({ n }) => { if (![1, 2, 3].includes(n)) throw new Error('One, two or three copies.'); await change((d) => ({ ...d, copies: n })); usePlaces(); soon(100); return {}; },
     'place.code': async ({ repo }) => {
-      need(); const where = githubRepo(repo); if (!config.githubClient) throw new PlaceError('Signing in with a code is not ready in this version. Use a token instead.', { code: 'setup' }); code?.stop.abort(); const stopIt = new AbortController(), c = await githubCode({ clientId: config.githubClient, fetch: carried, ...(config.githubSite ?? {}) }); code = { ...c, stop: stopIt }; tellState();
-      void c.done({ signal: stopIt.signal }).then((token) => prepareGithub({ token, ...where, fetch: carried, ...(config.github ?? {}) })).then(addPlace).then((r) => emit('place', { ok: true, id: r.id }), (e) => { if (!stopIt.signal.aborted) emit('place', { ok: false, error: plainError(e) }); }).finally(() => { if (code?.stop === stopIt) code = null; tellState(); });
+      const who = need(), where = githubRepo(repo); if (!config.githubClient) throw new PlaceError('Signing in with a code is not ready in this version. Use a token instead.', { code: 'setup' });
+      // The person goes to GitHub and comes back, and the screen may lock meanwhile. The asking goes on, also where a VPN has to connect again first.
+      code?.stop.abort(); const stopIt = new AbortController(), { signal } = stopIt; let asked = false; const way = (url, o) => (asked ? patient(url, { ...o, signal: o?.signal ?? signal }) : carried(url, o));
+      const c = await githubCode({ clientId: config.githubClient, fetch: way, ...(config.githubSite ?? {}) }); asked = true; if (me !== who) throw new AccountError('signed-out', 'Sign in first.'); code = { ...c, stop: stopIt }; tellState();
+      const end = async () => {
+        let place, wrong; try { place = await prepareGithub({ token: await c.done({ signal }), ...where, fetch: way, ...(config.github ?? {}) }); } catch (e) { wrong = e; }
+        // Yes or no, the answer waits for open files: the place goes into the locked record, and a no has to be seen.
+        await opened(who); signal.throwIfAborted(); if (wrong) throw wrong; return addPlace(place, who);
+      };
+      void end().then((r) => emit('place', { ok: true, id: r.id }), (e) => { if (!signal.aborted) emit('place', { ok: false, error: plainError(e) }); }).finally(() => { if (code?.stop === stopIt) code = null; tellState(); });
       return { code: c.code, page: c.page, minutes: c.minutes };
     },
     'place.stop': () => { code?.stop.abort(); code = null; tellState(); return {}; },
-    'place.github': async ({ token, repo }) => { need(); return addPlace(await prepareGithub({ token: String(token).trim(), ...githubRepo(repo), fetch: carried, ...(config.github ?? {}) })); },
-    'place.docker': async ({ user, token, repo }) => { need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token, repo) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p); },
-    'place.folder': async ({ dir }) => { need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }); },
-    'place.host': async ({ base, email, password }) => { need(); const h = ownHost({ base, fetch: safely(carried, platform.home) }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }); },
-    'place.radicle': async (o) => { need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }); },
+    'place.github': async ({ token, repo }) => { const who = need(); return addPlace(await prepareGithub({ token: String(token).trim(), ...githubRepo(repo), fetch: carried, ...(config.github ?? {}) }), who); },
+    'place.docker': async ({ user, token, repo }) => { const who = need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token, repo) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p, who); },
+    'place.folder': async ({ dir }) => { const who = need(); if (!platform.can?.folder) throw new Error('This device cannot do that.'); await platform.tryFolder(dir); return addPlace({ kind: 'folder', dir, device: device.id, name: dir }, who); },
+    'place.host': async ({ base, email, password }) => { const who = need(); const h = ownHost({ base, fetch: safely(carried, platform.home) }), s = (await signIn(h, { email, password, cost })).session; return addPlace({ kind: 'host', base: h.base, token: s.token }, who); },
+    'place.radicle': async (o) => { const who = need(); if (!platform.radicle) throw new Error('This device cannot write to Radicle. The Linux app can.'); if ((me.data.places ?? []).some((p) => p.kind === 'radicle' && p.device === device.id)) throw new PlaceError('Radicle is connected already.'); return addPlace({ ...(await platform.radicle.prepare({ ...o, vault: me.vault })), device: device.id }, who); },
     'place.off': async ({ id, off }) => { need(); await change((d) => ({ ...d, off: off ? [...new Set([...(d.off ?? []), id])] : (d.off ?? []).filter((x) => x !== id) })); usePlaces(); tellState(); soon(100); return {}; },
     /** Lets go of a place. What it holds is first copied to the others, unless `now`. */
     'place.remove': async ({ id, clear = false, now: atOnce = false }) => {
@@ -543,8 +554,9 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     try {
       const host = hostOf(m.host);
       const s = await Promise.resolve(platform.secret.get(m.secret)).then(JSON.parse).catch(() => null);
+      // A phone that lost the sign-in box, as after a copy to a new one, lost the other key as well: it gets a new one after the password.
       // With a face or a finger asked for, every start begins locked, also when the device ended the app while it was away.
-      if (m.locked || m.face || !s?.vk) { me = { host, hostId: m.hostId, email: m.email, vault: m.vault, record: m.record, hold: true, session: s?.session ?? null, google: s?.google, drive: s?.drive, face: m.face, guard: m.guard }; return; }
+      if (m.locked || m.face || !s?.vk) { me = { host, hostId: m.hostId, email: m.email, vault: m.vault, record: m.record, hold: true, session: s?.session ?? null, google: s?.google, drive: s?.drive, face: m.face, guard: m.guard, stale: m.face === 'bound' && !s?.session }; return; }
       me = { host, hostId: m.hostId, session: s.session, email: m.email, vk: unb64(s.vk), vault: m.vault, record: m.record, google: s.google }; me.data = readData(m.record, me.vk);
       await openIt(); soon(400);
     } catch (e) { me = null; vault = null; emit('trouble', plainError(e)); }
