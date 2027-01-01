@@ -15,7 +15,8 @@ json* driveIn(json& drives, const std::string& id);
 struct Outer {
   std::function<json()> data;                                     // what the record holds, opened
   std::function<void(const std::function<json(json)>&)> change;  // runs again when another device was first
-  std::function<void()> refresh;
+  std::function<void(bool now)> refresh;                          // without `now` a fresh answer of a moment ago does
+  std::function<json()> copy;                                     // the copy of the record for a storage place
 };
 /// One drive of an account, seen as an account of its own, so everything that works with one works with the other.
 Account driveAccount(const Outer& outer, const std::string& id, const std::string& email);

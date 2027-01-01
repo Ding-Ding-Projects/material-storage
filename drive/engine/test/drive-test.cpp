@@ -1,7 +1,7 @@
 // The whole drive with two computers, a folder as the storage place and an account host that is a file or a
 // real own host (HOST=http://...). A folder in memory stands in for the one of Windows.
 //   drive-test
-#include "drive.h"
+#include "many.h"
 #include <fstream>
 #include <iostream>
 
@@ -48,18 +48,19 @@ uint64_t RealDisk::inode(const fs::path& p) const { struct stat s; return ::stat
 using TheDisk = RealDisk;
 #endif
 
-struct Box { std::string name; fs::path home; TheDisk* disk = nullptr; std::unique_ptr<Drive> d; json facts = json::object(); std::vector<std::string> notices; json config;
+struct Box { std::string name; fs::path home; TheDisk* disk = nullptr; std::map<std::string, TheDisk*> disks; std::unique_ptr<Drives> d; json facts = json::object(); std::vector<std::string> notices; json config;
 #ifndef _WIN32
-  std::shared_ptr<RealDisk::Kept> kept = std::make_shared<RealDisk::Kept>();
+  std::map<std::string, std::shared_ptr<RealDisk::Kept>> kept;
 #endif
   void start() { Machine m; m.dir = home / "app"; m.name = name; m.config = config; m.facts = [this] { return facts; }; m.seal = [](View v) { return Bytes(v.rbegin(), v.rend()); }; m.open = m.seal; m.known = [this](const std::string& n) { return n == "home" ? home : home / n; }; m.shell = [](auto&, auto&) { return json(); }; m.notice = [this](auto& k, auto&) { notices.push_back(k); }; if (auto v = std::getenv("VPN_PROGRAMS")) m.vpn = [v = fs::path(v)](const std::string& k) { auto p = v / (k == "openvpn" ? "material-storage-vpn" : "material-storage-wireguard"); if (fs::exists(p.string() + ".exe")) p += ".exe"; return p; };
 #ifdef _WIN32
-    m.disk = [this](const fs::path& r) { auto x = std::make_unique<WinDisk>(r, hex(view(sha256(view(textOf(home))))).substr(0, 16), [this](auto& i, auto& v, uint64_t a, uint64_t n, const Stop* st) { return d->content(i, v, a, n, st); }, [this](auto& l) { if (d) d->touched(l); }); disk = x.get(); return x; }; m.leave = [this](const fs::path& r) { WinDisk::leave(r, hex(view(sha256(view(textOf(home))))).substr(0, 16)); };
+    auto who = [this](const Machine& k) { return hex(view(sha256(view(textOf(home))))).substr(0, 16) + k.key; };
+    m.disk = [this, who](const fs::path& r, Drive& of, const Machine& k) { auto x = std::make_unique<WinDisk>(r, who(k), k.title, [&of](auto& i, auto& v, uint64_t a, uint64_t n, const Stop* st) { return of.content(i, v, a, n, st); }, [&of](auto& l) { of.touched(l); }); disks[k.key] = x.get(); if (k.key.empty()) disk = x.get(); return x; }; m.leave = [who](const fs::path& r, const Machine& k) { WinDisk::leave(r, who(k)); };
 #else
-    m.disk = [this](const fs::path& r) { auto x = std::make_unique<RealDisk>(r, *kept); disk = x.get(); x->fetch = [this](const Identity& i, uint64_t n) { return d->content(i.id, i.version, 0, n, nullptr); }; return x; };
-    m.leave = [this](const fs::path& r) { RealDisk x(r, *kept); std::function<void(const std::string&)> go = [&](const std::string& p) { for (auto& e : x.list(p)) { auto q = p.empty() ? e.name : p + "/" + e.name; if (e.folder) { go(q); if (e.ours) x.removeFolder(q); } else if (e.online && e.inSync) fs::remove(x.at(q)); } }; go(""); kept->notes.clear(); };
+    m.disk = [this](const fs::path& r, Drive& of, const Machine& k) { auto& had = kept[k.key]; if (!had) had = std::make_shared<RealDisk::Kept>(); auto x = std::make_unique<RealDisk>(r, *had); disks[k.key] = x.get(); if (k.key.empty()) disk = x.get(); x->fetch = [&of](const Identity& i, uint64_t n) { return of.content(i.id, i.version, 0, n, nullptr); }; return x; };
+    m.leave = [this](const fs::path& r, const Machine& k) { auto& had = kept[k.key]; if (!had) had = std::make_shared<RealDisk::Kept>(); RealDisk x(r, *had); std::function<void(const std::string&)> go = [&](const std::string& p) { for (auto& e : x.list(p)) { auto q = p.empty() ? e.name : p + "/" + e.name; if (e.folder) { go(q); if (e.ours) x.removeFolder(q); } else if (e.online && e.inSync) fs::remove(x.at(q)); } }; go(""); had->notes.clear(); };
 #endif
-    d.reset(); d = std::make_unique<Drive>(std::move(m), [](auto&, auto&) {}); }
+    d.reset(); d = std::make_unique<Drives>(std::move(m), [](auto&, auto&) {}); }
   fs::path at; fs::path root() const { return at.empty() ? home / "Material Storage" : at; } void write(const std::string& p, const std::string& t) { auto x = root() / p; fs::create_directories(x.parent_path()); std::ofstream(x, std::ios::binary) << t; d->lookAll(0); } std::string read(const std::string& p) { std::string t; auto e = disk->look(p); if (!e) return "(none)"; 
 #ifndef _WIN32
     if (e->online) disk->bring(p);  // Windows does this by itself when someone reads
@@ -84,6 +85,46 @@ static void smallDisk(const fs::path& base, const fs::path& there, const json& c
   b.d.reset(); std::error_code e; fs::remove_all(base, e); std::cout << "small disk: good" << std::endl; std::_Exit(0);
 }
 
+/// MANY: several drives in one account, each with a folder of its own, on two computers.
+static void manyDrives(const fs::path& base, const json& config, const json& host) {
+  std::string pw = "three small boats at noon"; Box a; a.name = "Desk"; a.home = base / "a"; a.config = config; Box b; b.name = "Laptop"; b.home = base / "b"; b.config = config; more = [&] { for (auto* x : {&a, &b}) if (x->d) for (auto& q : x->d->all()) std::cout << q->now().dump().substr(0, 1800) << std::endl; for (auto* x : {&a, &b}) if (x->d) std::cout << x->name << " " << x->d->call("drives", {}).dump() << " " << x->d->call("state", {})["sync"].dump() << std::endl; };
+  auto put = [](const fs::path& p, const std::string& t) { fs::create_directories(p.parent_path()); std::ofstream(p, std::ios::binary) << t; }; auto get = [](Box& x, const std::string& id, const std::string& p) { auto r = x.d->at(id)->root() / pathOf(p); auto* d = x.disks[id]; if (!d->look(p)) return std::string("(none)");
+#ifndef _WIN32
+    if (d->look(p)->online) d->bring(p);
+#endif
+    return str(view(readFile(r))); };
+  auto ids = [](Box& x) { std::vector<std::string> l; for (auto& d : x.d->call("drives", {})) l.push_back(d["name"]); return l; }; auto sent = [](Box& x, const std::string& id, const std::string& p) { return [&x, id, p] { auto e = x.disks[id]->look(p); return e && e->inSync; }; };
+  a.start(); auto sheet = a.d->call("create", {{"email", "sam@example.com"}, {"password", pw}, {"host", host}, {"invite", ""}})["sheet"].get<std::string>(); auto cloud = base / "cloud"; a.d->call("place.folder", {{"dir", textOf(cloud)}}); a.write("first.txt", "of the first"); until("the first drive works as before", sent(a, "", "first.txt")); OK(ids(a).size() == 1);
+  // A new drive in the same place: its own folder, and the copy of the record with its key is there before any file of it.
+  auto house = a.d->call("drives.add", {{"name", "House: papers"}, {"color", "teal"}, {"icon", "home"}})["id"].get<std::string>(); auto h = a.d->at(house); OK(h); auto at = h->root(); OK(at.parent_path() == a.home && textOf(at.filename()).rfind("Material Storage - House", 0) == 0); OK(a.d->call("state", {})["drive"] == house);
+  put(at / "deed.txt", "of the house"); h->lookAll(0); until("a file of the second drive goes up", sent(a, house, "deed.txt")); { auto rec = json::parse(str(view(readFile(cloud / "record.json")))); auto vk = openSlot("recovery", rec["vault"].get<std::string>(), view(recoveryKeys(sheet).key), rec["slots"]["recovery"].get<std::string>()); OK(unpackDrives(readRecord(rec, view(vk)))["list"][0]["id"] == house); }
+  OK(!a.has("deed.txt") && !a.disks[house]->look("first.txt")); auto list = a.d->call("list", {}); OK(list["items"].size() == 1 && list["items"][0]["name"] == "deed.txt" && list["drive"] == house); OK(a.d->call("list", {{"in", "first"}})["items"][0]["name"] == "first.txt"); auto deed = list["items"][0]["id"]; a.d->call("drives.show", {{"id", "first"}}); OK(a.d->call("item", {{"id", deed}})["name"] == "deed.txt");
+  std::string in; OK(a.d->whose(at / "x" / "y.txt", &in) == h && in == "x/y.txt"); OK(a.d->whose(a.root() / "first.txt", &in) == a.d->at("") && in == "first.txt"); OK(!a.d->whose(a.home / "elsewhere.txt"));
+  bool no = false; try { a.d->call("drives.add", {{"name", "HOUSE: papers "}}); } catch (const Fault&) { no = true; } OK(no); auto work = a.d->call("drives.add", {{"name", "Work"}, {"use", "own"}, {"show", false}})["id"].get<std::string>(); OK(a.d->at(work)->root() != at); put(a.d->at(work)->root() / "plan.txt", "of the work"); a.d->at(work)->lookAll(0); until("the third has a place of its own", sent(a, work, "plan.txt")); auto w = a.d->call("drives", {})[2]; { int own = 0; for (auto& x : w["places"]) own += x["shared"] == false && x["kind"] == "folder"; OK(own == 1); }
+  // A setting of this computer holds for all of them, and a pause too.
+  a.d->call("drive.set", {{"leaveOut", {"*.tmp"}}}); until("settings reach every drive", [&] { return a.d->at(house)->now()["settings"]["leaveOut"][0] == "*.tmp"; }); a.d->call("drive.hold", {}); OK(a.d->at(work)->now()["paused"]["why"] == "you"); a.d->call("drive.resume", {}); h.reset();
+  // A restart brings every folder back. The one that was shown last is shown again.
+  a.d->call("drives.show", {{"id", work}}); a.start(); until("all are there after a restart", [&] { return a.d->at(house) && a.d->at(work) && a.disks[house]->look("deed.txt"); }); OK(a.d->call("state", {})["drive"] == work); OK(get(a, house, "deed.txt") == "of the house");
+  put(a.d->at(house)->root() / "deed.txt", "changed while it ran again");
+#ifndef _WIN32
+  { auto* k = a.disks[house]; RealDisk::G g(k->m); k->notes[k->inode(k->at("deed.txt"))].sync = false; }  // Windows does this by itself when someone writes
+#endif
+  a.d->lookAll(0); until("and goes on", [&] { auto e = a.disks[house]->look("deed.txt"); auto l = a.d->call("list", {{"in", house}})["items"]; return e->inSync && l[0]["size"] == 26; });
+  // Another computer: with the recovery key and any one place every drive is there.
+  b.start(); if (host["kind"] == "device") b.d->call("fromPlace", {{"place", {{"kind", "folder"}, {"dir", textOf(cloud)}}}, {"email", "sam@example.com"}, {"sheet", sheet}, {"password", pw}}); else b.d->call("signIn", {{"email", "sam@example.com"}, {"password", pw}, {"host", host}});
+  until("the other computer has the drives", [&] { return b.d->at(house) && b.d->at(work); }); if (host["kind"] == "device") b.d->call("place.folder", {{"in", house}, {"dir", textOf(cloud)}}); else b.d->call("place.folder", {{"in", house}, {"dir", textOf(cloud)}}); until("with its files", [&] { b.d->lookAll(0); return get(b, house, "deed.txt") == "changed while it ran again" && b.read("first.txt") == "of the first"; }, 30);
+  // Turned off on one computer, its folder is an ordinary one, and turned on again it is as before.
+  put(a.d->at(house)->root() / "stay.txt", "stays"); a.d->at(house)->lookAll(0); until("one more", sent(a, house, "stay.txt")); auto r = a.d->at(house)->root(); a.d->call("drive.off", {{"in", house}}); OK(fs::exists(r / "stay.txt")); OK(!a.d->at(house) || a.d->at(house)->root().empty()); a.d->call("drive.on", {{"in", house}}); OK(a.d->at(house)->root() == r); until("on again", sent(a, house, "stay.txt"));
+  // Moving in with the others, then a copy into the first, then gone for good: nothing of the others is touched.
+  a.d->call("drives.move", {{"id", work}, {"own", false}}); w = a.d->call("drives", {})[2]; for (auto& x : w["places"]) OK(x["shared"] == true); a.d->call("drives.send", {{"ids", {a.d->call("list", {{"in", work}})["items"][0]["id"]}}, {"from", work}, {"to", "first"}}); until("a copy in the first drive", [&] { return a.has("plan.txt"); });
+  no = false; try { a.d->call("drives.remove", {{"id", work}, {"name", "Wrk"}}); } catch (const Fault&) { no = true; } OK(no && a.d->at(work)); auto count = [&] { return folderPlace(cloud, "x")->list(nullptr); }; a.d->at(house)->call("sync", {}); auto before = count(); auto gone = a.d->at(work)->root(); auto q = a.d->call("drives.remove", {{"id", work}, {"name", "work"}}); OK(q["left"].empty() && q["own"].empty()); OK(!a.d->at(work) && fs::exists(gone / "plan.txt")); auto after = count(); OK(after.size() < before.size());
+  OK(get(a, house, "stay.txt") == "stays"); OK(ids(a).size() == 2); if (host["kind"] != "device") until("the other computer hears it", [&] { b.d->lookAll(0); b.d->at("")->call("sync", {}); return !b.d->at(work); }, 30);
+  // Set aside it is open nowhere, and comes back whole. Signing out leaves every folder.
+  until("all of the house is up", [&] { return a.d->at(house)->quiet() || a.d->call("drives", {})[1]["waiting"] == 0; }); a.d->call("drives.aside", {{"id", house}}); OK(!a.d->at(house)); a.d->call("drives.aside", {{"id", house}, {"on", false}}); until("back from aside", [&] { auto p = a.d->at(house); return p && a.disks[house]->look("stay.txt"); }); OK(get(a, house, "deed.txt") == "changed while it ran again");
+  a.d->call("lock", {}); OK(a.d->all().size() == 1); a.d->call("unlock", {{"password", pw}}); until("unlocked, with every drive", [&] { auto p = a.d->at(house); return p && a.disks[house]->look("deed.txt"); }); a.d->call("signOut", {}); OK(a.d->all().size() == 1);
+  a.d.reset(); b.d.reset(); std::error_code e; fs::remove_all(base, e); std::cout << "many drives: good" << std::endl; std::_Exit(0);
+}
+
 /// TALK is a folder: one drive that takes a JSON request a line, for vpn.test.mjs. Those that begin with @ are about its folder.
 static void talkWith(const fs::path& home, json config) {
   Box a; a.name = "Desk"; a.home = home; a.config = config; if (auto c = std::getenv("CONFIG")) a.config.update(json::parse(c)); a.start(); std::string line; static std::mutex one;
@@ -99,7 +140,7 @@ int main() {
   std::set_terminate([] { try { std::rethrow_exception(std::current_exception()); } catch (const std::exception& e) { std::cout << "FAILED " << e.what() << std::endl; } catch (...) {} std::_Exit(3); });
   startCrypto(); auto base = fs::canonical(fs::temp_directory_path()) / ("drive-" + hex(view(random(5)))); fs::create_directories(base); json config{{"cost", {{"ops", 2}, {"mem", 64 << 20}}}}; const char* h = std::getenv("HOST"); json host = h ? json{{"kind", "own"}, {"base", h}} : json{{"kind", "device"}}; bool fb = std::getenv("FIREBASE");
   if (fb) { h = "firebase"; host = {{"kind", "firebase"}}; config["firebase"] = {{"apiKey", "demo"}, {"projectId", "demo-material-storage"}, {"auth", "http://127.0.0.1:9099"}, {"firestore", "http://127.0.0.1:8080"}}; }
-  if (auto s = std::getenv("TALK")) talkWith(s, config); if (auto s = std::getenv("SMALL")) smallDisk(base, s, config, host);
+  if (auto s = std::getenv("TALK")) talkWith(s, config); if (std::getenv("MANY")) manyDrives(base, config, host); if (auto s = std::getenv("SMALL")) smallDisk(base, s, config, host);
   std::string pw = "three small boats at noon";
   Box a; a.name = "Desk"; a.home = base / "a"; a.config = config; Box b; more = [&] { for (auto* x : {&a, &b}) if (x->d) { json n = x->d->now(); for (auto k : {"safety", "device", "settings"}) n.erase(k); std::cout << x->name << ": " << n.dump().substr(0, 3000) << std::endl; std::function<void(const std::string&)> go = [&](const std::string& p) { for (auto& e : x->disk->list(p)) { auto q = p.empty() ? e.name : p + "/" + e.name; std::cout << "  " << q << (e.folder ? "/" : " " + std::to_string(e.size)) << (e.ours ? " ours" : "") << (e.inSync ? " in step" : "") << (e.online ? " online" : "") << (e.skip ? " skipped" : "") << std::endl; if (e.folder) go(q); } }; if (x->disk) go(""); } }; b.name = "New PC"; b.home = base / "b"; b.config = config; a.start();
   auto sheet = a.d->call("create", {{"email", "sam@example.com"}, {"password", pw}, {"host", host}, {"invite", std::getenv("INVITE") ? std::getenv("INVITE") : ""}})["sheet"].get<std::string>(); OK(a.d->now()["safety"]["online"] == (h != nullptr && !fb));

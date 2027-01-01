@@ -1,6 +1,6 @@
 // The program around the drive: one instance, the icon beside the clock, windows that exist only while they are open.
 #pragma once
-#include "drive.h"
+#include "many.h"
 #include "wording.h"
 #include <windows.h>
 #include <deque>
@@ -26,8 +26,8 @@ struct Text { LPWSTR p = nullptr; ~Text() { CoTaskMemFree(p); } operator std::st
 
 struct Host {
   Pack pack; fs::path exe, data; bool portable = false, installed = false, quitting = false; std::string version = "0.0.0"; HWND h = nullptr; json words{{"language", "en"}, {"autoUpdate", true}, {"own", nullptr}}, first;
-  std::shared_ptr<Drive> drive() { std::unique_lock l(m_); ready_.wait_for(l, std::chrono::seconds(60), [&] { return drive_ || quitting; }); if (!drive_) throw Fault("busy", "The drive is still starting.", true); return drive_; }
-  std::shared_ptr<Drive> driveNow() { std::lock_guard l(m_); return drive_; } void drive(std::shared_ptr<Drive> d) { { std::lock_guard l(m_); drive_ = std::move(d); } ready_.notify_all(); }
+  std::shared_ptr<Drives> drive() { std::unique_lock l(m_); ready_.wait_for(l, std::chrono::seconds(60), [&] { return drive_ || quitting; }); if (!drive_) throw Fault("busy", "The drive is still starting.", true); return drive_; }
+  std::shared_ptr<Drives> driveNow() { std::lock_guard l(m_); return drive_; } void drive(std::shared_ptr<Drives> d) { { std::lock_guard l(m_); drive_ = std::move(d); } ready_.notify_all(); }
   void ui(std::function<void()> f) { { std::lock_guard l(q_); jobs_.push_back(std::move(f)); } PostMessageW(h, WM_APP + 1, 0, 0); } void runUi() { for (;;) { std::function<void()> f; { std::lock_guard l(q_); if (jobs_.empty()) return; f = std::move(jobs_.front()); jobs_.pop_front(); } f(); } }
   void work(std::function<void()> f); void endWork();  // on another thread
   std::string say(const char* en, const char* yue) const { return words.value("language", "en") == "yue" ? yue : en; }
@@ -38,7 +38,7 @@ struct Host {
   void tip(const std::string& s) { std::lock_guard l(o_); tip_ = s; } std::string tip() { std::lock_guard l(o_); return tip_; }
  private:
   std::mutex o_; Wording wording_; std::string tip_;
-  std::mutex m_, q_; std::condition_variable ready_; std::shared_ptr<Drive> drive_; std::deque<std::function<void()>> jobs_; std::mutex w_; std::condition_variable some_; std::deque<std::function<void()>> todo_; std::vector<std::thread> hands_; size_t idle_ = 0;
+  std::mutex m_, q_; std::condition_variable ready_; std::shared_ptr<Drives> drive_; std::deque<std::function<void()>> jobs_; std::mutex w_; std::condition_variable some_; std::deque<std::function<void()>> todo_; std::vector<std::thread> hands_; size_t idle_ = 0;
 };
 extern Host host;
 
@@ -47,6 +47,8 @@ void showWindow(const std::string& hash = ""); void showSmall(POINT at); void sh
 // tray.cpp
 void trayOpen(); bool trayIn(); void trayClose(); void trayLook(); LRESULT trayMessage(WPARAM w, LPARAM l); void notice(const std::string& title, const std::string& body, const std::string& hash);
 // machine.cpp
+/// The folders of all drives as the registry keeps them for Explorer and for the day it is taken off: id>path|id>path. Neither sign can be in a path.
+std::vector<std::pair<std::string, fs::path>> rootsKept(); void keepRoots();
 Machine machine(); json facts(); fs::path known(const std::string& name); void startWithWindows(bool on); bool startsWithWindows(); void openPath(const fs::path& p, bool select); void openWeb(const std::string& url); fs::path pickFolder(HWND w); Bytes sealHere(View v); Bytes unsealHere(View v); void clipboard(const std::string& text); bool regText(HKEY k, const std::wstring& path, const wchar_t* name, const std::wstring& v); std::wstring regRead(HKEY k, const std::wstring& path, const wchar_t* name);
 // setup.cpp
 fs::path homeOfApp(); void install(const json& how, const std::function<void(double, const std::string&)>& step); void stopInstall(); void uninstall(); bool menuOn(); std::string menuWhere(); std::string menuSwitch(bool on); json menuNow(); json menuAsk(HWND w); void menuBack(); int menuHere(); void openInstalled(); json updateStatus(); json updateDownload(const std::string& tag); bool updateRestart(); void updateLook(); DWORD build();

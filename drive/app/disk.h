@@ -15,7 +15,8 @@ using Content = std::function<Bytes(const std::string& id, const std::string& ve
 class WinDisk : public Disk {
  public:
   /// Registers the folder with Windows and connects to it. `touched` hears which folders changed; with "*" anything may have.
-  WinDisk(const std::filesystem::path& root, const std::string& account, Content content, std::function<void(const std::vector<std::string>&)> touched); ~WinDisk() override;
+  /// `title` is what Explorer calls it.
+  WinDisk(const std::filesystem::path& root, const std::string& account, const std::string& title, Content content, std::function<void(const std::vector<std::string>&)> touched); ~WinDisk() override;
   static void count(const std::filesystem::path& root, size_t& here, size_t& online, size_t& notUp);
   static void leave(const std::filesystem::path& root, const std::string& account);  // the folder is an ordinary one again: what is here stays, what is not here goes
 

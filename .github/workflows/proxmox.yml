@@ -3,7 +3,7 @@ name: Proxmox
 on:
   push:
     branches: [main]
-    paths: ['core/src/proxmox/**', 'core/src/platform/pinned-*', 'core/test/proxmox*', 'core/test/proxmox/**', 'phone/**/PinnedLines.*', 'phone/**/ProxmoxPlugin.*', 'phone/line-check/**', 'host/src/proxmox.js', 'ui/src/views/tools/proxmox/**', 'scripts/proxmox-*', '.github/workflows/proxmox.yml']
+    paths: ['core/src/proxmox/**', 'core/src/platform/pinned-*', 'core/test/proxmox*', 'core/test/proxmox/**', 'phone/**/PinnedLines.*', 'phone/**/ProxmoxPlugin.*', 'phone/line-check/**', 'host/src/proxmox.js', 'ssh/**', 'core/src/ssh/**', 'core/test/ssh*', 'core/test/ssh/**', 'core/src/platform/lines-*', 'ui/src/views/tools/proxmox/**', 'scripts/proxmox-*', '.github/workflows/proxmox.yml']
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: 'proxmox-${{ github.ref }}', cancel-in-progress: true }
@@ -37,6 +37,20 @@ jobs:
       - run: node --test core/test/proxmox.test.mjs
         env: { PVE_PHONE: java -cp out dev.dingding.materialstorage.Try }
       - run: node phone/line-check/trust.mjs java -cp out dev.dingding.materialstorage.Try
+  ssh:
+    name: SSH, against a real server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: ssh/go.mod, cache-dependency-path: ssh/go.sum }
+      - run: node ssh/build.mjs --check
+      - run: npm ci --ignore-scripts --workspace core
+      - run: dpkg -s openssh-server > /dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y openssh-server)
+      - run: node --test core/test/ssh.test.mjs
   pages:
     name: 'Every page, ${{ matrix.look }}'
     runs-on: ubuntu-24.04

@@ -1,5 +1,6 @@
 // What the app needs from a computer: a place for its own data, files coming in and files going out.
 import { pinnedNode } from './pinned-node.js';
+import { linesNode } from './lines-node.js';
 import { createReadStream } from 'node:fs';
 import { createRequire } from 'node:module';
 import { lstat, mkdir, open, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -9,6 +10,8 @@ import { Readable } from 'node:stream';
 import { folderPlace, replace, saveFile } from '../places/folder.js';
 import { PlaceError } from '../places/memory.js';
 
+/** The SSH part lies beside the code: in its own folder here, and next to the one file of the packaged app. */
+const sshPack = async () => new Uint8Array(await readFile(new URL('./ssh.pack', import.meta.url)).catch(() => readFile(new URL('../ssh/ssh.pack', import.meta.url))));
 /** A small notebook of the app itself, one file for each name. */
 export function folderKv(dir) {
   const at = (k) => join(dir, `${encodeURIComponent(k).replace(/\*/g, '%2A')}.json`);
@@ -69,7 +72,7 @@ export function nodePlatform({ dir, secret, name, kind = process.platform === 'w
   return {
     kv: folderKv(join(dir, 'app')), secret, name, kind, config, look, load, tryFolder, telegramWasm,
     parts: (v) => folderPlace(parts(v), 'here'), wipe: (v) => rm(parts(v), { recursive: true, force: true }), target: folderTarget,
-    can: { folder: true, drive: !!more.drive, radicle: !!more.radicle && !more.radicle.lacks?.(), disk: true, web: true }, pinned: pinnedNode(), ...more,
+    can: { folder: true, drive: !!more.drive, radicle: !!more.radicle && !more.radicle.lacks?.(), disk: true, web: true }, pinned: pinnedNode(), lines: linesNode(), ssh: async () => (await import('../ssh/engine.js')).sshEngine(sshPack), ...more,
     makePlace(p, o) { if (p.kind === 'folder') return p.device === o.device.id ? folderPlace(p.dir, p.id) : null; return more.makePlace?.(p, o); },
   };
 }
