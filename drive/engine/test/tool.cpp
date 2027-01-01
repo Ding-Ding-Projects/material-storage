@@ -3,6 +3,7 @@
 #include "account.h"
 #include "vault.h"
 #include "vpn.h"
+#include "wording.h"
 #include <iostream>
 
 using namespace ms;
@@ -20,6 +21,7 @@ int main() {
     // `names` says where the names lead, the way atHome() sees them. null means that nobody has it.
     if (op == "atHome") { json asked = json::array(); bool r = atHome(s("url"), [&](const std::string& n) { asked.push_back(n); json l = o.value("names", json::object()).value(n, json()); if (!l.is_array()) throw Unreached("no such name"); return l.get<std::vector<std::string>>(); }); return {{"home", r}, {"asked", asked}}; }
     if (op == "fetch") { Request q; q.url = s("url"); q.seconds = 8; q.open = o.value("open", false); auto go = [&]() -> json { try { auto a = http.send(q); return {{"status", a.status}, {"text", str(view(a.body))}}; } catch (const Unreached& e) { return {{"unreached", e.what()}}; } }; if (!o.value("home", false) && !o.contains("lane")) return go(); Lane l; l.home = o.value("home", false); l.proxy = o.value("lane", ""); InLane in(l); return go(); }
+    if (op == "wording") { Wording w(o.at("entries")); json a = json::array(); for (auto& t : o.at("texts")) a.push_back(w(t.get<std::string>())); return a; }
     if (op == "weak") return weakness(s("password"), s("email"));
     if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here")); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
     if (op == "place") {
@@ -30,7 +32,7 @@ int main() {
       places.push_back(p); v->setPlaces(places, o.value("copies", 1)); return p->id;
     }
     if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }
-    if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage();
+    if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage(o.value("own", false));
     if (op == "folder") return v->folder(s("parent"), s("name")); if (op == "rename") { v->rename(s("id"), s("name")); return {}; } if (op == "move") { v->move(s("id"), s("parent")); return {}; } if (op == "trash") { v->trash({s("id")}, o.value("on", true)); return {}; }
     if (op == "add" || op == "write") { Bytes b = o.contains("file") ? readFile(pathOf(s("file"))) : bytes(s("text")); return op == "add" ? v->add(s("parent"), s("name"), bytesSource(b), o.value("mtime", nowMs())) : v->write(s("id"), bytesSource(b), o.value("mtime", nowMs())); }
     if (op == "bringBack") { v->bringBack(s("id"), s("version")); return {}; } if (op == "find") return v->look([&](auto& t) { std::string at = Tree::ROOT; for (auto& n : o.at("path")) at = t.find(at, n.template get<std::string>()); return at; });

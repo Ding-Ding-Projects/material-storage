@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        look: [English, Cantonese, plain]
+        look: [English, Cantonese, plain, words]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

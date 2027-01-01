@@ -4,7 +4,7 @@
 import { zh } from '../cantonese';
 
 export type Kind = 'file' | 'folder';
-export interface Item { id: string; kind: Kind; name: string; parent: string | null; trash: boolean; star: boolean; color: string; note: string; tags: string[]; size: number; mtime: number; version?: string; versions: number; count?: number; safe?: number; here?: boolean; path?: Crumb[] }
+export interface Item { /** Set for what is in the private vault. */ in?: 'nook'; id: string; kind: Kind; name: string; parent: string | null; trash: boolean; star: boolean; color: string; note: string; tags: string[]; size: number; mtime: number; version?: string; versions: number; count?: number; safe?: number; here?: boolean; path?: Crumb[] }
 export interface Crumb { id: string; name: string }
 export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean }
 export interface Full extends Item { path: Crumb[]; where?: { packs: number; places: Record<string, number>; here: number }; inside: { size: number; files: number; folders: number }; history?: Version[] }
@@ -14,15 +14,23 @@ export type HostKind = { kind: 'firebase' } | { kind: 'device' } | { kind: 'own'
 export interface VpnFile { id: string; name: string; kind: 'wireguard' | 'openvpn'; proto: string; server: string; user: boolean; added: number }
 export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stopped'; why: string; code: string; server: string; since: number; sent: number; got: number }
 export interface Vpn { can: boolean; use: string | null; up: boolean; down: boolean; list: VpnFile[]; now: VpnNow }
+/** The private vault, as far as the engine tells: a hidden one that nobody asked for says only that it is hidden. */
+export interface Nook {
+  made: boolean; hidden?: boolean; face: boolean; open?: boolean; busy?: boolean; kind?: 'password' | 'pin'; /** Whether the password or PIN opens it on this device. */ here?: boolean; faceOn?: boolean; word?: boolean;
+  left?: number; until?: number; minutes?: number; leave?: boolean; closes?: number; moving?: string[]; sending?: number; cut?: number; files?: number; bytes?: number;
+}
 export interface State {
+  nook?: Nook;
   vpn?: Vpn;
   signedIn: boolean; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number }[]; copies?: number; settings?: any;
   can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean; githubCli?: boolean }; ready: { firebase?: boolean; github?: boolean; telegram?: boolean };
   places?: Place[]; here?: { bytes: number; parts: number }; code?: { code: string; page: string; minutes: number } | null;
-  sync?: { state: 'idle' | 'working' | 'trouble'; at: number; done: number; total: number; errors: (PlaceError & { place?: string })[]; holes: number };
+  sync?: { state: 'idle' | 'working' | 'trouble'; at: number; done: number; total: number; errors: (PlaceError & { place?: string })[]; holes: number; /** Whether a place has said what it holds since the app was opened. */ told?: boolean; /** Parts that are at no place yet. */ open?: number };
+  /** What was being added when the app was closed, and can only be picked again. */
+  cut?: { title: string; files: number; done: number }[];
 }
-export interface Job { id: string; kind: 'in' | 'out' | 'check' | 'keep' | 'share' | 'web'; title: string; detail?: string; state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'stopped'; done: number; total: number; unit: string; items?: { done: number; total?: number }; item?: string; error?: string; code?: string; started?: number; ended?: number; speed?: number; more?: Record<string, any> }
-export interface News { state: State; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
+export interface Job { id: string; kind: 'nook' | 'in' | 'out' | 'check' | 'keep' | 'share' | 'web'; title: string; detail?: string; state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'stopped'; done: number; total: number; unit: string; items?: { done: number; total?: number }; item?: string; error?: string; code?: string; started?: number; ended?: number; speed?: number; more?: Record<string, any> }
+export interface News { nook: { open: boolean; soon?: boolean }; state: State; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
 /** A download from a website, as the list of this device keeps it. */
 export interface WebItem { id: string; name: string; host: string; open: boolean; parent: string; size: number | null; at: number; state: 'waiting' | 'going' | 'later' | 'cut' | 'done' | 'failed' | 'stopped'; error?: string; code?: string; item?: string; work?: string }
 

@@ -1,6 +1,6 @@
 // Names of the files' pages, settings and commands, as [English, Hong Kong Cantonese].
 export const FILES_COPY: Record<string, [string, string]> = {
-  'nav.files': ['My files', '我的檔案'], 'nav.drives': ['Drives', '磁碟'], 'nav.photos': ['Photos', '相片'], 'nav.shared': ['Shared', '分享'], 'nav.recent': ['Recent', '最近'], 'nav.starred': ['Starred', '加星'], 'nav.bin': ['Bin', '垃圾桶'],
+  'nav.files': ['My files', '我的檔案'], 'nav.drives': ['Drives', '磁碟'], 'nav.photos': ['Photos', '相片'], 'nav.shared': ['Shared', '分享'], 'nav.recent': ['Recent', '最近'], 'nav.starred': ['Starred', '加星'], 'nav.bin': ['Bin', '垃圾桶'], 'nav.vault': ['Private vault', '私人夾萬'],
   'nav.search': ['Search', '搵嘢'], 'nav.places': ['Storage places', '儲存地方'], 'nav.downloads': ['Downloads', '下載'], 'nav.vpn': ['Through a VPN', '經 VPN'], 'nav.host': ['Your host', '你部主機'],
   'settings.section.connection': ['Account and places', '戶口同地方'],
   'files.set.account': ['Account', '戶口'], 'files.set.account.help': ['Your devices, the host and signing out.', '你啲裝置、主機同登出。'],

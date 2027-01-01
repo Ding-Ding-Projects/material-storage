@@ -11,7 +11,7 @@ import { ITEMS } from '../views/settings-items';
 import { record, toast, confirm, formatTime, superConfirm } from '../ui';
 import { appearance } from './appearance';
 import { editRule, resetAllAppearance } from './appearance-editor';
-import { openPicker, rainbowStore } from './picker';
+import { accentPicker, colourButton } from './picker';
 import { logoStore, logoSrc, markSrc, MARKS, readLogo, applyLogo } from './logo';
 import { ESCAPE_PAGES, openLockWizard, locks, isUnlocked, lockAgain, promptUnlock, removeAfterAsking, describePolicy, durationName, TOY_NOTE } from './locks';
 
@@ -57,8 +57,7 @@ export function appearanceView(update: () => void): TemplateResult {
   return html`${pageHeader(tp('Appearance', '外觀'), tp('Your own colours and mark. Right-click anything to change just that thing.', '自己揀顏色同標誌。喺任何嘢按右鍵就可以淨係改嗰樣。'))}
     <div class="h-look">${tryPart()}<div class="h-stack">${card(html`<h2 class="md-typescale-title-large">${tp('Accent colour', '主色')}</h2>
       ${ITEMS.find((x) => x.id === 'colour')?.wide?.(s, update)}
-      <div class="row"><span class="colour-chip" style=${`background:${s.seedColor}`}></span><code>${s.seedColor}</code>
-        <button class="plain-btn" @click=${(e: Event) => openPicker({ title: tp('Accent colour', '主色'), value: s.seedColor, rainbow: true, anchor: e.currentTarget as Element, onPick: (hex) => { settings.set({ seedColor: hex }); record('setting', 'theme colour'); update(); }, onReset: () => { settings.set({ seedColor: defaults.seedColor }); rainbowStore.reset(); update(); } })}>${tp('Open the colour picker', '打開揀色器')}</button></div>`)}
+      <div class="row wrap">${colourButton({ ...accentPicker(update), text: tp('Open the colour picker', '打開揀色器') })}<code>${s.seedColor}</code></div>`)}
     ${card(html`<h2 class="md-typescale-title-large">${tp('App mark', '程式標誌')}</h2>
       <div class="marks" role="group" aria-label=${tp('Ready marks', '現成標誌')}>${MARKS.map(([colour, shape]) => { const src = markSrc(colour, shape); return html`<button class="mark" aria-pressed=${String(src === current)} aria-label=${colour ? `${tp('Mark', '標誌')} ${shape}` : tp('The mark the app came with', '原裝標誌')} @click=${() => setLogo(src, update)}><img alt="" width="40" height="40" src=${src || './icon.svg'}></button>`; })}</div>
       <div class="row"><label class="file-btn">${tp('Use your own picture', '用自己張圖')}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" @change=${async (e: Event) => {

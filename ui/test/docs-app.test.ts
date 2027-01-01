@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Every way the words of a document could be lost between the editor and the storage, each against the real storage code.
+import '../../core/test/locks.mjs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

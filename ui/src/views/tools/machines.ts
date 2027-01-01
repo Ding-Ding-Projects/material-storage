@@ -6,7 +6,7 @@ import { tp } from '../../i18n';
 import { btn, icon, iconBtn, textField } from '../../c';
 import { confirm } from '../../ui';
 import { jobs } from '../../jobs';
-import { load, redraw, refresh } from '../../load';
+import { load, redraw, refresh, NotHere } from '../../load';
 import { newSearch, searchBox, filterBy } from '../../regex/search-box';
 import { disks } from './disks';
 import { installerBuilder } from './installer-builder';
@@ -14,7 +14,7 @@ import { newTestMachine } from './new-test-machine';
 import { quickPack } from './quick-pack';
 import { head, note, panel, seg, tabs } from './parts';
 
-interface Answer<T> { ok: boolean; value?: T; error?: string; errorZh?: string }
+interface Answer<T> { ok: boolean; value?: T; error?: string; errorZh?: string; notHere?: boolean }
 const why = (r: { error?: string; errorZh?: string }) => tp(r.error!, r.errorZh ?? r.error!);
 interface Host { supported: boolean; windows?: string; vmware?: boolean; virtualbox?: boolean; docker?: 'running' | 'stopped' | 'missing' }
 export interface Machine { path: string; name: string; system: string; cores: number; memoryMb: number; running: boolean }
@@ -23,7 +23,7 @@ export const api = () => (globalThis as any).materialStorage?.machines as { run(
 
 export async function ask<T>(request: object): Promise<T> {
   const r = await api()!.run(request) as Answer<T>;
-  if (!r.ok) throw new Error(why(r));
+  if (!r.ok) throw r.notHere ? new NotHere(why(r)) : new Error(why(r));
   return r.value as T;
 }
 

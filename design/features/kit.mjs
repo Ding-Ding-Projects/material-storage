@@ -6,6 +6,8 @@ const here = (f) => new URL(f, import.meta.url), text = (f) => readFileSync(here
 const own = JSON.parse(text('./icons.json')), { icons: base, shapes } = JSON.parse(text('../icons.json'));
 const css = `${text('../material.css')}\n${text('../storage.css')}\n${text('./features.css')}`;
 export const needed = new Set(), SHAPES = shapes;
+/** Icons that another set of boards brings along. */
+export const addIcons = (more) => Object.assign(own, more);
 export const shape = (name, size = 64, style = '', inner = '') => `<span style="position: relative; display: inline-grid; place-items: center; width: ${size}px; height: ${size}px"><svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true" style="position: absolute; inset: 0; fill: var(--p); ${style}"><path d="${shapes[name]}Z"></path></svg><span style="position: relative">${inner}</span></span>`;
 export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 export const ic = (name, size = 22, style = '') => {

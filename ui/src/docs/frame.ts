@@ -18,6 +18,7 @@ import { askName } from '../files/dialogs';
 import { saved as saveOut } from '../files/save';
 import { iconFor, toneFor } from '../files/kinds';
 import { view as look } from '../files/viewer';
+import { openPicker } from '../personal/picker';
 import { isSheet, type DocAction, type Editing, type Spot, type Kept, type Task } from './engine';
 import type { Session, Version } from './session';
 import { autosave, setAutosave } from './autosave';
@@ -287,13 +288,20 @@ export class View {
     if (a.off) { toast(a.off, { tone: 'info' }); return; }
     if (!a.choices) { a.run(); this.redraw(); return; }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    contextMenu(r.left, r.bottom + 4, a.choices.map(([v, label]): MenuItem => ({ label, icon: v === a.value ? 'check' : 'more_horiz', run: () => { a.run(v); this.redraw(); } })));
+    contextMenu(r.left, r.bottom + 4, this.picks(a, e.currentTarget as Element));
+  }
+  /** What an action offers to pick from. For a colour that is any colour at all, not only the ones with a name. */
+  private picks(a: DocAction, anchor: Element | null = null): MenuItem[] {
+    // Words name a colour without its sign, cells with it, and each gets it back the way it gives it.
+    const own = a.value && !a.choices!.some(([v]) => v === a.value), any = ['colour', 'marker', 'fill'].includes(a.id), sign = a.choices!.some(([v]) => v.startsWith('#')) ? '#' : '', now = a.value?.replace(/^#/, '');
+    return [...a.choices!.map(([v, label]): MenuItem => ({ label, icon: v === a.value ? 'check' : 'more_horiz', run: () => { a.run(v); this.redraw(); } })),
+      ...(any ? [{ label: own ? tp(`Any colour, now #${now}`, `任何顏色，而家係 #${now}`) : tp('Any colour…', '任何顏色…'), icon: own ? 'check' : 'palette', run: () => openPicker({ title: a.label, value: `#${now || (a.id === 'colour' ? '2155CD' : 'FFFF00')}`, anchor, confirm: tp('Use this colour', '用呢隻色'), onPick: (hex) => { a.run(sign + hex.slice(1).toUpperCase()); this.redraw(); } }) }] : [])];
   }
   private menu(x: number, y: number, actions: DocAction[]): void {
     const groups: Record<string, [string, string]> = { show: [tp('View', '檢視'), 'visibility'], zoom: [tp('View', '檢視'), 'visibility'], look: [tp('Look', '外觀'), 'format_bold'], colour: [tp('Look', '外觀'), 'format_bold'], align: [tp('Align', '對齊'), 'format_align_left'], lists: [tp('Lists', '清單'), 'format_list_bulleted'], things: [tp('Insert', '插入'), 'add'], file: [tp('This file', '呢個檔案'), 'description'], ...this.session.doc?.desk?.menu().names };
     // An action with a list to pick from is a group of its own.
     contextMenu(x, y, actions.flatMap((a): MenuItem[] => (a.choices
-      ? a.choices.map(([v, label]) => ({ label, icon: v === a.value ? 'check' : 'more_horiz', disabled: a.off, group: a.label, groupIcon: a.icon, run: () => { a.run(v); this.redraw(); } }))
+      ? this.picks(a).map((x) => ({ ...x, disabled: a.off, group: a.label, groupIcon: a.icon }))
       : [{ label: a.label, icon: a.icon, shortcut: a.shortcut, disabled: a.off, group: groups[a.group]?.[0], groupIcon: groups[a.group]?.[1], run: () => { a.run(); this.redraw(); } }])));
   }
 
@@ -302,7 +310,7 @@ export class View {
     const text = value && a.value ? value : a.label, title = a.off ?? (a.shortcut ? `${a.label} (${a.shortcut})` : a.label);
     const chosen = a.choices && a.value !== undefined ? a.choices.find(([v]) => v === a.value)?.[1] : undefined;
     return html`<button type="button" class="dx-i ${a.on ? 'on' : ''} ${a.named ? 'named' : ''} ${big ? 'big' : ''}" data-action=${a.id} aria-label=${chosen ? `${a.label}: ${chosen}` : a.label} title=${title} aria-pressed=${a.on === undefined ? nothing : String(a.on)} aria-haspopup=${a.choices ? 'menu' : nothing} aria-disabled=${a.off ? 'true' : nothing}
-      @mousedown=${(e: Event) => e.preventDefault()} @click=${(e: Event) => this.act(a, e)}>${plain() ? html`<span>${text}</span>` : html`${icon(a.icon)}${big || a.named ? html`<span>${text}</span>` : nothing}`}${a.id === 'colour' || a.id === 'marker' ? html`<i class="dx-swatch" style=${a.value ? `background:#${a.value}` : ''}></i>` : nothing}</button>`;
+      @mousedown=${(e: Event) => e.preventDefault()} @click=${(e: Event) => this.act(a, e)}>${plain() ? html`<span>${text}</span>` : html`${icon(a.icon)}${big || a.named ? html`<span>${text}</span>` : nothing}`}${a.id === 'colour' || a.id === 'marker' ? html`<i class="dx-swatch" style=${a.value ? `background:#${a.value.replace(/^#/, '')}` : ''}></i>` : nothing}</button>`;
   }
 
   // ---- What the frame says about saving ----
@@ -394,7 +402,7 @@ export class View {
         <div class="dx-tiles">${this.actions().filter((a) => a.task === task).map((a) => html`<button type="button" class="dx-i big ${a.on ? 'on' : ''}" data-action=${a.id} aria-pressed=${a.on === undefined ? nothing : String(a.on)} aria-disabled=${a.off ? 'true' : nothing} @mousedown=${(e: Event) => e.preventDefault()} @click=${() => {
           if (a.off) { toast(a.off, { tone: 'info' }); return; }
           m.close();
-          if (a.choices) contextMenu(12, innerHeight - 12, a.choices.map(([v, l]): MenuItem => ({ label: l, icon: v === a.value ? 'check' : 'more_horiz', run: () => { a.run(v); this.redraw(); } })));
+          if (a.choices) contextMenu(12, innerHeight - 12, this.picks(a));
           else { a.run(); this.redraw(); }
         }}>${plain() ? nothing : icon(a.icon)}<span>${a.label}</span></button>`)}</div>`;
     }, { label, className: 'sheet dx-all', onClose: () => { this.sheet = undefined; } });

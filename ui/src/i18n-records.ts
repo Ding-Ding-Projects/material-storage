@@ -201,7 +201,7 @@ export const RECORDS_COPY: Record<string, [string, string]> = {
   'problems.account': ['GitHub account', 'GitHub 戶口'], 'problems.signedIn': ['Signed in as {login}.', '已登入：{login}。'], 'problems.signedOut': ['Not signed in.', '未登入。'],
   'problems.signIn': ['Sign in with GitHub', '用 GitHub 登入'], 'problems.code': ['Enter this code on the GitHub page:', '喺 GitHub 頁面輸入呢個碼：'],
   'problems.repo': ['Private repository', '私人倉庫'], 'problems.repoSet': ['Using {repo}.', '用緊 {repo}。'], 'problems.repoNone': ['No repository chosen.', '未揀倉庫。'],
-  'problems.repoName': ['Repository name', '倉庫名'], 'problems.create': ['Create private repository', '開私人倉庫'], 'problems.use': ['Use my existing one', '用我現有嗰個'],
+  'problems.repoName': ['Repository name', '倉庫名'], 'problems.nameFirst': ['Type a repository name first.', '打咗倉庫名先。'], 'problems.create': ['Create private repository', '開私人倉庫'], 'problems.use': ['Use my existing one', '用我現有嗰個'],
   'problems.enable': ['Send problem counts', '傳送問題次數'], 'problems.enable.help': ['Off by default. At most one send each hour, and only while the repository is private.', '預設熄咗。每個鐘最多送一次，而且倉庫要係私人。'],
   'problems.paused': ['Paused:', '暫停：'], 'problems.queued': ['{count} batches waiting to be sent.', '{count} 批等緊送。'], 'problems.lastSent': ['Last sent {time}.', '上次送出 {time}。'],
   'problems.send': ['Send now', '即刻送'], 'problems.nothing': ['Nothing is waiting, or sending is off.', '冇嘢等緊，或者傳送熄咗。'],

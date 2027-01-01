@@ -127,7 +127,7 @@ function newDisk(): TemplateResult {
   return html`<section class="card h-form"><h2>${icon('add')}${tp('New disk', '新磁碟')}</h2>
     ${seg(tp('Kind', '種類'), fresh.kind, [['vhdx', 'VHDX'], ['vhd', 'VHD'], ['vhds', 'VHD Set']], (v) => set({ kind: v }))}
     ${textField(tp('Name', '名'), fresh.name, (v) => set({ name: v }), { id: 'disk-name' })}
-    <p class="muted" data-user-text>${folder.trim() ? tp(`In ${folder.trim()}`, `喺 ${folder.trim()}`) : tp('Goes in the folder on the left.', '放喺左邊嗰個資料夾。')}</p>
+    <p class="muted" ?data-user-text=${!!folder.trim()}>${folder.trim() ? tp(`In ${folder.trim()}`, `喺 ${folder.trim()}`) : tp('Goes in the folder on the left.', '放喺左邊嗰個資料夾。')}</p>
     ${textField(tp('Size in GB', '容量（GB）'), fresh.gb, (v) => set({ gb: v }), { type: 'number', id: 'disk-size' })}
     ${slider(tp('Size in GB, up to 1024 here', '容量（GB），呢度最多 1024'), Math.min(1024, gb || 1), 1, 1024, 1, (v) => set({ gb: String(v) }), 'disk-size-line')}
     ${select(tp('Space', '佔位'), fresh.fixed ? 'full' : 'grows', [['grows', tp('Grows as it fills', '用幾多佔幾多')], ['full', tp('Takes all of it now', '一次過佔晒')]], (v) => set({ fixed: v === 'full' }), 'disk-space')}
