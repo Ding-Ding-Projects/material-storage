@@ -43,10 +43,6 @@
    "name": "Remove a drive"
   },
   {
-   "id": "Key",
-   "name": "The recovery key, once"
-  },
-  {
    "id": "Account",
    "name": "Account page"
   },
@@ -172,16 +168,6 @@
    "is_interactive": true,
    "expand": "fill"
   },
-  "Key.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1440,
-   "h": 900,
-   "title": "The recovery key, once",
-   "page": "Key",
-   "is_interactive": true,
-   "expand": "fill"
-  },
   "Account.dc.html": {
    "x": 0,
    "y": 0,
@@ -302,7 +288,6 @@
   "One.dc.html",
   "Places.dc.html",
   "Remove.dc.html",
-  "Key.dc.html",
   "Account.dc.html",
   "Letters.dc.html",
   "Plain.dc.html",
@@ -338,7 +323,7 @@
    "x": 1520,
    "y": 0,
    "w": 360,
-   "text": "A name is enough. It uses the storage sign-ins that are there already and makes a new repository at each, so nothing has to be typed again.",
+   "text": "A name is enough. Then one choice: its files go with your other drives, or into a new repository of their own at GitHub and Docker Hub. Sharing is chosen already, and it can be changed later.",
    "page": "Add",
    "fill": "blue",
    "size": "m"
@@ -365,7 +350,7 @@
    "x": 1520,
    "y": 0,
    "w": 360,
-   "text": "Everything that belongs to this drive alone: its name and look, its storage places, its letter on this computer, and the way to remove it.",
+   "text": "Everything that belongs to this drive alone: its name and look, where it is kept, its letter on this computer, and the way to remove it.",
    "page": "One",
    "fill": "blue",
    "size": "m"
@@ -374,7 +359,7 @@
    "x": 1520,
    "y": 0,
    "w": 360,
-   "text": "A place belongs to one drive. Two drives may share a sign-in, never a repository.",
+   "text": "Each drive has its own list. Drives can share one repository: each part is locked with its own drive's key, and nobody sees which drive it is from. One press gives the drive a place of its own.",
    "page": "Places",
    "fill": "blue",
    "size": "m"
@@ -385,15 +370,6 @@
    "w": 360,
    "text": "Says what goes before anything goes, and waits until the name is typed. Setting it aside keeps everything.",
    "page": "Remove",
-   "fill": "blue",
-   "size": "m"
-  },
-  "n-Key": {
-   "x": 1520,
-   "y": 0,
-   "w": 360,
-   "text": "Asked one time, when somebody with an older account adds a second drive. Later is allowed, and the page says what that means.",
-   "page": "Key",
    "fill": "blue",
    "size": "m"
   },
@@ -446,7 +422,7 @@
    "x": 470,
    "y": 0,
    "w": 360,
-   "text": "Four taps with a storage place that is connected already.",
+   "text": "A name, then share or apart. With sharing it is one press.",
    "page": "PhoneAdd",
    "fill": "blue",
    "size": "m"
