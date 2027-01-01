@@ -42,7 +42,7 @@ export const NOTES = {
   SignedIn: ["Signed in", "Where the account lives, what the host sees, and which devices know it."],
   SignGoogle: ["Planned: Google", "Not built yet. The key lies in a folder of the person's own Drive, and they see it before it is saved."],
   OrderPacked: ["Visitor: packed ahead", "Zip, Windows disk or single files, all from the same locked parts. The page may be closed and opened again."],
-  SharePacks: ["Share: packed ahead", "Everything is collected before anyone orders and stays until the link ends. It shows how much room that takes."],
+  SharePacks: ["Share: packed ahead", "Everything is packed before the link opens and stays until it ends. It shows how much room that takes."],
   PhoneSignNew: ["Phone: new account", "The same form in one column."],
   PhoneSignSecond: ["Phone: same account", "Email and password bring everything to the phone."],
   PhoneSignWorking: ["Phone: signing in", "The key is made on the phone itself."],

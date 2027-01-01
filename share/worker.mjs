@@ -12,7 +12,7 @@ const onWait = (n, why) => say({ type: 'wait', n, why });
 async function load(link) { bundle = await openBundle(link, { onWait }); return bundle; }
 const facts = (b) => ({ id: b.id, title: b.title, made: b.made, until: b.until, look: b.look, live: b.live, total: b.total, folders: b.folders, files: b.files.map((f) => ({ name: f.name, path: f.path, type: f.type, size: f.size, mtime: f.mtime })) });
 class Bad extends Error { constructor(i) { super('damaged'); this.file = i; } }
-const failed = (e) => ({ code: e?.name === 'AbortError' || stop.signal.aborted ? 'stopped' : e?.code ?? (e?.name === 'QuotaExceededError' ? 'room' : e?.status === 404 || e?.status === 410 ? 'gone' : ''), status: e?.status, message: String(e?.message ?? e), file: e?.file });
+const failed = (e) => ({ code: e?.name === 'AbortError' || stop.signal.aborted ? 'stopped' : e?.name === 'QuotaExceededError' ? 'room' : (typeof e?.code === 'string' ? e.code : undefined) ?? ( e?.status === 404 || e?.status === 410 ? 'gone' : ''), status: e?.status, message: String(e?.message ?? e), file: e?.file });
 
 // ---- Where it is written ----
 /** Three ways: a file the person picked, the browser's own private folder, or memory for small things. All three can be read back and mended. */

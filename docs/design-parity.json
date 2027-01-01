@@ -539,6 +539,6 @@
     "SignGoogle": {"title": "Planned: Google", "width": 1280, "height": 820, "by": "test", "parts": ["Sign in with Google", "Use an email and a password"], "differs": "Planned and not built yet, so no screen of the app follows it so far."},
     "OrderPacked": {"title": "Visitor: packed ahead", "width": 1360, "height": 1080, "by": "visitor", "parts": ["Take it as", "Windows disk (VHDX)", "Dish by dish", "Copy the way back"]},
     "PhoneOrderPacked": {"title": "Phone: packed order", "width": 390, "height": 844, "by": "visitor", "parts": ["Take it as", "Windows disk (VHDX)", "Dish by dish"]},
-    "SharePacks": {"title": "Share: packed ahead", "width": 1440, "height": 1000, "by": "test", "parts": ["Collect everything before anyone orders", "Stop sharing", "Windows disk (VHDX)"], "differs": "Every share is a row of the same kind, so what is packed ahead and its room stand in that row."}
+    "SharePacks": {"title": "Share: packed ahead", "width": 1440, "height": 1000, "by": "test", "parts": ["Keep everything packed", "Stop sharing", "Windows disk (VHDX)"], "differs": "Every share is a row of the same kind, so what is packed ahead and its room stand in that row."}
   }
 }

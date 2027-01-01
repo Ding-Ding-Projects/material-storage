@@ -19,9 +19,9 @@ Everyone picks how to take an order, before ordering or afterwards. Each way is 
 - **Windows disk (VHDX):** opens as a drive of its own. Only for Windows, and Windows itself may ask for an administrator when someone opens it. Making it asks for none, neither here nor there.
 - **File by file:** each one by itself.
 
-## Ready before anyone orders
+## Packed before the link opens
 
-When a share runs in Docker, everything is collected there before anyone asks and stays, locked, until the link ends. Orders are ready at once. With Docker on another computer your own may be off, and visitors can close their page and come back with the way back. **Shared** shows how far it is and how much room it takes there, and has the switch. More time for the link keeps what is ready, and the room comes back when the link ends.
+When a share runs in Docker, everything is packed there first and only then the link opens. It stays there, locked, until the link ends, so every order is ready at once. The hours count from the moment the link opens. Without room for all of it, or with the switch off, the link opens at once and large files are collected when someone orders them. With Docker on another computer your own may be off, and visitors can close their page and come back with the way back. **Shared** shows how much room it takes there, and has the switch. More time for the link keeps what is ready, and the room comes back when the link ends.
 
 The computer that shares never has the key. That is why the last step, unlocking and putting the files into the zip or disk, happens in the visitor's browser while they save.
 

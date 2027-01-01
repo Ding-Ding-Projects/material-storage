@@ -451,11 +451,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
           // The app itself makes each part when it is asked for, so even many gigabytes start at once and take no room.
           if (run === 'app') { const still = vault, plan = planBundle({ title: name, files: list, folders, until, look: lookOf() }); s = plan; on = await L.start({ ...facts, id: s.id, part: (n) => { if (vault !== still) throw new Error('Locked.'); return plan.part(n); }, size: plan.size }); }
           else {
-            const there = await lying(list, h.signal), copied = there.list.reduce((n, e) => n + (e.lies ? e.lies.reduce((k, c) => k + (typeof c === 'number' ? c : 0), 0) : e.size), 0), box = await L.open({ ...facts, ahead, size: copied, ...(Object.keys(there.far).length ? { far: there.far } : {}) }); on = { stop: box.stop };
+            const there = await lying(list, h.signal), copied = there.list.reduce((n, e) => n + (e.lies ? e.lies.reduce((k, c) => k + (typeof c === 'number' ? c : 0), 0) : e.size), 0), box = await L.open({ ...facts, ahead, onPack: (done, all, waits) => { void h.step({ done, total: all, detail: waits ? 'Packing everything there first. The storage place asks for a short rest.' : 'Packing everything there first, then the link opens' }).catch(() => {}); }, size: copied, ...(Object.keys(there.far).length ? { far: there.far } : {}) }); on = { stop: box.stop };
             s = await makeBundle({ title: name, files: there.list, folders, until, look: lookOf() }, (n, b) => box.put(n, b), { signal: h.signal, onPart: (done, all) => { void h.step({ done, total: all, detail: 'Sending the locked files' }).catch(() => {}); } });
             on = { ...on, ...(await box.start(s.id)) };
           }
-          return await keepShare({ id: s.id, parts: s.parts, link: linkOf({ ...s, where: { s: 1 } }, `${on.url}/`), live: { run, where, until, name: on.name, device: device.id, on: device.name } }, ids, { name, total, list });
+          return await keepShare({ id: s.id, parts: s.parts, link: linkOf({ ...s, where: { s: 1 } }, `${on.url}/`), live: { run, where, until: Math.max(until, on.until ?? 0), name: on.name, device: device.id, on: device.name } }, ids, { name, total, list });
         } catch (e) { await on?.stop?.().catch(() => {}); throw e; }
       }, { total: run === 'app' ? 0 : total }).ended;
     },
