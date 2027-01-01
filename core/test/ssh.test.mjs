@@ -10,6 +10,7 @@ import { linesPhone } from '../src/platform/pinned-phone.js';
 import { readConfig } from '../src/ssh/config.js';
 import { sshEngine } from '../src/ssh/engine.js';
 import { sshOps, whereOf } from '../src/ssh/ops.js';
+import { readPutty } from '../src/ssh/putty.js';
 import { command, quote, raw, sh } from '../src/ssh/quote.js';
 import { playedPhone, realPhone } from './proxmox/phone.mjs';
 import { hasServer, startServer } from './ssh/server.mjs';
@@ -43,6 +44,17 @@ test('servers, keys and fingerprints of other programs come along, and what cann
   const own = linesNode({ agentAt: undefined }), a = await app(t, undefined, { lines: { ...own, home: () => own.home(dir) } }), r = await a.call('find'); assert.deepEqual(r.hosts.map((h) => h.name), ['nas', 'deep']); assert.deepEqual(r.keys.map((k) => [k.name, k.locked]).sort(), [['id_ed25519', false], ['shut', true]]); assert.deepEqual([r.known, r.hidden], [1, 1]); assert.ok(!JSON.stringify(r).includes('PRIVATE'));
   const d = await a.call('take', { hosts: ['nas', 'deep'], keys: ['id_ed25519', 'shut'], known: true, me: 'me' }); assert.deepEqual([d.hosts, d.keys, d.known, d.not.map((x) => x.code)], [2, 1, 1, ['ssh-locked']]); const { hosts, doors } = a.data.ssh, one = (n) => hosts.find((h) => h.name === n); assert.equal(one('nas').keys.length, 1); assert.equal(one('deep').user, 'me'); assert.equal(one('deep').jump, one('sam@mid:23').id); assert.equal(one('sam@mid:23').jump, one('nas').id); assert.equal(doors[0].host, one('nas').id);
   assert.equal((await a.call('take', { keys: ['shut'], pass: { shut: 'open sesame' } })).keys, 1); assert.equal((await a.call('find')).keys.every((k) => k.have || k.locked), true);
+});
+test('the servers saved in PuTTY come along', async (t) => {
+  const K = '[HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions', reg = `Windows Registry Editor Version 5.00\r\n\r\n${K}]\r\n\r\n${K}\\Default%20Settings]\r\n"HostName"=""\r\n\r\n${K}\\My%20box]\r\n"HostName"="pat@10.0.0.9"\r\n"Protocol"="ssh"\r\n"PortNumber"=dword:000008ae\r\n"PublicKeyFile"="C:\\\\Keys\\\\my key.ppk"\r\n"PingIntervalSecs"=dword:0000001e\r\n"X11Forward"=dword:00000001\r\n"ProxyMethod"=dword:00000003\r\n"ProxyHost"="proxy.example.com"\r\n"ProxyPort"=dword:00000c38\r\n"PortForwardings"="L8080=localhost:80,D1080,R127.0.0.1:9000=db:5432"\r\n\r\n${K}\\old%20switch]\r\n"HostName"="10.0.0.3"\r\n"Protocol"="telnet"\r\n`;
+  const r = readPutty(reg), [h] = r.hosts; assert.equal(r.hosts.length, 1); assert.deepEqual(r.left, ['old switch: telnet']); assert.deepEqual([h.name, h.user, h.host, h.port, h.keyFiles, h.keepalive, h.x11, h.proxy], ['My box', 'pat', '10.0.0.9', 2222, ['C:\\Keys\\my key.ppk'], 30, true, { kind: 'http', host: 'proxy.example.com', port: 3128, user: undefined }]);
+  assert.deepEqual(h.doors.map((d) => [d.kind, d.from.host, d.from.port, d.to?.host, d.to?.port]), [['here', undefined, 8080, 'localhost', 80], ['socks', undefined, 1080, undefined, undefined], ['there', '127.0.0.1', 9000, 'db', 5432]]);
+  const a = await app(t), f = await a.call('find', { files: [{ name: 'PuTTY.reg', text: reg }] }); assert.deepEqual(f.hosts.map((x) => x.name), ['My box']); await a.call('take', { hosts: ['My box'] }); const [x] = a.data.ssh.hosts; assert.deepEqual([x.host, x.port, x.user, x.x11, x.proxy.port, a.data.ssh.doors.length], ['10.0.0.9', 2222, 'pat', true, 3128, 3]);
+});
+test('on Windows they are found by themselves', { skip: process.platform !== 'win32' || !process.env.CI ? 'This writes into the registry of a throwaway Windows.' : false }, async (t) => {
+  const K = 'HKCU\\Software\\SimonTatham\\PuTTY\\Sessions\\My%20box', dir = mkdtempSync(join(tmpdir(), 'ms-ppk-')), file = join(dir, 'my key'); t.after(() => rmSync(dir, { recursive: true, force: true })); const a = await app(t), k = await a.call('key.make', { name: 'x' }); writeFileSync(file, a.data.ssh.keys[0].private); a.data = {};
+  for (const [n, type, v] of [['HostName', 'REG_SZ', '10.0.0.9'], ['UserName', 'REG_SZ', 'pat'], ['Protocol', 'REG_SZ', 'ssh'], ['PortNumber', 'REG_DWORD', '2222'], ['PublicKeyFile', 'REG_SZ', file]]) execFileSync('reg.exe', ['add', K, '/v', n, '/t', type, '/d', v, '/f']);
+  const f = await a.call('find'); assert.ok(f.hosts.some((h) => h.name === 'My box' && h.port === 2222)); assert.ok(f.keys.some((x) => x.print === k.print)); await a.call('take', { hosts: ['My box'], keys: f.keys.map((x) => x.name) }); assert.equal(a.data.ssh.hosts[0].keys.length, 1);
 });
 test('a server is looked at first, then known, and a changed one is never taken without a word', real, async (t) => {
   const s = await startServer(); t.after(() => s.close()); const a = await app(t, s, { answer: (q) => (q.kind === 'new' ? 'yes' : undefined) }), { id } = await a.host(), r = await a.call('run', { host: id, command: 'echo hi; echo no >&2; exit 3' });

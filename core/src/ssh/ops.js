@@ -3,6 +3,7 @@
 // asked as news, and the page answers with `ssh.answer`.
 import { readConfig } from './config.js';
 import { through } from './proxy.js';
+import { readPutty } from './putty.js';
 import { command, quote } from './quote.js';
 import { greet } from './screen.js';
 
@@ -159,11 +160,11 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
     'ssh.config.read': async ({ text }) => readConfig(text),
     /** Looks through what a person has from other programs, and says what is in it. Secret halves of keys stay in here. */
     'ssh.find': async ({ files } = {}) => {
-      const l = files ?? (await platform.lines?.home?.()) ?? [], e = await engine(), out = { config: '', known: '', keys: [] }, base = (x) => x.split(/[\\/]/).pop();
+      const l = files ?? (await platform.lines?.home?.()) ?? [], e = await engine(), out = { config: '', known: '', keys: [], putty: '' }, base = (x) => x.split(/[\\/]/).pop();
       for (const { name, text } of l) {
-        if (/^-----BEGIN [A-Z ]*PRIVATE KEY-----|^PuTTY-User-Key-File/m.test(text)) { const k = await e.readKey({ private: text }).catch((x) => ({ locked: x.code === 'ssh-locked', bad: x.code === 'ssh-locked' ? undefined : x.message })), twin = l.find((x) => x.name === `${name}-cert.pub`)?.text; out.keys.push({ name: base(name), text, certificate: twin, print: k.print, type: k.type, locked: !!k.locked, bad: k.bad, have: (all().keys ?? []).some((x) => x.print === k.print) }); } else if (/^known_hosts/.test(base(name))) out.known += `${text}\n`; else if (/^\s*(Host|Match)\s/im.test(text)) out.config += `${text}\n`;
+        if (/^-----BEGIN [A-Z ]*PRIVATE KEY-----|^PuTTY-User-Key-File/m.test(text)) { const k = await e.readKey({ private: text }).catch((x) => ({ locked: x.code === 'ssh-locked', bad: x.code === 'ssh-locked' ? undefined : x.message })), twin = l.find((x) => x.name === `${name}-cert.pub`)?.text; out.keys.push({ name: base(name), text, certificate: twin, print: k.print, type: k.type, locked: !!k.locked, bad: k.bad, have: (all().keys ?? []).some((x) => x.print === k.print) }); } else if (/^known_hosts/.test(base(name))) out.known += `${text}\n`; else if (/\\PuTTY\\Sessions\\/i.test(text)) out.putty += `${text}\n`; else if (/^\s*(Host|Match)\s/im.test(text)) out.config += `${text}\n`;
       }
-      const seen = out.known.trim() ? await e.readPublic({ hosts: out.known }).catch(() => []) : [], c = readConfig(out.config), have = new Set((all().hosts ?? []).map((h) => h.name)); held = { ...out, hosts: c.hosts };
+      const seen = out.known.trim() ? await e.readPublic({ hosts: out.known }).catch(() => []) : [], c = readConfig(out.config), p = readPutty(out.putty), have = new Set((all().hosts ?? []).map((h) => h.name)); c.hosts.push(...p.hosts.filter((h) => !c.hosts.some((x) => x.name === h.name))); c.left.push(...p.left); held = { ...out, hosts: c.hosts };
       return { files: l.length, hosts: c.hosts.map((h) => ({ name: h.name, host: h.host, port: h.port, user: h.user, have: have.has(h.name) })), left: c.left, keys: out.keys.map(({ text: _t, certificate, ...k }) => ({ ...k, certificate: !!certificate })), known: seen.filter((k) => k.names.some((n) => !n.startsWith('|'))).length, hidden: seen.filter((k) => k.names.every((n) => n.startsWith('|'))).length };
     },
     /** Takes over what was picked of it. What cannot come along is said. */
@@ -172,7 +173,7 @@ export function sshOps({ platform, now, need, change, emit, vault }) {
       for (const x of held.keys) { const same2 = x.print && (all().keys ?? []).find((y) => y.print === x.print); if (same2) { ids.set(x.name, same2.id); continue; } if (!keys.includes(x.name)) continue; try { const r = await ops['ssh.key.add']({ name: x.name, text: x.text, passphrase: pass[x.name], keep: false, ...(x.certificate ? { certificate: x.certificate } : {}) }); ids.set(x.name, r.id); did.keys++; } catch (e) { not.push({ name: x.name, why: e.message, code: e.code }); } }
       if (k && held.known.trim()) did.known = (await ops['ssh.known.add']({ text: held.known })).added;
       const named = new Map((all().hosts ?? []).map((h) => [h.name, h.id])), base = (x) => x.split(/[\\/]/).pop(), take = held.hosts.filter((h) => hosts.includes(h.name) && !named.has(h.name));
-      for (const h of take) { named.set(h.name, (await ops['ssh.save']({ host: { name: h.name, host: h.host, port: h.port, user: h.user || me, keys: h.keyFiles.map((f) => ids.get(base(f))).filter(Boolean), ...(h.keyFiles.length ? {} : { agent: true }), ...(h.forwardAgent ? { forwardAgent: 'ask' } : {}), ...(h.keepalive ? { keepalive: h.keepalive } : {}), ...(h.x11 ? { x11: true } : {}), ...(h.proxy ? { proxy: h.proxy } : {}) } })).id); did.hosts++; }
+      for (const h of take) { named.set(h.name, (await ops['ssh.save']({ host: { name: h.name, host: h.host, port: h.port, user: h.user || me, keys: h.keyFiles.map((f) => ids.get(base(f))).filter(Boolean), ...(h.keyFiles.length ? {} : { agent: true }), ...(h.forwardAgent ? { forwardAgent: 'ask' } : {}), ...(h.keepalive ? { keepalive: h.keepalive } : {}), ...(h.x11 ? { x11: true } : {}), ...(h.start ? { start: h.start } : {}), ...(h.env?.length ? { env: h.env } : {}), ...(h.proxy ? { proxy: h.proxy } : {}) } })).id); did.hosts++; }
       // The way through other servers, once all of them are there. One that has no entry of its own gets one.
       for (const h of take) { let before; for (const j of h.jumps) { let x = named.get(j); if (!x) { const w = whereOf(j); x = (await ops['ssh.save']({ host: { ...w, name: j, user: w.user || h.user || me } })).id; named.set(j, x); } if (before && !hostOf(x).jump) await set((s) => ({ hosts: s.hosts.map((y) => (y.id === x ? { ...y, jump: before } : y)) })); before = x; } if (before) await set((s) => ({ hosts: s.hosts.map((y) => (y.id === named.get(h.name) ? { ...y, jump: before } : y)) })); for (const d of h.doors) await ops['ssh.door.save']({ door: { ...d, host: named.get(h.name) } }); }
       return { ...did, not };
