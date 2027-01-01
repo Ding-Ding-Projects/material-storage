@@ -17,13 +17,13 @@ export const linkIn = (argv) => argv.find((a) => a.startsWith(`${SCHEME}://`));
 export const runs = (name) => /\.(exe|msi|msix|appx|bat|cmd|com|scr|pif|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|url|reg|jar|cpl|scf|inf|sh|bash|run|appimage|deb|rpm|desktop|py|rb|pl|dll|application|gadget|chm|iso|img|vhdx?)$/i.test(name);
 
 const LOOK = ['--p', '--onp', '--sc', '--onsc', '--s0', '--s1', '--s2', '--s3', '--on', '--on2', '--ln2', '--md-sys-color-error'];
-export function createHandoff({ BrowserWindow, ipcMain, screen, engine, here, page, go, most = 8 }) {
+export function createHandoff({ BrowserWindow, ipcMain, screen, engine, here, page, go, said = {}, most = 8 }) {
   const windows = new Map(); // the page's id -> { win, ask } or { win, done }
   const own = (e) => windows.get(e.sender.id), call = async (op, o) => { const r = await engine().call(op, o); if (r.failed) throw Object.assign(new Error(r.failed.message), r.failed); return r.value; };
   /** The words, the light and the colors of the app's own window, when it is there. */
   const looks = () => page()?.webContents.executeJavaScript(`(() => { const e = document.documentElement, c = getComputedStyle(e); return { yue: /^(zh|yue)/.test(e.lang), look: e.dataset.look ?? '', dark: getComputedStyle(e).colorScheme.includes('dark'), colors: Object.fromEntries(${JSON.stringify(LOOK)}.map((n) => [n, c.getPropertyValue(n).trim()])) }; })()`).catch(() => undefined);
   function open(kind, more, size) {
-    const win = new BrowserWindow({ ...size, show: false, frame: false, alwaysOnTop: true, maximizable: false, fullscreenable: false, resizable: true, title: kind === 'start' ? 'Start this download?' : 'The download is here', backgroundColor: '#f8f9fe', webPreferences: { preload: join(here, 'preload-handoff.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    const win = new BrowserWindow({ ...size, show: false, frame: false, alwaysOnTop: true, maximizable: false, fullscreenable: false, resizable: true, title: kind === 'start' ? said.start ?? 'Start this download?' : said.done ?? 'The download is here', backgroundColor: '#f8f9fe', webPreferences: { preload: join(here, 'preload-handoff.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     const key = win.webContents.id; windows.set(key, { win, kind, ...more }); giveMenus(win); win.setAlwaysOnTop(true, 'floating');
     win.webContents.on('will-navigate', (e) => e.preventDefault()); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     // The question takes the keyboard, the news that something is there does not.
@@ -38,6 +38,8 @@ export function createHandoff({ BrowserWindow, ipcMain, screen, engine, here, pa
     if (ready) { const all = (await call('everything')).items.filter((x) => x.kind === 'folder'), by = new Map(all.map((x) => [x.id, x])), path = (x) => { const p = []; for (let y = x, i = 0; y && i < 60; y = by.get(y.parent), i++) p.unshift(y.name); return p.join(' / '); }; folders = all.map((x) => ({ id: x.id, name: path(x) })).sort((a, b) => a.name.localeCompare(b.name)); }
     return { kind: 'start', look, ...seen, size: w.ask.size, ready, account: !!s.signedIn, folders };
   });
+  /** The same sentences with the person's own words for things, which only the page of the app knows. */
+  ipcMain.handle('handoff:words', async (e, l) => { if (!own(e) || !Array.isArray(l)) return []; const texts = l.slice(0, 200).map((x) => String(x).slice(0, 2000)); return (await page()?.webContents.executeJavaScript(`globalThis.storageWords?.(${JSON.stringify(texts)})`).catch(() => null)) ?? texts; });
   ipcMain.handle('handoff:start', async (e, o) => {
     const w = own(e); if (!w?.ask || w.gone) return { ok: false, error: 'It cannot start.' }; w.gone = true;
     try { const r = await call('web.start', { url: w.ask.url, name: String(o?.name ?? '').slice(0, 300), own: !!o?.own, size: w.ask.size, later: !!o?.later, parent: typeof o?.parent === 'string' && o.parent ? o.parent : undefined }); w.win.close(); return { ok: true, id: r.id }; } catch (x) { w.gone = false; return { ok: false, error: x.message }; }

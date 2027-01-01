@@ -17,7 +17,8 @@ std::string nameTrouble(const std::string& name);
 
 class Vault {
  public:
-  Vault(Bytes vk, std::string dev, PlacePtr local, Tree::Now now = nowMs);
+  /// `make` gives the names of new parts.
+  Vault(Bytes vk, std::string dev, PlacePtr local, Tree::Now now = nowMs, std::function<std::string(char)> make = newName);
   void load();
   void setPlaces(std::vector<PlacePtr> p, int copies);
   std::vector<PlacePtr> places() const;
@@ -65,7 +66,15 @@ class Vault {
   bool tidy(int64_t grace = 14ll * 86400000, bool force = false);
   /// Lets go of contents on this computer that are safe elsewhere. Gives the bytes freed.
   uint64_t makeRoom(uint64_t keep = 0);
-  json usage() const;
+  /// Parts at a place that no list of ours names. They belong to a part of the account that is locked on its own
+  /// (docs/PRIVATE-VAULT.md, section 2), so nothing here deletes them or speaks of them. Before a place is let go they are
+  /// copied as they are to as many others as everything else. `kept` says which ones somebody else looks after there. Gives the
+  /// names that no other place could take.
+  std::vector<std::string> carryOn(const PlacePtr& from, const std::function<bool(const std::string&)>& kept = {}, const Stop* stop = nullptr);
+  /// Erases what is ours at a place, with the shared files named here, and nothing else.
+  void clearPlace(const PlacePtr& from, const std::vector<std::string>& shared, const Stop* stop = nullptr);
+  /** With `own`, only what the lists here name. */
+  json usage(bool own = false) const;
   size_t waitingParts() const;  // contents that no place holds yet
   json share(const std::string& id, const std::string& page, const Stop* stop = nullptr);
   const VaultKeys& keys() const { return keys_; }
@@ -84,7 +93,7 @@ class Vault {
   bool has(const std::string& place, const std::string& name) const { auto i = at_.find(place); return i != at_.end() && i->second.count(name); }
 
   mutable std::recursive_mutex m_; std::mutex talk_;  // m_: what is known; talk_: one talk with the places at a time
-  Bytes vk_; VaultKeys keys_; std::string dev_; PlacePtr local_; Tree tree_; Tree::Now now_; std::vector<PlacePtr> places_; int copies_ = 2;
+  std::function<std::string(char)> make_; Bytes vk_; VaultKeys keys_; std::string dev_; PlacePtr local_; Tree tree_; Tree::Now now_; std::vector<PlacePtr> places_; int copies_ = 2;
   std::set<std::string> seen_, here_, missing_; std::map<std::string, uint64_t> sizes_; std::map<std::string, std::map<std::string, uint64_t>> at_;
   int64_t seq_ = 0; std::map<std::string, int64_t> snap_, lastOf_; std::map<std::string, std::set<int64_t>> got_; std::map<std::string, std::pair<std::string, int64_t>> madeBy_; size_t lists_ = 0;
   struct Needs { std::vector<std::string> packs, chunks; }; std::map<std::string, Needs> needs_;  // our own lists that may still wait for their contents

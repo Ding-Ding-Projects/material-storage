@@ -12,6 +12,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(StoragePlugin.class);
+        registerPlugin(ProxmoxPlugin.class);
+        registerPlugin(VaultPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         show(!getPreferences(MODE_PRIVATE).getBoolean("cover", COVERED));

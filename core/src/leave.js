@@ -39,7 +39,7 @@ export async function canLeave(o, fresh) {
   // Getting in again: an account at a host that answers, or the recovery key and a copy of the account beside the files.
   const who = o.me(), key = keyNote(who), remote = who.host.kind === 'firebase' || (who.host.kind === 'own' && elsewhere(who.host.base)), doorsNow = firm().filter((p) => outside(p) && counts(p, open0) && OPENS.includes(p.kind));
   const [host, ...copies] = await Promise.all([remote ? within(async () => !!(await who.host.load(who.session)), o.patience) : false, ...doorsNow.map(async (p) => ((await within(() => o.recordAt(p), o.patience)) ? p.id : ''))]); o.need();
-  const others = await o.others(), chats = await o.chats(), downloads = await o.downloads(), drafts = await o.drafts(); o.need();
+  const own = await o.own(firm().filter((p) => outside(p) && counts(p, open0)).map((p) => p.id)), others = await o.others(), chats = await o.chats(), downloads = await o.downloads(), drafts = await o.drafts(); o.need();
 
   // From here on nothing is waited for, so everything below is about one moment.
   const v = o.look(true), why = [], out = firm().filter(outside), good = out.filter((p) => counts(p, v.undone.length)), mute = out.filter((p) => !good.includes(p)), ids = (l) => l.map((p) => p.id), jobs = o.work.list().filter((w) => ['in', 'web'].includes(w.kind) && !w.ended).length;
@@ -56,6 +56,8 @@ export async function canLeave(o, fresh) {
       // Other copies may be enough, and a new device may still read the damaged one first.
       else { const d = vault.damaged(ids(out)); if (d.parts) why.push({ code: 'damaged', n: d.parts, places: d.places }); } }
   }
+  // The private vault is not named: it may be hidden, and nobody here asked for it.
+  if (good.length && own.parts) why.push({ code: 'own' });
   if (drafts.length) why.push({ code: 'draft', n: drafts.length, drafts: drafts.map(({ id, name }) => ({ id, name })) });
   const doors = good.filter((p) => OPENS.includes(p.kind)), open = doors.filter((p) => copies.includes(p.id) && o.copied(p)), byKey = !!key && open.length > 0;
   if (!host && !byKey) {
@@ -69,11 +71,11 @@ export async function canLeave(o, fresh) {
   return {
     yes: !why.length, why, files: v.files,
     /** What the files were when this was answered. The state carries the same number, and a higher one there means that something changed since. */
-    stamp: vault.tree.stamp, places: ids(good), key,
+    stamp: o.stamp(), places: ids(good), key,
     /** What the person needs on the next device. `sign`: the places whose sign-in is asked for there. */
     way: host ? { by: 'host', email: who.email, password: !!who.record.slots.password, google: !!who.record.slots.drive, sign: [] } : { by: 'key', sign: first.length ? first : ids(open.length ? [...open, ...good.filter((p) => !open.includes(p))] : good) },
     /** What is only on this device and goes with the app. */
-    gone: { chats, downloads, face: o.face() || others.some((x) => x.face), spoiled: vault.spoiled(),
+    gone: { chats, downloads, ...(own.pin ? { pin: true } : {}), face: o.face() || others.some((x) => x.face), spoiled: vault.spoiled(),
       /** The same of the other accounts here. Without numbers nobody counted them before they were locked. */
       others: others.map(({ email, chats: c, downloads: d }) => ({ email, chats: c, downloads: d })) },
     /** Other accounts on this device that were safe elsewhere when they signed out: { email, at }, and `at` is when their places said so. */

@@ -90,7 +90,7 @@ export function createMachines({ runnerPack, run = runProgram, platform = proces
   return async function machines(request) {
     const op = request?.op;
     if (!Object.hasOwn(actions, op)) return { ok: false, error: 'Unknown request.', errorZh: '唔識呢個要求。' };
-    if (platform !== 'win32' && !anywhere(request)) return { ok: false, error: 'These tools work on Windows only.', errorZh: '呢啲工具淨係 Windows 用得。' };
+    if (platform !== 'win32' && !anywhere(request)) return { ok: false, error: 'These tools work on Windows only.', errorZh: '呢啲工具淨係 Windows 用得。', notHere: true };
     try { return { ok: true, value: await actions[op](request) }; }
     catch (e) {
       const [error, errorZh] = e?.code === 'EEXIST' ? ['A file with that name is already there.', '嗰度已經有個同名檔案。']

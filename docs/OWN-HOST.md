@@ -26,6 +26,15 @@ A browser may not ask those two everything itself. The host hands such requests 
 signed in at it and to those two only. What passes is locked, and nothing of it is kept. The token of the
 person passes through the memory of the host on its way.
 
+## Proxmox from the browser
+
+A browser may not ask a Proxmox server anything either, and the certificate of such a server is usually its own. So the
+host hands those requests and consoles on too. It reaches only the addresses that **the owner of this host** allowed:
+add the server in the app, and the owner gets a button for it. The host compares the certificate with the one you agreed
+to before it sends anything, and keeps nothing of what passes. The app's key for Proxmox passes through the memory of the
+host on its way, so use a host you trust. A program in front of it that adds https has to let WebSocket connections
+through for the consoles. Caddy does so by itself.
+
 ## Over plain http
 
 At home the app works over plain `http` too. The browser then cannot keep the sign-in, so it asks for the

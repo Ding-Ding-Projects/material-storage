@@ -16,7 +16,7 @@ import { readDish } from '../src/dimsum';
 import { hasKey, tr } from '../src/i18n';
 import { buildCommands } from '../src/commands';
 
-const EXTRA_ROWS = ['studio', 'locksLink', 'drumroll', 'narratorTest'];
+const EXTRA_ROWS = ['studio', 'locksLink', 'drumroll', 'narratorTest', 'rainbow'];
 const ROWS = [
   'files-account', 'files-cover', 'files-face', 'files-idle', 'files-leave', 'files-office', 'files-password', 'files-places', 'files-room', 'files-vpn', 'files-web', 'look', 'theme', 'glass', 'colour', 'layoutStart', 'editor', 'extensions', 'density', 'textSize', 'motion', 'motionSpeed', 'motionEach', 'shine',
   'language', 'funnyEn', 'funnyYue', 'dialogEmoji', 'documentLabel', 'wording',
@@ -134,8 +134,8 @@ describe('motion', () => {
 describe('important button shine', () => {
   // One main action per view. A new entry here is a decision, not an accident.
   const MAIN: Record<string, number> = {
-    'onboarding.ts': 1, 'files/auth.ts': 3, 'files/face-pages.ts': 1, 'files/lasting.ts': 3, 'files/dialogs.ts': 1, 'files/download-as.ts': 1, 'files/drives.ts': 2, 'files/link.ts': 1, 'files/pages.ts': 1, 'files/share.ts': 2, 'files/telegram.ts': 2, 'files/places-page.ts': 2, 'files/view.ts': 1,
-    'views/updates.ts': 1, 'views/tools/converter.ts': 1, 'docs/frame.ts': 1,
+    'onboarding.ts': 1, 'files/nook-page.ts': 8, 'files/auth.ts': 3, 'files/face-pages.ts': 1, 'files/lasting.ts': 3, 'files/dialogs.ts': 1, 'files/download-as.ts': 1, 'files/drives.ts': 2, 'files/link.ts': 1, 'files/pages.ts': 1, 'files/share.ts': 2, 'files/telegram.ts': 2, 'files/places-page.ts': 2, 'files/view.ts': 1,
+    'views/updates.ts': 1, 'views/tools/converter.ts': 1, 'views/tools/proxmox/add.ts': 1, 'views/tools/proxmox/new.ts': 1, 'docs/frame.ts': 1,
   };
   it('is carried by exactly the listed buttons', () => {
     const found: Record<string, number> = {};

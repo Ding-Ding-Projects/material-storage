@@ -25,13 +25,15 @@ contextBridge.exposeInMainWorld('materialStorage', {
   save: invoke('file:save'),
   computer: { now: invoke('computer:now') },
   /** Where a pressed message leads, and what the app is fetching for itself. */
-  told: { go: (fn) => listen('told:go', fn), bringing: (fn) => listen('told:bringing', fn) },
+  told: { go: (fn) => listen('told:go', fn), bringing: (fn) => listen('told:bringing', fn), away: (fn) => listen('told:away', () => fn()) },
   // What a browser hands over: whether this app answers it, and where the browser's extension lies.
   links: { state: invoke('links:state'), open: invoke('links:open') },
   bridge: { run: invoke('bridge:run') },
   // Machine tools: virtual disks and virtual machines on this computer.
   machines: { run: invoke('machines:run') },
   notice: { show: invoke('notice:show') },
+  /** What the computer itself shows, such as the menu beside the clock, in the words of the page. */
+  words: (o) => ipcRenderer.send('words', o),
   updates: group('updates', { status: 'status', download: 'download', cancel: 'cancel', restart: 'restart' }),
   records: { history: invoke('records:history') },
   // The GitHub sign-in is held by the GitHub CLI; no token passes through the page.

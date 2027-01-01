@@ -39,6 +39,9 @@ export function toast(message: string, o: { action?: string; onAction?: () => vo
   narrate(message, 'info');
 }
 
+/** Takes the messages off the screen, such as when what they speak of was locked. */
+export const clearToasts = (): void => { toastHost?.replaceChildren(); };
+
 const EMOJI: Record<string, string> = { confirm: '🤔', danger: '⚠️', info: '💡', success: '🎉', error: '🙈', help: '🧭' };
 
 /** A body that is drawn anew holds something typed, so the lock only puts the dialog aside. Any other question is answered with no. */

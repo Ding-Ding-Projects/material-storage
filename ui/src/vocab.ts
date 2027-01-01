@@ -77,7 +77,7 @@ export function validateVocabulary(text: string): VocabResult {
   }
   const entries: Record<string, string> = {};
   for (const [k, v] of Object.entries(source)) {
-    if (k === 'version' || k === 'name') continue;
+    if (source === parsed && (k === 'version' || k === 'name')) continue; // about the file, and not two words of it
     if (typeof v !== 'string') continue;
     if ([...k].length > LIMITS.keyLength) return { ok: false, error: `A key is longer than ${LIMITS.keyLength} characters.` };
     if ([...v].length > LIMITS.valueLength) return { ok: false, error: `A value is longer than ${LIMITS.valueLength} characters.` };
@@ -128,24 +128,41 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// An address, a file name with its ending, a path or a long code is exact: one changed letter and it is wrong.
+const EXACT = /[a-z][a-z0-9+.-]*:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+|(?:[A-Za-z]:)?[\\/][^\s/\\]+(?:[\\/][^\s/\\]*)+|(?:\*|[\p{L}\p{N}_-]+)(?:\.[\p{L}\p{N}_-]+)*\.[A-Za-z][A-Za-z0-9]{0,9}(?![\p{L}\p{N}])|[0-9a-f]{16,}/giu;
+/** Names of files, folders and devices. They belong to the person and are shown as they are, also inside a sentence. */
+const names = new Set<string>(); let risky: string[] | null = null;
+export function keepNames(list: Iterable<string | undefined>): void { for (const n of list) if (n && !names.has(n)) { names.add(n); if (risky && isRisky(n)) { risky.push(n); sayings.clear(); } } }
+/** A name that is nothing but one of the words says nothing about a sentence: a folder can be called Home as well. */
+function isRisky(n: string): boolean { const { re, map } = compiled!; re.lastIndex = 0; const yes = re.test(n) && !map.has(n.trim().toLowerCase()); re.lastIndex = 0; return yes; }
+const sayings = new Map<string, string>(), said = new Set<string>();
+
 /** Replaces whole words and their simple plurals with the person's words. */
 export function applyVocabulary(text: string): string {
-  if (isSchoolMode()) return text;
   const v = loadVocabulary();
-  if (!v) return text;
+  if (!v || !/[\p{L}]/u.test(text) || isSchoolMode()) return text;
   if (!compiled) {
     const map = new Map<string, string>();
     for (const [k, val] of Object.entries(v.entries)) map.set(k.toLowerCase(), val);
     const keys = [...map.keys()].sort((a, b) => b.length - a.length).map(escapeRe);
     if (!keys.length) return text;
-    compiled = { re: new RegExp(`\\b(${keys.join('|')})(s|es)?\\b`, 'gi'), map };
+    // Letters and digits must not go on to either side. A word may end in a mark of its own, such as a question mark.
+    compiled = { re: new RegExp(`(?<![A-Za-z0-9_])(${keys.join('|')})(s|es)?(?![A-Za-z0-9_])`, 'gi'), map };
+    risky = null; sayings.clear(); said.clear();
   }
-  return text.replace(compiled.re, (m, word: string, plural?: string) => {
-    const rep = compiled!.map.get(word.toLowerCase());
-    if (!rep) return m;
-    const out = /^[A-Z]/.test(m) && !/^[A-Z]/.test(rep) ? rep[0].toUpperCase() + rep.slice(1) : rep;
-    return plural ? out + 's' : out;
+  const { re, map } = compiled;
+  const known = sayings.get(text); if (known !== undefined) return known; if (said.has(text)) return text; // a label that one part hands on to the next has them already
+  re.lastIndex = 0; if (!re.test(text)) { re.lastIndex = 0; return text; } re.lastIndex = 0;
+  risky ??= [...names].filter(isRisky);
+  const safe: [number, number][] = [...text.matchAll(EXACT)].map((m) => [m.index, m.index + m[0].length]);
+  for (const n of risky) for (let at = text.indexOf(n); at >= 0; at = text.indexOf(n, at + n.length)) safe.push([at, at + n.length]);
+  const out = text.replace(re, (m: string, word: string, plural: string | undefined, at: number) => {
+    const rep = map.get(word.toLowerCase());
+    if (rep === undefined || safe.some(([a, b]) => at < b && at + m.length > a)) return m;
+    const first = /^[A-Z]/.test(m) && !/^[A-Z]/.test(rep) && rep ? rep[0].toUpperCase() + rep.slice(1) : rep;
+    return plural ? first + 's' : first;
   });
+  if (sayings.size > 4000) { sayings.clear(); said.clear(); } sayings.set(text, out); if (out !== text) said.add(out); return out;
 }
 
 let read = '', school = false;

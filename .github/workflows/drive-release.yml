@@ -23,7 +23,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libsodium-dev libcurl4-openssl-dev nlohmann-json3-dev libutf8proc-dev libsqlite3-dev zlib1g-dev tcpdump iproute2
       - run: cmake -S drive/engine -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && ninja -C build
       - name: It reads and writes the same storage as the other apps
-        run: ENGINE_TOOL=$PWD/build/engine-tool node --test drive/engine/test/interop.test.mjs drive/engine/test/wording.test.mjs
+        run: ENGINE_TOOL=$PWD/build/engine-tool node --test drive/engine/test/interop.test.mjs drive/engine/test/drives.test.mjs drive/engine/test/wording.test.mjs
       - name: Two computers, lost power, lost connections
         run: for i in 0 1 2 3; do build/mirror-test $((1 + i * 1000)) 1000 30 > out$i.txt & done; wait; tail -n 3 out?.txt; ! grep -lE 'FAILED|bad' out?.txt
       - name: Two computers, one storage place, and a new disk

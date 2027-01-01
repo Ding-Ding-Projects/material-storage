@@ -1,6 +1,6 @@
 // For the tests: takes one JSON command a line and answers with one line, so another program (the core of
 // the other apps, in interop.test.mjs) can work on the same storage as this engine.
-#include "account.h"
+#include "drives.h"
 #include "vault.h"
 #include "vpn.h"
 #include "wording.h"
@@ -8,13 +8,16 @@
 
 using namespace ms;
 int main() {
-  startCrypto(); Http http; Account account; std::unique_ptr<Vault> v; std::vector<PlacePtr> places; std::string line; Kdf cheap{2, 64ull << 20, ""};
+  startCrypto(); Http http; Account account; std::unique_ptr<Vault> v; std::vector<PlacePtr> places; std::shared_ptr<HiddenNames> names; std::string line, token; Kdf cheap{2, 64ull << 20, ""};
   auto run = [&](const json& o) -> json {
     std::string op = o.at("op"); auto s = [&](const char* k) { return o.value(k, std::string()); };
     if (op == "signIn") { account = Account::signIn(ownHost(http, s("base")), s("email"), s("password"), &cheap); return {{"data", account.data}, {"vault", account.vault}, {"vk", b64(view(account.vk))}}; }
     if (op == "create") { account = Account::create(ownHost(http, s("base")), s("email"), s("password"), s("invite"), o.value("data", json::object()), &cheap); return {{"sheet", account.sheet}, {"vk", b64(view(account.vk))}, {"vault", account.vault}}; }
     if (op == "change") { account.change([&](json d) { d[s("key")] = o.at("value"); return d; }); return account.data; }
     if (op == "refresh") return account.refresh();
+    // The drives of the account that is open. After "drive" everything goes to that one.
+    if (op == "drives") return unpackDrives(account.data); if (op == "packed") { json d = o.at("data"); packDrives(d, o.at("drives")); return d; }
+    if (op == "drive") { static Account outer; static Outer out{[] { return outer.data; }, [](auto& f) { outer.change(f); }, [] { outer.refresh(); }}; if (!names) { outer = account; token = account.session.value("token", ""); } json all = unpackDrives(outer.data); account = driveAccount(out, s("id"), outer.email); names = std::make_shared<HiddenNames>(view(account.vk)); return account.data; }
     if (op == "keys") { auto k = passwordKeys(s("password"), o.at("kdf")); auto r = recoveryKeys(s("sheet")); return {{"key", b64(view(k.key))}, {"proof", k.proof}, {"recoveryKey", b64(view(r.key))}, {"recoveryProof", r.proof}, {"salt", kdfFor(s("email")).salt}}; }
     if (op == "record") return {{"byPassword", readRecord(o.at("record"), view(openSlot("password", o["record"]["vault"].get<std::string>(), view(passwordKeys(s("password"), o["record"]["kdf"]).key), o["record"]["slots"]["password"].get<std::string>())))}, {"byRecovery", readRecord(o.at("copy"), view(openSlot("recovery", o["copy"]["vault"].get<std::string>(), view(recoveryKeys(s("sheet")).key), o["copy"]["slots"]["recovery"].get<std::string>())))}, {"copy", publicCopy(o["record"], view(unb64(s("vk"))))}};
     if (op == "vpnFile") return readVpnFile(s("name"), str(view(unb64(s("b64"))))); if (op == "privateIp") return privateIp(s("address"));
@@ -23,16 +26,16 @@ int main() {
     if (op == "fetch") { Request q; q.url = s("url"); q.seconds = 8; q.open = o.value("open", false); auto go = [&]() -> json { try { auto a = http.send(q); return {{"status", a.status}, {"text", str(view(a.body))}}; } catch (const Unreached& e) { return {{"unreached", e.what()}}; } }; if (!o.value("home", false) && !o.contains("lane")) return go(); Lane l; l.home = o.value("home", false); l.proxy = o.value("lane", ""); InLane in(l); return go(); }
     if (op == "wording") { Wording w(o.at("entries")); json a = json::array(); for (auto& t : o.at("texts")) a.push_back(w(t.get<std::string>())); return a; }
     if (op == "weak") return weakness(s("password"), s("email"));
-    if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here")); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
+    if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here"), nowMs, names ? std::function<std::string(char)>([n = names](char k) { return n->make(k); }) : newName); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
     if (op == "place") {
       PlacePtr p; std::string k = s("kind");
-      if (k == "folder") p = folderPlace(pathOf(s("dir")), s("dir")); else if (k == "host") p = hostPlace(http, s("base"), [&] { return account.session.at("token").get<std::string>(); }, "host " + s("base"));
+      if (k == "folder") p = folderPlace(pathOf(s("dir")), s("dir")); else if (k == "host") p = hostPlace(http, s("base"), [&] { return account.session.contains("token") ? account.session["token"].get<std::string>() : token; }, "host " + s("base"));
       else if (k == "github") { GithubAt a{s("api"), s("api"), s("api"), 0, o.value("perRelease", size_t(990))}; json i = prepareGithub(http, s("token"), true, a); p = githubPlace(http, i["owner"], i["repo"], i["token"], a); }
       else if (k == "docker") { DockerAt a{s("base"), s("base"), 0}; checkDocker(http, s("user"), s("token"), a); p = dockerPlace(http, s("user"), "material-storage-files", s("token"), a); }
-      places.push_back(p); v->setPlaces(places, o.value("copies", 1)); return p->id;
+      if (names) p = hiddenPlace(p, names); places.push_back(p); v->setPlaces(places, o.value("copies", 1)); return p->id;
     }
     if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }
-    if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage();
+    if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage(o.value("own", false));
     if (op == "folder") return v->folder(s("parent"), s("name")); if (op == "rename") { v->rename(s("id"), s("name")); return {}; } if (op == "move") { v->move(s("id"), s("parent")); return {}; } if (op == "trash") { v->trash({s("id")}, o.value("on", true)); return {}; }
     if (op == "add" || op == "write") { Bytes b = o.contains("file") ? readFile(pathOf(s("file"))) : bytes(s("text")); return op == "add" ? v->add(s("parent"), s("name"), bytesSource(b), o.value("mtime", nowMs())) : v->write(s("id"), bytesSource(b), o.value("mtime", nowMs())); }
     if (op == "bringBack") { v->bringBack(s("id"), s("version")); return {}; } if (op == "find") return v->look([&](auto& t) { std::string at = Tree::ROOT; for (auto& n : o.at("path")) at = t.find(at, n.template get<std::string>()); return at; });

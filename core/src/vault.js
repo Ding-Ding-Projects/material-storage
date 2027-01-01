@@ -23,7 +23,7 @@ export function nameTrouble(name) {
 
 /** `book` keeps what was found damaged at the places, also over a start: { read() -> { place: [names] }, change(place, name, on), owed }.
  *  `owed`: a Map of what could not be written down yet. Whoever opens the vault again hands it in again, so none of that is forgotten. */
-export async function openVault({ vk, dev, local, places = [], copies = 2, now = Date.now, emit = () => {}, book }) {
+export async function openVault({ vk, dev, local, places = [], copies = 2, now = Date.now, emit = () => {}, book, make = newName }) {
   const keys = vaultKeys(vk), tree = createTree(dev, now), seen = new Set(), sizes = new Map(), at = new Map();
   let seq = 0, snap = {}, ops = [], lists = 0, turn = Promise.resolve();
   const inLine = (work) => { const r = turn.then(work); turn = r.catch(() => {}); return r; };
@@ -154,7 +154,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     await flush();
     if (!ops.length) return null;
     const mine = ops; ops = [];
-    const name = newName('l');
+    const name = make('l');
     try { await store(name, seal(keys.obj, name, await deflate(utf8(JSON.stringify({ v: 1, dev, seq: seq + 1, ops: mine }))))); }
     catch (e) { ops = [...mine, ...ops]; throw e; }
     seq++; seen.add(name); note(name, mine); fresh.add(name); madeBy.set(name, [dev, seq]); lists++; lastOf[dev] = seq; (got[dev] ??= new Set()).add(seq);
@@ -187,7 +187,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
   }
   async function flush() {
     while (pack) {
-      const p = pack, k = portion(p.parts), name = newName('p'), mine = p.parts.slice(0, k), used = mine.reduce((n, x) => n + x.length, 0);
+      const p = pack, k = portion(p.parts), name = make('p'), mine = p.parts.slice(0, k), used = mine.reduce((n, x) => n + x.length, 0);
       pack = k < p.parts.length ? { parts: p.parts.slice(k), list: p.list.slice(k).map(([c, off, ...r]) => [c, off - used, ...r]), size: p.size - used } : null;
       try { await store(name, seal(keys.obj, name, concat(...mine))); } catch (e) { pack = p; throw e; }
       op({ o: 'pack', p: name, c: p.list.slice(0, k) }); for (const [c] of p.list.slice(0, k)) waiting.delete(c);
@@ -391,6 +391,23 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     /** Gone for good, with everything inside. The parts nobody needs any more go with tidy(). */
     forget: (ids) => inLine(() => record(() => { for (const id of [].concat(ids)) for (const n of [...tree.under(id), id]) op({ o: 'forget', n, t: tree.tick() }); })),
 
+    /**
+     * Takes items away for good and lets go of every part that holds something of them. What other files need from such a
+     * part is stored again first. The part itself goes with tidy(), after the same two weeks as always.
+     */
+    loosen: (ids) => inLine(async () => {
+      const nodes = [...new Set([].concat(ids).flatMap((id) => [...tree.under(id), id]))], mine = new Set(nodes.flatMap((n) => tree.versions(n).flatMap((v) => v.c)));
+      for (const n of nodes) op({ o: 'forget', n, t: tree.tick() });
+      await commit(); const need = tree.needed(); let kept = 0;
+      for (const p of tree.packs()) {
+        const inside = tree.packChunks(p); if (tree.idle(p) !== undefined || !inside.some(([c]) => mine.has(c) && !need.has(c))) continue;
+        // Read everything before the part is given up: one that cannot be read now stays as it is.
+        const again = []; try { for (const [c] of inside) if (need.has(c) && !tree.where(c).some(([q]) => q !== p && tree.idle(q) === undefined)) again.push(await readChunk(c)); } catch { kept++; continue; }
+        op({ o: 'idle', p, t: tree.tick() }); for (const b of again) await putChunk(b);
+      }
+      await commit(); return { kept };
+    }),
+
     async read(id, from = 0, length = Infinity, ver) {
       const v = tree.version(id, ver); if (!v) { if (ver && tree.version(id)) throw new Error('That version is not there.'); return new Uint8Array(0); }
       const end = Math.min(v.size, from + length); if (from >= end) return new Uint8Array(0);
@@ -498,7 +515,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       for (const p of drop) op({ o: 'drop', p, t: tree.tick() });
       await commit();
       if (force || lists > SNAP_AFTER) {
-        const old = [...seen], name = newName('l'), body = await deflate(utf8(JSON.stringify({ v: 1, snap: { ...lastOf }, ops: tree.dump() })));
+        const old = [...seen], name = make('l'), body = await deflate(utf8(JSON.stringify({ v: 1, snap: { ...lastOf }, ops: tree.dump() })));
         if (body.length <= MOST) { const b = seal(keys.obj, name, body); await store(name, b); seen.add(name); note(name, tree.dump()); snap = { ...lastOf }; for (const p of places) if (!p.reads) { await p.put(name, b); arrived(p, name, b.length); } for (const n of old) { for (const p of places) if ((has(p, n) || worn(p, n)) && await p.remove(n)) { gone(p, n); forgive(p, n); } await local.remove(n); here.delete(n); seen.delete(n); } lists = 1; const ended = new Set(old.filter((n) => ![...at.values()].some((m) => m.has(n)))); for (const l of names.values()) for (const n of l) if (ended.has(n)) l.delete(n); marks++; }
       }
       for (const n of drop) { for (const p of places) if ((has(p, n) || worn(p, n)) && await p.remove(n)) { gone(p, n); forgive(p, n); removed++; } await local.remove(n); here.delete(n); }
@@ -524,12 +541,29 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     /** Damaged here, and no other good one is known. */
     ruined: (n) => hurt.has(n) && ruined(n),
     holds: (place, name) => (place === 'here' ? mine(name) : !!at.get(place)?.has(name)),
+    /** What lies at a place, as it was seen last: [name, size], also parts that no list here names. */
+    namesAt: (place) => new Map(at.get(place) ?? []),
+    /** Somebody else put a part there, or took it away when it has no size. */
+    met: (place, name, size) => { const l = at.get(place); if (size) l?.set(name, size); else l?.delete(name); },
+    /** What is here and not at enough places yet, contents first, for somebody who sends it on without the key. */
+    behind() {
+      const firm = places.filter((p) => !p.extra && !p.reads), want = Math.min(copies, firm.length), have = (n) => firm.filter((p) => at.get(p.id).has(n)).length;
+      return [...tree.packs().filter((n) => mine(n) && have(n) < want), ...[...seen].filter((n) => mine(n) && !covered(n) && have(n) < firm.length)];
+    },
+    /** Everything that is needed to open what is in here, contents first. */
+    whole: () => [...tree.packs().filter((n) => tree.idle(n) === undefined), ...[...seen].filter((n) => !covered(n))],
+    /** Parts at a place that no list names and that do not open with this key: they belong to the private vault, and only look like the others. */
+    async strangers(place) {
+      const p = places.find((x) => x.id === place) ?? place, l = at.get(p.id) ?? new Map(), known = new Set(tree.packs()), out = [];
+      for (const [n, s] of l) if (n[0] === 'p' && !known.has(n)) try { await openRange(keys.obj, n, s, 0, 1, (a, b) => p.get(n, a, b)); } catch (e) { if (e instanceof Damaged) out.push(n); else if (!e.missing) throw e; }
+      return out;
+    },
     /** Lets go of contents on this device that are safe elsewhere. Gives the bytes freed. */
     makeRoom: (keep = 0) => talking(() => inLine(async () => { if (!(await recall())) return 0; let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; const firm = places.filter((x) => !x.extra); if (firm.some((x) => worn(x, n)) || firm.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, firm.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),
     /** Reads every part at every place again and says what does not open. `unread`: the place did not answer, so nothing is known about that part.
      *  `lost`: no good one is known, here or at another place. */
     async verify({ onPart = () => {}, deep = true } = {}) {
-      const bad = []; let i = 0; await recall(); const all = places.flatMap((p) => [...at.get(p.id).keys(), ...doubts.get(p.id)?.keys() ?? []].filter((n) => n[0] === 'p' || n[0] === 'l').map((n) => [p, n]));
+      const bad = [], known = new Set(tree.packs()); let i = 0; await recall(); const all = places.flatMap((p) => [...at.get(p.id).keys(), ...doubts.get(p.id)?.keys() ?? []].filter((n) => (n[0] === 'p' && known.has(n)) || n[0] === 'l').map((n) => [p, n]));
       const look = async (p, n) => { const want = deep ? sizes.get(n) : 24, b = await p.get(n, 0, want); if (deep ? !await opens(n, b) : b.length < want) throw new Damaged(); };
       for (const [p, n] of all) {
         await onPart({ done: i++, total: all.length, place: p.id }); const silent = (e) => !!(e.again || e.signIn || e.until);
@@ -539,7 +573,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       }
       for (const b of bad) if (!b.unread && !mine(b.part) && !places.some((p) => has(p, b.part))) b.lost = true; return bad;
     },
-    usage() { const out = {}; for (const p of places) { let b = 0, n = 0; for (const s of at.get(p.id).values()) { b += s; n++; } out[p.id] = { bytes: b, parts: n }; } let b = 0; for (const n of here) b += sizes.get(n) ?? 0; return { places: out, here: { bytes: b, parts: here.size } }; },
+    /** With `own`, only what the lists here name. */
+    usage(own = false) { const out = {}, known = own && new Set(tree.packs()); for (const p of places) { let b = 0, n = 0; for (const [k, s] of at.get(p.id)) if (!own || k[0] !== 'p' || known.has(k)) { b += s; n++; } out[p.id] = { bytes: b, parts: n }; } let b = 0; for (const n of here) b += sizes.get(n) ?? 0; return { places: out, here: { bytes: b, parts: here.size } }; },
   };
   const errorsIn = () => missing.size > 0;
   // What another window writes is taken in as it happens, after what is here already.

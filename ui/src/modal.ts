@@ -15,6 +15,9 @@ const shown = new Set<Modal>();
 /** Draws every open dialog again, for something that has just been loaded. */
 export const redrawModals = (): void => { for (const m of [...shown]) m.redraw(); };
 
+/** Ends every open window, such as when what they show was locked. */
+export const closeModals = (): void => { for (const m of [...shown]) m.close(); };
+
 /** When the files lock, a dialog is put aside and comes back with them as it was left, because somebody may have typed in it.
  *  `stays: false` closes it instead: a search that starts anew, a question that has to be asked again, or something the lock screen needs too.
  *  `forget` empties what may not wait behind the lock, such as the password of the account. */

@@ -4,7 +4,7 @@
 import { zh } from '../cantonese';
 
 export type Kind = 'file' | 'folder';
-export interface Item { id: string; kind: Kind; name: string; parent: string | null; trash: boolean; star: boolean; color: string; note: string; tags: string[]; size: number; mtime: number; version?: string; versions: number; count?: number; /** At how many places the whole file is, with the lists that name it. */ safe?: number; stand?: Stand | FolderStand; here?: boolean; path?: Crumb[] }
+export interface Item { /** Set for what is in the private vault. */ in?: 'nook'; id: string; kind: Kind; name: string; parent: string | null; trash: boolean; star: boolean; color: string; note: string; tags: string[]; size: number; mtime: number; version?: string; versions: number; count?: number; /** At how many places the whole file is, with the lists that name it. */ safe?: number; stand?: Stand | FolderStand; here?: boolean; path?: Crumb[] }
 /** Where one file stands. `share` is how much of it is at the place, by its finished parts. */
 export interface Stand { s: 'here' | 'check' | 'wait' | 'part' | 'send' | 'list' | 'fail' | 'spread' | 'safe'; at: string[]; /** What its dot shows, and how new this is. */ dot?: string; t?: number; /** True while only its list waits and nobody is sending. */ idle?: boolean; /** Its bytes, and how many of them the places have accepted. */ size?: number; sent?: number; place?: string; share?: number; parts?: number; of?: number; short?: boolean; done?: boolean; copies?: number; next?: { place: string; share?: number; parts: number; of: number }; why?: { place: string; reason: Why } }
 /** `rest`: what is missing lies at a place that rests, which is the place named then. `maybe`: nobody knows, but it may. `hurt`: it is damaged on this device. */
@@ -13,7 +13,7 @@ export interface FolderStand { files: number; open: number; unknown: number; spr
 /** Many files and folders together. */
 export interface About { files: number; folders: number; size: number; versions: number; kinds: Record<string, number>; newest: number; oldest: number; in: Crumb[]; stand: FolderStand }
 /** The answer to: can the app go from this device? */
-export interface Leave { yes: boolean; /** The state has the same number as `standing.stamp`. A higher one there means that something changed since. */ stamp?: number; why: { code: string; n?: number; bytes?: number; lists?: number; places?: string[]; /** The emails of other accounts on this device. */ accounts?: string[]; drafts?: { id: string; name: string }[] }[]; files: number; places: string[]; key: KeyNote | null; way: { by: 'host' | 'key'; email?: string; password?: boolean; google?: boolean; sign: string[] }; gone: { chats: number; downloads: number; face: boolean; /** Files with an older version, or in the bin, of which a part is damaged here and lies nowhere else. */ spoiled?: { id: string; name: string }[]; /** What the other accounts here lose. No numbers when nobody counted them before they were locked. */ others?: { email: string; chats?: number; downloads?: number }[] }; /** Other accounts here that were safe elsewhere when they signed out, and when their places said so. */ others?: { email: string; at: number }[] }
+export interface Leave { yes: boolean; /** The state has the same number as `standing.stamp`. A higher one there means that something changed since. */ stamp?: number; why: { code: string; n?: number; bytes?: number; lists?: number; places?: string[]; /** The emails of other accounts on this device. */ accounts?: string[]; drafts?: { id?: string; name?: string }[] }[]; files: number; places: string[]; key: KeyNote | null; way: { by: 'host' | 'key'; email?: string; password?: boolean; google?: boolean; sign: string[] }; gone: { /** The private vault opens with a PIN here, and that stays on this device. */ pin?: boolean; chats: number; downloads: number; face: boolean; /** Files with an older version, or in the bin, of which a part is damaged here and lies nowhere else. */ spoiled?: { id: string; name: string }[]; /** What the other accounts here lose. No numbers when nobody counted them before they were locked. */ others?: { email: string; chats?: number; downloads?: number }[] }; /** Other accounts here that were safe elsewhere when they signed out, and when their places said so. */ others?: { email: string; at: number }[] }
 export interface KeyNote { how: 'said' | 'typed'; at: number }
 /** One file at one place. */
 export interface AtPlace { parts: number; of: number; bytes: number; size: number; here: boolean; safe: boolean; known: boolean; since?: number; error?: PlaceError; why?: Why; /** The place that `why` is about. */ whyAt?: string }
@@ -28,8 +28,14 @@ export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnect
 export interface Vpn { can: boolean; use: string | null; up: boolean; down: boolean; list: VpnFile[]; now: VpnNow }
 /** An account that was signed out on this phone and waits behind the face. `why`: only the password opens it now, for this reason. */
 export interface Kept { vault: string; email: string; host: HostKind; face: 'bound' | 'screen'; why?: 'gone' | 'new' | 'unkept' | 'changed' | 'signin' | 'removed' }
+/** The private vault, as far as the engine tells: a hidden one that nobody asked for says only that it is hidden. */
+export interface Nook {
+  made: boolean; hidden?: boolean; face: boolean; open?: boolean; busy?: boolean; kind?: 'password' | 'pin'; /** Whether the password or PIN opens it on this device. */ here?: boolean; faceOn?: boolean; word?: boolean;
+  left?: number; until?: number; minutes?: number; leave?: boolean; closes?: number; moving?: string[]; sending?: number; cut?: number; files?: number; bytes?: number;
+}
 export interface State {
   kept?: Kept[];
+  nook?: Nook;
   vpn?: Vpn;
   signedIn: boolean; /** Opened with a face, a finger or the code of the phone: the key lies behind that answer, or only the screen does. */ face?: 'bound' | 'screen'; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number }[]; copies?: number; settings?: any;
   can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean; githubCli?: boolean }; ready: { firebase?: boolean; github?: boolean; telegram?: boolean };
@@ -46,8 +52,8 @@ export interface Standing {
 }
 /** Every file that is on its way, waits, failed or was finished lately. */
 export interface Copies { sending: { count: number; items: Item[] }; waiting: { count: number; items: Item[] }; failed: { count: number; items: Item[] }; finished: (Item & { at: number })[] }
-export interface Job { id: string; kind: 'in' | 'out' | 'check' | 'keep' | 'share' | 'web'; title: string; detail?: string; state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'stopped'; done: number; total: number; unit: string; items?: { done: number; total?: number }; item?: string; error?: string; code?: string; started?: number; ended?: number; speed?: number; more?: Record<string, any> }
-export interface News { state: State; dots: { t: number; all?: boolean; items?: [string, Stand | FolderStand][] }; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number; lost?: number; unread?: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
+export interface Job { id: string; kind: 'nook' | 'in' | 'out' | 'check' | 'keep' | 'share' | 'web'; title: string; detail?: string; state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'stopped'; done: number; total: number; unit: string; items?: { done: number; total?: number }; item?: string; error?: string; code?: string; started?: number; ended?: number; speed?: number; more?: Record<string, any> }
+export interface News { nook: { open: boolean; soon?: boolean }; state: State; dots: { t: number; all?: boolean; items?: [string, Stand | FolderStand][] }; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number; lost?: number; unread?: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
 /** A download from a website, as the list of this device keeps it. */
 export interface WebItem { id: string; name: string; host: string; open: boolean; parent: string; size: number | null; at: number; state: 'waiting' | 'going' | 'later' | 'cut' | 'done' | 'failed' | 'stopped'; error?: string; code?: string; item?: string; work?: string }
 

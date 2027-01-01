@@ -32,7 +32,7 @@ class Tree {
   std::vector<Piece> where(const std::string& chunk) const;
   std::optional<int64_t> idle(const std::string& pack) const;
   bool dropped(const std::string& pack) const { return gone_.count(pack) > 0; }
-  std::vector<std::string> packs() const;
+  std::vector<std::string> packs() const; bool knows(const std::string& pack) const { return packs_.count(pack) || gone_.count(pack); }
   const std::vector<std::pair<std::string, Piece>>& inside(const std::string& pack) const;
   std::set<std::string> needed() const;
   json dump() const;

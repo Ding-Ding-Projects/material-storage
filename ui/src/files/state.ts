@@ -6,6 +6,7 @@ import { workChanged } from '../work-news';
 import { zh } from '../cantonese';
 import { settings } from '../settings';
 import { tp } from '../i18n';
+import { keepNames } from '../vocab';
 import { sound, toast } from '../ui';
 import { veil } from './veil';
 import { forgetDots, hear, onDots } from './dot';
@@ -34,6 +35,8 @@ export const watch = (f: () => void): void => { watchers.add(f); };
 const both = () => { for (const f of watchers) f(); redraw(); redrawModals(); };
 
 // ---- Folders and lists: the last answer stays on screen until the newer one is there ----
+/** Names belong to the person, so they are never said in other words. */
+function nameAll(v: any): void { if (!v || typeof v !== 'object') return; const l = Array.isArray(v) ? v : [v, v.folder, v.item, ...(v.path ?? []), ...(v.items ?? [])]; keepNames(l.filter((x) => x?.id !== 'root').map((x) => x?.name ?? x?.title)); }
 type Slot<T> = { value?: T; error?: Error; at: number; asking: boolean };
 const slots = new Map<string, Slot<any>>();
 export function keep<T>(key: string, ask: () => Promise<T>): Slot<T> {
@@ -42,7 +45,7 @@ export function keep<T>(key: string, ask: () => Promise<T>): Slot<T> {
   const slot = s;
   if (slot.at !== stamp && !slot.asking) {
     slot.asking = true; const asked = stamp;
-    void Promise.resolve().then(ask).then((v) => { slot.value = v; slot.error = undefined; }, (e: Error) => { slot.error = e; }).then(() => { slot.asking = false; slot.at = asked; both(); });
+    void Promise.resolve().then(ask).then((v) => { nameAll(v); slot.value = v; slot.error = undefined; }, (e: Error) => { slot.error = e; }).then(() => { slot.asking = false; slot.at = asked; both(); });
   }
   return slot;
 }
@@ -54,6 +57,8 @@ export const folders = () => keep('folders', () => call<{ id: string; name: stri
 export const copiesNow = () => keep('copies', () => call<Copies>('sync.files'));
 export const about = (ids: string[]) => keep(`about ${ids.join(' ')}`, () => call<About>('about', { ids }));
 export const shares = () => keep('shares', () => call<any[]>('shares'));
+/** Forgets what was asked about these files, and about the private vault. */
+export const letGo = (which: (id: string) => boolean): void => { for (const k of [...slots.keys()]) if (/^nook/.test(k) || which(k.slice(k.indexOf(' ') + 1))) slots.delete(k); };
 export const again = (): void => { stamp += 1e-6; both(); };
 /** Asks once more for what is told in full about one file. The lists stay as they are: their dots draw themselves. */
 const nearer = (): void => { for (const [k, s] of slots) if (/^(item |about |copies$)/.test(k)) s.at = -1; both(); };
@@ -129,7 +134,8 @@ function came(w: Job): void {
   const same = Number(w.more?.same ?? 0), bad = Number(w.more?.bad ?? 0), names = (w.more?.names ?? []) as { name: string; why: string }[], n = Math.max(0, (w.items?.done ?? 1) - same - bad);
   const words = [n === 1 && !same && !bad && (w.items?.total ?? 1) === 1 ? tp(`${w.title} is locked on this device.`, `${w.title} 喺呢部機鎖好咗。`) : n ? tp(n === 1 ? '1 file is locked on this device.' : `${n} files are locked on this device.`, `${n} 個檔案喺呢部機鎖好咗。`) : '',
     same ? tp(same === 1 ? '1 was here already.' : `${same} were here already.`, `${same} 個本身已經喺度。`) : '', bad ? tp(bad === 1 ? `${names[0]?.name ?? '1 file'} could not be read.` : `${bad} could not be read.`, `${bad} 個讀唔到。`) : ''].filter(Boolean).join(' ');
-  toast(words, bad ? { tone: 'error', timeout: 15_000, ...(names.length ? { action: tp('See which', '睇下邊啲'), onAction: () => void import('./dialogs').then((d) => d.showUnread(names, bad)) } : {}) } : {});
+  const vault = w.more?.way === 'nook';
+  toast(vault && !bad ? tp('It is in the vault. The original stays where it was, on this device.', '入咗夾萬。原本嗰份仲喺呢部機原位。') : words, bad ? { tone: 'error', timeout: 15_000, ...(names.length ? { action: tp('See which', '睇下邊啲'), onAction: () => void import('./dialogs').then((d) => d.showUnread(names, bad)) } : {}) } : {});
 }
 let told = false;
 /** Once: what a closed app cut short and only the person can pick again. */
@@ -140,7 +146,7 @@ function cutShort(): void {
 }
 
 export function start(): void {
-  on('state', (s) => { const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); forgetDots(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); cutShort(); workChanged(); const k = still(s); if (k === looks && s.sync?.state === 'working') progress(); else { looks = k; both(); } });
+  on('state', (s) => { keepNames([...(s.devices ?? []), s.device].map((d) => d?.name)); const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); forgetDots(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); cutShort(); workChanged(); const k = still(s); if (k === looks && s.sync?.state === 'working') progress(); else { looks = k; both(); } });
   on('dots', (m) => { if (hear(m)) again(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);
@@ -150,7 +156,7 @@ export function start(): void {
   });
   on('place', (r) => tell({ bad: r.ok ? undefined : tp('the new storage place', '新嘅儲存地方'), say: () => { if (r.ok) { sound('tada'); toast(tp('Connected. Your files are on their way.', '接駁好，啲檔案送緊去。')); } else { sound('error'); toast(zh(r.error?.message) ?? '', { tone: 'error', timeout: 9000 }); } } }));
   // What went out is not on this page, so it is said where it went.
-  on('sent', (r) => { const path = String(r?.path ?? ''); if (!path) return; const name = path.split(/[\\/]/).pop()!, show = (globalThis as any).materialStorage?.storage?.show; tell({ say: () => toast(tp(`Saved: ${name}`, `存好：${name}`), { timeout: 9000, ...(show ? { action: tp('Show it', '睇下喺邊'), onAction: () => void show(path) } : {}) }) }); });
+  on('sent', (r) => { const path = String(r?.path ?? ''); if (!path) return; const name = r.own ? tp('your copy', '你份副本') : path.split(/[\\/]/).pop()!, show = (globalThis as any).materialStorage?.storage?.show; tell({ say: () => toast(tp(`Saved: ${name}`, `存好：${name}`), { timeout: 9000, ...(show ? { action: tp('Show it', '睇下喺邊'), onAction: () => void show(path) } : {}) }) }); });
   on('checked', (r) => {
     const lost = r.lost ?? 0, again = r.bad - lost, unread = r.unread ?? 0, wrong = r.bad + unread, say = [
       again && tp(again === 1 ? 'One part did not open. It is being copied again.' : `${again} parts did not open. They are being copied again.`, `有 ${again} 份打唔開，而家重新抄緊。`),

@@ -22,7 +22,10 @@ const ONE: Partial<Record<Group, [string, string]>> = { picture: ['Picture', '�
 /** What one thing is, in words: "Video, MP4". */
 export const kindOf = (x: { kind: string; name: string }): string => { if (x.kind === 'folder') return tp('Folder', '資料夾'); const g = groupOf(x.name), w = ONE[g] ?? [GROUPS[g].en, GROUPS[g].yue], e = extOf(x.name).toUpperCase(); return `${tp(...w)}${e && e !== w[0].toUpperCase() ? `, ${e}` : ''}`; };
 export const iconFor = (x: { kind: string; name: string }): string => (x.kind === 'folder' ? 'folder' : GROUPS[groupOf(x.name)].icon);
-export const toneFor = (x: { kind: string; name: string; color?: string }): string => (x.kind === 'folder' ? x.color || 'folder' : GROUPS[groupOf(x.name)].tone);
+let ownTone: (color: string) => void = () => {};
+/** Told of every folder colour that is shown, so that one without a name can be given its rule. */
+export const onOwnTone = (f: typeof ownTone): void => { ownTone = f; };
+export const toneFor = (x: { kind: string; name: string; color?: string }): string => (x.kind === 'folder' ? (ownTone(x.color ?? ''), x.color || 'folder') : GROUPS[groupOf(x.name)].tone);
 
 const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml', ico: 'image/x-icon', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mkv: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', pdf: 'application/pdf' };
 export const mimeOf = (name: string): string => MIME[extOf(name)] ?? (['text', 'code'].includes(groupOf(name)) || extOf(name) === 'csv' ? 'text/plain' : 'application/octet-stream');
@@ -38,4 +41,4 @@ export function shows(name: string): Shows {
   if (g === 'text' || g === 'code' || e === 'csv' || e === 'tsv') return 'text';
   return (Object.keys(BY_END) as Shows[]).find((how) => BY_END[how]!.includes(e)) ?? 'sniff';
 }
-export const FOLDER_COLORS: [string, string, string][] = [['', 'Plain', '普通'], ['red', 'Red', '紅'], ['orange', 'Orange', '橙'], ['amber', 'Yellow', '黃'], ['green', 'Green', '綠'], ['teal', 'Teal', '青'], ['blue', 'Blue', '藍'], ['purple', 'Purple', '紫'], ['pink', 'Pink', '粉紅']];
+export const FOLDER_COLORS: [string, string, string][] = [['', 'Plain', '普通'], ['red', 'Red', '紅'], ['orange', 'Orange', '橙'], ['amber', 'Yellow', '黃'], ['green', 'Green', '綠'], ['teal', 'Teal', '青'], ['blue', 'Blue', '藍'], ['purple', 'Purple', '紫'], ['pink', 'Pink', '粉紅'], ['rainbow', 'Rainbow', '彩虹']];

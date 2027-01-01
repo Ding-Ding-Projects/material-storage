@@ -3,6 +3,7 @@
 import { html, render, TemplateResult } from 'lit';
 import { createStore, obj, num } from './store';
 import { tp } from '../i18n';
+import { icon, plain } from '../c';
 
 export interface Box { x: number; y: number; w: number; h: number }
 export const MIN_W = 260, MIN_H = 160;
@@ -78,10 +79,10 @@ export function openPanel(id: string, title: () => string, body: (panel: Panel) 
     redraw() {
       el.setAttribute('aria-label', title());
       render(html`<header class="panel-head" @pointerdown=${drag(null)}>
-          <button class="panel-grip" aria-label=${`${title()}. ${tp('Move with the arrow keys, resize with Shift and the arrow keys', '用方向鍵移動，加 Shift 就改大細')}`} @keydown=${keys}>⠿</button>
+          <button class="panel-grip" aria-label=${`${title()}. ${tp('Move with the arrow keys, resize with Shift and the arrow keys', '用方向鍵移動，加 Shift 就改大細')}`} @keydown=${keys}>${plain() ? '⠿' : icon('drag_indicator')}</button>
           <h2>${title()}</h2>
           <button class="panel-btn" @click=${() => { panelBoxes.update((all) => { const next = { ...all }; delete next[id]; return next; }); place(fallback(), false); }}>${tp('Reset size', '還原大細')}</button>
-          <button class="panel-btn" aria-label=${tp('Close', '關閉')} @click=${() => panel.close()}>×</button></header>
+          <button class="panel-btn" aria-label=${tp('Close', '關閉')} @click=${() => panel.close()}>${plain() ? '×' : icon('close')}</button></header>
         <div class="panel-body">${body(panel)}</div>
         ${EDGES.map((edge) => html`<i class="panel-edge ${edge}" aria-hidden="true" @pointerdown=${drag(edge)}></i>`)}`, el);
     },

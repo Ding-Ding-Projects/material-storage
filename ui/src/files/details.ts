@@ -15,6 +15,7 @@ import * as pick from './pick';
 import { choose, details, exportThem, go, menuFor, openItem, share, star, bin } from './actions';
 import { iconFor, kindOf, toneFor } from './kinds';
 import { ADD, nameOf, named, Pair, reason, ruined, when, wordFor } from './safety';
+import { hrefOf, inside, NOOK } from './nook';
 import { view } from './viewer';
 
 export const placeName = (p: Pick<Place, 'kind' | 'dir' | 'base'>): string => (p.kind === 'github' ? 'GitHub' : p.kind === 'dockerhub' ? 'Docker Hub' : p.kind === 'quay' ? 'Quay.io' : p.kind === 'huggingface' ? 'Hugging Face' : p.kind === 'telegram' ? 'Telegram' : p.kind === 'radicle' ? 'Radicle' : p.kind === 'host' ? tp('Your own host', '你自己部機') : tp('A folder', '資料夾'));
@@ -33,10 +34,10 @@ export function detailsSheet(only?: Item | Item[] | string): void {
 export function detailsPanel(list: Item[], here?: Item, only?: Item | Item[] | string): TemplateResult {
   if (typeof only === 'string') return oneById(only);
   const l = only ? [only].flat() : pick.items(), one = l.length === 1 ? l[0] : l.length ? undefined : here;
-  const head = (title: string, i: string, tone: string) => html`<header>${plain() ? nothing : html`<span class="f-ic" data-tone=${tone}>${icon(i)}</span>`}<h2 data-user-text>${title}</h2>${iconBtn('close', tp('Close details', '閂咗詳情'), leave)}</header>`;
+  const head = (title: string, i: string, tone: string) => html`<header>${plain() ? nothing : html`<span class="f-ic" data-tone=${tone}>${icon(i)}</span>`}<h2>${title}</h2>${iconBtn('close', tp('Close details', '閂咗詳情'), leave)}</header>`;
   if (!one) { if (!l.length) return html`<aside class="f-info" aria-label=${tp('More info', '更多資料')}>${head(tp('More info', '更多資料'), 'info', 'grey')}<p class="muted">${tp('Pick something to see more about it.', '揀樣嘢就睇到多啲。')}</p></aside>`; return html`<aside class="f-info" aria-label=${tp('More info', '更多資料')}>${head(tp(`${l.length} picked`, `揀咗 ${l.length} 樣`), 'select_check_box', 'blue')}${manyOf(l)}</aside>`; }
-  const x = one.id === 'root' ? null : full(one.id).value;
-  if (one.id === 'root' || !x) return html`<aside class="f-info" aria-label=${tp('More info', '更多資料')}>${head(one.id === 'root' ? tp('My files', '我的檔案') : one.name, 'home_storage', 'folder')}${row('folder_open', tp('Here', '呢度'), tp(list.length === 1 ? '1 item' : `${list.length} items`, `${list.length} 樣嘢`))}<p class="muted">${tp('Pick something to see more about it.', '揀樣嘢就睇到多啲。')}</p></aside>`;
+  const top = one.id === 'root' || one.id === NOOK, x = top ? null : full(one.id).value;
+  if (top || !x) return html`<aside class="f-info" aria-label=${tp('More info', '更多資料')}>${head(one.id === 'root' ? tp('My files', '我的檔案') : one.id === NOOK ? tp('Private vault', '私人夾萬') : one.name, one.id === NOOK ? 'encrypted' : 'home_storage', 'folder')}${row('folder_open', tp('Here', '呢度'), tp(list.length === 1 ? '1 item' : `${list.length} items`, `${list.length} 樣嘢`))}<p class="muted">${tp('Pick something to see more about it.', '揀樣嘢就睇到多啲。')}</p></aside>`;
   return html`<aside class="f-info" aria-label=${tp('More info', '更多資料')} data-key=${x.id}>${detailsOf(x, leave)}</aside>`;
 }
 /** From a list that knows nothing but the number of the file. */
@@ -51,10 +52,10 @@ function manyOf(l: Item[]): TemplateResult {
   const t = about(l.map((x) => x.id)).value, size = t?.size ?? l.reduce((n, x) => n + x.size, 0), s = t?.stand, kinds = Object.entries(t?.kinds ?? {}).sort((x, y) => y[1] - x[1]), on = places().filter((p) => !p.off), more = kinds.length - 4;
   return html`${s ? bigDot({ id: `together ${t!.files}`, kind: 'folder', name: '', stand: s } as Item) : nothing}${s?.files ? answer(s) : nothing}
     <div class="f-stack">${l.slice(0, 4).map((x) => html`<f-thumb .file=${x}></f-thumb>`)}</div>
-    <div class="row wrap">${btn(tp('Share', '分享'), () => share(l), { kind: 'tonal', icon: 'link' })}${btn(tp('Export', '匯出'), () => exportThem(l), { kind: 'tonal', icon: 'ios_share' })}${btn(tp('Bin', '垃圾桶'), () => void bin(l), { kind: 'text', icon: 'delete' })}</div>
+    <div class="row wrap">${l.some(inside) ? nothing : btn(tp('Share', '分享'), () => share(l), { kind: 'tonal', icon: 'link' })}${btn(tp('Export', '匯出'), () => exportThem(l), { kind: 'tonal', icon: 'ios_share' })}${btn(tp('Bin', '垃圾桶'), () => void bin(l), { kind: 'text', icon: 'delete' })}</div>
     <section><h3>${tp('About them', '關於佢哋')}</h3>${row('data_usage', tp('Together', '總共'), bytes(size))}${t ? html`${row('description', tp('What', '有啲乜'), tp(`${filesOf(t.files)[0]}${t.folders ? `, ${t.folders} ${t.folders === 1 ? 'folder' : 'folders'}` : ''}`, `${filesOf(t.files)[1]}${t.folders ? `，${t.folders} 個資料夾` : ''}`))}
       ${kinds.length ? row('category', tp('Kind', '種類'), `${kinds.slice(0, 4).map(([k, n]) => `${k ? k.toUpperCase() : tp('no ending', '冇副檔名')} ${n}`).join(', ')}${more > 0 ? tp(` and ${more} more`, `，仲有 ${more} 種`) : ''}`) : nothing}
-      ${t.newest ? row('schedule', tp('Changed', '改過'), day(t.oldest, t.newest)) : nothing}${t.in.length ? row('folder', tp('In', '喺'), t.in.slice(0, 3).map((c, i) => html`${i ? ', ' : ''}<span data-user-text>${c.id === 'root' ? tp('My files', '我的檔案') : c.name}</span>`)) : nothing}${row('history', tp('Versions', '版本'), String(t.versions))}` : nothing}</section>
+      ${t.newest ? row('schedule', tp('Changed', '改過'), day(t.oldest, t.newest)) : nothing}${t.in.length ? row('folder', tp('In', '喺'), t.in.slice(0, 3).map((c, i) => html`${i ? ', ' : ''}<span data-user-text>${c.id === 'root' ? tp('My files', '我的檔案') : c.id === NOOK ? tp('Private vault', '私人夾萬') : c.name}</span>`)) : nothing}${row('history', tp('Versions', '版本'), String(t.versions))}` : nothing}</section>
     ${s ? perPlace(s, on) : nothing}${foot()}`;
 }
 /** How many files of a folder, or of many, are complete at each place. */
@@ -103,7 +104,7 @@ export function detailsOf(was: Full, close: () => void): TemplateResult {
   return html`<header>${plain() ? nothing : html`<span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span>`}<h2 data-user-text>${x.name}</h2>${iconBtn('close', tp('Close details', '閂咗詳情'), close)}</header>${bigDot(x)}${x.kind === 'file' ? verdict(x) : sums?.files ? answer(sums) : nothing}
     ${x.kind === 'file' ? html`<button class="f-big" aria-label=${tp(`Open ${x.name}`, `打開 ${x.name}`)} @click=${() => openItem(x)}><f-thumb .file=${x}></f-thumb></button>` : nothing}
     ${x.kind === 'file' && ruined(x) ? btn(tp(...ADD), () => choose(x.parent ?? 'root', 'files'), { kind: 'tonal', icon: 'upload_file' }) : nothing}
-    <div class="row wrap f-quick">${x.kind === 'file' ? nothing : btn(tp('Open', '打開'), () => go(x.id), { kind: 'tonal', icon: 'folder_open' })}${btn(tp('Share', '分享'), () => share([x]), { kind: 'tonal', icon: 'link' })}${btn(tp('Export', '匯出'), () => exportThem([x]), { kind: 'outlined', icon: 'ios_share' })}${iconBtn(x.star ? 'star' : 'star_border', x.star ? tp('Take the star off', '除咗粒星') : tp('Star', '加星'), () => void star([x]))}${iconBtn('more_vert', tp('More', '更多'), (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, menuFor([x], 'list'), '', menuHead([x])); })}</div>
+    <div class="row wrap f-quick">${x.kind === 'file' ? nothing : btn(tp('Open', '打開'), () => go(x.id), { kind: 'tonal', icon: 'folder_open' })}${inside(x) ? nothing : btn(tp('Share', '分享'), () => share([x]), { kind: 'tonal', icon: 'link' })}${btn(tp('Export', '匯出'), () => exportThem([x]), { kind: 'outlined', icon: 'ios_share' })}${iconBtn(x.star ? 'star' : 'star_border', x.star ? tp('Take the star off', '除咗粒星') : tp('Star', '加星'), () => void star([x]))}${iconBtn('more_vert', tp('More', '更多'), (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, menuFor([x], 'list'), '', menuHead([x])); })}</div>
     ${x.note ? html`<p class="f-note" data-user-text>${x.note}</p>` : nothing}${x.tags.length ? html`<p class="f-tags">${x.tags.map((g) => html`<span class="badge" data-user-text>${g}</span>`)}</p>` : nothing}
     <section><h3>${tp('About it', '關於佢')}</h3>${row('category', tp('Kind', '種類'), kindOf(x))}${row('data_usage', tp('Size', '大細'), x.kind === 'file' ? bytes(x.size) : tp(`${bytes(x.inside.size)} in ${x.inside.files} ${x.inside.files === 1 ? 'file' : 'files'}`, `${x.inside.files} 個檔案，${bytes(x.inside.size)}`))}${row('schedule', tp('Changed', '改過'), formatTime(x.mtime))}${row('folder', tp('In', '喺'), html`<a href=${x.path.length > 1 ? `#/files/${x.path.at(-2)!.id}` : '#/files'} data-user-text>${x.path.length > 1 ? x.path.at(-2)!.name : tp('My files', '我的檔案')}</a>`)}${x.kind === 'file' ? row('history', tp('Versions', '版本'), String(Math.max(1, x.versions))) : nothing}</section>
     ${sums ? perPlace(sums, on) : nothing}

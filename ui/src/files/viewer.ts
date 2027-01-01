@@ -29,6 +29,9 @@ const BLOB_MOST = 900 << 20, SVG_MOST = 8 << 20, MARKDOWN_MOST = 1 << 20, MARKDO
 type Shown = { url?: string; text?: string; preview?: Preview; how?: Shows; borrowed?: boolean; wrong?: string };
 const BORROW: Record<string, 'heic' | 'tiff' | 'mkv'> = { heic: 'heic', heif: 'heic', tif: 'tiff', tiff: 'tiff', mkv: 'mkv' };
 let host: HTMLElement | null = null;
+/** What is on screen, and how to end it without asking. With `keep`, text that was typed is saved first. */
+let now: { id: () => string; end: (keep: boolean) => Promise<void> } | undefined;
+export const endView = async (which: (id: string) => boolean, keep: boolean): Promise<void> => { if (host && now && which(now.id())) await now.end(keep); };
 // Saves still on their way, by file. A file is not read, and not saved again, until the one before has landed.
 const saving = new Map<string, Promise<void>>();
 // A drawing could hold a script, so its address is not served; as the source of a picture it stays harmless.
@@ -46,10 +49,10 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   // A dialog opened from here: it lies above and has the keys.
   const covered = () => document.querySelector('.f-viewer ~ div > .scrim, .f-viewer ~ div > md-dialog[open], .f-viewer ~ div > .plain-dialog');
   const free = () => { if (shown?.url?.startsWith('blob:')) URL.revokeObjectURL(shown.url); };
-  const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; shutIt(); };
-  const shutIt = () => { clearInterval(timer); turn++; free(); down(); box.remove(); host = null; if (!covered()) app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
+  const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; end(); };
+  const end = () => { clearInterval(timer); turn++; free(); down(); box.remove(); host = null; now = undefined; if (!covered()) app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
   // The files are about to be locked: nobody can be asked, so what was typed is kept as a new version first.
-  const down = onTop(box, () => void close(), () => { const id = x.id; if (dirty()) save(true); const job = saving.get(id); shutIt(); return job; });
+  const down = onTop(box, () => void close(), () => { const id = x.id; if (dirty()) save(true); const job = saving.get(id); end(); return job; });
   const say = (e: unknown) => zh((e as Error).message) ?? String((e as Error).message ?? e);
   async function open(how: Shows): Promise<Shown> {
     if (how === 'picture' || how === 'video' || how === 'audio' || how === 'pdf') {
@@ -107,7 +110,7 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
         toast(tp('Saved as a new version', '儲存做新版本'));
         if (at !== turn || !box.isConnected) return;
         shown = { text, preview: { as: 'text', text, editable: true, bom } }; if (draft === sent) draft = null; draw();
-      } catch (e) { toast(veil.on ? say(e) : `${name}: ${say(e)}`, { tone: 'error' }); }
+      } catch (e) { toast(veil.on ? say(e) : `${seen.in ? '' : `${name}: `}${say(e)}`, { tone: 'error' }); }
     }).finally(() => { if (saving.get(id) === job) saving.delete(id); });
     saving.set(id, job);
   };
@@ -180,5 +183,6 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
       <div class="f-stage">${list.length > 1 && !edit ? html`<button class="f-turn left" aria-label=${tp('The one before', '上一個')} @click=${() => void step(-1)}>${plain() ? '<' : icon('chevron_left')}</button>` : nothing}${body()}${list.length > 1 && !edit ? html`<button class="f-turn right" aria-label=${tp('The next one', '下一個')} @click=${() => void step(1)}>${plain() ? '>' : icon('chevron_right')}</button>` : nothing}</div>${how === 'picture' && small() ? html`<div class="f-closer">${closer()}</div>` : nothing}</div>`, box);
   }
   const key = (e: KeyboardEvent) => { if (covered() || document.querySelector('.context-menu')) return; const typing = (e.target as HTMLElement).matches?.('textarea, input, [role="tab"], .pv-scroll, .f-code'); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); void close(); } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } else if (!typing && e.key === 'ArrowRight') void step(1); else if (!typing && e.key === 'ArrowLeft') void step(-1); else if (!typing && e.key === ' ' && list.length > 1 && (shown?.how ?? shows(x.name)) === 'picture') { e.preventDefault(); slides(); } };
+  now = { id: () => x.id, end: async (keep) => { if (!box.isConnected) return; if (!keep) { end(); return; } if (dirty()) { save(); await saving.get(x.id); } } };
   addEventListener('keydown', key, true); void load(); box.querySelector<HTMLElement>('.f-view')?.focus();
 }

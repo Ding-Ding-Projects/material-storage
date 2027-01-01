@@ -38,12 +38,15 @@ export function load<T>(key: string, fetcher: () => Promise<T>, view: (v: T) => 
       (error) => { cache.set(key, { state: 'error', error }); arrived(); },
     );
   }
-  if (e.state === 'loading') return loadingView ? loadingView() : html`<div class="loading" aria-busy="true" data-loading>${carriedTitle() ? html`<h2 class="carried" data-hero data-user-text>${carriedTitle()}</h2>` : ''}${progress()}<p>${t('loading')}…</p><div class="outlines" aria-hidden="true"><i></i><i></i><i></i></div></div>`;
+  if (e.state === 'loading') return loadingView ? loadingView() : html`<div class="loading" aria-busy="true" data-loading>${carriedTitle() ? html`<h2 class="carried" data-hero>${carriedTitle()}</h2>` : ''}${progress()}<p>${t('loading')}…</p><div class="outlines" aria-hidden="true"><i></i><i></i><i></i></div></div>`;
   if (e.state === 'error') return errorView(e.error, () => { cache.delete(key); arrived(); });
   return view(e.value);
 }
 
+/** Something this computer cannot do. It is an answer and not a fault, so it is said as it is. */
+export class NotHere extends Error {}
 export function errorView(error: Error, retry: () => void): TemplateResult {
+  if (error instanceof NotHere) return html`<section class="card not-here" role="status"><p>${error.message}</p></section>`;
   const status = error instanceof ApiError ? error.status : 0;
   const hint = t(!(error instanceof ApiError) ? 'error.hint.app' : status === 401 ? 'error.hint.signin' : status === 0 ? 'error.hint.unreachable' : status === 404 ? 'error.hint.missing' : 'error.hint.node');
   const fix = mender(error instanceof ApiError ? error.extra.needs ?? (status === 401 ? 'token' : undefined) : undefined);

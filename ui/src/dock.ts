@@ -360,6 +360,8 @@ function create(element: HTMLElement): void {
     location.hash = hashFor(panel.id);
   });
   api.onWillDragPanel((e) => { if (narrow || isLocked(e.panel.id)) e.nativeEvent.preventDefault(); });
+  // Where more tabs lie beyond an end, the bar fades out there, so none looks cut in half.
+  const EDGE = 30, edges = (bar: HTMLElement) => { const most = bar.scrollWidth - bar.clientWidth; bar.dataset.more = most < 2 ? 'none' : [bar.scrollLeft > 1 ? 'before' : '', bar.scrollLeft < most - 1 ? 'after' : ''].filter(Boolean).join(' '); };
   // The open tab, with its Close button, stays in the bar when the window narrows or its name grows.
   let settle = 0;
   // Asked again and again, it still has its turn: a wait that starts anew each time might never end.
@@ -369,7 +371,11 @@ function create(element: HTMLElement): void {
       // Any tab before it that grows, and a bar that shrinks, push it out as well.
       if (watch) { watch.observe(bar); for (const tab of bar.children) watch.observe(tab); }
       const a = on.getBoundingClientRect(), b = bar.getBoundingClientRect();
-      if (a.right > b.right || a.width > b.width) bar.scrollLeft += Math.min(a.right - b.right, a.left - b.left); else if (a.left < b.left) bar.scrollLeft += a.left - b.left;
+      // A tab at an end stays clear of the soft edge there.
+      const room = Math.min(EDGE, Math.max(0, b.width - a.width) / 2);
+      if (a.right > b.right - room || a.width > b.width) bar.scrollLeft += Math.min(a.right - b.right + room, a.left - b.left); else if (a.left < b.left + room) bar.scrollLeft += a.left - b.left - room;
+      if (!bar.dataset.more) bar.addEventListener('scroll', () => edges(bar), { passive: true });
+      edges(bar);
     }
   }, 60); };
   const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(keep) : undefined;
