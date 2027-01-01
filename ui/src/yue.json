@@ -2460,6 +2460,7 @@
   "The shared account host is not ready yet. Use this device or your own host for now.": "共用戶口主機仲未得。暫時用呢部機或者你自己部機。",
   "Sign in first.": "登入咗先。",
   "That is not your password now.": "呢個唔係你而家嘅密碼。",
+  "That email has an account at that host already, so nothing was moved. Use another email here.": "嗰部主機已經有呢個電郵嘅戶口，所以乜都冇搬到。喺度用另一個電郵。",
   "That is not the password.": "密碼唔啱。",
   "Card check": "說明卡檢查",
   "Lists what a model or dataset card still misses.": "列出模型或者資料集嘅說明卡仲爭啲乜。",
