@@ -216,10 +216,13 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   // ---- What stays on this device alone, locked with a key of the vault: chats with a model here, and the list of downloads ----
   function drawer(kind) {
     const key = () => { need(); if (!me.vk) throw new AccountError('signed-out', 'Sign in first.'); return hash(32, me.vk, utf8(`ms1 ${kind}s`)); }, at = (id) => `${kind} ${me.vault} ${id}`; let line = Promise.resolve();
+    // A change of a list is read, made and written: one at a time here, and one at a time between the windows that share
+    // the store where the browser has locks for that (a page over plain http has none).
+    const turn = (f) => (globalThis.navigator?.locks ? navigator.locks.request(`material-storage ${kind} ${me?.vault}`, f) : f());
     return {
       async put(id, value) { const nonce = random(24), k = key(); await kv.set(at(id), b64(concat(nonce, lock(k, nonce, utf8(`ms1 ${kind} ${id}`), utf8(JSON.stringify(value)))))); },
       async get(id) { const k = key(), t = await kv.get(at(id)); if (!t) return undefined; const b = unb64(t), v = unlock(k, b.subarray(0, 24), utf8(`ms1 ${kind} ${id}`), b.subarray(24)); return v ? JSON.parse(new TextDecoder().decode(v)) : undefined; },
-      forget: (id) => { key(); return kv.delete(at(id)); }, inLine: (f) => { const r = line.then(f); line = r.catch(() => {}); return r; },
+      forget: (id) => { key(); return kv.delete(at(id)); }, inLine: (f) => { const r = line.then(() => turn(f)); line = r.catch(() => {}); return r; },
     };
   }
   const chat = drawer('chat'), chatList = async () => (await chat.get('list')) ?? [];

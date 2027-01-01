@@ -59,3 +59,15 @@ test('a safe copy is locked, outlives a restart and a lock, and goes when droppe
   await b.call('draft.drop', { key: 'k1' });
   assert.deepEqual(await b.call('draft.list'), []); assert.equal(await b.call('draft.open', { key: 'k1' }), null);
 });
+
+test('two windows that keep copies at the same moment lose neither from the list', async () => {
+  const a = await fresh(), b = await app(a.dir); if ((await b.call('state')).locked) await b.call('unlock', { password: PW });
+  const keys = [];
+  for (let i = 0; i < 10; i++) {
+    keys.push(`a${i}`, `b${i}`);
+    await Promise.all([a, b].map((s, n) => s.call('draft.keep', { key: `${'ab'[n]}${i}`, id: 'f', name: 'n.docx', bytes: bytes('x') })));
+  }
+  assert.deepEqual((await a.call('draft.list')).map((x) => x.key).sort(), keys.sort());
+  await Promise.all([a.call('draft.drop', { key: 'a0' }), b.call('draft.drop', { key: 'b0' })]);
+  assert.equal((await b.call('draft.list')).length, 18);
+});
