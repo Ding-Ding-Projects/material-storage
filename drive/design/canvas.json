@@ -143,6 +143,14 @@
    "name": "By the clock: the VPN said no"
   },
   {
+   "id": "SmallDrives",
+   "name": "By the clock: which drive"
+  },
+  {
+   "id": "SmallPick",
+   "name": "By the clock: change the drive"
+  },
+  {
    "id": "VpnPage",
    "name": "Transfers through a VPN"
   }
@@ -478,6 +486,26 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "SmallDrives.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "By the clock: which drive",
+   "page": "SmallDrives",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "SmallPick.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "By the clock: change the drive",
+   "page": "SmallPick",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "VpnPage.dc.html": {
    "x": 0,
    "y": 0,
@@ -523,6 +551,8 @@
   "VpnOn.dc.html",
   "VpnWait.dc.html",
   "VpnWrong.dc.html",
+  "SmallDrives.dc.html",
+  "SmallPick.dc.html",
   "VpnPage.dc.html"
  ],
  "notes": {
@@ -820,6 +850,24 @@
    "w": 360,
    "text": "What is wrong, in one sentence, and the button that mends it.",
    "page": "VpnWrong",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SmallDrives": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Only an account with more than one drive has this line. It names the one you see, and says when another needs you.",
+   "page": "SmallDrives",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-SmallPick": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "Every drive with its own picture and how it stands. One press and the window is about that one.",
+   "page": "SmallPick",
    "fill": "blue",
    "size": "m"
   },

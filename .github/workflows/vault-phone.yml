@@ -12,6 +12,7 @@ env:
   TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
 jobs:
   android:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -66,7 +67,6 @@ jobs:
         if: always()
         with: { name: vault-android, path: '${{ runner.temp }}/try', if-no-files-found: ignore }
   ios-try:
-    if: false
     runs-on: macos-latest
     timeout-minutes: 90
     steps:

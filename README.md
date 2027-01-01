@@ -43,6 +43,8 @@ change. Releases from before this held one system each.
 
 - **Feels like a drive in the cloud:** folders, search, previews, versions, a bin and stars.
 - **Locks first:** names, sizes and contents are locked before anything is sent. Nobody else has the key.
+- **Has a private vault:** a second lock for a few files, with its own PIN or password, and a face or finger on a phone. It can
+  hide itself. [What it hides, and what not](docs/PRIVATE-VAULT.md)
 - **One name and one password:** they bring your files, places and settings back on any device.
 - **Is a real drive:** a drive letter on Windows, a folder on Linux.
 - **Exports:** zip, 7z, tar and more. Zip and 7z can have a password.
