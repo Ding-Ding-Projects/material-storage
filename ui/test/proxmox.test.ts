@@ -50,6 +50,13 @@ describe('machines', () => {
   });
 });
 
+describe('a screen that speaks first', () => {
+  it('is heard from its first word, also by a page that listens late', async () => {
+    a = await open({ rights: 'all' }); const { ask, hear, openLine, pve } = await import('../src/views/tools/proxmox/client'), p = await ask<any>(a.id, { method: 'POST', path: '/nodes/pve1/qemu/100/vncproxy', params: { websocket: 1 } }); let said = '', line = '';
+    await openLine({ id: a.id, path: '/nodes/pve1/qemu/100', port: p.port, ticket: p.ticket }, (x) => { line = x; return (v) => { if (v.data) said += new TextDecoder().decode(v.data); }; }); await until(() => said.startsWith('RFB 003'), 'its first word'); hear(line, undefined); await pve('close', { line });
+  });
+});
+
 describe('the words before something is lost', () => {
   it('fields made of parts come back as they were', () => {
     const f: any = [{ n: 'model', default_key: 1 }, { n: 'virtio', alias: 'macaddr', keyAlias: 'model' }, { n: 'macaddr' }, { n: 'bridge' }, { n: 'firewall' }], v = takeApart(f, 'virtio=BC:24:11:00:00:01,bridge=vmbr0,firewall=1'); expect(v).toEqual({ model: 'virtio', macaddr: 'BC:24:11:00:00:01', bridge: 'vmbr0', firewall: '1' }); expect(putTogether(f, { ...v, bridge: 'vmbr1' })).toBe('virtio,macaddr=BC:24:11:00:00:01,bridge=vmbr1,firewall=1'); expect(takeApart([{ n: 'file', default_key: 1 }, { n: 'size' }] as any, 'local-lvm:vm-1-disk-0,size=8G')).toEqual({ file: 'local-lvm:vm-1-disk-0', size: '8G' });

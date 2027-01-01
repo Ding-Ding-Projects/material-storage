@@ -65,7 +65,7 @@ export const api = <T = any>(s: string, path: string, params?: Params, every = 0
 export function stale(s?: string, part = ''): void { for (const [n, k] of store) if ((!s || n.startsWith(`${s} `)) && n.includes(part) && !n.endsWith(' schema')) k.stale = true; drawn(); }
 export const forget = (s: string): void => { for (const n of [...store.keys()]) if (n.startsWith(`${s} `)) store.delete(n); goFull(s, false); };
 /** For tests. */
-export const reset = (): void => { store.clear(); fuller.clear(); Object.assign(servers, { list: [], at: 0, can: undefined, error: undefined, busy: false }); clearInterval(beat); beat = undefined; };
+export const reset = (): void => { hearing = false; ears.clear(); early.clear(); store.clear(); fuller.clear(); Object.assign(servers, { list: [], at: 0, can: undefined, error: undefined, busy: false }); clearInterval(beat); beat = undefined; };
 
 // What the server of this version can be asked.
 export const schema = (s: string): Kept<Entry[]> => keep<Entry[]>(`${s} schema`, () => pve<Entry[]>('schema', { id: s }));
@@ -83,4 +83,9 @@ export const guestOf = (s: string, vmid: string | number): Guest | undefined => 
 
 const ears = new Map<string, (v: Row) => void>(); let hearing = false;
 /** News of one console or one file on its way. */
-export function hear(id: string, f: ((v: Row) => void) | undefined): void { if (!hearing) { hearing = true; on('pve' as never, ((v: Row) => ears.get(v.line ?? v.job)?.(v)) as never); } if (f) ears.set(id, f); else ears.delete(id); }
+/** A screen speaks first, sometimes before the page knows the name of its line. What it said waits here while one is being opened. */
+const early = new Map<string, Row[]>(); let opening = 0;
+function listen(): void { if (hearing) return; hearing = true; on('pve' as never, ((v: Row) => { const k = v.line ?? v.job, f = ears.get(k); if (f) f(v); else if (v.line && opening) (early.get(k) ?? early.set(k, []).get(k)!).push(v); }) as never); }
+export function hear(id: string, f: ((v: Row) => void) | undefined): void { listen(); if (f) ears.set(id, f); else ears.delete(id); }
+/** Opens a line to a screen. `ear` gets its name and gives back what hears it, from the first word on. */
+export async function openLine(o: Row, ear: (line: string) => (v: Row) => void): Promise<void> { listen(); opening++; try { const { line } = await pve<Row>('open', o), f = ear(line), l = early.get(line) ?? []; hear(line, f); for (const v of l) f(v); } finally { if (!--opening) early.clear(); } }

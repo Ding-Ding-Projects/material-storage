@@ -7,7 +7,7 @@ import { toast } from '../../../ui';
 import { tp } from '../../../i18n';
 import { redraw } from '../../../load';
 import { note, seg } from '../parts';
-import { ask, goFull, Guest, hear, isFull, pve, Row, serverOf } from './client';
+import { ask, goFull, Guest, hear, isFull, openLine as begin, pve, Row, serverOf } from './client';
 import { passwordForm, say, user } from './frame';
 
 const bytes = new TextEncoder(), words = new TextDecoder();
@@ -21,7 +21,7 @@ class Line { binaryType = 'arraybuffer'; protocol = 'binary'; readyState = 1; on
   close(): void { if (this.readyState > 1) return; this.readyState = 3; void pve('close', { line: this.id }).catch(() => {}); hear(this.id, undefined); }
   ended(why?: string): void { this.readyState = 3; hear(this.id, undefined); this.onclose?.({ code: 1000, reason: why ?? '', wasClean: !why }); } }
 async function openLine(s: string, base: string, p: Row, full?: boolean): Promise<Line> {
-  const { line } = await pve<Row>('open', { id: s, path: base, port: p.port, ticket: p.ticket, full }), l = new Line(line); hear(line, (v) => { if (v.closed) l.ended(v.why); else l.take(v.data); }); return l;
+  let l!: Line; await begin({ id: s, path: base, port: p.port, ticket: p.ticket, full }, (line) => { l = new Line(line); return (v) => { if (v.closed) l.ended(v.why); else l.take(v.data); }; }); return l;
 }
 const KEYS: [string, number, string][] = [['Esc', 0xff1b, 'Escape'], ['Tab', 0xff09, 'Tab'], ['↑', 0xff52, 'ArrowUp'], ['↓', 0xff54, 'ArrowDown'], ['←', 0xff51, 'ArrowLeft'], ['→', 0xff53, 'ArrowRight'], ['F1', 0xffbe, 'F1'], ['F2', 0xffbf, 'F2'], ['F8', 0xffc5, 'F8'], ['F10', 0xffc7, 'F10'], ['F11', 0xffc8, 'F11'], ['F12', 0xffc9, 'F12'], ['Del', 0xffff, 'Delete']];
 const HELD: [string, number, string][] = [['Ctrl', 0xffe3, 'ControlLeft'], ['Alt', 0xffe9, 'AltLeft'], ['Super', 0xffeb, 'MetaLeft']];

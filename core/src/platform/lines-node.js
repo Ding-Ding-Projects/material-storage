@@ -14,12 +14,19 @@ export function lineOf(s) {
     write: (b) => new Promise((ok, no) => { s.write(b, (e) => (e ? no(said(e)) : ok())); }), finish() { s.end(); }, close() { s.destroy(); },
   };
 }
-export function linesNode({ agentAt = process.platform === 'win32' ? '\\\\.\\pipe\\openssh-ssh-agent' : process.env.SSH_AUTH_SOCK } = {}) {
+/** What the screen of this computer wants to hear before it shows a window: the word in the person's own file. */
+async function wordOf(n, file) {
+  const b = await readFile(file ?? process.env.XAUTHORITY ?? join(homedir(), '.Xauthority')).catch(() => null); if (!b) return undefined; let at = 0, found; const take = () => { const k = b.readUInt16BE(at), v = b.subarray(at + 2, at + 2 + k); at += 2 + k; return v; };
+  try { while (at < b.length) { at += 2; take(); const which = take().toString(), name = take().toString(), word = new Uint8Array(take()); if (name === 'MIT-MAGIC-COOKIE-1' && (which === String(n) || (!which && !found))) { found = word; if (which) break; } } } catch { /* the file ends in the middle */ } return found;
+}
+export function linesNode({ display = process.env.DISPLAY ?? (process.platform === 'linux' ? '' : 'localhost:0'), displayFile, agentAt = process.platform === 'win32' ? '\\\\.\\pipe\\openssh-ssh-agent' : process.env.SSH_AUTH_SOCK } = {}) {
   const open = (o, wait = 15_000) => new Promise((ok, no) => { const s = connect(o); s.setNoDelay?.(true); s.setTimeout(wait, () => { s.destroy(); no(said({ code: 'ETIMEDOUT' })); }); s.once('error', (e) => no(said(e))); s.once('connect', () => { s.setTimeout(0); s.removeAllListeners('error'); ok(lineOf(s)); }); });
   return {
     dial: ({ host, port }) => open({ host, port }),
     /** The program of this computer that keeps the person's keys, when one is running. */
     agent: () => (agentAt ? open({ path: agentAt }, 3000).catch(() => null) : Promise.resolve(null)),
+    /** The screen that X programs draw on, when one is running: `{ line, word }`. */
+    async screen() { const m = /^(?:unix)?(.*?):(\d+)(?:\.\d+)?$/.exec(display); if (!m) return null; const n = Number(m[2]), far = m[1] && !m[1].startsWith('/') && m[1] !== 'unix'; const line = await open(far ? { host: m[1], port: 6000 + n } : { path: m[1].startsWith('/') ? `${m[1]}:${n}` : `/tmp/.X11-unix/X${n}` }, 3000).catch(() => null); return line && { line, word: await wordOf(n, displayFile) }; },
     /** What OpenSSH keeps for the person on this computer. Read only after they pressed for it. */
     async home(dir = join(homedir(), '.ssh')) { const l = []; for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) if (e.isFile() && !/^authorized_keys|\.(bak|old|swp)$/.test(e.name)) { const p = join(dir, e.name), { size } = await stat(p); if (size < 4 << 20) l.push({ name: e.name, text: await readFile(p, 'utf8').catch(() => '') }); } return l; },
     async file(path) { const { size } = await stat(path); return { size, stream: () => createReadStream(path, { highWaterMark: 1 << 19 }) }; },
