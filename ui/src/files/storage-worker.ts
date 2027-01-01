@@ -9,6 +9,8 @@ import { moveIn, phoneStore } from '../../../core/src/platform/phone.js';
 import config from '../../../core/src/config.js';
 // @ts-ignore plain JavaScript, shared by every app
 import { pinnedHost } from '../../../core/src/platform/pinned-host.js';
+// @ts-ignore plain JavaScript, shared by every app
+import { pinnedPhone } from '../../../core/src/platform/pinned-phone.js';
 
 const post = (m: unknown, move: Transferable[] = []) => (self as unknown as Worker).postMessage(m, move);
 const agent = navigator.userAgent, os = /iPhone|iPad/.test(agent) ? 'iPhone' : /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows' : /Mac/.test(agent) ? 'Mac' : 'Linux';
@@ -35,12 +37,14 @@ const viaHost = (input: any, o: RequestInit = {}): Promise<Response> => {
 };
 
 /** A Proxmox server can be reached from a browser only through a host of one's own that this page comes from. */
-const ownHost = () => { const s = mine?.me?.session; return !phone && s?.kind === 'own' && new URL(s.base).origin === self.location.origin ? s : undefined; }, throughHost = pinnedHost({ session: ownHost });
+const ownHost = () => { const s = mine?.me?.session; return !phone && s?.kind === 'own' && new URL(s.base).origin === self.location.origin ? s : undefined; }, throughHost = pinnedHost({ session: ownHost }), throughPhone = phone ? pinnedPhone(need) : undefined;
 /** The files of a phone are files of the app. Should they not fit there yet, they stay in the page and the next start tries again. */
 async function ownStore(): Promise<any> { const s = phoneStore((op: string, o: any) => need(op, o)); try { await moveIn(s); return s; } catch (e) { post({ news: 'trouble', value: packError(e) }); return undefined; } }
 const ready = (async () => {
   const store = phone ? await ownStore() : undefined, platform = await webPlatform({ store, name: about?.name || (phone ? os : `${browser}, ${os}`), kind: phone || 'web', config, can: { share: !!phone, biometric: !!about?.biometric }, save: (file: any) => need('save', file) /* the page says whether it was saved */, load: async (what: string) => { if (what === '7z') { const [{ default: make }, { default: wasm }] = await Promise.all([import('7z-wasm'), import('7z-wasm/7zz.wasm?url')]); return (o: any) => (make as any)({ ...o, locateFile: () => wasm }); } throw new Error('This format is made in the desktop app.'); } });
-  return (mine = await createStorage({ ...platform, get pinned() { return ownHost() ? throughHost : undefined; }, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) }, ...(about?.vault ? { face: Object.fromEntries(['keep', 'open', 'drop'].map((op) => [op, (o: unknown) => need(`face.${op}`, o)])) } : {}) } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
+  // The phone keeps the key of the private vault behind a face or a finger.
+  const vaultKey = about?.vault ? { face: Object.fromEntries(['keep', 'open', 'drop'].map((op) => [op, (o: unknown) => need(`face.${op}`, o)])) } : {};
+  return (mine = await createStorage({ ...platform, ...vaultKey, get pinned() { return phone ? throughPhone : ownHost() ? throughHost : undefined; }, ...(phone ? { secret: { put: (text: string) => need('seal', { text }), get: (box: string) => need('open', { box }) } } : {}), fetch: phone ? viaPhone : /^https?:$/.test(self.location.protocol) ? viaHost : undefined } as any, { emit: (news: string, value: unknown) => post({ news, value }) }));
 })();
 self.onmessage = async (e: MessageEvent) => {
   if (e.data.answer) { const w = open.get(e.data.answer); open.delete(e.data.answer); if (e.data.failed) w?.no(new Error(e.data.failed)); else w?.ok(e.data.value); return; }
