@@ -28,6 +28,7 @@ const fstype = pick('fs', ['File system', '檔案系統'], [['ext4', 'ext4, the 
 u=$(lsblk -nro MOUNTPOINTS "$d" | tr -d '[:space:]'); [ -z "$u" ] || no "$u"
 u=$(lsblk -nro NAME,TYPE "$d" | awk '$2!="disk" && $2!="part" && $2!="loop" && $2!="mpath" {print $1}' | head -n 5 | xargs); [ -z "$u" ] || no "$u"
 u=$(zpool status -LP 2>/dev/null | awk -v d="$d" '$1=="pool:" {p=$2} index($1, d)==1 && substr($1, length(d)+1) ~ /^(p?[0-9]+)?$/ {print p; exit}' || true); [ -z "$u" ] || no "$u"
+u=$(pvs --noheadings -o pv_name,vg_name 2>/dev/null | awk -v d="$d" 'NF>1 && index($1, d)==1 && substr($1, length(d)+1) ~ /^(p?[0-9]+)?$/ {print $2; exit}' || true); [ -z "$u" ] || no "$u"
 blockdev --rereadpt "$d" 2>/dev/null || no "$d"
 udevadm settle
 `, keepTab = 'mkdir -p -m 700 /var/backups/material-storage\nb="/var/backups/material-storage/%etc%fstab.$(date +%Y%m%d%H%M%S)"\ncp -a /etc/fstab "$b"\n', /** A line that does not work is taken out again, so it cannot trouble the next start. */ orBack = (act: string) => `{ systemctl daemon-reload && ${act}; } || { cp -a "$b" /etc/fstab; systemctl daemon-reload || true; echo 'It did not open, so /etc/fstab is as it was.' >&2; exit 1; }`, plus = text('by', ['More', '加幾多'], { must: true, rx: /^(\+?\d+(\.\d+)?[KMGT]|\+?\d+%(FREE|VG|PVS))$/i, hint: ['Such as 20G, or 100%FREE for all', '例如 20G，或者 100%FREE 即係全部'], ph: '20G' }), more = (v: V) => (/%/.test(v.by) ? sh`-l ${v.by.startsWith('+') ? v.by : `+${v.by}`}` : sh`-L ${v.by.startsWith('+') ? v.by : `+${v.by}`}`);

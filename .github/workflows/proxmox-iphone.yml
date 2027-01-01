@@ -4,7 +4,7 @@ name: Proxmox on iPhone
 on:
   push:
     branches: [main]
-    paths: ['phone/ios/App/App/PinnedLines.swift', 'phone/line-check/**', 'core/src/platform/pinned-phone.js', '.github/workflows/proxmox-iphone.yml']
+    paths: ['phone/ios/App/App/PinnedLines.swift', 'phone/line-check/**', 'core/src/platform/pinned-phone.js', 'core/test/ssh.test.mjs', 'core/test/proxmox.test.mjs', '.github/workflows/proxmox-iphone.yml']
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: 'proxmox-iphone-${{ github.ref }}', cancel-in-progress: false }
