@@ -99,6 +99,8 @@ export function createTree(dev, now = Date.now) {
     idle: (p) => idle.get(p)?.[0],
     knows: (p) => packs.has(p),
     packs: () => [...packs.keys()].filter((p) => !gone.has(p)),
+    /** A part that was given up after nobody had needed it for two weeks. */
+    gone: (p) => gone.has(p),
     packChunks: (p) => packs.get(p) ?? [],
     /** Chunks that some file still needs. */
     needed() { const s = new Set(); for (const [id, n] of nodes) if (!dead.has(id)) for (const v of n.vers.values()) for (const c of v.c) s.add(c); return s; },

@@ -18,6 +18,7 @@ class Tree {
   using Now = std::function<int64_t()>;
   explicit Tree(std::string dev, Now now = nowMs) : dev_(std::move(dev)), now_(std::move(now)), clock_{0, 0, dev_} {}
   void apply(const json& op);
+  void insertLocal(const std::string& id, const std::string& parent, const std::string& name, bool folder, json& ops);
   Time tick();
   std::optional<Item> item(const std::string& id) const;
   std::vector<std::string> kids(const std::string& id) const;
@@ -42,7 +43,7 @@ class Tree {
  private:
   struct Field { json x; Time t; };
   struct Node { std::map<std::string, Field> f; std::map<std::string, Version> vers; };
-  struct Sight { std::unordered_map<std::string, std::vector<std::string>> kids; std::unordered_map<std::string, std::string> parent, names; };
+  struct Sight { std::unordered_map<std::string, std::unordered_map<std::string, std::string>> byName; std::unordered_map<std::string, std::vector<std::string>> kids; std::unordered_map<std::string, std::string> parent, names; };
   const Sight& see() const;
   const json* get(const std::string& id, const char* f) const;
   std::string dev_; Now now_; Time clock_; uint64_t stamp_ = 0;

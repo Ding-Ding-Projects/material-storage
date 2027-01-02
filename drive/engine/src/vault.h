@@ -11,7 +11,7 @@ namespace ms {
 /// Something that can be read in pieces: a file on the disk, or bytes.
 struct Source { uint64_t size = 0; std::function<Bytes(uint64_t from, uint64_t to)> read; };
 Source bytesSource(Bytes b);
-struct SyncResult { std::vector<std::pair<std::string, std::string>> errors; size_t sent = 0; uint64_t fresh = 0; bool changed = false, safe = false; size_t holes = 0; std::string firstCode; std::map<std::string, std::string> codes;  /* by place */ int64_t until = 0; };  // fresh: bytes that were nowhere before
+struct SyncResult { std::vector<std::pair<std::string, std::string>> errors; size_t sent = 0; uint64_t fresh = 0; bool changed = false, safe = false; size_t holes = 0; std::string firstCode; std::map<std::string, std::string> codes;  /* by place */ std::map<std::string, std::pair<std::string, int>> repos;  /* what is missing there */ int64_t until = 0; };  // fresh: bytes that were nowhere before
 using Told = std::function<void(uint64_t done, uint64_t total)>;
 std::string nameTrouble(const std::string& name);
 
@@ -63,7 +63,8 @@ class Vault {
   /// Versions of others that came after a newer one was written here without knowing of them: { file, version }.
   struct Clash { std::string id, version, dev; }; std::vector<Clash> clashes() { std::lock_guard l(m_); return std::exchange(clash_, {}); }
   SyncResult sync(const Told& told = {}, const Stop* stop = nullptr);
-  bool tidy(int64_t grace = 14ll * 86400000, bool force = false);
+  size_t combineSmall(const Stop* stop = nullptr, const std::function<bool()>& quiet = {});
+  bool tidy(int64_t grace = 14ll * 86400000, bool force = false, const Stop* stop = nullptr);
   /// Lets go of contents on this computer that are safe elsewhere. Gives the bytes freed.
   uint64_t makeRoom(uint64_t keep = 0);
   /// Parts at a place that no list of ours names. They belong to a part of the account that is locked on its own
@@ -75,6 +76,7 @@ class Vault {
   void clearPlace(const PlacePtr& from, const std::vector<std::string>& shared, const Stop* stop = nullptr);
   /** With `own`, only what the lists here name. */
   json usage(bool own = false) const;
+  size_t pendingCopies() const;
   size_t waitingParts() const;  // contents that no place holds yet
   json share(const std::string& id, const std::string& page, const Stop* stop = nullptr);
   const VaultKeys& keys() const { return keys_; }

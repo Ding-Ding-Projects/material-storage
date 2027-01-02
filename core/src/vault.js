@@ -511,7 +511,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       // One after the other, the one at the fewest places first: of two that hold the same, one stays.
       for (const p of tree.packs().sort((a, b) => reach(a) - reach(b))) if (tree.idle(p) === undefined && spare(p)) op({ o: 'idle', p, t: tree.tick() });
       const free = tree.packs().filter((p) => tree.idle(p) !== undefined && spare(p));
-      const drop = free.filter((p) => now() - tree.idle(p) >= grace);
+      const drop = places.some((p) => p.keepAll?.()) ? [] : free.filter((p) => now() - tree.idle(p) >= grace);
       for (const p of drop) op({ o: 'drop', p, t: tree.tick() });
       await commit();
       if (force || lists > SNAP_AFTER) {
@@ -519,6 +519,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
         if (body.length <= MOST) { const b = seal(keys.obj, name, body); await store(name, b); seen.add(name); note(name, tree.dump()); snap = { ...lastOf }; for (const p of places) if (!p.reads) { await p.put(name, b); arrived(p, name, b.length); } for (const n of old) { for (const p of places) if ((has(p, n) || worn(p, n)) && await p.remove(n)) { gone(p, n); forgive(p, n); } await local.remove(n); here.delete(n); seen.delete(n); } lists = 1; const ended = new Set(old.filter((n) => ![...at.values()].some((m) => m.has(n)))); for (const l of names.values()) for (const n of l) if (ended.has(n)) l.delete(n); marks++; }
       }
       for (const n of drop) { for (const p of places) if ((has(p, n) || worn(p, n)) && await p.remove(n)) { gone(p, n); forgive(p, n); removed++; } await local.remove(n); here.delete(n); }
+      // A device that could not see a part at a place left it there when it gave it up.
+      for (const p of places) if (!p.reads && !p.keepAll?.()) for (const n of [...at.get(p.id).keys()]) if (tree.gone(n) && await p.remove(n)) { gone(p, n); removed++; }
       return { done: true, dropped: drop.length, removed };
     })),
     /** Whether this is a part of these files, as far as their lists say. Everything that is not a part counts as one of ours. */

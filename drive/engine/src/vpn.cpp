@@ -169,6 +169,12 @@ struct Guarded : Place {
   void writeRecord(const json& r, const Stop* s) override { v.runTo(base, Way::any, 0, s, [&] { in->writeRecord(r, s); }); }
   int64_t pausedUntil() const override { return in->pausedUntil(); }
   json putShared(const std::string& n, const Bytes& b, const Stop* s) override { return v.runTo(base, Way::up, OPENING, s, [&] { return in->putShared(n, b, s); }); }
+  void putList(const std::string& n, const Bytes& b, const Stop* s) override { v.runTo(base, Way::up, 0, s, [&] { in->putList(n, b, s); }); }
+  json repos() const override { return in->repos(); } bool keepAll() const override { return in->keepAll(); }
+  void look(const Stop* s) override { v.runTo(base, Way::any, 0, s, [&] { in->look(s); }); }
+  void home(const Stop* s) override { v.runTo(base, Way::any, 0, s, [&] { in->home(s); }); }
+  void finish(const Stop* s) override { v.runTo(base, Way::any, 0, s, [&] { in->finish(s); }); }
+  void without(int k, const Stop* s) override { v.runTo(base, Way::any, 0, s, [&] { in->without(k, s); }); }
 };
 }  // namespace
 bool Vpn::leads(const PlacePtr& p) { auto g = dynamic_cast<Guarded*>(p.get()); return g && (g->base.empty() || !atHome(g->base)); }

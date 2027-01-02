@@ -223,6 +223,23 @@ The object is the same everywhere. Only its wrapping differs, and nothing in the
   small web server for `linux/amd64` and `linux/arm64`, and a third manifest of the kind
   `application/vnd.material-storage.part` with the annotation "Locked part of Material Storage". Older tags
   point to that third part alone and stay valid.
+- **More repositories at Docker Hub:** a repository gets no new parts once it has 800 tags, so that it stays below 1000 with
+  the record, the lists of changes, and other devices that send at the same moment. The next parts go to the repository
+  `<name>_more-2`, then `<name>_more-3` and so on, always to the first one with room. Before the first part goes to
+  number `n`, two tags are written, whose blob is the text `material-storage more <user>/<name> <n>` with the name of the first
+  repository: `follows.size.digest` in number `n`, and then `more-<n>.size.digest` in the first one.
+  - A reader lists the first repository and then each one that a `more-<n>` tag there names. Nobody has to know how many
+    there are, and ten repositories take ten lists. If one that is named is not there, or any list fails, the whole list
+    is an error. If the first one is not there but number 2 follows it, that is an error too.
+  - Names that begin with `l` and `s`, the record, and lists of changes of a hidden drive or private vault are always in the first
+    repository, also when it is full.
+  - A repository that has tags but not the right `follows` tag belongs to somebody else. Its number is left out, and nothing
+    is written or deleted there. Names of further drives end in `-` and letters or digits, never in `_more-<n>`, and the apps do
+    not take such a name for a place.
+  - The same part may lie in two repositories. Either one is read, and deleting takes both.
+  - An app from before this sees only the first repository. So each app that knows more writes `repos: 1` beside its device in the
+    account record. While the account has a device without it, new parts go to the first repository, whatever it holds. Parts
+    that lie elsewhere already are copied there, and no part is given up until that is done.
 - **Quay.io:** the same, but the blob is a tar file with the object as its only entry, because Quay takes only known kinds
   of layers. The object begins at byte 512.
 - **Hugging Face:** a file with the name of the object in a private bucket, through the S3 way in.

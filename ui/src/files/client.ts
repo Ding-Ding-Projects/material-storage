@@ -20,8 +20,10 @@ export interface AtPlace { parts: number; of: number; bytes: number; size: numbe
 export interface Crumb { id: string; name: string }
 export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean }
 export interface Full extends Item { path: Crumb[]; where?: { packs: number; places: Record<string, number>; here: number; /** Damaged here, and no good one anywhere. */ hurt?: number; each?: Record<string, AtPlace> }; inside: { size: number; files: number; folders: number }; history?: Version[] }
-export interface PlaceError { message: string; code?: string; signIn?: boolean; again?: boolean; until?: number; full?: boolean; empty?: boolean }
-export interface Place { id: string; kind: 'github' | 'dockerhub' | 'quay' | 'huggingface' | 'telegram' | 'radicle' | 'host' | 'folder'; name?: string; repo?: string; owner?: string; user?: string; base?: string; dir?: string; web?: string; added?: number; away: boolean; off: boolean; pausedUntil?: number; trouble?: PlaceError; /** The last round in which everything was right here. */ safeAt?: number; bytes: number; parts: number }
+export interface PlaceError { message: string; code?: string; signIn?: boolean; again?: boolean; until?: number; full?: boolean; empty?: boolean; repo?: string; n?: number }
+/** What a place at a container registry is made of. `open` is whether anyone can read it, and unknown until that was tried. */
+export interface Repos { limit?: number; from?: number; next?: string; waits: string[]; list: { name: string; web: string; tags: number; parts: number; open?: boolean; settings?: string }[] }
+export interface Place { id: string; kind: 'github' | 'dockerhub' | 'quay' | 'huggingface' | 'telegram' | 'radicle' | 'host' | 'folder'; name?: string; repo?: string; owner?: string; user?: string; base?: string; dir?: string; web?: string; added?: number; away: boolean; off: boolean; pausedUntil?: number; trouble?: PlaceError; /** The last round in which everything was right here. */ safeAt?: number; bytes: number; parts: number; repos?: Repos }
 export type HostKind = { kind: 'firebase' } | { kind: 'device' } | { kind: 'own'; base: string };
 export interface VpnFile { id: string; name: string; kind: 'wireguard' | 'openvpn'; proto: string; server: string; user: boolean; added: number }
 export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stopped'; why: string; code: string; server: string; since: number; sent: number; got: number }

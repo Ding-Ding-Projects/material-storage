@@ -186,3 +186,5 @@ MIT with additional terms, see [LICENSE](LICENSE).
 The Windows drive [storage connection guide](drive/README.md#quayio-and-hugging-face-on-windows) covers Quay.io and private Hugging Face buckets.
 
 Windows Drive can also [pair a dedicated Telegram bot for an extra encrypted copy](drive/README.md#telegram-bot-on-windows).
+
+[Follow bulk uploads and understand automatic tag consolidation](drive/README.md#bulk-uploads-and-tag-counts) in Windows Drive.

@@ -34,9 +34,9 @@ export function hiddenNames(nk) {
 export function veiled(p, names, listed, met, ready) {
   const mine = (l) => { const m = new Map(); for (const [n, s] of l) { const i = names.in(n); if (i) m.set(i, s); } return m; };
   return {
-    id: p.id, kind: p.kind, extra: p.extra, last: p.last, reads: p.reads, alone: p.alone && ((f) => p.alone(f)), takes: p.takes && ((n, s, t) => p.takes(names.out(n), s, t)),
+    id: p.id, kind: p.kind, extra: p.extra, last: p.last, reads: p.reads, keepAll: p.keepAll, alone: p.alone && ((f) => p.alone(f)), takes: p.takes && ((n, s, t) => p.takes(names.out(n), s, t)),
     list: async (o = {}) => mine(listed?.() ?? await p.list(o.known ? { ...o, known: { has: (n) => { const i = names.in(n); return !!i && o.known.has(i); } } } : o)),
-    get: (n, ...a) => p.get(names.out(n), ...a), put: async (n, b, ...a) => { await ready?.(); const r = await p.put(names.out(n), b, ...a); met?.(names.out(n), b.length); return r; },
+    get: (n, ...a) => p.get(names.out(n), ...a), put: async (n, b, o = {}) => { await ready?.(); const r = await p.put(names.out(n), b, n[0] === 'l' ? { ...o, list: true } : o); met?.(names.out(n), b.length); return r; },
     remove: async (n, ...a) => { const r = await p.remove(names.out(n), ...a); if (r) met?.(names.out(n), 0); return r; },
     tell: p.tell && ((l) => p.tell(l.map(([n, s]) => [names.out(n), s]))), hear: p.hear && ((f) => p.hear((l) => f([...mine(l)]))),
   };
@@ -157,10 +157,10 @@ export function createNook(h) {
   async function sendRest(signal) {
     if (!row?.id) return []; const main = h.vault(), local = await platform.parts(row.id), to = firm(), want = Math.min(h.me().data.copies ?? 2, to.length), errors = [], failed = new Set(), have = (x) => to.filter((p) => main.holds(p.id, x)).length; if (!to.length) return [];
     const todo = [...row.send ?? [], ...(to.every((p) => main.answers(p.id)) ? await lost(to, (x, list) => have(x) < (list ? to.length : want)) : [])]; if (!todo.length) return [];
-    const put = async (p, x) => { signal?.throwIfAborted(); if (failed.has(p.id) || main.holds(p.id, x)) return; try { const b = await local.get(x); await h.keyed?.(p, row.id); await p.put(x, b, { signal }); main.met(p.id, x, b.length); } catch (e) { signal?.throwIfAborted(); errors.push({ place: p.id, error: e }); failed.add(p.id); } };
+    const put = async (p, x, list) => { signal?.throwIfAborted(); if (failed.has(p.id) || main.holds(p.id, x)) return; try { const b = await local.get(x); await h.keyed?.(p, row.id); await p.put(x, b, { signal, list: !!list }); main.met(p.id, x, b.length); } catch (e) { signal?.throwIfAborted(); errors.push({ place: p.id, error: e }); failed.add(p.id); } };
     for (const [x, list] of todo) if (!list) for (const p of to) if (have(x) < want) await put(p, x);
     // A list goes out only when everything that it names is somewhere.
-    if (todo.every(([x, list]) => list || have(x))) for (const [x, list] of todo) if (list) for (const p of to) await put(p, x);
+    if (todo.every(([x, list]) => list || have(x))) for (const [x, list] of todo) if (list) for (const p of to) await put(p, x, true);
     await keep(() => ({ send: todo.filter(([x, list]) => have(x) < (list ? to.length : want)) })); return errors;
   }
   /** Is everything about this item still as it was when it was copied? */

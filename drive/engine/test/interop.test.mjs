@@ -175,3 +175,65 @@ test('Telegram reads across the download limit and refuses altered parts and mis
   bot.pin = null;
   await assert.rejects(second('botTransfer', request), /missing/);
 });
+
+test('registry consolidation keeps originals until verified replacement copies survive the grace period', async (t) => {
+  const credentials = { user: 'sam+storage', token: 'example', repo: 'bulk' };
+  const q = await registryStandIn(credentials);
+  t.after(q.close);
+  const dir = temp(t), vk = b64(newVaultKey()), primary = join(dir, 'regular');
+  const registry = { kind: 'quay', base: q.base, ...credentials };
+  const tags = () => [...q.tags.keys()].filter(x => /^p[a-z2-7]{26}\./.test(x)).sort();
+  const fresh = async (dev, both) => {
+    const e = tool(t);
+    await e('open', { dev, dir: join(dir, dev), vk });
+    await e('place', { ...registry, copies: both ? 2 : 1 });
+    if (both) await e('place', { kind: 'folder', dir: primary, copies: 2 });
+    return e;
+  };
+  const e = await fresh('writer', true), ids = [];
+  for (let i = 0; i < 6; ++i) ids.push(await e('add', { parent: ROOT, name: i + '.txt', text: 'small ' + i }));
+  assert.ok(await e('pendingCopies') > 0);
+  assert.equal(await e('combine'), 0);
+  assert.deepEqual((await e('sync')).errors, []);
+  assert.equal(await e('pendingCopies'), 0);
+  const originals = tags();
+  assert.equal(originals.length, 6);
+  // Stop after one destination accepts the replacement.
+  assert.equal(await e('combine', { checks: 7 }), 0);
+  assert.deepEqual(tags(), originals);
+  const damaged = q.blobs.get(originals[0].split('.')[2]);
+  damaged[512] ^= 1;
+  await assert.rejects(e('combine'));
+  assert.deepEqual(tags(), originals);
+  damaged[512] ^= 1;
+  assert.equal(await e('combine'), 6);
+  assert.equal(tags().length, 7);
+  assert.equal(await e('combine'), 0);
+  assert.deepEqual((await e('sync')).errors, []);
+  await e('tidy');
+  assert.equal(tags().length, 7);
+  const check = async dev => {
+    const reader = await fresh(dev, false);
+    assert.deepEqual((await reader('sync')).errors, []);
+    for (const [i, id] of ids.entries()) assert.equal((await reader('read', { id })).text, 'small ' + i);
+  };
+  await check('during-grace');
+  // Simulate the end of the retention period. A missing copy prevents deletion.
+  const replacement = tags().find(x => !originals.includes(x));
+  const manifest = q.tags.get(replacement);
+  q.tags.delete(replacement);
+  const other = await fresh('missing-copy', false);
+  assert.equal((await other('sync')).safe, false);
+  assert.equal(await other('tidy', { grace: 0 }), false);
+  assert.deepEqual(tags(), originals);
+  q.tags.set(replacement, manifest);
+  const laterDamage = q.blobs.get(replacement.split('.')[2]);
+  laterDamage[512] ^= 1;
+  await assert.rejects(e('tidy', { grace: 0 }));
+  assert.equal(tags().length, 7);
+  laterDamage[512] ^= 1;
+  assert.equal(await e('tidy', { grace: 0 }), true);
+  assert.deepEqual((await e('sync')).errors, []);
+  assert.equal(tags().length, 1);
+  await check('restored');
+});
