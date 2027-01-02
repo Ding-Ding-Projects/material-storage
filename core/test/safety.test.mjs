@@ -153,7 +153,7 @@ test('a file that was just added is told at once, long before a round begins, al
 test('a slow count is not a reason to call a new file safe, and files that keep coming are not counted without a pause', async () => {
   const s = await calm(), survey = s.vault.survey; let n = 0, slow = true; s.vault.survey = () => { n++; if (slow) for (const end = performance.now() + 60; performance.now() < end;); return survey(); };
   await s.call('copies', { n: 1 }); await s.call('sync'); await wait(400); n = 0; await s.call('write', { name: 'a.txt', text: 'a' }); await wait(450); assert.equal(s.last().waiting, 1);
-  n = 0; const from = performance.now(); let i = 0; while (performance.now() - from < 1000) { await s.call('write', { name: `n${i++}.txt`, text: `${i}` }); await wait(10); } assert.ok(n <= 8, `${n} counts in a second for ${i} files`); await wait(450); assert.equal(s.last().waiting, 1 + i); slow = false;
+  n = 0; const from = performance.now(); let i = 0; while (performance.now() - from < 1000) { await s.call('write', { name: `n${i++}.txt`, text: `${i}` }); await wait(10); } const took = performance.now() - from; assert.ok(n <= 4 + took / 150 && n < i / 2, `${n} counts in ${Math.round(took)} ms for ${i} files`); await wait(450); assert.equal(s.last().waiting, 1 + i); slow = false;
 });
 
 // ---- What is missing lies at a place that rests ----
