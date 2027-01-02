@@ -212,3 +212,7 @@ In Slides, open Properties and choose Slide to apply one of the presentation's e
 ## Reading documents
 
 In a text document, use View > Read aloud for the selected text or the full document. Choose Stop reading to end it. Reading stops when the window is hidden or the document is closed. This requires a local speech voice. In an editable document, Write > Check spelling toggles the browser spelling service, which follows your device settings. Spelling is off by default.
+
+## Compare an earlier document
+
+Open Version history, select an earlier version, then select Compare with current text. The editor lists the first 100 added or removed paragraphs with their positions, showing up to 1,000 characters per paragraph. It compares text only and leaves both versions untouched. Very large rewrites may exceed the local comparison limit.

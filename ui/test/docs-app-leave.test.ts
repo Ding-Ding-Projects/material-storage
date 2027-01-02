@@ -196,6 +196,9 @@ describe('while an earlier version is shown', () => {
     await vi.waitFor(() => expect(document.querySelectorAll('.dx-side li button').length).toBeGreaterThan(1));
     [...document.querySelectorAll<HTMLElement>('.dx-side li button')][1].click();
     await vi.waitFor(() => expect(document.body.textContent).toContain('You are looking at an earlier version'));
+    const compare = document.querySelector<HTMLElement>('.dx-compare button, .dx-compare md-filled-tonal-button')!;
+    compare.click();
+    expect(document.querySelector('.dx-compare')?.textContent).toContain('first.');
     expect([control('undo').getAttribute('aria-disabled'), control('redo').getAttribute('aria-disabled')]).toEqual(['true', 'true']);
     control('undo').click();
     document.querySelector('.dx')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));

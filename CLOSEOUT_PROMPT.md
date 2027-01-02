@@ -39,3 +39,7 @@ The editor can read selected text or the document using installed speech voices.
 ## Host identity and phone release
 
 Only a host owner can change the public title. The host tests cover authorisation and restart persistence. The iPhone simulator passed on e1edc0f and TestFlight run 53268120547 started from 4829e0a. Check its upload result and Apple processing separately. The installed Windows drive was verified at 0.1.222. See issues 4 and 5 for native verification.
+
+## Document history
+
+Earlier versions now have an on-demand paragraph comparison with the current document. The editor, undo protection and bounded comparison tests passed. Check packaged rendering separately. The comparison excludes formatting and pictures.

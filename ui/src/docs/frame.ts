@@ -1,3 +1,4 @@
+import { comparison } from './compare';
 // The window of the editor: title and save state, tools, the page, what stands beside it, and the boards for opening,
 // failing and being out of reach. It knows nothing of the kind of file: that is the engine's.
 import { nothing, render, TemplateResult } from 'lit';
@@ -41,6 +42,7 @@ export class View {
   /** Set by tests, where there are no background workers. */
   worker?: WorkerFactory;
   private sheet?: Modal; private paper?: HTMLElement; private folder?: { id: string; name: string };
+  private comparisons = new WeakMap<object, ReturnType<typeof comparison>>();
   versions?: Version[]; private asked = -1; private lastGood?: Version; private sought = false;
   private facts?: { at: number; looked?: number; said: string; facts: string[]; outline: Spot[]; kept: Kept[] };
   private frame = 0;
@@ -461,8 +463,17 @@ export class View {
         <dl><dt>${tp('Last save in this window', '呢個視窗上次儲存')}</dt><dd>${s.savedAt ? formatTime(s.savedAt) : tp('none yet', '未有')}</dd><dt>${tp('Versions kept', '留低嘅版本')}</dt><dd>${this.versions?.length ?? '…'}</dd><dt>${tp('Storage places', '儲存地方')}</dt><dd>${places.length ? places.length : tp('only this computer', '淨係呢部機')}</dd></dl>
         ${s.readOnly ? nothing : toggle(tp('Save while I write', '邊寫邊儲存'), autosave(), (on) => { setAutosave(on); s.wait(); this.draw(); }, tp('After a pause of 15 seconds. The locked safe copy is written either way.', '停手 15 秒就儲存。上咗鎖嘅安全副本點都會寫。'))}
         ${btn(tp('Version history', '版本紀錄'), () => this.open('history'), { kind: 'text', icon: 'history' })}</aside>`; }
+    let compare;
+    if (s.peek && s.doc && !s.doc.desk && !s.doc.place) {
+      compare = this.comparisons.get(s.peek);
+      if (!compare) {
+        compare = comparison(s.peek.doc, s.doc, () => this.draw());
+        this.comparisons.set(s.peek, compare);
+      }
+    }
     return html`<aside class="dx-side" aria-label=${tp('Version history', '版本紀錄')}>${head(tp('Version history', '版本紀錄'))}
       <ul class="dx-list">${(this.versions ?? []).map((v) => html`<li class=${s.peek?.version.id === v.id ? 'on' : ''}><button type="button" aria-current=${s.peek?.version.id === v.id ? 'true' : nothing} @click=${() => void (v.now ? s.back() : s.show(v).catch((e) => toast((e as Error).message, { tone: 'error' })))}><strong>${v.now ? tp('Now', '而家') : formatTime(v.at)}</strong><small>${v.now ? `${formatTime(v.at)}, ` : ''}${size(v.size)}${v.device ? `, ${v.device}` : ''}</small></button></li>`)}</ul>
+      ${compare?.()}
       ${s.peek ? btn(tp('Save it as a copy', '另存一份'), async () => { const v = s.peek!.version, dot = s.name.lastIndexOf('.'), name = await askName(tp('Save it as a copy', '另存一份'), `${s.name.slice(0, dot)} (${tp('earlier', '舊版')})${s.name.slice(dot)}`, true); if (!name) return; try { await s.copyVersion(v, name.toLowerCase().endsWith(s.name.slice(dot).toLowerCase()) ? name : name + s.name.slice(dot)); toast(tp('Copied', '複製咗')); } catch (e) { toast((e as Error).message, { tone: 'error' }); } }, { kind: 'tonal', icon: 'file_copy' }) : nothing}
       <p class="muted">${tp('Every save keeps the one before.', '每次儲存都留低之前嗰個。')}</p></aside>`;
   }
