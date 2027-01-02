@@ -91,6 +91,8 @@ export class Session {
         const copy = new Uint8Array(kept.bytes);
         // Saved after all, just before the app stopped.
         if (bytes && same(copy, bytes)) { await call('draft.drop', { key: d.key }); continue; }
+        await this.engine.ready?.(copy, this.name);
+        if (this.stopped) return;
         this.mountOn(copy);
         this.base = kept.base ?? ''; this.edits = 1; this.recovered = { at: kept.at, older: !item || item.trash || kept.base !== item.version };
         // Kept under a key of this window before the old copy goes, so there is never a moment without one.
@@ -98,7 +100,11 @@ export class Session {
         await this.keep();
         break;
       }
-      if (!this.doc) this.mountOn(bytes!);
+      if (!this.doc) {
+        await this.engine.ready?.(bytes!, this.name);
+        if (this.stopped) return;
+        this.mountOn(bytes!);
+      }
       this.steps.read = true; this.phase = 'ready';
     } catch (e) {
       if (this.stopped) return;
@@ -156,13 +162,19 @@ export class Session {
     this.saveTimer = setTimeout(() => void this.save(), Math.max(0, Math.min(SAVE_AFTER, this.since + SAVE_LATEST - Date.now())));
   }
 
+  /** The file as it stands now. A page that is out of sight may be closed at any time, so there nothing is put off. */
+  private whole(): Uint8Array | Promise<Uint8Array> {
+    const doc = this.doc!;
+    return doc.later && !document.hidden ? doc.later() : doc.bytes();
+  }
+
   /** Writes the locked safe copy. True when the words are safe, here or in the file. */
   keep(): Promise<boolean> {
     const r = this.keepLine.then(async () => {
       if (!this.doc || this.readOnly || !this.dirty || this.kept === this.edits) return true;
       if (!this.may()) return false;
       try {
-        const n = this.edits, t = Date.now(), bytes = this.doc.bytes(); this.cost = Date.now() - t;
+        const n = this.edits, t = Date.now(), bytes = await this.whole(); this.cost = Date.now() - t;
         await call('draft.keep', { key: this.key, id: this.id, parent: this.parent, name: this.name, base: this.base, bytes });
         this.drafted = true; this.kept = n; this.draw();
         this.keepError = '';
@@ -206,7 +218,7 @@ export class Session {
     this.saving = true; this.draw();
     await this.keep();
     try {
-      const n = this.edits, bytes = this.doc.bytes(), dot = this.name.lastIndexOf('.');
+      const n = this.edits, bytes = await this.whole(), dot = this.name.lastIndexOf('.');
       const stem = dot > 0 ? this.name.slice(0, dot) : this.name, end = dot > 0 ? this.name.slice(dot) : '';
       const other = `${stem.slice(0, 180)} (${tp('my changes', '我嘅改動')})${end}`;
       const r = await call<{ id: string; version: string; kept: boolean }>('write', { id: this.id, base: this.base, name: other, bytes });
@@ -243,7 +255,9 @@ export class Session {
   async show(v: Version): Promise<void> {
     await this.save();
     const sheet = document.createElement('div'); sheet.className = 'dx-page';
-    const doc = this.engine!.open(await this.readVersion(v), this.name, sheet, { readOnly: true, onChange: () => {}, ask: this.hooks.ask });
+    const bytes = await this.readVersion(v);
+    await this.engine!.ready?.(bytes, this.name);
+    const doc = this.engine!.open(bytes, this.name, sheet, { readOnly: true, onChange: () => {}, ask: this.hooks.ask });
     this.back(); this.peek = { version: v, doc, sheet }; this.sheet.hidden = true; this.draw();
   }
   back(): void { this.peek?.doc.destroy(); this.peek = undefined; this.sheet.hidden = false; this.draw(); }

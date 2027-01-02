@@ -60,10 +60,13 @@ test('a mark of an older day does not end the two weeks of a newer one, in whate
 });
 
 test('one device of the account has its turn, and the others wait for it', async (t) => {
-  const dir = temp(t), host = await createHost({ dir: join(dir, 'host'), open: true }), { port } = await host.listen(0, '127.0.0.1'), q = await registryStandIn(who); t.after(q.close); const base = `http://127.0.0.1:${port}`, home = join(dir, 'desk'), disk = join(dir, 'disk'); mkdirSync(home); mkdirSync(disk);
+  const dir = mkdtempSync(join(tmpdir(), 'ms-')), host = await createHost({ dir: join(dir, 'host'), open: true }), { port } = await host.listen(0, '127.0.0.1'), q = await registryStandIn(who); t.after(q.close); const base = `http://127.0.0.1:${port}`, home = join(dir, 'desk'), disk = join(dir, 'disk'); mkdirSync(home); mkdirSync(disk);
   const account = { email: 'sam@example.com', password: 'three small boats at noon', host: { kind: 'own', base } }, secret = { put: async (x) => x, get: async (x) => x }, quay = { registry: q.base, gap: 0 };
   const e = program(t, process.env.DRIVE_TEST, { TALK: home, CONFIG: JSON.stringify({ quay, joinAfter: 300 }) }, true); t.after(() => host.close()); await e('create', { ...account, invite: '' }); await e('place.quay', who); await e('place.folder', { dir: disk }); const own = (await e('state')).places.find((p) => p.kind === 'host').id; await e('place.off', { id: own });
-  const app = await createStorage(nodePlatform({ dir: join(dir, 'app'), secret, name: 'Other', config: { quay, joinPace: 0 } }), { cost: { ops: 2, mem: 64 << 20 }, emit: () => {} }); t.after(() => app.close()); await app.call('signIn', account);
+  const app = await createStorage(nodePlatform({ dir: join(dir, 'app'), secret, name: 'Other', config: { quay, joinPace: 0 } }), { cost: { ops: 2, mem: 64 << 20 }, emit: () => {} }); t.after(() => app.close());
+  // The native drive must release its open database before the folder goes away.
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 9, retryDelay: 200 }));
+  await app.call('signIn', account);
   const say = (joining) => app.inside.change((d) => ({ ...d, joining })), turn = async () => { await app.call('sync'); return app.me.data.joining; }; await say({ dev: 'somebody else', until: Date.now() + 600_000 });
   const made = new Map(); for (let i = 0; i < 10; i++) { const b = randomBytes(30_000 + i); writeFileSync(join(home, 'Material Storage', `${i}.bin`), b); made.set(`${i}.bin`, sha(b)); await e('drive.look'); await until('it is up', async () => { const l = await e('@look', { path: `${i}.bin` }); return l?.inSync; }); }
   await app.call('sync'); const live = () => app.vault.tree.packs().filter((n) => app.vault.tree.idle(n) === undefined).length, before = live(); assert.ok(before >= 8, String(before));

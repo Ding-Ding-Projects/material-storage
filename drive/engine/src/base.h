@@ -22,7 +22,7 @@ inline std::string str(View v) { return {v.begin(), v.end()}; }
 
 /// What went wrong, in words for a person. `code` is for the program.
 struct Fault : std::runtime_error {
-  std::string code; bool again = false; int64_t until = 0; int status = 0;
+  std::string code; bool again = false; int64_t until = 0; int status = 0; std::string repo; int n = 0;  // a repository it is about
   Fault(std::string c, const std::string& m, bool a = false) : std::runtime_error(m), code(std::move(c)), again(a) {}
 };
 inline Fault damaged(const char* m = "This was changed or damaged, so it was not opened.") { return {"damaged", m}; }

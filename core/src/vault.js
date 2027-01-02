@@ -571,7 +571,7 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       // One after the other, the one at the fewest places first: of two that hold the same, one stays.
       for (const p of tree.packs().sort((a, b) => reach(a) - reach(b))) if (tree.idle(p) === undefined && spare(p)) op({ o: 'idle', p, t: tree.tick() });
       const free = tree.packs().filter((p) => tree.idle(p) !== undefined && spare(p));
-      const drop = free.filter((p) => now() - tree.idle(p) >= grace);
+      const drop = places.some((p) => p.keepAll?.()) ? [] : free.filter((p) => now() - tree.idle(p) >= grace);
       for (const p of drop) op({ o: 'drop', p, t: tree.tick() });
       const said = await commit();
       if (force || lists > SNAP_AFTER || (lists > SNAP_SOON && cheap())) {
@@ -581,6 +581,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       // The list that says so goes first, so no other device looks for a part that is not there any more.
       if (drop.length && said && seen.has(said)) { const b = await local.get(said); for (const p of places) if (!p.reads && !has(p, said)) await p.put(said, b).then(() => arrived(p, said, b.length), () => {}); if (unsent.length) { await mark?.set(seq).catch(() => {}); unsent.length = 0; } }
       for (const n of drop) { for (const p of places) if ((has(p, n) || worn(p, n)) && await p.remove(n)) { gone(p, n); forgive(p, n); removed++; } await local.remove(n); here.delete(n); }
+      // A device that could not see a part at a place left it there when it gave it up.
+      for (const p of places) if (!p.reads && !p.keepAll?.()) for (const n of [...at.get(p.id).keys()]) if (tree.gone(n) && await p.remove(n)) { gone(p, n); removed++; }
       return { done: true, dropped: drop.length, removed };
     }); }),
     /** Whether `join` has something to do. `far`: also with parts that are not on this device any more. */

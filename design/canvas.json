@@ -156,7 +156,23 @@
   },
   {
    "id": "SignGoogle",
-   "name": "Planned: Google"
+   "name": "Sign in with Google"
+  },
+  {
+   "id": "GoogleWait",
+   "name": "Google: waiting"
+  },
+  {
+   "id": "GoogleMake",
+   "name": "Google: before the save"
+  },
+  {
+   "id": "GoogleJoin",
+   "name": "Google: joined"
+  },
+  {
+   "id": "GoogleOn",
+   "name": "Account: ways to sign in"
   },
   {
    "id": "OrderPacked",
@@ -185,6 +201,10 @@
   {
    "id": "ScanTelegram",
    "name": "Telegram: scan the code"
+  },
+  {
+   "id": "ConnectDocker",
+   "name": "Connect Docker Hub"
   },
   {
    "id": "LastingSignIn",
@@ -748,9 +768,49 @@
    "x": 0,
    "y": 0,
    "w": 1280,
-   "h": 820,
-   "title": "Planned: Google",
+   "h": 860,
+   "title": "Sign in with Google",
    "page": "SignGoogle",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "GoogleWait.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 720,
+   "title": "Google: waiting",
+   "page": "GoogleWait",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "GoogleMake.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 800,
+   "title": "Google: before the save",
+   "page": "GoogleMake",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "GoogleJoin.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 720,
+   "title": "Google: joined",
+   "page": "GoogleJoin",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "GoogleOn.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 760,
+   "title": "Account: ways to sign in",
+   "page": "GoogleOn",
    "is_interactive": true,
    "expand": "fill"
   },
@@ -821,6 +881,16 @@
    "h": 1000,
    "title": "Telegram: scan the code",
    "page": "ScanTelegram",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "ConnectDocker.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Connect Docker Hub",
+   "page": "ConnectDocker",
    "is_interactive": true,
    "expand": "fill"
   },
@@ -1353,6 +1423,10 @@
   "SignForgot.dc.html",
   "SignedIn.dc.html",
   "SignGoogle.dc.html",
+  "GoogleWait.dc.html",
+  "GoogleMake.dc.html",
+  "GoogleJoin.dc.html",
+  "GoogleOn.dc.html",
   "OrderPacked.dc.html",
   "SharePacks.dc.html",
   "ShareLasting.dc.html",
@@ -1360,6 +1434,7 @@
   "ConnectHugging.dc.html",
   "ConnectTelegram.dc.html",
   "ScanTelegram.dc.html",
+  "ConnectDocker.dc.html",
   "LastingSignIn.dc.html",
   "LastingSetup.dc.html",
   "LastingLinks.dc.html",
@@ -1739,8 +1814,44 @@
    "x": 1360,
    "y": 0,
    "w": 360,
-   "text": "Not built yet. The key lies in a folder of the person's own Drive, and they see it before it is saved.",
+   "text": "One button under the form. It shows only where the account lives at the shared host.",
    "page": "SignGoogle",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-GoogleWait": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "The person says yes in their own browser. The app notices it and goes on.",
+   "page": "GoogleWait",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-GoogleMake": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "What goes into their Drive is said first. Cancel leaves nothing behind.",
+   "page": "GoogleMake",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-GoogleJoin": {
+   "x": 1360,
+   "y": 0,
+   "w": 360,
+   "text": "An account with the same email is joined, never replaced. Its password proves that it is theirs.",
+   "page": "GoogleJoin",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-GoogleOn": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Google can be added to an open account and taken off again, but never while it is the only way in.",
+   "page": "GoogleOn",
    "fill": "blue",
    "size": "m"
   },
@@ -1804,6 +1915,15 @@
    "w": 360,
    "text": "Nothing to type. A phone number works as well.",
    "page": "ScanTelegram",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ConnectDocker": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Docker's own program does the sign-in in the background and gives the code. Nobody has to make a token, and a token still works.",
+   "page": "ConnectDocker",
    "fill": "blue",
    "size": "m"
   },

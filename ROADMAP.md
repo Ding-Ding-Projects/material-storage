@@ -14,7 +14,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] The whole app on that emulator: a new account, a second clean device with only the email and the password, the files back, and two accounts with the same password that cannot open each other's record or files (`firebase/app.test.mjs`)
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
 - [x] The sign-in forms of the released app at the real Firebase, on Windows and Linux: new account, restart, second clean device, wrong password, no connection, new password, signing out, and deleting it again (`scripts/firebase-forms.mjs`). The mail for a forgotten password needs a real mailbox and was not tried
-- [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md)). The engine is built and tried against stand-ins of Google, Drive and Firebase; its buttons, the names from Google and a real try are missing
+- [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md)). The engine and the screens for Windows and Linux are built and tried against stand-ins of Google, Drive and Firebase. The client from Google ([the steps](docs/GOOGLE-SIGN-IN.md#what-the-owner-sets-up-once)), phones and a real try are missing
 - [x] As many drives as you want in one account ([how](docs/DRIVES.md)), each with its own storage places, files, key and drive letter, so that none sees another's
 - [ ] Every drive in the Windows Explorer drive, not only the first one
 - [ ] "Delete my account" inside the app. The App Store asks for it
@@ -29,11 +29,12 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Radicle, from the Linux app: starred files, between two real nodes on one computer; read by other devices over a stand-in for its web servers
 - [x] GitHub for real, from the storage engine: files sent, then opened on a second device with only GitHub and the recovery key. Requests went through the `gh` command to a private test repository, so signing in from the app and links anyone can open were not part of it
 - [x] A repository of one's own choice at GitHub and Docker Hub, made when it is missing. One with other work in it is left alone
+- [x] More than one repository at Docker Hub: before one has 1000 tags the next makes itself, and all stay one storage place. Tried with both engines on one stand-in for Docker Hub, and with the engine of release 0.1.153 beside it. Not with a real account
 - [x] Quay.io, an extra copy at Hugging Face, and a small restaurant in every image
 - [ ] An extra copy at Telegram: built, waits for the registration
 - [ ] One line on every page with files that says what is being sent, what waits or that all is safe at named places, with every file behind it. Built and tested with a folder and with places in memory; not tried on a phone or with a screen reader yet
 - [ ] Sending that goes on when the iPhone app is left, and a screen that stays on while it sends
-- [ ] Docker Hub with Docker's own sign-in page instead of a token
+- [x] Docker Hub with Docker's own sign-in page instead of a token, on Windows and Linux. Docker's real program gave its code and page here; the yes was only tried with a stand-in. Not in the Windows drive app yet
 - [ ] Radicle from Windows, through a node that runs elsewhere, such as a Material Radicle host
 - [ ] GitHub for real from the screens of the app, Docker Hub and Radicle for real
 
@@ -54,9 +55,14 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [ ] "Download as…": convert a file first, then save it
 - [x] Material Docs, documents (docx, odt, rtf): open and edit inside the app, looks of letters, headings, lists, alignment, links, pictures, tables with rows and columns, page breaks, find and replace (plain or regular expression, stopped when too slow), count words, zoom, print, versions, a locked safe copy of unsaved work, a phone layout
 - [ ] Material Docs, documents: comments and suggestions, spelling, read aloud, compare; page set-up (paper, margins, columns, page numbers, line spacing); headers and footers, contents, footnotes, equations, symbols, shapes, charts; merging, colouring and sorting cells; cropping and sizing pictures; naming versions and showing what changed; copying pictures, tables and looks from one document into another or from other programs (inside one document they move whole)
-- [ ] Material Docs, documents: a click on the white margin puts the caret in the nearest line; in a narrow panel with both languages the Write, Insert and View buttons do not cover the save text, and the head is lower
-- [ ] Material Docs, sheets (xlsx, ods, csv)
-- [ ] Material Docs, slides (pptx, odp)
+- [x] Material Docs, documents: a click on the white margin or under the last line puts the caret in the nearest line; the Write, Insert and View buttons move to a row of their own before they would cover the save text, in any width and with both languages
+- [x] Material Docs, sheets (xlsx, ods, csv): open and edit inside the app, formulas with the line above the sheet, choosing by mouse, finger and keyboard, copy and paste with other programs, fill, rows and columns, held rows, looks and number formats, joined cells, sheet tabs, sort and filter, find and replace, facts below the sheet, print, versions, a locked safe copy that holds the cell still being typed, a phone layout; tried with 100,000 rows
+- [x] Material Docs, sheets: charts are made, changed and moved in xlsx files; in ods files they are shown and kept but not changed, and the app says so
+- [ ] Material Docs, sheets: new and changed charts in ods files; filters saved in ods files (the hidden rows are, and the app says so); font and size of letters in cells; colours that follow the value; lists of allowed values; taking out doubles; splitting text into columns; filters such as "at least"; choosing several separate ranges; pointing at another sheet while writing a formula; adding comments, pictures, links and tick boxes
+- [ ] Material Docs, sheets: written files opened in other office programs, and the editor used with a real screen reader and on a real phone
+- [x] Material Docs, slides (pptx, odp): open and edit inside the app, a list of slides to add, copy, remove, hide and reorder, moving, sizing and turning by mouse, finger and keyboard with guides, text with looks and lists, text boxes, shapes, pictures, tables, order, alignment, groups, backgrounds, slide size, notes, find and replace, print, versions and a locked safe copy of unsaved work, a phone layout, and a show with notes, the next slide, a clock, a light dot, a pen and a black screen
+- [ ] Material Docs, slides: changing the layout of a slide that is there, links, cropping, charts, sound and video, comments, slide numbers, locking a thing in place, setting and playing transitions and animations, rows that grow with their words, writing inside a group, copying slides between presentations
+- [ ] Material Docs, slides: the whole screen and the window for the audience tried in the desktop app on a real second screen, and our files opened in PowerPoint and LibreOffice
 - [ ] Material Storage Drive: its entries in the first right-click menu for a person who is no administrator (they are under Show more options now)
 - [x] Windows: the tiny online installer: no internet, cancelling, one press to install, and the app starts
 - [x] Linux: the published `.deb` through the one-command setup, used with the drive, on a fresh Ubuntu

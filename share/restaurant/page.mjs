@@ -13,6 +13,8 @@ A small made-up dim sum restaurant. Start any image here and open http://localho
     docker run --rm -p 8080:8080 <this repository>:<any tag>
 
 **This repository also holds locked files.** They belong to the person who keeps it. They were locked on that person's own device, and only their key opens them. The app [Material Storage](https://github.com/Ding-Ding-Projects/material-storage) put them here. In each tag the restaurant is the part for your computer, and the locked part lies beside it, marked as what it is.
+
+When this repository has many tags, more locked files lie in repositories beside it, with the same name and \`_more-2\`, \`_more-3\` and so on at the end. They belong together, so keep all of them.
 ` };
 const MENU = [
   ['sound', 'Har gow', '蝦餃', 'Shrimp in a see-through wrap', '晶瑩剔透，蝦肉彈牙'], ['video', 'Siu mai', '燒賣', 'Open at the top, like a flower', '頂頭開花'], ['pack', 'Barbecue pork bun', '叉燒包', 'Soft, white and a little smug', '鬆軟雪白，有啲得戚'], ['picture', 'Egg tart', '蛋撻', 'Still wobbling from the oven', '啱啱出爐，仲會震'],

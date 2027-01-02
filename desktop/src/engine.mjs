@@ -9,6 +9,7 @@ import { createLetters } from './drive/many.mjs';
 import { createRadicle } from './radicle.mjs';
 import { createOutside } from './outside.mjs';
 import { createGithubCli } from './local/github-cli.mjs';
+import { createDockerCli } from './local/docker-cli.mjs';
 import { createLive } from './live.mjs';
 import { createVpnRunner } from './vpn.mjs';
 import { createHome } from './home.mjs';
@@ -29,6 +30,7 @@ Object.assign(kvLater, platform.kv);
 const beside = (f) => readFile(new URL(f, import.meta.url), 'utf8'), maker = '../../share/build.mjs';
 platform.live = createLive({ dir, kv: platform.kv, tell: () => { news('shares', {}); void storage?.follow(); }, assets: async () => { try { return { page: await beside('./share.html'), keeper: await beside('./keeper.mjs'), watcher: await beside('./watcher.mjs'), lasting: await beside('./lasting.html') }; } catch { const m = await import(new URL(maker, import.meta.url)); return { page: await m.buildPage(), keeper: await m.buildKeeper(), watcher: await m.buildWatcher(), lasting: await m.buildLasting() }; } } });
 platform.githubCli = createGithubCli({ root: join(dir, 'tools', 'github-cli'), exe: process.env.MS_GH || undefined }); platform.can.githubCli = true;
+platform.dockerCli = createDockerCli({ root: join(dir, 'tools', 'docker-cli'), exe: process.env.MS_DOCKER || undefined }); platform.can.dockerCli = true;
 platform.driveOn = (id) => !!drive?.on(id); platform.driveOff = async (id) => { await drive?.off(id); };
 const ready = (async () => {
   storage = await createDrives(platform, { emit: news });

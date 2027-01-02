@@ -155,7 +155,7 @@ export function createVpn({ run, kv, list, changed = () => {}, counts = () => {}
     /** A storage place whose requests wait for the VPN and go on after it dropped. Folders and hosts at home are left alone. */
     guard(p) {
       if (!run || p.kind === 'folder') return p; const base = p.kind === 'host' ? p.base ?? p.id.slice(5) : '';
-      const WAYS = { list: 'any', put: 'up', get: 'down', remove: 'any', readRecord: 'any', writeRecord: 'any', putShared: 'up', settle: 'any' };
+      const WAYS = { list: 'any', put: 'up', get: 'down', remove: 'any', readRecord: 'any', writeRecord: 'any', putShared: 'up', settle: 'any', look: 'any', home: 'any', finish: 'any', without: 'any' };
       for (const [n, way] of Object.entries(WAYS)) {
         const f = p[n]; if (!f) continue;
         p[n] = async function (...a) {

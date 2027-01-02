@@ -5,7 +5,7 @@
 A storage place keeps locked blocks with random names. It sees how many there are, their rounded sizes and when they came, and nothing else.
 
 - **GitHub:** the main place for most people. The app makes one public repository in your account.
-- **Docker Hub:** a good second copy.
+- **Docker Hub:** a good second copy. On Windows and Linux you sign in on Docker's own page with a code, and the app never sees your password. A token made by hand works everywhere.
 - **Quay.io:** like Docker Hub, run by Red Hat. Free for public repositories. You make the repository there yourself, and choose Public.
 - **Hugging Face:** an extra copy, private, up to 100 GB for free. It is made for AI work, so your files could be taken away there.
 - **Telegram:** an extra copy, in a private group that only you are in. It comes when this app is registered at Telegram.
@@ -14,6 +14,19 @@ A storage place keeps locked blocks with random names. It sees how many there ar
 - **Radicle:** a few starred files, sent from the Linux app.
 
 Connect two, so that every file is in two places. Hugging Face, Telegram and Radicle never count as one of the two. Each place is your own account there and has its own rules and limits. The app slows down by itself when a place asks for it, and says so.
+
+## Many parts at Docker Hub
+
+Each part is one tag in your repository. Docker Hub gets slow to look through when a repository has very many, so this app starts another one before there are 1000. From 800 tags on, new parts go to a repository beside the first, such as `material-storage-files_more-2`. It makes itself, and it is still one storage place for you.
+
+Under Storage places you see how many repositories there are, how many tags each holds and what the next one will be called, with a link to each. Keep all of them: each holds other parts.
+
+- **Older apps:** they know only the first repository. While your account has a device with one, everything goes into the first. The page names those devices. Update the app there.
+- **Public or private:** the app asks Docker Hub for a public repository. If your access token may not do that, the first part makes it, and then your setting at Docker Hub under Settings, Default privacy decides. A private one works for you, but shared links cannot fetch from it, and a free account may have one only. To change it, open the repository at Docker Hub, then Settings, Visibility settings, Make public.
+- **A token that may do everything here** has the permission Read, Write, Delete.
+- **If you delete one of them by hand,** the place stops and says which one is missing, so that missing files are never taken for deleted ones. You can then choose to go on without it.
+
+At Quay.io there is always one repository. New ones are private there and the free plan has public ones only, so the app cannot make the next one by itself.
 
 ## A small restaurant in every image
 

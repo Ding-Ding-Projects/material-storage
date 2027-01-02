@@ -20,8 +20,10 @@ export interface AtPlace { parts: number; of: number; bytes: number; size: numbe
 export interface Crumb { id: string; name: string }
 export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean }
 export interface Full extends Item { path: Crumb[]; where?: { packs: number; places: Record<string, number>; here: number; /** Damaged here, and no good one anywhere. */ hurt?: number; each?: Record<string, AtPlace> }; inside: { size: number; files: number; folders: number }; history?: Version[] }
-export interface PlaceError { message: string; code?: string; signIn?: boolean; again?: boolean; until?: number; full?: boolean; empty?: boolean }
-export interface Place { id: string; kind: 'github' | 'dockerhub' | 'quay' | 'huggingface' | 'telegram' | 'radicle' | 'host' | 'folder'; name?: string; repo?: string; owner?: string; user?: string; base?: string; dir?: string; web?: string; added?: number; away: boolean; off: boolean; pausedUntil?: number; trouble?: PlaceError; /** The last round in which everything was right here. */ safeAt?: number; bytes: number; parts: number }
+export interface PlaceError { message: string; code?: string; signIn?: boolean; again?: boolean; until?: number; full?: boolean; empty?: boolean; repo?: string; n?: number }
+/** What a place at a container registry is made of. `open` is whether anyone can read it, and unknown until that was tried. */
+export interface Repos { limit?: number; from?: number; next?: string; waits: string[]; list: { name: string; web: string; tags: number; parts: number; open?: boolean; settings?: string }[] }
+export interface Place { id: string; kind: 'github' | 'dockerhub' | 'quay' | 'huggingface' | 'telegram' | 'radicle' | 'host' | 'folder'; name?: string; repo?: string; owner?: string; user?: string; base?: string; dir?: string; web?: string; added?: number; away: boolean; off: boolean; pausedUntil?: number; trouble?: PlaceError; /** The last round in which everything was right here. */ safeAt?: number; bytes: number; parts: number; repos?: Repos }
 export type HostKind = { kind: 'firebase' } | { kind: 'device' } | { kind: 'own'; base: string };
 export interface VpnFile { id: string; name: string; kind: 'wireguard' | 'openvpn'; proto: string; server: string; user: boolean; added: number }
 export interface VpnNow { state: 'off' | 'connecting' | 'connected' | 'reconnecting' | 'failed' | 'stopped'; why: string; code: string; server: string; since: number; sent: number; got: number }
@@ -42,8 +44,9 @@ export interface State {
   nook?: Nook;
   vpn?: Vpn;
   signedIn: boolean; /** Opened with a face, a finger or the code of the phone: the key lies behind that answer, or only the screen does. */ face?: 'bound' | 'screen'; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number; /** Its app knows of drives. */ drives?: number }[]; copies?: number; settings?: any;
-  can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean; githubCli?: boolean }; ready: { firebase?: boolean; github?: boolean; telegram?: boolean };
-  places?: Place[]; here?: { bytes: number; parts: number }; code?: { code: string; page: string; minutes: number } | null;
+  can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean; githubCli?: boolean; /** Docker's own program can sign in here. */ dockerCli?: boolean }; ready: { firebase?: boolean; github?: boolean; telegram?: boolean; google?: boolean };
+  /** What opens the account. `folder` is the page of the person's own Drive, `linked` says that this device may look there. */ ways?: { password: boolean; google: boolean; folder?: string; linked: boolean };
+  places?: Place[]; here?: { bytes: number; parts: number }; code?: { code: string; page: string; minutes: number; /** Who gave it. GitHub when it says nothing. */ at?: 'dockerhub'; /** 'fetch' while the program that signs in is brought. */ step?: string } | null;
   sync?: { state: 'idle' | 'working' | 'trouble'; at: number; done: number; total: number; errors: (PlaceError & { place?: string })[]; holes: number; stage?: 'checking' | 'parts' | 'list'; place?: string; now?: { place: string; part: string; size: number; at: number }; /** Whether a place has said what it holds since the app was opened. */ told?: boolean; /** Parts that are at no place yet. */ open?: number };
   standing?: Standing; /** What the person said about the recovery key. */ key?: KeyNote | null;
   /** What was being added when the app was closed, and can only be picked again. */
@@ -57,7 +60,9 @@ export interface Standing {
 /** Every file that is on its way, waits, failed or was finished lately. */
 export interface Copies { sending: { count: number; items: Item[] }; waiting: { count: number; items: Item[] }; failed: { count: number; items: Item[] }; finished: (Item & { at: number })[] }
 export interface Job { id: string; kind: 'nook' | 'in' | 'out' | 'check' | 'keep' | 'share' | 'web' | 'clear' | 'move'; drive?: string; title: string; detail?: string; state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'stopped'; done: number; total: number; unit: string; items?: { done: number; total?: number }; item?: string; error?: string; code?: string; started?: number; ended?: number; speed?: number; more?: Record<string, any> }
-export interface News { nook: { open: boolean; soon?: boolean }; state: State; drives: DriveRow[]; dots: { t: number; all?: boolean; items?: [string, Stand | FolderStand][] }; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number; lost?: number; unread?: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
+/** How asking at Google went, and what comes next. */
+export interface GoogleNews { ok: boolean; next?: 'in' | 'new' | 'password' | 'connected'; email?: string; error?: PlaceError }
+export interface News { google: GoogleNews; nook: { open: boolean; soon?: boolean }; state: State; drives: DriveRow[]; dots: { t: number; all?: boolean; items?: [string, Stand | FolderStand][] }; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number; lost?: number; unread?: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
 /** A download from a website, as the list of this device keeps it. */
 export interface WebItem { id: string; name: string; host: string; open: boolean; parent: string; size: number | null; at: number; state: 'waiting' | 'going' | 'later' | 'cut' | 'done' | 'failed' | 'stopped'; error?: string; code?: string; item?: string; work?: string }
 

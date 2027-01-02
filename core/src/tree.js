@@ -101,6 +101,8 @@ export function createTree(dev, now = Date.now) {
     /** Takes a part out as if it had never been there: only for one that no other device has heard of. */
     unpack(p) { for (const [c] of packs.get(p) ?? []) { const l = (chunks.get(c) ?? []).filter(([q]) => q !== p); if (l.length) chunks.set(c, l); else chunks.delete(c); } packs.delete(p); idle.delete(p); gone.delete(p); stamp++; },
     packs: () => [...packs.keys()].filter((p) => !gone.has(p)),
+    /** A part that was given up after nobody had needed it for two weeks. */
+    gone: (p) => gone.has(p),
     packChunks: (p) => packs.get(p) ?? [],
     /** Chunks that some file still needs. */
     needed() { const s = new Set(); for (const [id, n] of nodes) if (!dead.has(id)) for (const v of n.vers.values()) for (const c of v.c) s.add(c); return s; },

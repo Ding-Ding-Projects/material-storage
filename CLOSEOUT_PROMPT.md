@@ -1,5 +1,3 @@
-# Windows Drive handoff
+# Storage integration and iOS release
 
-The Telegram bot landed in 0ecd434 and the tray and bulk scan update in 2dda1aa. This revision adds idle consolidation. Find the first normal release containing all three, verify its manifest and checksum and upgrade only at an idle point. Review [issue 3](https://github.com/Ding-Ding-Projects/material-storage/issues/3) for live bot pairing and [issue 4](https://github.com/Ding-Ding-Projects/material-storage/issues/4) for the tray and registry. Local tests use simulated accounts, a temporary folder and accelerated expiry. Verify live recovery independently. Preserve existing transfers, storage data and other work.
-
-Follow-up after 1e89dc7: verify the drive respects the shared joining reservation, in addition to the existing Telegram, bulk progress and restore checks. Verify the release by build manifest, installer digest and installed version. If a large import is still running, preserve it and defer installation.
+Continue from the merged feature set through bb4bf29 and 9bb4ade. See HANDOFF.md and issues 3 and 4. Release 0.1.208 uses source 4427401. Verify TestFlight run 53233631172 separately from the public unsigned IPA. Keep imports running and install a verified release only when idle. Verify the later combined build independently. Do not delete a checkout with a merge in progress or activate experimental probe workflows.

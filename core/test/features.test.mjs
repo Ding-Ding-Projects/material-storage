@@ -8,9 +8,9 @@ const root = new URL('../../', import.meta.url), read = (f) => readFileSync(new 
 test('every feature that is listed as built can be found in the code', () => {
   const text = read('docs/FEATURES.md'), proof = JSON.parse(read('docs/features-proof.json'));
   const rows = [...text.matchAll(/^\| (?!Feature|---)(.+?) \| (Done|Partly|Missing|Not needed here) \| ?(.*?) ?\|$/gm)].map((m) => ({ name: m[1], state: m[2], note: m[3] }));
-  assert.equal(rows.length, 108); assert.equal(new Set(rows.map((r) => r.name)).size, 108);
+  assert.equal(rows.length, 110); assert.equal(new Set(rows.map((r) => r.name)).size, 110);
   const count = (s) => rows.filter((r) => r.state === s).length;
-  assert.ok(text.includes(`${count('Done')} done, ${count('Partly')} partly, ${count('Missing')} missing, ${count('Not needed here')} not needed here, of 108.`), 'the numbers above the table');
+  assert.ok(text.includes(`${count('Done')} done, ${count('Partly')} partly, ${count('Missing')} missing, ${count('Not needed here')} not needed here, of 110.`), 'the numbers above the table');
   for (const r of rows) {
     if (r.state === 'Missing' || r.state === 'Not needed here') { assert.ok(!proof[r.name] && r.note, `${r.name}: says why, and claims no code`); continue; }
     const [file, words] = [proof[r.name]?.slice(0, proof[r.name].indexOf('#')), proof[r.name]?.slice(proof[r.name].indexOf('#') + 1)];

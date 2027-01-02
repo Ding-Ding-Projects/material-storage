@@ -11,3 +11,8 @@ See [issue 4](https://github.com/Ding-Ding-Projects/material-storage/issues/4) a
 ## Cross-device follow-up
 
 The C++ drive now participates in the same account reservation as the JavaScript clients from 1e89dc7. Verify the native build that includes this change before testing simultaneous compaction. Never infer that a running scan has replicated its files from the count of local placeholders.
+
+## Integration and iOS
+Release 0.1.208 is published from 4427401. The unsigned IPA passed checksum and bundle inspection. [TestFlight](https://github.com/Ding-Ding-Projects/material-storage/actions/runs/53233631172) built that exact source. Check the separate upload status and Apple processing before claiming availability.
+
+This merge includes bb4bf29, the slide and sheet editors and multiple storage repositories. The isolated integration resolved storage and retention conflicts without modifying the active merge in another checkout. TypeScript and focused local suites passed, including 2,220 interface tests. Six registry-dependent tests were skipped locally. Verify the combined build on the hosted platforms, keep active imports running, and track installed verification under issues 3 and 4. Experimental probes remain separate.

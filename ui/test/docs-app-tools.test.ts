@@ -106,3 +106,18 @@ describe('the other tools', () => {
     expect(d.actions().find((a) => a.id === 'clear')!.off).toBeUndefined();
   });
 });
+
+describe('a click beside the words', () => {
+  it('puts the caret in the nearest line, and under the last one at the end of the words', () => {
+    const { d, page } = doc('First\nSecond'), lines = [...page.querySelectorAll<HTMLElement>('p')];
+    lines.forEach((p, i) => { p.getBoundingClientRect = () => ({ left: 100, right: 500, top: 50 + i * 20, bottom: 70 + i * 20, width: 400, height: 20, x: 100, y: 50 + i * 20 }) as DOMRect; });
+    const caret = () => { const g = getSelection()!, p = (g.anchorNode as Node).parentElement!.closest('p') ?? g.anchorNode as HTMLElement, r = document.createRange(); r.setStart(p, 0); r.setEnd(g.anchorNode!, g.anchorOffset); return [p.textContent, r.toString().length]; };
+    d.near!(20, 60); expect(caret()).toEqual(['First', 0]);
+    d.near!(600, 60); expect(caret()).toEqual(['First', 5]);
+    d.near!(20, 82); expect(caret()).toEqual(['Second', 0]);
+    d.near!(150, 900); expect(caret()).toEqual(['Second', 6]);
+    // What is chosen stays chosen, as when it was pulled out into the margin.
+    getSelection()!.setBaseAndExtent(lines[0].querySelector('span')!.firstChild!, 0, lines[0].querySelector('span')!.firstChild!, 3);
+    d.near!(600, 60); expect(String(getSelection())).toBe('Fir');
+  });
+});
