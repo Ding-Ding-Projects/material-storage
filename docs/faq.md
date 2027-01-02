@@ -15,6 +15,10 @@ No. Before anything leaves this device it is squeezed, locked and cut into block
 Use the recovery key you kept when you made the account. Press "I forgot it" on the sign-in screen and choose a new password. Without the password and without the key nobody can open the files, and that includes the people who made this app.
 [Open Account](#/account)
 
+## Can I delete the app from my phone? {#delete-app}
+Ask the app: press "Can I delete the app from this phone?" on the page Storage places or in the settings. It says Yes only when everything is at a place outside the phone and you can get in again, with your account or with the recovery key. Otherwise it says what is missing. "Make room" is something else and always fine: it only takes contents off the phone that are safe elsewhere.
+[Open Storage places](#/places)
+
 ## What if the account host disappears? {#host-gone}
 Every storage place also holds a locked copy of what is needed to begin again. It opens with your recovery key only. On the sign-in screen press "I forgot it", then "The host is gone?", and choose GitHub, Docker Hub or a folder. The account then lives on that device, and you can move it to another host later. Radicle holds starred files only, so begin from another place. With more places than copies, connect the others again too, because each file is only at some of them.
 
@@ -26,9 +30,17 @@ Yes. The web version runs in Docker on any computer. It keeps accounts and locke
 Sign in there with the same email and password. If your account lives on one device only, first move it to a host on the Account page.
 [Open Account](#/account)
 
+## Can I open it with my face or finger? {#face}
+Yes, in the iPhone, iPad and Android apps. Turn on Open with Face ID, or whatever your phone calls it, in Settings or on the Account page. It asks only after you sign out. Until then the app opens without a question, so anybody who can use the unlocked phone can open it. For a lock after some time away, choose a time at "Lock by itself" in Settings. When you sign out, the account, the files and what was not sent yet stay on the phone, all locked, and "Sign out and forget this phone" takes them away. Your password always works too, and whoever knows the code of the phone can open the files as well.
+[Open Settings](#/settings)
+
 ## Can I use it like a normal disk? {#drive}
 Yes, on Windows and Linux. Turn on the drive and every program can open and save your files. Windows opens files of up to 50 MB there until you raise one setting, and up to 4 GB after that. Inside the app there is no such limit.
 [Open Drives](#/drives)
+
+## How many drives can I have? {#many-drives}
+As many as you like, in one account with one sign-in. Each has its own files, storage places and key, and its own colour. What you had before is the first one. A new drive can sit at the storage places you use already, where nobody sees how many there are, or get a repository of its own. You can change that later. The limits of the places stay: drives that share one also share its pace. Windows has 23 letters for disks, and a drive without one opens in the app.
+[See your drives](#/drives)
 
 ## Can I take everything out again? {#export}
 Always. Pick files or folders and press Export: as they are, or as Zip, 7z, Tar with several kinds of squeezing, or Gzip. Zip and 7z can have a password of their own.

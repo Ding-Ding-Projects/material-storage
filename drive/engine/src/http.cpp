@@ -11,7 +11,7 @@
 
 namespace ms {
 static thread_local const Lane* lane = nullptr;
-InLane::InLane(const Lane& l) : was_(lane) { lane = &l; } InLane::~InLane() { lane = was_; }
+InLane::InLane(const Lane& l) : was_(lane) { lane = &l; } InLane::~InLane() { lane = was_; } BesideLane::BesideLane() : was_(lane) { lane = nullptr; } BesideLane::~BesideLane() { lane = was_; }
 static bool privateV4(const uint8_t* a) { return a[0] == 10 || a[0] == 127 || (a[0] == 192 && a[1] == 168) || (a[0] == 169 && a[1] == 254) || (a[0] == 172 && a[1] >= 16 && a[1] < 32); }
 static bool privateV6(const uint8_t* a) { static const uint8_t ONE[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, FOUR[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF}; if (!std::memcmp(a, FOUR, 12)) return privateV4(a + 12); return !std::memcmp(a, ONE, 16) || (a[0] & 0xFE) == 0xFC || (a[0] == 0xFE && (a[1] & 0xC0) == 0x80); }
 static bool privateAt(const sockaddr* s) { if (s->sa_family == AF_INET) return privateV4(reinterpret_cast<const uint8_t*>(&reinterpret_cast<const sockaddr_in*>(s)->sin_addr)); return s->sa_family == AF_INET6 && privateV6(reinterpret_cast<const uint8_t*>(&reinterpret_cast<const sockaddr_in6*>(s)->sin6_addr)); }

@@ -24,32 +24,33 @@ if ($s.Status -ne 'Running') {
 if ($s.Status -eq 'Running') { 'running' } else { 'asleep' }`;
 const WHY = { missing: 'This Windows has no WebDAV client. On Windows Server it is a feature to add first.', disabled: 'The WebClient service of Windows is switched off. Open Services, set WebClient to Manual, then try again.' };
 
-export function createDrive({ vault, changed, kv, need, dir, platform = process.platform, home = homedir(), run = sh, ps = powershell, start = spawn, exists = existsSync, tell = () => {} }) {
+/** `id` and `label` tell a further drive from the first one, which has neither. `taken` gives every letter of this app. */
+export function createDrive({ vault, changed, kv, need, dir, id = '', label = () => '', taken = () => new Set(), platform = process.platform, home = homedir(), run = sh, ps = powershell, start = spawn, exists = existsSync, tell = () => {} }) {
   const dav = createDav({ vault, changed }), windows = platform === 'win32'; let at = '', letter = '', child;
   const saved = async () => (await kv.get('drive')) ?? {}, keep = async (o) => kv.set('drive', { ...(await saved()), ...o });
   // Never look at our own letter: Windows would ask this very process for the answer while it waits here, and both would stand still.
-  const free = () => LETTERS.filter((l) => l !== letter && !exists(`${l}:\\`));
+  const free = () => LETTERS.filter((l) => l !== letter && !taken().has(l) && !exists(`${l}:\\`)), title = () => label() || 'Material Storage', folder = () => (label() ? `Material Storage - ${label().replace(/[<>:"|?*\\/\u0000-\u001f]/g, '_').trim()}` : 'Material Storage'), open = id ? `drive-open-${id}` : 'drive-open';
   const fuse = () => (process.env.PATH ?? '').split(':').some((d) => d && (exists(join(d, 'fusermount3')) || exists(join(d, 'fusermount'))));
   const mounted = (p) => { try { return readFileSync('/proc/self/mounts', 'utf8').split('\n').some((l) => l.split(' ')[1]?.replace(/\\040/g, ' ') === p); } catch { return false; } };
   const limit = async () => { const r = await ps(`(Get-ItemProperty '${KEY}').FileSizeLimitInBytes`, { timeout: 15_000 }).catch(() => ''); return Number(r) ? Number(r) >>> 0 : 50_000_000; };
   const unmountLinux = async (p) => { for (const f of ['fusermount3', 'fusermount']) if ((await run(f, ['-uz', p], 10_000)).ok) return; };
 
   async function onWindows(want) {
-    const l = LETTERS.includes(want?.[0]) ? want[0] : (await saved()).letter ?? (free().includes('S') ? 'S' : free().at(-1)); if (!l) say('Every drive letter is in use.');
-    if (exists(`${l}:\\`)) say(`${l}: is already in use. Choose another letter.`);
+    const was = (await saved()).letter, l = LETTERS.includes(want?.[0]) ? want[0] : was && !taken().has(was) ? was : free().includes('S') ? 'S' : free().at(-1); if (!l) say('Every drive letter is in use.');
+    if (taken().has(l) || exists(`${l}:\\`)) say(`${l}: is already in use. Choose another letter.`);
     const s = await ps(WAKE, { timeout: 45_000 }).catch(() => 'asleep'); if (WHY[s]) say(WHY[s]);
     const r = await run('net', ['use', `${l}:`, dav.unc(), '/persistent:no']);
     if (!r.ok) say(/\b(67|53|1060)\b/.test(r.error) ? 'Windows did not start its WebDAV client. Wait a moment and try again.' : r.error);
     // Explorer would show the long address of the server. This gives the drive its own name.
-    void ps(`$k = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MountPoints2\\${dav.unc().replaceAll('\\', '#')}'; New-Item $k -Force | Out-Null; Set-ItemProperty $k _LabelFromReg 'Material Storage'`, { timeout: 15_000 }).catch(() => {});
+    void ps(`$k = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\MountPoints2\\${dav.unc().replaceAll('\\', '#')}'; New-Item $k -Force | Out-Null; Set-ItemProperty $k _LabelFromReg '${title().replaceAll("'", "''")}'`, { timeout: 15_000 }).catch(() => {});
     letter = l; at = `${l}:`;
   }
   async function onLinux() {
     if (!fuse()) say('This needs FUSE, a part of Linux that most systems have. Install the package fuse3 with your software centre, then try again.');
-    const p = join(home, 'Material Storage'), cache = join(dir, 'drive-open'); if (mounted(p)) await unmountLinux(p);
+    const p = join(home, folder()), cache = join(dir, open); if (mounted(p)) await unmountLinux(p);
     await mkdir(p, { recursive: true }); if (readdirSync(p).length) say(`The folder ${p} already holds something. Move that away first.`);
     const rclone = await need('rclone'); await rm(cache, { recursive: true, force: true }); await mkdir(cache, { recursive: true, mode: 0o700 });
-    let last = ''; child = start(rclone, ['mount', ':webdav:', p, '--webdav-url', dav.address(), '--webdav-vendor', 'other', '--config', '/dev/null', '--vfs-cache-mode', 'writes', '--vfs-write-back', '1s', '--vfs-cache-max-age', '1m', '--dir-cache-time', '3s', '--cache-dir', cache, '--volname', 'Material Storage', '--devname', 'material-storage', '--ask-password=false'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let last = ''; child = start(rclone, ['mount', ':webdav:', p, '--webdav-url', dav.address(), '--webdav-vendor', 'other', '--config', '/dev/null', '--vfs-cache-mode', 'writes', '--vfs-write-back', '1s', '--vfs-cache-max-age', '1m', '--dir-cache-time', '3s', '--cache-dir', cache, '--volname', title(), '--devname', 'material-storage', '--ask-password=false'], { stdio: ['ignore', 'ignore', 'pipe'] });
     const mine = child; mine.stderr.on('data', (d) => { last = String(d).trim() || last; }); let gone = false; mine.once('error', (e) => { gone = true; last = e.message; }); mine.once('exit', () => { gone = true; if (child === mine) { child = undefined; at = ''; void dav.stop(); tell(); } });
     for (let i = 0; i < 100 && !gone && !mounted(p); i++) await new Promise((r) => { setTimeout(r, 100); });
     if (!mounted(p)) { mine.kill(); child = undefined; say(`The folder could not be made. ${last.split('\n').at(-1).slice(0, 300)}`); }
@@ -58,7 +59,7 @@ export function createDrive({ vault, changed, kv, need, dir, platform = process.
   async function unmount() {
     if (!at) { await dav.stop(); return; }
     if (windows) await run('net', ['use', `${letter}:`, '/delete', '/y']);
-    else { const c = child; child = undefined; const over = c && new Promise((r) => { c.once('exit', r); setTimeout(r, 8000); }); c?.kill('SIGTERM'); await over; if (mounted(at)) await unmountLinux(at); await rmdir(at).catch(() => {}); await rm(join(dir, 'drive-open'), { recursive: true, force: true }); }
+    else { const c = child; child = undefined; const over = c && new Promise((r) => { c.once('exit', r); setTimeout(r, 8000); }); c?.kill('SIGTERM'); await over; if (mounted(at)) await unmountLinux(at); await rmdir(at).catch(() => {}); await rm(join(dir, open), { recursive: true, force: true }); }
     at = ''; letter = ''; await dav.stop();
   }
   const on = async (o = {}) => { if (at) return { at }; await dav.start(); try { await (windows ? onWindows(o.letter) : onLinux()); } catch (e) { await dav.stop(); throw e; } await keep({ last: true, ...(windows ? { letter } : {}) }); tell(); return { at }; };

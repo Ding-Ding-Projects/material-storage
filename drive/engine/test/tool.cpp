@@ -1,6 +1,7 @@
 // For the tests: takes one JSON command a line and answers with one line, so another program (the core of
 // the other apps, in interop.test.mjs) can work on the same storage as this engine.
 #include "drives.h"
+#include "telegram.h"
 #include "vault.h"
 #include "vpn.h"
 #include "wording.h"
@@ -27,11 +28,31 @@ int main() {
     if (op == "wording") { Wording w(o.at("entries")); json a = json::array(); for (auto& t : o.at("texts")) a.push_back(w(t.get<std::string>())); return a; }
     if (op == "weak") return weakness(s("password"), s("email"));
     if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here"), nowMs, names ? std::function<std::string(char)>([n = names](char k) { return n->make(k); }) : newName); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
+    if (op == "botTransfer") {
+      json config{{"telegramBot", {{"base", s("base")}, {"gap", 0}}}};
+      auto p = o.at("place");
+      auto key = unb64(s("vk"));
+      auto name = s("name");
+      if (o.contains("file")) connectBot(http, p, s("token"), view(key), config, false, nullptr);
+      auto bot = botPlace(http, p, s("token"), view(key), config);
+      bot->list(nullptr);
+      if (o.contains("file")) bot->put(name, readFile(pathOf(s("file"))), nullptr);
+      auto b = bot->get(name, o.at("from").get<uint64_t>(), o.at("to").get<uint64_t>(), nullptr);
+      return hex(view(sha256(view(b))));
+    }
     if (op == "place") {
       PlacePtr p; std::string k = s("kind");
       if (k == "folder") p = folderPlace(pathOf(s("dir")), s("dir")); else if (k == "host") p = hostPlace(http, s("base"), [&] { return account.session.contains("token") ? account.session["token"].get<std::string>() : token; }, "host " + s("base"));
       else if (k == "github") { GithubAt a{s("api"), s("api"), s("api"), 0, o.value("perRelease", size_t(990))}; json i = prepareGithub(http, s("token"), true, a); p = githubPlace(http, i["owner"], i["repo"], i["token"], a); }
       else if (k == "docker") { DockerAt a{s("base"), s("base"), 0}; checkDocker(http, s("user"), s("token"), a); p = dockerPlace(http, s("user"), "material-storage-files", s("token"), a); }
+      else if (k == "quay" || k == "huggingface") {
+        auto details = providerDetails(k, o);
+        if (k == "quay") {
+          DockerAt at{s("base"), "", 0, true};
+          checkQuay(http, details, at);
+          p = dockerPlace(http, details.at("user"), details.at("repo"), details.at("token"), at);
+        } else p = hfPlace(http, details, {{"huggingface", {{"base", s("base")}, {"site", s("base")}, {"gap", 0}}}}, true);
+      }
       if (names) p = hiddenPlace(p, names); places.push_back(p); v->setPlaces(places, o.value("copies", 1)); return p->id;
     }
     if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }

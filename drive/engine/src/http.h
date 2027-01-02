@@ -24,6 +24,8 @@ std::vector<std::string> addressesOf(const std::string& name);
 /// address of the own network. Both are kept to by the request itself, whatever a name or a redirect leads to.
 struct Lane { std::string proxy, word; bool home = false; };
 struct InLane { explicit InLane(const Lane& l); ~InLane(); InLane(const InLane&) = delete; private: const Lane* was_; };
+/// The host of the account is asked as always, also from inside a transfer that goes through the VPN.
+struct BesideLane { BesideLane(); ~BesideLane(); BesideLane(const BesideLane&) = delete; private: const Lane* was_; };
 
 /// What is sent over http:// can be read by whoever is on the way, so that only goes to an address of the own network, and
 /// never through a VPN, which ends at a stranger's computer.

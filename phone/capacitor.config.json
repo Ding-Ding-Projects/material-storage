@@ -3,6 +3,6 @@
   "appName": "Material Storage",
   "webDir": "www",
   "android": { "allowMixedContent": true, "backgroundColor": "#f3f3fa" },
-  "ios": { "backgroundColor": "#f3f3fa", "contentInset": "never" },
+  "ios": { "backgroundColor": "#f3f3fa", "contentInset": "never", "initialFocus": false },
   "server": { "androidScheme": "https", "cleartext": true }
 }

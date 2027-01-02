@@ -23,3 +23,5 @@
 @media (max-width: 700px) { .v-page { padding: 16px 16px 120px; } .v-card { flex-wrap: wrap; } .f-words { grid-template-columns: repeat(2, 1fr); } .v-mid { gap: 14px; } }
 @media (max-height: 760px) and (max-width: 700px) { .v-mid > .v-door { width: 84px; height: 84px; } .v-pad button { height: 54px; } }
 @media print { html:has(.v-mid .f-words) body * { visibility: hidden; } .v-mid .f-words, .v-mid .f-words * { visibility: visible !important; } .v-mid .f-words { position: fixed; top: 40px; left: 40px; right: 40px; } }
+/* On a phone the keys have to fit above the bar at the foot. */
+@media (max-width: 600px) { .v-mid .v-door { width: min(180px, 13vh); height: auto; } }

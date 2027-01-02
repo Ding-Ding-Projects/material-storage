@@ -49,13 +49,13 @@ export async function runBulk<T>(action: BulkAction<T>, items: T[], title: (item
       <ul class="bulk-preview">${doing.slice(0, 50).map((i) => html`<li>${title(i)}</li>`)}${doing.length > 50 ? html`<li>${tf('bulk.more', { count: doing.length - 50 })}</li>` : nothing}</ul>
       ${skipped.length ? html`<p><strong>${tf('bulk.skipped', { count: skipped.length })}</strong></p><ul class="bulk-preview">${skipped.slice(0, 50).map((s) => html`<li>${title(s.item)}: ${s.why}</li>`)}</ul>` : nothing}
       <div class="row">${btn(t('action.cancel'), () => m.close(), { kind: 'text' })}${btn(action.label, () => { answer = true; m.close(); }, { disabled: !doing.length, why: t('bulk.nothing') })}</div>`,
-      { label: action.label, onClose: () => resolve(answer) });
+      { label: action.label, stays: false, onClose: () => resolve(answer) });
   });
   if (!go) return;
   if (action.destructive && !(await superConfirm(tf('bulk.rows', { count: doing.length }), '', action.label))) return;
   if (action.each) {
     let ok = 0, at = 0, stop = false;
-    const m = openModal(() => html`<h2>${action.label}</h2>${progress()}<p role="status">${tf('bulk.progress', { done: at, of: doing.length })}</p>${btn(t('action.cancel'), () => { stop = true; }, { kind: 'text' })}`, { label: action.label, onClose: () => { stop = true; } });
+    const m = openModal(() => html`<h2>${action.label}</h2>${progress()}<p role="status">${tf('bulk.progress', { done: at, of: doing.length })}</p>${btn(t('action.cancel'), () => { stop = true; }, { kind: 'text' })}`, { label: action.label, stays: false, onClose: () => { stop = true; } });
     for (const i of doing) {
       if (stop) break;
       try { if (await action.each(i)) ok++; } catch { /* counted as not done */ }

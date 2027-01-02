@@ -78,8 +78,8 @@ export function createTree(dev, now = Date.now) {
     apply, tick, item, inTrash,
     /** Notes how these items stand and gives what puts them back so: only for changes that could not be written down. */
     hold(ids) {
-      const was = ids.map((id) => { const n = nodes.get(id); return [id, n && { f: { ...n.f }, vers: new Map(n.vers) }]; });
-      return () => { for (const [id, n] of was) if (n) nodes.set(id, n); else nodes.delete(id); stamp++; view = null; };
+      const was = ids.map((id) => { const n = nodes.get(id); return [id, n && { f: { ...n.f }, vers: new Map(n.vers) }, dead.get(id)]; });
+      return () => { for (const [id, n, end] of was) { if (n) nodes.set(id, n); else nodes.delete(id); if (end) dead.set(id, end); else dead.delete(id); } stamp++; view = null; };
     },
     get stamp() { return stamp; },
     clock: () => [...clock],
@@ -97,6 +97,7 @@ export function createTree(dev, now = Date.now) {
     where: (c) => (chunks.get(c) ?? []).filter(([p]) => !gone.has(p)),
     /** Since when nobody needs a part, or undefined. New files are not put onto such a part. */
     idle: (p) => idle.get(p)?.[0],
+    knows: (p) => packs.has(p),
     packs: () => [...packs.keys()].filter((p) => !gone.has(p)),
     packChunks: (p) => packs.get(p) ?? [],
     /** Chunks that some file still needs. */

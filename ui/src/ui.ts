@@ -1,5 +1,5 @@
 // Shared feedback: snackbars, dialogs, sounds, narration, clipboard and context menus.
-import { onTop } from './layers';
+import { Aside, onTop } from './layers';
 import { menuStays, openedOn } from './focus-owner';
 import { zh } from './cantonese';
 import { growFrom, opener, shrinkTo } from './motion/grow';
@@ -15,6 +15,7 @@ import { t, tf } from './i18n';
 import { openModal } from './modal';
 import { byFinger } from './fingers';
 import { say } from './personal/narrator';
+import { skin } from './skin';
 import { html, say as worded } from './words';
 
 let toastHost: HTMLElement | null = null;
@@ -22,6 +23,7 @@ let toastHost: HTMLElement | null = null;
 export function toast(message: string, o: { action?: string; onAction?: () => void; timeout?: number; tone?: 'error' | 'info' } = {}): void {
   message = zh(message);
   o = { ...o, action: zh(o.action) };
+  if (skin()) { skin()!.toast(message, o); narrate(message, 'info'); return; }
   if (!toastHost) {
     toastHost = document.createElement('div');
     toastHost.className = 'toast-host';
@@ -44,9 +46,10 @@ export const clearToasts = (): void => { toastHost?.replaceChildren(); };
 
 const EMOJI: Record<string, string> = { confirm: '🤔', danger: '⚠️', info: '💡', success: '🎉', error: '🙈', help: '🧭' };
 
-export function dialog(title: string, body: TemplateResult | string, actions: { label: string; value: string; primary?: boolean }[], kind: keyof typeof EMOJI = 'info'): Promise<string> {
+/** A body that is drawn anew holds something typed, so the lock only puts the dialog aside. Any other question is answered with no. */
+export function dialog(title: string, body: TemplateResult | string | (() => TemplateResult), actions: { label: string; value: string; primary?: boolean }[], kind: keyof typeof EMOJI = 'info'): Promise<string> {
   title = zh(title);
-  body = zh(body);
+  const typed = typeof body === 'function', inside = typeof body === 'function' ? body : ((b) => () => b)(zh(body));
   actions = actions.map((a) => ({ ...a, label: zh(a.label) }));
   return new Promise((resolve) => {
     const from = opener();
@@ -54,21 +57,31 @@ export function dialog(title: string, body: TemplateResult | string, actions: { 
     document.body.append(host);
     const emoji = settings.effective().dialogEmoji && !settings.effective().schoolMode ? html`<span class="dialog-emoji" aria-hidden="true">${EMOJI[kind]}</span>` : nothing;
     // It is the top layer: Escape is its own, not that of what lies under it.
-    const down = onTop(host, () => close('cancel'));
-    const close = (v: string) => { down(); resolve(v); if (plain()) shrinkTo(host.querySelector('dialog'), 'dialogs', from); host.remove(); };
-    if (plain()) {
-      render(html`<dialog open class="plain-dialog" @cancel=${() => close('cancel')}><h2>${emoji}${title}</h2><div>${body}</div><div class="actions">${actions.map((a) => html`<button class="plain-btn" @click=${() => close(a.value)}>${a.label}</button>`)}</div></dialog>`, host);
-      (host.querySelector('dialog') as HTMLDialogElement)?.focus();
-      return;
-    }
-    render(html`<md-dialog open @closed=${(e: Event) => close((e.target as any).returnValue || 'cancel')}>
-      <div slot="headline">${emoji}${title}</div>
-      <form slot="content" id="dlg-form" method="dialog">${body}</form>
-      <div slot="actions">${actions.map((a) => a.primary
-        ? html`<md-filled-button class=${kind === 'info' ? 'shine' : ''} form="dlg-form" value=${a.value}>${a.label}</md-filled-button>`
-        : html`<md-text-button form="dlg-form" value=${a.value}>${a.label}</md-text-button>`)}</div>
-    </md-dialog>`, host);
-    growDialog(host.querySelector('md-dialog'), from);
+    let down = () => {}, answered = false;
+    const aside: Aside = {
+      away() { if (!typed) return false; down(); render(nothing, host); host.remove(); return true; },
+      // A press just before the lock may still have answered it meanwhile.
+      back() { if (answered) return; document.body.append(host); show(); },
+      end() { resolve('cancel'); },
+    };
+    const close = (v: string) => { answered = true; down(); resolve(v); if (plain()) shrinkTo(host.querySelector('dialog'), 'dialogs', from); host.remove(); };
+    const show = () => {
+      down = onTop(host, () => close('cancel'), undefined, aside);
+      if (plain()) {
+        render(html`<dialog open class="plain-dialog" @cancel=${() => close('cancel')}><h2>${emoji}${title}</h2><div>${inside()}</div><div class="actions">${actions.map((a) => html`<button class="plain-btn" @click=${() => close(a.value)}>${a.label}</button>`)}</div></dialog>`, host);
+        (host.querySelector('dialog') as HTMLDialogElement)?.focus();
+        return;
+      }
+      render(html`<md-dialog open @closed=${(e: Event) => close((e.target as any).returnValue || 'cancel')}>
+        <div slot="headline">${emoji}${title}</div>
+        <form slot="content" id="dlg-form" method="dialog">${inside()}</form>
+        <div slot="actions">${actions.map((a) => a.primary
+          ? html`<md-filled-button class=${kind === 'info' ? 'shine' : ''} form="dlg-form" value=${a.value}>${a.label}</md-filled-button>`
+          : html`<md-text-button form="dlg-form" value=${a.value}>${a.label}</md-text-button>`)}</div>
+      </md-dialog>`, host);
+      growDialog(host.querySelector('md-dialog'), from);
+    };
+    show();
   });
 }
 
@@ -97,7 +110,7 @@ export async function confirm(title: string, body: string, yes = t('action.conti
 /** Asks for a piece of text in a dialog; resolves to the text, or null if the person cancels. */
 export async function promptText(title: string, initial = ''): Promise<string | null> {
   let value = initial;
-  const body = html`<label class="plain-field prompt-field"><span>${title}</span><textarea rows="6" .value=${initial} @input=${(e: Event) => { value = (e.target as HTMLTextAreaElement).value; }}></textarea></label>`;
+  const body = () => html`<label class="plain-field prompt-field"><span>${title}</span><textarea rows="6" .value=${value} @input=${(e: Event) => { value = (e.target as HTMLTextAreaElement).value; }}></textarea></label>`;
   return (await dialog(title, body, [{ label: t('action.cancel'), value: 'cancel' }, { label: t('action.save'), value: 'ok', primary: true }], 'info')) === 'ok' ? value.trim() : null;
 }
 
@@ -129,7 +142,7 @@ export function superConfirm(what: string, name: string, action: string): Promis
             @keydown=${(e: KeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) arm(e); }}
             @keyup=${release}>${tf('confirm.hold', { action: action.toLowerCase() })}</button>
           <span class="why" role="status">${ready() ? t('confirm.now') : t('confirm.why')}</span>
-        </div>`, { label: title, className: 'super-confirm', alert: true, onClose: () => { clearTimeout(timer); if (result) breakWhenGone(row); resolve(result); } });
+        </div>`, { label: title, className: 'super-confirm', alert: true, stays: false, onClose: () => { clearTimeout(timer); if (result) breakWhenGone(row); resolve(result); } });
   });
 }
 /** Drawn here, so it is there without the icon font too. */
@@ -192,8 +205,9 @@ export function narrate(text: string, category = 'info'): void {
 /** Entries with the same `group` fold into one line with that name. `groupIcon` on the first of them is its picture. */
 export interface MenuItem { label: string; icon?: string; shortcut?: string; run: () => void; disabled?: string; group?: string; groupIcon?: string }
 let menuHost: HTMLElement | null = null, menuOff: (() => void) | null = null;
-export function contextMenu(x: number, y: number, items: MenuItem[], look = ''): void {
+export function contextMenu(x: number, y: number, items: MenuItem[], look = '', about?: unknown): void {
   items = items.map((i) => ('label' in i ? { ...i, label: zh(i.label), group: zh(i.group) } : i));
+  if (skin()) { skin()!.menu(items); return; }
   menuOff?.(); menuHost?.remove();
   const before = document.activeElement as HTMLElement | null;
   const host = (menuHost = document.createElement('div'));
@@ -219,7 +233,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
     return html`<button role="menuitem" class="fold" data-fold=${i.group!} aria-expanded=${String(on)} @click=${() => fold(i.group!)}>${i.groupIcon && !plain() ? icon(i.groupIcon) : nothing}<span>${i.group}</span>${plain() ? html`<b aria-hidden="true">${on ? '-' : '+'}</b>` : icon(on ? 'expand_less' : 'expand_more')}</button>${on ? mine.map((x) => entry(x, true)) : nothing}`; }); };
   const draw = () => {
     const found = filterBy(state, items, (i) => i.label, draw);
-    render(html`${searchBox({ label: t('menu.filter'), state, onChange: draw, small: true })}
+    render(html`${about ?? nothing}${searchBox({ label: t('menu.filter'), state, onChange: draw, small: true })}
       <p class="sr-only" role="status">${tf('menu.count', { count: found.items.length })}</p>
       <div role="menu">${lines(found.items)}</div>
       ${found.items.length || found.pending || found.error ? nothing : html`<p class="help">${t('menu.noMatch')}</p>`}`, host);
@@ -230,7 +244,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
   document.body.append(host);
   // An open dropdown lies above the whole page, so a menu of its search field has to go up there too.
   if (before?.shadowRoot && document.querySelector('mr-select[open]')) { host.popover = 'manual'; host.showPopover?.(); }
-  const down = (menuOff = onTop(host, escape));
+  const down = (menuOff = onTop(host, escape, () => close(false)));
   // Its own size, not the size it has while it still grows.
   // Wrapped labels and the filter box can make a menu taller than the window.
   Object.assign(host.style, { boxSizing: 'border-box', maxHeight: 'calc(100vh - 16px - var(--edge-top) - var(--edge-bottom))', overflowY: 'auto' });
@@ -262,6 +276,20 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
   });
 }
 
+// Making one of these takes longer than using it a hundred times, and a list shows hundreds of times. They are made anew
+// every minute, because the computer may have moved to another time zone meanwhile.
+const clocks = new Map<string, Intl.DateTimeFormat>(); let clocksAt = 0;
+function clockFor(zone: string, clock: string): Intl.DateTimeFormat {
+  const at = Date.now(), k = `${zone} ${clock}`; if (Math.abs(at - clocksAt) > 60_000) { clocks.clear(); clocksAt = at; }
+  let f = clocks.get(k); if (!f) clocks.set(k, f = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone === 'device' ? undefined : zone,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hourCycle: clock === '12' ? 'h12' : 'h23',
+    timeZoneName: 'short',
+  }));
+  return f;
+}
 /**
  * The one way to show a time. Uses the chosen zone (America/Toronto unless changed) and a 24-hour
  * clock unless the person picks 12-hour. Takes milliseconds.
@@ -269,13 +297,7 @@ export function contextMenu(x: number, y: number, items: MenuItem[], look = ''):
 export function formatTime(ms: number, o: { date?: boolean; seconds?: boolean; zone?: boolean } = {}): string {
   const s = settings.effective();
   const { date = true, seconds = false, zone = true } = o;
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: s.timeZone === 'device' ? undefined : s.timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hourCycle: s.clock === '12' ? 'h12' : 'h23',
-    timeZoneName: 'short',
-  }).formatToParts(new Date(ms));
+  const parts = clockFor(s.timeZone, s.clock).formatToParts(new Date(ms));
   const p = (type: Intl.DateTimeFormatPartTypes) => parts.find((x) => x.type === type)?.value ?? '';
   const half = s.clock === '12' ? (/^p/i.test(p('dayPeriod')) ? ' PM' : ' AM') : '';
   const time = `${p('hour')}:${p('minute')}${seconds ? ':' + p('second') : ''}${half}`;

@@ -30,6 +30,8 @@ describe('the picker', () => {
 });
 
 describe('after a pick', () => {
+  // What is picked waits for open files, so somebody is signed in here.
+  beforeEach(async () => { useDoor({ call: async (op: string) => ({ value: op === 'state' ? { signedIn: true, locked: false, places: [], ready: {}, can: {}, settings: {} } : [] }), on: () => () => {} } as never); state.start(); await vi.waitFor(() => expect(state.open()).toBe(true)); });
   const said = () => document.querySelector('.toast-host')?.textContent ?? '';
   const door = (answers: Record<string, (o: any) => unknown>) => { const asked: [string, any][] = []; useDoor({ call: async (op: string, o: any) => { asked.push([op, o]); const f = answers[op]; try { return { value: f ? await f(o) : {} }; } catch (e) { return { failed: { message: (e as Error).message } }; } }, on: () => () => {} } as never); return asked; };
   it('every file is handed on, with its size, and it says that they come', async () => {
@@ -75,5 +77,14 @@ describe('how the copies stand', () => {
   it('is never called copied before a place has said so', () => {
     const s = state.me(), place = { id: 'p', kind: 'dockerhub', off: false, away: false, bytes: 0, parts: 0 } as never; const as = (sync: object, places = [place]) => { Object.assign(s, { places, sync: { state: 'idle', at: 0, done: 0, total: 0, errors: [], holes: 0, ...sync } }); return state.copyState(); };
     expect(as({}, [])).toBe('none'); expect(as({ told: false, open: 1 })).toBe('check'); expect(as({ told: true, open: 2 })).toBe('open'); expect(as({ told: true, open: 2, state: 'working', total: 3 })).toBe('busy'); expect(as({ told: true, open: 0 })).toBe('done'); expect(as({ told: true, open: 0, state: 'trouble' })).toBe('trouble');
+  });
+});
+
+describe("the iPhone's own picker", () => {
+  it('hands on what was picked at once, before any of it was read', async () => {
+    const asked: [string, any][] = [], native: [string, any][] = []; useDoor({ call: async (op: string, o: any) => { asked.push([op, o]); return { value: op === 'clashes' ? [] : { work: 'w' } }; }, on: () => () => {} } as never);
+    let items: unknown[] = [{ id: '1', name: 'IMG_1.HEIC', path: [] }, { id: '2', name: 'IMG_1.HEIC', path: [] }]; vi.stubGlobal('Capacitor', { getPlatform: () => 'ios', isPluginAvailable: () => true, nativePromise: async (p: string, what: string, o: any) => { native.push([`${p}.${what}`, o]); return { items }; } });
+    choose('root', 'files'); await vi.waitFor(() => expect(asked.map(([op]) => op)).toEqual(['bring'])); expect(native[0][0]).toBe('Pick.pick'); expect(native[0][1].what).toBe('ask'); expect(asked[0][1]).toEqual({ parent: 'root', clash: 'apart', from: { picked: items } }); expect(boxes()).toHaveLength(0);
+    items = [{ id: '3', name: 'a.txt', path: [], size: 4 }]; asked.length = 0; choose('root', 'files'); await vi.waitFor(() => expect(asked.map(([op]) => op)).toEqual(['clashes', 'bring'])); expect(asked[0][1]).toEqual({ parent: 'root', names: ['a.txt'], sizes: [4] }); vi.unstubAllGlobals();
   });
 });

@@ -8,7 +8,7 @@ export function memoryPlace(id = 'memory') {
   const m = new Map(); let record = null;
   return {
     id, kind: 'memory', m, down: false,
-    up() { if (this.down) throw new PlaceError('This place does not answer.', { again: true }); },
+    up() { if (this.down) throw new PlaceError('This place does not answer.', { again: true, code: 'reach' }); },
     async list() { this.up(); return new Map([...m].map(([k, v]) => [k, v.length])); },
     async put(name, bytes) { this.up(); m.set(name, bytes.slice()); },
     async get(name, from = 0, to = Infinity) { this.up(); const b = m.get(name); if (!b) throw new PlaceError('This part is not there.', { missing: true }); return b.slice(from, Math.min(to, b.length)); },

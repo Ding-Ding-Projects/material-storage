@@ -14,12 +14,20 @@ export function poolTree(t: string): Row[] {
   }
   return out;
 }
+/** What a pool says about itself in words: the last check, what is wrong, and what to do about it. */
+export function scans(t: string): Row[] {
+  const out: (Row & { what: string })[] = []; let p = '', now: (Row & { what: string }) | undefined;
+  for (const l of t.split('\n')) {
+    const m = /^ *([a-z]+): ?(.*)$/.exec(l); if (m && m[1] === 'pool') { p = m[2].trim(); now = undefined; continue; }
+    if (m && /^(scan|status|action|errors)$/.test(m[1])) { now = /^No known/.test(m[2]) ? undefined : { k: 'zpool', t: p, s: m[2].trim(), what: m[1], with: { pool: p } }; if (now) out.push(now); } else if (m || !l.trim()) now = undefined; else if (now && /^\s/.test(l)) now.s += ` ${l.trim()}`;
+  }
+  return out.map(({ what, ...r }) => ({ ...r, lamp: what === 'errors' || /repaired (?!0B)|with [1-9]\d* errors/.test(r.s ?? '') ? 'error' : what === 'status' ? 'paused' : 'running' }));
+}
 looks('zfs', [
   { id: 'zpools', t: ['Pools', '池'], icon: 'database', none: ['No pool yet.', '未有池。'], add: ['zpool-create', 'zpool-import'], every: 15_000, cmd: 'zpool list -Hp -o name,size,alloc,free,frag,cap,dedup,health 2>/dev/null || true', quiet: false,
     read: (t) => tabs(t).map(([n, size, used, free, frag, cap, dedup, h]) => ({ k: 'zpool', t: n, s: tp(`${room(used)} of ${room(size)}, ${room(free)} free, ${frag.replace('%', '')}% in pieces`, `${room(size)} 用咗 ${room(used)}，吉 ${room(free)}，碎片 ${frag.replace('%', '')}%`) + (dedup && !/^1\.00x?$/.test(dedup) ? `, dedup ${dedup}` : ''), lamp: h === 'ONLINE' ? 'running' : h === 'DEGRADED' ? 'paused' : 'error', tag: h === 'ONLINE' ? `${cap.replace('%', '')}%` : h, tone: Number(cap.replace('%', '')) > 80 ? 'mid' : undefined, with: { pool: n } })) },
   { id: 'zstatus', t: ['Drives in them', '入面嘅磁碟'], icon: 'hard_drive', none: ['None.', '冇。'], every: 10_000, quiet: true, cmd: 'zpool status -P 2>/dev/null || true', read: poolTree },
-  { id: 'zscan', t: ['Checking and copying', '檢查同複製'], icon: 'sync', none: ['Nothing was checked yet.', '未檢查過。'], every: 10_000, quiet: true, cmd: `zpool status 2>/dev/null | awk '/^ *pool:/{p=$2} /^ *(scan|status|action|errors):/{k=$1; sub(/^ *[a-z]+: */,""); print p"\\t"k"\\t"$0; next} /^\\t? {2,}[0-9a-z].*(done|to go|scanned|issued|repaired|resilvered)/{sub(/^[ \\t]+/,""); print p"\\tmore\\t"$0}' || true`,
-    read: (t) => tabs(t).filter(([, k, x]) => x && !(k === 'errors:' && /No known/.test(x))).map(([p, k, x]) => ({ k: 'zpool', t: p, s: x, lamp: k === 'errors:' || /repaired (?!0B)|with [1-9]\d* errors/.test(x) ? 'error' : k === 'status:' ? 'paused' : 'running', with: { pool: p } })) },
+  { id: 'zscan', t: ['Checking and copying', '檢查同複製'], icon: 'sync', none: ['Nothing was checked yet.', '未檢查過。'], every: 10_000, quiet: true, cmd: 'zpool status 2>/dev/null || true', read: scans },
   { id: 'zsets', t: ['Folders and disks', '資料夾同磁碟'], icon: 'folder', none: ['None.', '冇。'], add: ['zfs-create', 'zfs-volume'], quiet: true, cmd: 'zfs list -Hp -t filesystem,volume -o name,type,used,avail,refer,quota,compressratio,keystatus,encryption,mounted 2>/dev/null || true',
     read: (t) => tabs(t).map(([n, ty, used, avail, , quota, ratio, key, enc]) => ({ k: 'zset', t: n, deep: n.split('/').length - 1, icon: enc && enc !== 'off' && enc !== '-' ? (key === 'available' ? 'lock_open' : 'lock') : ty === 'volume' ? 'hard_drive' : 'folder', s: [room(used), tp(`${room(avail)} free`, `吉 ${room(avail)}`), quota && quota !== '0' && quota !== '-' ? tp(`at most ${room(quota)}`, `最多 ${room(quota)}`) : '', `${String(ratio).replace(/x$/, '')}x`].filter(Boolean).join(', '), tag: key === 'unavailable' ? tp('Locked', '鎖咗') : undefined, with: { ds: n, pool: n.split('/')[0] } })) },
   { id: 'zsnapshots', t: ['Snapshots', '快照'], icon: 'photo_camera', none: ['None.', '冇。'], add: ['zfs-snap'], quiet: true, cmd: 'zfs list -Hp -t snapshot -o name,used,creation -S creation 2>/dev/null | head -n 300 || true', read: (t) => tabs(t).map(([n, used, at]) => ({ k: 'zsnap', t: n, s: `${room(used)}, ${new Date(Number(at) * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hour12: false })}`, with: { snap: n, ds: n.split('@')[0] } })) },

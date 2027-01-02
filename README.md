@@ -43,12 +43,16 @@ change. Releases from before this held one system each.
 
 - **Feels like a drive in the cloud:** folders, search, previews, versions, a bin and stars.
 - **Locks first:** names, sizes and contents are locked before anything is sent. Nobody else has the key.
+- **Has a private vault:** a second lock for a few files, with its own PIN or password, and a face or finger on a phone. It can
+  hide itself. [What it hides, and what not](docs/PRIVATE-VAULT.md)
 - **One name and one password:** they bring your files, places and settings back on any device.
 - **Is a real drive:** a drive letter on Windows, a folder on Linux.
 - **Exports:** zip, 7z, tar and more. Zip and 7z can have a password.
 - **Shares files and folders** with a link that carries its own key: small ones from a free storage place, any size straight from a computer. Whoever gets the link picks from a menu, orders, and saves files or a zip, without an account.
 - **Goes through your VPN** when you want: add its WireGuard or OpenVPN file, and only this app's uploads and downloads use it. They wait when it drops.
 - **Takes downloads from your browser** straight into the locked files, after it asked you.
+- **Manages Proxmox servers and talks SSH:** machines, backups, networks, terminals, files and keys, with buttons
+  for what otherwise needs a command. [Everything in it](docs/PROXMOX.md).
 - **Runs language models on your computer** through Ollama, with chats that stay locked there.
 
 ## Good to know
@@ -70,7 +74,7 @@ Type an email and a password, or let the app make one. Keep the recovery key it 
 
 <details><summary>Is it really free?</summary>
 
-The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Quay.io is free for public repositories. Hugging Face gives 100 GB for an extra copy, but it is made for AI work and could take files away. Radicle takes a few starred files, sent from the Linux app. The places can change their rules, so keep two copies.
+The app costs nothing, and it uses your own free accounts. Those have limits of their own. GitHub sets no limit on the total size but may slow down or stop heavy use. Docker Hub allows 200 downloads in 6 hours and can slow down or charge very heavy use. Radicle takes a few starred files, sent from the Linux app. The places can change their rules, so keep two copies.
 
 </details>
 
@@ -83,6 +87,12 @@ No. Before anything leaves this device it is squeezed, locked and cut into block
 <details><summary>What if I forget my password?</summary>
 
 Use the recovery key you kept when you made the account. Press "I forgot it" on the sign-in screen and choose a new password. Without the password and without the key nobody can open the files, and that includes the people who made this app.
+
+</details>
+
+<details><summary>Can I delete the app from my phone?</summary>
+
+Ask the app: press "Can I delete the app from this phone?" on the page Storage places or in the settings. It says Yes only when everything is at a place outside the phone and you can get in again, with your account or with the recovery key. Otherwise it says what is missing. "Make room" is something else and always fine: it only takes contents off the phone that are safe elsewhere.
 
 </details>
 
@@ -104,9 +114,21 @@ Sign in there with the same email and password. If your account lives on one dev
 
 </details>
 
+<details><summary>Can I open it with my face or finger?</summary>
+
+Yes, in the iPhone, iPad and Android apps. Turn on Open with Face ID, or whatever your phone calls it, in Settings or on the Account page. It asks only after you sign out. Until then the app opens without a question, so anybody who can use the unlocked phone can open it. For a lock after some time away, choose a time at "Lock by itself" in Settings. When you sign out, the account, the files and what was not sent yet stay on the phone, all locked, and "Sign out and forget this phone" takes them away. Your password always works too, and whoever knows the code of the phone can open the files as well.
+
+</details>
+
 <details><summary>Can I use it like a normal disk?</summary>
 
 Yes, on Windows and Linux. Turn on the drive and every program can open and save your files. Windows opens files of up to 50 MB there until you raise one setting, and up to 4 GB after that. Inside the app there is no such limit.
+
+</details>
+
+<details><summary>How many drives can I have?</summary>
+
+As many as you like, in one account with one sign-in. Each has its own files, storage places and key, and its own colour. What you had before is the first one. A new drive can sit at the storage places you use already, where nobody sees how many there are, or get a repository of its own. You can change that later. The limits of the places stay: drives that share one also share its pace. Windows has 23 letters for disks, and a drive without one opens in the app.
 
 </details>
 
@@ -160,3 +182,7 @@ Codex itself shows your own times. Type them into the Codex reset meter and it c
 - `python3 core/test/second-reader.py` reads an example vault with none of our code (needs PyNaCl)
 
 MIT with additional terms, see [LICENSE](LICENSE).
+
+The Windows drive [storage connection guide](drive/README.md#quayio-and-hugging-face-on-windows) covers Quay.io and private Hugging Face buckets.
+
+Windows Drive can also [pair a dedicated Telegram bot for an extra encrypted copy](drive/README.md#telegram-bot-on-windows).

@@ -10,7 +10,7 @@ type B = { path: string; size: number; type: string; fstype?: string; model?: st
 const walk = (t: string, want: (b: B) => boolean): Choice[] => { const out: Choice[] = [], go = (b: B) => { if (want(b)) out.push({ v: b.path, t: [b.path, room(b.size), b.model?.trim(), b.fstype, (b.mountpoints ?? []).filter(Boolean).join(' ')].filter(Boolean).join(', ') }); (b.children ?? []).forEach(go); }; (json<{ blockdevices?: B[] }>(t, {}).blockdevices ?? []).forEach(go); return out; };
 const LS = 'lsblk -Jbo PATH,SIZE,TYPE,FSTYPE,MODEL,SERIAL,MOUNTPOINTS', whole = (b: B) => (b.type === 'disk' || b.type === 'mpath') && !/^\/dev\/(zd|rbd|nbd|loop|zram)/.test(b.path);
 /** The lasting name of a disk, so a pool finds it again behind another plug. */
-const byId = `for d in $(lsblk -dnpo NAME,TYPE | awk '$2=="disk"{print $1}' | grep -vE '^/dev/(zd|rbd|nbd|loop|zram)'); do i=$(find /dev/disk/by-id -type l ! -name 'wwn-*' ! -name 'nvme-eui*' ! -name 'nvme-nvme*' ! -name 'dm-*' ! -name 'lvm-*' -lname "*/\${d##*/}" 2>/dev/null | sort | head -n 1); printf '%s\\t%s\\t%s\\n' "\${i:-$d}" "\${d##*/}" "$(lsblk -dnro SIZE,MODEL "$d" | sed 's/\\\\x20/ /g')"; done`;
+const byId = `for d in $(lsblk -dnpo NAME,TYPE | awk '$2=="disk"{print $1}' | grep -vE '^/dev/(zd|rbd|nbd|loop|zram)'); do i=$(find /dev/disk/by-id -type l ! -name 'wwn-*' ! -name 'nvme-eui*' ! -name 'nvme-nvme*' ! -name 'dm-*' ! -name 'lvm-*' -lname "*/\${d##*/}" 2>/dev/null | sort | head -n 1 || true); printf '%s\\t%s\\t%s\\n' "\${i:-$d}" "\${d##*/}" "$(lsblk -dnro SIZE,MODEL "$d" | sed 's/\\\\x20/ /g')"; done`;
 const freeById = byId.replace('; do i=', `; do [ -z "$(lsblk -nro FSTYPE,MOUNTPOINT "$d" | tr -d ' \\n')" ] || continue; i=`);
 
 export const SOURCES: Record<string, Source> = {

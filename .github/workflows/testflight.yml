@@ -2,6 +2,8 @@ name: TestFlight
 
 # Sends the iPhone and iPad app of a release to TestFlight, from where its owner lets people install it.
 # Run it by hand. It builds the source of the newest release, so the phone gets the version everyone else has.
+# The choice "main" builds what is on main, for something the iPhone should have before the next release of all apps. Whoever starts it
+# looks first that the checks of the iPhone are green there.
 # The choice "files-test" builds what is on main instead, with the part for the Files app. Its two jobs are of their own, so a
 # release is made exactly as before.
 #
@@ -16,9 +18,9 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: 'What to send: the newest release, or the trial of the Files app · 送乜嘢去：最新版本，定係「檔案」App 嘅試驗版'
+        description: 'What to send: the newest release, what is on main, or the trial of the Files app · 送乜嘢去：最新版本、main 上面嘅，定係「檔案」App 嘅試驗版'
         type: choice
-        options: [release, files-test]
+        options: [release, main, files-test]
         default: release
 permissions:
   contents: read
@@ -37,14 +39,22 @@ jobs:
     steps:
       - name: Which release is the newest
         id: newest
-        env: { GH_TOKEN: '${{ github.token }}' }
+        env: { GH_TOKEN: '${{ github.token }}', WHAT: '${{ inputs.what }}' }
         run: |
           tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           n="$(printf '%s' "$tag" | sed -nE 's/^desktop-v0\.1\.([0-9]+)-.*$/\1/p')"
           [ -n "$n" ] || { echo "::error::The newest release has a name that is not known here: $tag"; exit 1; }
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "n=$n" >> "$GITHUB_OUTPUT"; echo "Version 0.1.$n, from $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The version of the newest release with a higher build number, so the next release goes over it by itself.
+          if [ "$WHAT" = main ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Start this from the branch main. Nothing was built or sent."; exit 1; }
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"; echo "n=$n" >> "$GITHUB_OUTPUT"; echo "Version 0.1.$n with what is on main, commit ${GITHUB_SHA::12}" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          # The commit that was built stands at the end of the name. The tag itself lies on a newer one when GitHub refused it on that commit.
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$(printf '%s' "$tag" | sed -nE 's/^.*-([0-9a-f]{12})$/\1/p')" --jq .sha)"
+          printf '%s' "$sha" | grep -qE '^[0-9a-f]{40}$' && [ "${tag##*-}" = "${sha::12}" ] || { echo "::error::The commit of $tag was not found."; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"; echo "n=$n" >> "$GITHUB_OUTPUT"; echo "Version 0.1.$n, from $tag, commit ${sha::12}" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
-        with: { ref: '${{ steps.newest.outputs.tag }}' }
+        with: { ref: '${{ steps.newest.outputs.sha }}' }
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - name: Fetch what the build needs
@@ -65,6 +75,8 @@ jobs:
           # algorithms; the French form is for France only). This answers Apple's question for each build. Ask the owner again before offering it in
           # another country. docs/TESTFLIGHT.md says more.
           /usr/libexec/PlistBuddy -c 'Add :ITSAppUsesNonExemptEncryption bool false' "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/Info.plist"
+          # The part for the lock screen goes along once the new look of the iPhone is on (LookPlugin.on).
+          rm -rf "$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app/PlugIns/Live.appex"
           app="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"; [ "$(lipo -archs "$app/App")" = arm64 ]
           for k in ITSAppUsesNonExemptEncryption CFBundleIdentifier CFBundleShortVersionString CFBundleVersion DTXcode DTSDKName; do echo "$k $(/usr/libexec/PlistBuddy -c "Print :$k" "$app/Info.plist")"; done
           /usr/libexec/PlistBuddy -c 'Print :ApplicationProperties' "$RUNNER_TEMP/App.xcarchive/Info.plist"

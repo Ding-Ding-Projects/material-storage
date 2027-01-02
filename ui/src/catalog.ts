@@ -44,5 +44,5 @@ export function openCatalog(): void {
       ${groupsOf(found.items, !search.text).map((g) => html`${g.title ? html`<h3 class="catalog-group">${g.title}</h3>` : nothing}<ul class="catalog-list">${g.items.map((d) => html`<li><a href=${d.href} @click=${() => m.close()}>${icon(d.icon)}<span>${d.label}${g.title ? nothing : html`<small>${d.detail}</small>`}</span></a></li>`)}</ul>`)}
       <p class="muted" role="status">${found.pending ? t('regex.running') : found.items.length ? '' : t('command.none')}</p>
       ${found.items.length || search.text ? html`<button class="plain-btn" @click=${() => { openEveryTab(); m.close(); }}>${t('action.openEveryTab')}</button>` : nothing}`;
-  }, { label: title, className: 'sheet catalog', onClose: () => { modal = null; } });
+  }, { label: title, className: 'sheet catalog', stays: false, onClose: () => { modal = null; } });
 }

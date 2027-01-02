@@ -26,7 +26,11 @@ export async function createAccount(host, { email, password, data = {}, invite, 
 export async function moveAccount(host, { email, password, vk, vault, data, invite, cost, sheet = newRecovery() }) {
   const e = mail(email); strong(password, e);
   const kdf = newKdf(saltFor(e), cost), pk = passwordKeys(password, kdf), rk = recoveryKeys(sheet), record = makeRecord({ vault, vk, kdf, passwordKey: pk.key, recoveryKey: rk.key, data });
-  return { session: await host.create({ email: e, proof: pk.proof, recoveryProof: rk.proof, record, invite }), record, sheet };
+  try { return { session: await host.create({ email: e, proof: pk.proof, recoveryProof: rk.proof, record, invite }), record, sheet }; } catch (x) {
+    // An earlier try got there, and only its answer was lost. It is this very storage, so the move is finished with a new recovery key.
+    const b = x.code === 'taken' && x.begun?.record.vault === vault ? x.begun : null; if (!b) throw x;
+    const n = nextRecord(b.record, vk, { data, kdf, passwordKey: pk.key, recoveryKey: rk.key }); await host.save(b.session, n); return { session: b.session, record: n, sheet };
+  }
 }
 export async function signIn(host, { email, password, cost }) {
   const e = mail(email), pk = passwordKeys(password, newKdf(saltFor(e), cost)), session = await host.signIn({ email: e, proof: pk.proof }), record = await host.load(session);
@@ -36,7 +40,7 @@ export async function signIn(host, { email, password, cost }) {
 /** Changes what the record holds. `change` gets the newest data, and runs again when another device was first. */
 export async function saveData(host, session, vk, change, record) {
   for (let i = 0; ; i++) {
-    const r = i === 0 && record ? record : await host.load(session), n = nextRecord(r, vk, { data: change(readData(r, vk)) });
+    const r = i === 0 && record ? record : await host.load(session), n = nextRecord(r, vk, { data: await change(readData(r, vk)) });
     try { await host.save(session, n); return n; } catch (e) { if (e.code !== 'behind' || i > 4) throw e; }
   }
 }

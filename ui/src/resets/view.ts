@@ -1,7 +1,6 @@
 // The page of the Codex reset meter and the small one on the home page. What the source says and what the person
 // typed stay clearly apart, and the source is named beside every number that comes from it.
 import { nothing, TemplateResult } from 'lit';
-import { canAct } from '../bridge';
 import { btn, chip, icon, plain, select, textField, toggle } from '../c';
 import { celebrate } from '../celebrate';
 import { exportData } from '../exports';
@@ -12,7 +11,7 @@ import { filterBy, newSearch, searchBox } from '../regex/search-box';
 import { RESET_KINDS } from '../settings';
 import { card, pageHeader } from '../views/parts';
 import { html } from '../words';
-import { busy, FIVE, isNew, KINDS, type Kind, look, onReset, onScreen, own, prefs, reading, setOwn, setPrefs, SOURCE, WEEK } from './state';
+import { busy, canRead, FIVE, isNew, KINDS, type Kind, look, onReset, onScreen, own, prefs, reading, setOwn, setPrefs, SOURCE, WEEK } from './state';
 import { clockOf, dayAt, momentOf, readWhen, said, span } from './time';
 
 /** A count that runs by itself, so the page is not drawn again each second. */
@@ -35,7 +34,7 @@ const ago = () => reading()?.readAt ? tp(`Read ${said(reading()!.readAt!)}`, `${
 function lastCard(): TemplateResult {
   const r = reading(), p = prefs();
   return html`<section class="card rs-last rs-k-reset"><h2>${icon('restart_alt')}${tp('Last reset for everyone', '上次全部人重設')}</h2>
-    ${r?.last ? html`<p class="h-big" id="rs-last"><reset-count at=${r.last}></reset-count></p><p>${tp(`since ${said(r.last)}`, `由 ${said(r.last)} 起計`)}</p>${r.stale || r.away ? html`<p><span class="label-chip" id="rs-known">${tp('Last known', '最後知道')}</span></p>` : nothing}` : html`<p id="rs-none">${!canAct() ? tp('The app on a computer reads this. Your own two times work here too.', '電腦版先讀到呢樣。你自己兩個時間喺呢度都用到。') : !p.read ? tp('Reading is switched off. Your own two times go on working.', '讀取熄咗。你自己兩個時間照樣用到。') : busy() ? tp('Reading…', '讀緊…') : tp('Nothing was read yet.', '仲未讀到嘢。')}</p>`}
+    ${r?.last ? html`<p class="h-big" id="rs-last"><reset-count at=${r.last}></reset-count></p><p>${tp(`since ${said(r.last)}`, `由 ${said(r.last)} 起計`)}</p>${r.stale || r.away ? html`<p><span class="label-chip" id="rs-known">${tp('Last known', '最後知道')}</span></p>` : nothing}` : html`<p id="rs-none">${!canRead() ? tp('The app on a computer reads this. Your own two times work here too.', '電腦版先讀到呢樣。你自己兩個時間喺呢度都用到。') : !p.read ? tp('Reading is switched off. Your own two times go on working.', '讀取熄咗。你自己兩個時間照樣用到。') : busy() ? tp('Reading…', '讀緊…') : tp('Nothing was read yet.', '仲未讀到嘢。')}</p>`}
     <p class="row wrap sb"><small>${ago()}</small>${credit()}</p></section>`;
 }
 function ownCard(which: 'five' | 'week'): TemplateResult {
@@ -78,19 +77,22 @@ function updates(): TemplateResult {
       ${l.length ? html`<ul class="rs-list">${l.map((e) => html`<li class=${`rs-k-${e.kind}${isNew(e.id) ? ' rs-new' : ''}`} data-key=${e.id}><span class="rs-dot">${plain() ? nothing : icon(KINDS[e.kind].icon)}</span><div><div class="row wrap"><strong>${KINDS[e.kind].name()}</strong><small>${said(e.at)}</small></div>${e.words ? html`<p data-user-text>${e.words}</p>` : nothing}${e.hinted ? html`<small>${tp('Said beforehand. It counts once it is announced.', '預先講嘅，公佈咗先算。')}</small>` : nothing}</div>${e.url ? html`<a class="h-round" href=${e.url} target="_blank" rel="noopener noreferrer" aria-label=${tp(`Open the post about ${KINDS[e.kind].name()}, ${said(e.at)}`, `打開關於${KINDS[e.kind].name()}嘅帖，${said(e.at)}`)}>${plain() ? tp('Open', '打開') : icon('open_in_new')}</a>` : nothing}</li>`)}</ul>` : html`<p>${tp('Nothing fits.', '冇嘢啱。')}</p>`}` : html`<p>${tp('No updates were read yet.', '仲未讀到消息。')}</p>`}<p class="rs-end">${credit()}</p>`);
 }
 
+let also: () => unknown = () => nothing;
+/** One more choice, where the app runs on something that has a place for it, such as a lock screen. */
+export const alsoChoose = (f: typeof also): void => { also = f; };
 function choices(): TemplateResult {
   const p = prefs();
   return card(html`<h2>${icon('tune')}${tp('What it reads and tells', '讀啲咩、話你知啲咩')}</h2><div class="h-form">
     ${toggle(tp('Read from codex-reset.com', '由 codex-reset.com 讀'), p.read, (v) => { setPrefs({ read: v }); void look(); }, tp('Every 5 minutes while the meter is on screen or its notices are on. The source then sees your internet address, as any website does. Nothing you type is sent.', '個錶喺畫面或者開咗通知嗰陣，每 5 分鐘讀一次。對方會見到你嘅網絡地址，同去任何網站一樣。你寫嘅嘢唔會送出去。'), 'rs-read')}
     ${toggle(tp('Tell me about new updates', '有新消息話我知'), p.notify, (v) => setPrefs({ notify: v }), tp('It then reads on other pages too, as long as the app is open.', '咁喺其他頁都會讀，只要程式開住。'), 'rs-notify')}
     ${p.notify ? html`<div class="row wrap h-chips" role="group" aria-label=${tp('Kinds to tell about', '邊啲種類要通知')}>${RESET_KINDS.map((k) => chip(KINDS[k as Kind].name(), p.kinds.includes(k), () => setPrefs({ kinds: p.kinds.includes(k) ? p.kinds.filter((x) => x !== k) : [...p.kinds, k] })))}</div>` : nothing}
-    ${toggle(tp('Show my 5-hour reset', '顯示我嘅 5 個鐘重設'), p.showFive, (v) => setPrefs({ showFive: v }), undefined, 'rs-five')}${toggle(tp('Show my weekly reset', '顯示我嘅每週重設'), p.showWeek, (v) => setPrefs({ showWeek: v }), undefined, 'rs-week')}</div>
+    ${toggle(tp('Show my 5-hour reset', '顯示我嘅 5 個鐘重設'), p.showFive, (v) => setPrefs({ showFive: v }), undefined, 'rs-five')}${toggle(tp('Show my weekly reset', '顯示我嘅每週重設'), p.showWeek, (v) => setPrefs({ showWeek: v }), undefined, 'rs-week')}${also()}</div>
     <ul class="rs-legend">${RESET_KINDS.map((k) => html`<li class=${`rs-k-${k}`}><span class="rs-dot">${plain() ? nothing : icon(KINDS[k as Kind].icon)}</span><span><strong>${KINDS[k as Kind].name()}</strong> ${KINDS[k as Kind].about()}</span></li>`)}</ul>`);
 }
 
 export function resetsView(): TemplateResult {
   onScreen(); const r = reading(), p = prefs();
-  return html`${pageHeader(tp('Codex reset meter', 'Codex 重設錶'), tp('This app is not tied to OpenAI, and it cannot see your plan or how much you used.', '呢個程式同 OpenAI 冇關係，亦睇唔到你嘅計劃同用量。'), btn(tp('Read again', '再讀過'), () => void look(true), { kind: 'tonal', icon: 'refresh', disabled: !canAct() || !p.read || busy(), why: !canAct() ? tp('The app on a computer reads this.', '電腦版先讀到。') : !p.read ? tp('Reading is switched off.', '讀取熄咗。') : tp('Reading…', '讀緊…') }))}
+  return html`${pageHeader(tp('Codex reset meter', 'Codex 重設錶'), tp('This app is not tied to OpenAI, and it cannot see your plan or how much you used.', '呢個程式同 OpenAI 冇關係，亦睇唔到你嘅計劃同用量。'), btn(tp('Read again', '再讀過'), () => void look(true), { kind: 'tonal', icon: 'refresh', disabled: !canRead() || !p.read || busy(), why: !canRead() ? tp('The app on a computer reads this.', '電腦版先讀到。') : !p.read ? tp('Reading is switched off.', '讀取熄咗。') : tp('Reading…', '讀緊…') }))}
     ${r?.away && p.read ? html`<div class="notice info" role="status" id="rs-away">${icon('cloud_off')}<div><p>${away(r.away)} ${r.readAt ? tp(`This is what was known ${said(r.readAt)}.`, `呢啲係 ${said(r.readAt)} 嘅資料。`) : ''} ${tp('It is tried again by itself.', '會自動再試。')}</p></div></div>` : nothing}
     <div class="rs-three">${lastCard()}${p.showFive ? ownCard('five') : nothing}${p.showWeek ? ownCard('week') : nothing}</div>${estimate()}${updates()}${choices()}`;
 }
@@ -99,6 +101,6 @@ export function resetsView(): TemplateResult {
 export function resetsSmall(): TemplateResult {
   onScreen(); const r = reading(), p = prefs(), row = (w: 'five' | 'week', name: string) => { const o = own(w); return o ? html`<li><span class="f1">${name}</span><strong>${o.full ? tp('should be full', '應該滿返') : html`<reset-count to=${o.at}></reset-count>`}</strong></li>` : nothing; };
   return card(html`<div class="row sb"><h2>${icon('timelapse')}${tp('Codex resets', 'Codex 重設')}</h2><a class="h-round" href="#/resets" aria-label=${tp('Open the Codex reset meter', '打開 Codex 重設錶')}>${icon('arrow_forward')}</a></div>
-    ${r?.last ? html`<p class="h-big"><reset-count at=${r.last}></reset-count></p><p class="muted">${tp('since the last reset for everyone', '離上次全部人重設')}${r.stale || r.away ? tp(', last known', '，最後知道') : ''}</p>` : html`<p class="muted">${p.read && canAct() ? tp('Nothing was read yet.', '仲未讀到嘢。') : tp('Your own reset times, counted here.', '喺度計你自己嘅重設時間。')}</p>`}
+    ${r?.last ? html`<p class="h-big"><reset-count at=${r.last}></reset-count></p><p class="muted">${tp('since the last reset for everyone', '離上次全部人重設')}${r.stale || r.away ? tp(', last known', '，最後知道') : ''}</p>` : html`<p class="muted">${p.read && canRead() ? tp('Nothing was read yet.', '仲未讀到嘢。') : tp('Your own reset times, counted here.', '喺度計你自己嘅重設時間。')}</p>`}
     <ul class="h-rows small">${p.showFive ? row('five', tp('My 5 hours', '我嘅 5 個鐘')) : nothing}${p.showWeek ? row('week', tp('My week', '我嘅一週')) : nothing}</ul>${r?.chance ? html`<p>${tp(`Estimate: ${r.chance.in24}% within 24 hours`, `估計：24 個鐘內 ${r.chance.in24}%`)}</p>` : nothing}<p class="rs-end">${credit()}</p>`);
 }

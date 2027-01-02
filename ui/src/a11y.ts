@@ -44,7 +44,7 @@ export function setAccessButton(on: boolean): Promise<void> {
     openModal((m) => html`<h2>${t('a11y.hide.title')}</h2><p>${t('a11y.hide.body')}</p>
       <div class="row"><button type="button" class="pill" autofocus @click=${() => m.close()}>${t('action.cancel')}</button>
       <button type="button" class="pill danger" data-hide @click=${() => { settings.set({ accessButton: false }); record('setting', 'accessibility button hidden'); m.close(); }}>${t('a11y.hide.yes')}</button></div>`,
-      { label: t('a11y.hide.title'), className: 'sheet access-confirm', alert: true, onClose: () => resolve() });
+      { label: t('a11y.hide.title'), className: 'sheet access-confirm', alert: true, stays: false, onClose: () => resolve() });
   });
 }
 
@@ -81,7 +81,7 @@ export function openAccess(): void {
         <dt><kbd>Tab</kbd> / <kbd>←</kbd> <kbd>→</kbd></dt><dd>${t('a11y.keys.move')}</dd></dl></details>
       <div class="row access-end">${btn(t('a11y.reset'), () => { const d = defaults; settings.set({ fontScale: d.fontScale, contrast: false, strongFocus: false, largeTargets: false, reducedMotion: d.reducedMotion, accessButton: true, narrationRate: 1, narrationPitch: 1, narrationVoiceEn: '', narrationVoiceYue: '' }); record('setting', 'accessibility reset'); }, { kind: 'text', icon: 'undo' })}
         ${s.accessButton ? btn(t('a11y.hide'), () => { void setAccessButton(false); }, { kind: 'text' }) : nothing}</div>`;
-  }, { label: t('a11y.title'), className: 'sheet access', onClose: () => { modal = null; off(); if (canSpeak()) speechSynthesis.cancel(); } });
+  }, { label: t('a11y.title'), className: 'sheet access', stays: false, onClose: () => { modal = null; off(); if (canSpeak()) speechSynthesis.cancel(); } });
 }
 
 /** The title bar button. Hidden only when the person said so. */

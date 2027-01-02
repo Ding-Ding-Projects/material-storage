@@ -20,6 +20,10 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).work.*</string>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -41,6 +45,8 @@
 	<string>Opens your files without typing the password.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Reaches an account host of your own in your network.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Takes a photo that goes straight into your locked files.</string>
 	<key>NSMicrophoneUsageDescription</key>

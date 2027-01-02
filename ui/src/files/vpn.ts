@@ -12,6 +12,7 @@ import { bytes } from '../kit/format';
 import { filterBy, newSearch, searchBox } from '../regex/search-box';
 import { redraw } from '../load';
 import { call, on, Vpn, VpnFile, VpnNow } from './client';
+import { whenOpen } from './face';
 import { act, me } from './state';
 
 const none: Vpn = { can: false, use: null, up: true, down: true, list: [], now: { state: 'off', why: '', code: '', server: '', since: 0, sent: 0, got: 0 } };
@@ -51,6 +52,7 @@ export function addVpn(first: File[] = []): void {
   let list: Pending[] = [], busy = false, wrong = '', m: Modal;
   const take = async (files: Iterable<File>) => {
     const got = await Promise.all([...files].slice(0, 50).map(async (f) => ({ name: f.name, bytes: f.size > 1 << 20 ? new ArrayBuffer(300_000) : await f.arrayBuffer() }))); if (!got.length) return;
+    if (!(await whenOpen())) return;
     try { const r = await call<any[]>('vpn.read', { files: got }); const same = list.find((p) => p.who); list = [...list, ...r.map((x, i) => ({ ...x, bytes: got[i].bytes, as: x.name, who: x.user && same ? same.who : '', word: x.user && same ? same.word : '' }))]; } catch (e) { wrong = zh((e as Error).message); }
     m.redraw();
   };

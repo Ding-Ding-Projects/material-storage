@@ -1,4 +1,5 @@
 // Base64: text, whole files, data URLs, and what was done here.
+import { inBrowser } from '../../where';
 import { TemplateResult, nothing } from 'lit';
 import { html } from '../../words';
 import { tp } from '../../i18n';
@@ -121,7 +122,7 @@ function preview(job: Job): TemplateResult {
 function filesPage(): TemplateResult {
   const job = jobs.find((j) => j.id === picked);
   return html`
-    ${note('plain', tp('A browser cannot write beside your file, so results are saved to your downloads.', '瀏覽器唔可以喺原檔旁邊寫嘢，結果會存去下載資料夾。'))}
+    ${note('plain', inBrowser() ? tp('A browser cannot write beside your file, so results are saved to your downloads.', '瀏覽器唔可以喺原檔旁邊寫嘢，結果會存去下載資料夾。') : tp('Results are saved to your downloads, not beside your file.', '結果會存去下載資料夾，唔會擺喺原檔旁邊。'))}
     <div class="t-two">
       ${drop({ title: tp('Encode files', '編碼檔案'), sub: tp('Makes name.ext.base64.txt. Up to 200 MB each.', '整出 name.ext.base64.txt，每個最多 200 MB。'), button: tp('Choose', '揀檔'), multiple: true, files: (f) => f.forEach((x) => void addFile(x, 'enc')) })}
       ${drop({ title: tp('Decode files', '解碼檔案'), sub: tp('Gives back the file with its own name.', '還返原本個檔，名都一樣。'), button: tp('Choose', '揀檔'), multiple: true, files: (f) => f.forEach((x) => void addFile(x, 'dec')) })}

@@ -73,7 +73,7 @@ async function walk([look, o], at) {
     const send = (method, params = {}) => new Promise((r) => { const id = ++n; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
     const js = async (expression) => { const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description); return r.result.result.value; };
     await wait(1200);
-    await js(`localStorage.setItem('${SETTINGS}', JSON.stringify({ ...JSON.parse(localStorage.getItem('${SETTINGS}') || '{}'), onboarded: true, tourDone: true, reducedMotion: 'on', ...${JSON.stringify(o)} })); ${ownWords ? `localStorage.setItem('material-storage.vocabulary.v1', ${JSON.stringify(JSON.stringify({ entries: OWN }))});` : ''} localStorage.setItem('material-storage.vault.try', 'on'); setTimeout(() => location.reload(), 0)`);
+    await js(`localStorage.setItem('${SETTINGS}', JSON.stringify({ ...JSON.parse(localStorage.getItem('${SETTINGS}') || '{}'), onboarded: true, tourDone: true, reducedMotion: 'on', ...${JSON.stringify(o)} })); ${ownWords ? `localStorage.setItem('material-storage.vocabulary.v1', ${JSON.stringify(JSON.stringify({ entries: OWN }))});` : ''} setTimeout(() => location.reload(), 0)`);
     await wait(2500);
     // A throwaway account with a folder, files of several kinds and long names.
     const call = async (op, o = {}) => { const r = JSON.parse(await js(`materialStorage.storage.call(${JSON.stringify(op)}, ${JSON.stringify(o)}).then((r) => JSON.stringify(r))`)); if (r.failed) throw new Error(`${op}: ${r.failed.message}`); return r.value; };

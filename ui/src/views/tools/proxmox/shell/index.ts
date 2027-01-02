@@ -18,7 +18,7 @@ export const PARTS: Part[] = [
   { id: 'zfs', icon: 'database', t: ['ZFS', 'ZFS'], s: ['Pools, their drives, folders, snapshots, checks', '池、磁碟、資料夾、快照、檢查'] },
   { id: 'disks', icon: 'hard_drive', t: ['Disks and LVM', '磁碟同 LVM'], s: ['Room, partitions, folders on disks, health', '位、分割區、磁碟資料夾、健康'] },
   { id: 'boot', icon: 'power_settings_new', t: ['Starting up', '開機'], s: ['Kernels, the boot drives, what the kernel is told', '核心、開機磁碟、核心設定'] },
-  { id: 'packages', icon: 'system_update', t: ['Packages and updates', '套件同更新'], s: ['Install, hold back, mend, the next version', '安裝、扣住、修復、下一版'] },
+  { id: 'packages', icon: 'system_update_alt', t: ['Packages and updates', '套件同更新'], s: ['Install, hold back, mend, the next version', '安裝、扣住、修復、下一版'] },
   { id: 'services', icon: 'tune', t: ['Services and logs', '服務同日誌'], s: ['Everything that runs, by itself or by the clock', '所有行緊同定時嘅嘢'] },
   { id: 'network', icon: 'lan', t: ['Network and firewall', '網絡同防火牆'], s: ['Names of the cards, tests, what listens', '網絡卡名、測試、邊個開住埠'] },
   { id: 'pass', icon: 'memory', t: ['Passing hardware through', '直通硬件'], s: ['Graphics cards and other cards for a machine', '將顯示卡同其他卡俾部機'] },

@@ -9,7 +9,7 @@ import { formatTime, toast, record } from '../ui';
 import { theBuild } from '../build';
 import { pageHeader } from './parts';
 import { newSearch, searchBox, filterBy } from '../regex/search-box';
-import { ITEMS, SECTIONS, SECTION_ICONS, SectionId, SettingItem, sectionTitle, isChanged, resetItem } from './settings-items';
+import { ITEMS, SECTIONS, SECTION_ICONS, SectionId, SettingItem, sectionTitle, isChanged, labelOf, resetItem, shownHere } from './settings-items';
 import { motionView } from './motion';
 
 const search = newSearch();
@@ -24,7 +24,7 @@ export const helpKey = (item: SettingItem): string | undefined =>
 /** Both languages, so a setting is found by whichever name the person knows. */
 export function searchText(item: SettingItem): string {
   const keys = [`settings.section.${item.section}`, item.label, helpKey(item), `x.${item.id}`].filter((k): k is string => !!k && hasKey(k));
-  return keys.flatMap((k) => [tr(k, 'en'), tr(k, 'yue')]).join(' ');
+  return [...keys.flatMap((k) => [tr(k, 'en'), tr(k, 'yue')]), item.named?.() ?? '', item.words ?? ''].join(' ');
 }
 
 /** Only the words on screen, to tell when a setting was found by its other name. */
@@ -59,16 +59,16 @@ function row(i: SettingItem, s: Settings, update: () => void): TemplateResult {
   const changed = isChanged(i, s);
   const line = helpKey(i);
   const shown = open.has(i.id);
-  const undoName = tf('settings.undo', { name: t(i.label) });
+  const undoName = tf('settings.undo', { name: labelOf(i) });
   return html`<div class="setting-item ${changed ? 'is-changed' : ''}" id="setting-${i.id}">
     <div class="setting-row">
-      <div class="setting-text"><span class="label">${t(i.label)}${changed ? html`<span class="changed-dot" title=${t('settings.changed')}><span class="sr-only">${t('settings.changed')}</span></span>` : nothing}</span>${line ? html`<span class="help">${t(line)}</span>` : nothing}</div>
+      <div class="setting-text"><span class="label">${labelOf(i)}${changed ? html`<span class="changed-dot" title=${t('settings.changed')}><span class="sr-only">${t('settings.changed')}</span></span>` : nothing}</span>${line ? html`<span class="help">${t(line)}</span>` : nothing}</div>
       <span class="setting-undo">${changed ? html`<button type="button" class="row-icon" aria-label=${undoName} title=${undoName} @click=${() => undo([i], update)}>${plain() ? '↶' : icon('undo')}</button>` : nothing}</span>
       <div class="setting-control">${i.control(s, update)}</div>
-      <button type="button" class="row-icon explain-btn" aria-expanded=${String(shown)} aria-controls="explain-${i.id}" aria-label=${tf('settings.explain', { name: t(i.label) })} title=${tf('settings.explain', { name: t(i.label) })}
+      <button type="button" class="row-icon explain-btn" aria-expanded=${String(shown)} aria-controls="explain-${i.id}" aria-label=${tf('settings.explain', { name: labelOf(i) })} title=${tf('settings.explain', { name: labelOf(i) })}
         @click=${() => { if (shown) open.delete(i.id); else open.add(i.id); update(); }}>${plain() ? '?' : icon('info')}</button>
     </div>
-    ${shown ? html`<div class="explain" id="explain-${i.id}"><p>${t(`x.${i.id}`)}</p><p class="from">${provenance(i, s)}</p></div>` : nothing}
+    ${shown ? html`<div class="explain" id="explain-${i.id}"><p>${i.explain?.() ?? t(`x.${i.id}`)}</p><p class="from">${provenance(i, s)}</p></div>` : nothing}
     ${i.wide ? html`<div class="setting-wide">${i.wide(s, update)}</div>` : nothing}
   </div>`;
 }
@@ -112,7 +112,7 @@ export function settingsView(params: string[], update: () => void) {
       el?.querySelector<HTMLElement>('.setting-control :is(input, select, button, mr-select, md-switch, md-filled-tonal-button, md-outlined-button)')?.focus({ preventScroll: true });
     });
   }
-  const found = filterBy(search, ITEMS, searchText, update);
+  const found = filterBy(search, ITEMS.filter(shownHere), searchText, update);
   const searching = !!search.text;
   const direct = searching ? new Set(filterBy(search, found.items, shownText, update).items) : null;
   const count = (id: SectionId) => found.items.filter((i) => i.section === id).length;

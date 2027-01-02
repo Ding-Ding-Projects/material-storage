@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -51,17 +52,33 @@ func hexed(s string) string { h, _ := key(s); return h }
 
 func (s *server) start(t *testing.T) {
 	t.Helper()
-	dev, n, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("198.51.100.1")}, nil, 1420)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.net = n
-	s.dev = device.NewDevice(dev, conn.NewStdNetBind(), device.NewLogger(device.LogLevelSilent, ""))
-	if err = s.dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\npublic_key=%s\npreshared_key=%s\nallowed_ip=198.51.100.7/32\n", hexed(s.private), s.port, hexed(s.client), hexed(s.psk))); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.dev.Up(); err != nil {
-		t.Fatal(err)
+	// The network inside tells the device to come up at the same moment as this test does. When the two meet, the device can lose
+	// its port and take any other, where nobody looks for it. So this looks whether the port is really taken, and begins anew if not.
+	var n *netstack.Net
+	for i := 0; ; i++ {
+		dev, in, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("198.51.100.1")}, nil, 1420)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, s.net = in, in
+		s.dev = device.NewDevice(dev, conn.NewStdNetBind(), device.NewLogger(device.LogLevelSilent, ""))
+		err = s.dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\npublic_key=%s\npreshared_key=%s\nallowed_ip=198.51.100.7/32\n", hexed(s.private), s.port, hexed(s.client), hexed(s.psk)))
+		if err == nil {
+			err = s.dev.Up()
+		}
+		if err == nil {
+			c, busy := net.ListenPacket("udp4", fmt.Sprintf(":%d", s.port))
+			if busy != nil {
+				break
+			}
+			_ = c.Close()
+			err = errors.New("the server came up at another port")
+		}
+		s.dev.Close()
+		if i == 20 {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	u, err := n.ListenUDPAddrPort(netip.MustParseAddrPort("198.51.100.1:53"))
 	if err != nil {
@@ -125,13 +142,22 @@ func sum(mb int) string {
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// free finds a port below the ones that a system gives to whoever asks for any: a server that is away for a while has to get
+// its own port again, and another program that got it meanwhile would keep it.
 func free(t *testing.T) int {
-	c, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	b := make([]byte, 2)
+	for i := 0; i < 200; i++ {
+		_, _ = rand.Read(b)
+		port := 20000 + (int(b[0])<<8|int(b[1]))%12000
+		c, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", port))
+		if err == nil {
+			_ = c.Close()
+			return port
+		}
 	}
-	defer c.Close()
-	return c.LocalAddr().(*net.UDPAddr).Port
+	t.Fatal("no free port")
+	return 0
 }
 func newServer(t *testing.T) *server {
 	s := &server{port: free(t)}

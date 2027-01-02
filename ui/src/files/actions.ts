@@ -1,5 +1,6 @@
 // Everything that can be done with files, in one list: the menus, the bar over a selection, the keys and
 // the details panel all take their actions from here, so none of them can do less than another.
+import { zh } from '../cantonese';
 import { askFiles } from './picker';
 import { tp } from '../i18n';
 import { toast, copy as toClipboard, MenuItem, superConfirm, sound } from '../ui';
@@ -12,8 +13,10 @@ import { askShare } from './share';
 import { canEdit } from '../docs/engine';
 import { docOpen, outsideOpener } from '../docs/opening';
 import { view } from './viewer';
+import { skin } from '../skin';
 import { shows } from './kinds';
 import { canHand } from './save';
+import { whenOpen } from './face';
 import * as nook from './nook';
 
 export const go = (id: string): void => { location.hash = nook.isIn(id) ? nook.hrefOf(id) : id === 'root' ? '#/files' : `#/files/${id}`; };
@@ -27,7 +30,7 @@ export function openItem(x: Item): void {
   else lookAt(x);
 }
 /** Shows it without editing, whatever a double click does with it. */
-export function lookAt(x: Item): void { view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
+export function lookAt(x: Item): void { if (skin()?.look(x, pick.items().length > 1 ? pick.items() : pick.around())) return; view(x, pick.items().length > 1 ? pick.items() : pick.around()); }
 // What is in the private vault is not named in a message: that could stay on screen after it closes.
 const names = (l: Item[]) => (l.some(nook.inside) ? tp('That', '嗰樣嘢') : l.length === 1 ? l[0].name : tp(`${l.length} items`, `${l.length} 樣嘢`));
 const undo = (text: string, back: () => unknown) => toast(text, { action: tp('Undo', '還原'), onAction: () => void back(), timeout: 8000 });
@@ -51,9 +54,22 @@ export async function paste(parent: string): Promise<void> { const { ids, cut: c
 // ---- Files coming in ----
 const topNames = (l: File[]) => [...new Set(l.map((f) => ((f as any).webkitRelativePath || f.name).split('/')[0]))];
 async function clashFor(parent: string, list: string[], sizes?: (number | undefined)[]): Promise<'version' | 'both' | 'skip' | null> { const same = await act<string[]>('clashes', { parent, names: list, sizes }); return same?.length ? askClash(same) : 'version'; }
-export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length) return; const top = topNames(files), size = new Map(files.map((f) => [(f as any).webkitRelativePath || f.name, f.size])), clash = await clashFor(parent, top, top.map((n) => size.get(n))); if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; } const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; if (files.length > 1) toast(tp(`Adding ${files.length} files.`, `加緊 ${files.length} 個檔案。`)); const r = await act<{ work?: string }>('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); if (r && !r.work) toast(tp('There was nothing in it to add.', '入面冇嘢可以加。')); }
-export function choose(parent: string, what: 'files' | 'folder' | 'photo'): void {
-  void nook.outside(() => askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : { many: true, folder: what === 'folder' })).then((l) => { if (l.length) return bringFiles(parent, l); return undefined; });
+/** Choosing may hide the app for so long that it locks. What was picked waits until the files are open again. */
+export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length || !(await whenOpen())) return; const top = topNames(files), size = new Map(files.map((f) => [(f as any).webkitRelativePath || f.name, f.size])), clash = await clashFor(parent, top, top.map((n) => size.get(n))); if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; } if (!(await whenOpen())) return; const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; if (files.length > 1) toast(tp(`Adding ${files.length} files.`, `加緊 ${files.length} 個檔案。`)); const r = await act<{ work?: string }>('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); if (r && !r.work) toast(tp('There was nothing in it to add.', '入面冇嘢可以加。')); }
+/** `photos` only from a menu that names its own ways. */
+type What = 'files' | 'folder' | 'photo' | 'photos';
+const inPage = (what: What) => askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : what === 'photos' ? { many: true, accept: 'image/*,video/*' } : { many: true, folder: what === 'folder' });
+async function fromPhone(parent: string, what: What): Promise<void> {
+  try {
+    const { pickHere } = await import('./phone'), l = await nook.outside(() => pickHere(what)); if (!l) return bringFiles(parent, await nook.outside(() => inPage(what))); if (!l.length) return;
+    // Photos of two cameras can have one name, so those are kept apart. A file is asked about, as everywhere.
+    const top = [...new Map(l.map((p) => [p.path[0] ?? p.name, p.path.length ? undefined : p.size])).entries()], files = l.some((p) => p.size !== undefined), clash = files ? await clashFor(parent, top.map(([n]) => n), top.map(([, s]) => s)) : 'apart'; if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; }
+    toast(l.length === 1 ? tp(`Adding ${l[0].name}.`, `加緊 ${l[0].name}。`) : tp(`Adding ${l.length} files.`, `加緊 ${l.length} 個檔案。`)); await act('bring', { parent, clash, from: { picked: l } });
+  } catch (e) { toast(zh((e as Error).message) || tp('The picker did not open.', '打唔開揀檔案嘅畫面。'), { tone: 'error' }); }
+}
+export function choose(parent: string, what: What): void {
+  if ((globalThis as any).Capacitor?.getPlatform?.() === 'ios') { void fromPhone(parent, what); return; }
+  void nook.outside(() => inPage(what)).then((l) => { if (l.length) return bringFiles(parent, l); return undefined; });
 }
 /** Something dropped on the page: files and whole folders. */
 export async function dropped(parent: string, data: DataTransfer): Promise<void> {
@@ -87,6 +103,7 @@ export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', pa
   if (where === 'bin') return [{ label: tp('Put back', '放返出嚟'), icon: 'restore_from_trash', run: () => void restore(l) }, { label: tp('Delete forever', '永久刪除'), icon: 'delete_forever', shortcut: 'Delete', run: () => void forget(l) }];
   return [
     ...(one ? [{ label: tp('Open', '打開'), icon: 'open_in_full', shortcut: 'Enter', run: () => openItem(one) }] : []),
+    { label: tp('More info', '更多資料'), icon: 'info', shortcut: 'I', run: () => details(true, l) },
     ...(one?.kind === 'folder' && !own ? [{ label: tp('Open in a new tab', '喺新分頁打開'), icon: 'tab', shortcut: 'Ctrl+Enter', run: () => { location.hash = `#/folder/${one.id}`; } }] : []),
     // With a double click set to something else, the editor is still one step away.
     ...(file && canEdit(one!.name) && docOpen() !== 'here' ? [{ label: tp('Open in Material Docs', '用 Material Docs 打開'), icon: 'edit_document', run: () => { location.hash = `#/doc/${one!.id}`; } }] : []),
@@ -104,7 +121,7 @@ export function menuFor(l: Item[], where: 'files' | 'bin' | 'list' = 'files', pa
     { label: l.every((x) => x.star) ? tp('Take the star off', '除咗粒星') : tp('Star', '加星'), group: tp('Marks and details', '記號同詳情'), groupIcon: 'label', icon: 'star', shortcut: 'S', run: () => void star(l) },
     ...(l.every((x) => x.kind === 'folder') ? [{ label: tp('Folder colour', '資料夾顏色'), group: tp('Marks and details', '記號同詳情'), icon: 'palette', run: () => askColor(l) }] : []), ...(one ? [{ label: tp('Tags and note', '標籤同備註'), group: tp('Marks and details', '記號同詳情'), icon: 'sell', run: () => askNote(one) }] : []),
     { label: tp('Keep on this device', '留喺呢部機'), group: tp('Marks and details', '記號同詳情'), icon: 'offline_pin', run: () => void act('keepHere', { ids: l.map((x) => x.id) }) },
-    ...(one ? [{ label: tp('Copy the name', '複製個名'), group: tp('Marks and details', '記號同詳情'), icon: 'badge', run: () => void toClipboard(one.name, tp('The name', '個名')) }, { label: tp('Details', '詳情'), group: tp('Marks and details', '記號同詳情'), icon: 'info', shortcut: 'I', run: () => details(true, one) }] : []),
+    ...(one ? [{ label: tp('Copy the name', '複製個名'), group: tp('Marks and details', '記號同詳情'), icon: 'badge', run: () => void toClipboard(one.name, tp('The name', '個名')) }] : []),
     { label: tp('Move to the bin', '掉入垃圾桶'), icon: 'delete', shortcut: 'Delete', run: () => void bin(l) },
   ];
 }
@@ -115,8 +132,10 @@ export const panelOpen = (): boolean => panel;
 /** A phone, or a narrow part of the window, has no room for the panel beside the files. They come as a sheet then. */
 export const slim = (): boolean => typeof matchMedia === 'function' && matchMedia('(max-width: 1080px)').matches;
 const beside = () => !slim() && [...document.querySelectorAll<HTMLElement>('.f-page')].some((p) => p.offsetWidth > 860);
-const sheet = (one?: Item) => void import('./details').then((d) => d.detailsSheet(one));
-export function details(on = !panel, one?: Item): void {
+const sheet = (one?: Item | Item[]) => void import('./details').then((d) => d.detailsSheet(one));
+export function details(on = !panel, one?: Item | Item[]): void {
+  // The phone shows one thing in a sheet of its own. Many together are told about here.
+  if (!(Array.isArray(one) && one.length > 1) && skin()?.about?.(Array.isArray(one) ? one[0] : one)) return;
   if (slim() || (on && !one && !beside())) { sheet(one); return; }
   panel = on; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* no storage */ } settings.set({});
   // A page without that panel, such as the first one, shows the sheet too.

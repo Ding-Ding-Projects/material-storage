@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <fstream>
 #include <regex>
+#include <set>
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -119,40 +120,97 @@ struct Github : Place {
 };
 
 const char* MANIFEST = "application/vnd.oci.image.manifest.v1+json";
+Bytes quayLayer(const std::string& n, const Bytes& data) {
+  Bytes b(1536 + (data.size() + 511) / 512 * 512);
+  auto field = [&](size_t off) { return reinterpret_cast<char*>(b.data() + off); };
+  std::snprintf(field(0), 100, "locked/%s", n.c_str());
+  std::snprintf(field(100), 8, "%07o", 0444);
+  for (auto i : {108, 116}) std::snprintf(field(i), 8, "%07o", 0);
+  std::snprintf(field(124), 12, "%011zo", data.size());
+  std::snprintf(field(136), 12, "%011o", 0);
+  std::fill_n(b.begin() + 148, 8, ' ');
+  b[156] = '0';
+  std::copy_n("ustar\00000", 8, b.begin() + 257);
+  unsigned sum = 0;
+  for (int i = 0; i < 512; ++i) sum += b[i];
+  std::snprintf(field(148), 7, "%06o", sum);
+  std::copy(data.begin(), data.end(), b.begin() + 512);
+  return b;
+}
+
 struct Docker : Place {
   struct Tag { std::string tag, digest; uint64_t size = 0; }; struct Pass { std::string token; int64_t until = 0; };
   std::string user, token, name; DockerAt at; Talker t; std::mutex m; std::map<std::string, Tag> tags; std::map<std::string, Pass> passes; Tag rec; int64_t recRev = 0; bool emptyThere = false;
-  Docker(Http& h, std::string u, const std::string& r, std::string k, DockerAt a) : user(std::move(u)), token(std::move(k)), name(lower(user) + "/" + r), at(std::move(a)), t(h, "Docker Hub", at.gap) { id = "docker " + name; kind = "dockerhub"; }
+  Docker(Http& h, std::string u, const std::string& r, std::string k, DockerAt a) : user(std::move(u)), token(std::move(k)), name(lower(user.substr(0, user.find('+'))) + "/" + r),
+      at(std::move(a)), t(h, at.quay ? "Quay.io" : "Docker Hub", at.gap) {
+    id = (at.quay ? "quay " : "docker ") + name;
+    kind = at.quay ? "quay" : "dockerhub";
+  }
+  std::map<std::string, int64_t> recent;
+  std::string who() const { return at.quay ? "Quay.io" : "Docker Hub"; }
   static std::string origin(const std::string& u) { auto i = u.find("://"); auto e = u.find('/', i == std::string::npos ? 0 : i + 3); return lower(u.substr(0, e)); }
   bool pass(const std::string& challenge, const std::string& scope, const Stop* s) {
     std::map<std::string, std::string> k; static const std::regex f("(\\w+)=\"([^\"]*)\""); for (std::sregex_iterator i(challenge.begin(), challenge.end(), f), e; i != e; ++i) k[(*i)[1]] = (*i)[2]; if (k["realm"].empty()) return false;
-    if (k["realm"].rfind("https:", 0) != 0 && at.registry.rfind("https:", 0) == 0) throw Fault("refused", "Docker Hub could not be reached safely.");
+    if (at.quay ? !k["realm"].starts_with(at.registry + "/") :
+        (k["realm"].rfind("https:", 0) != 0 && at.registry.rfind("https:", 0) == 0))
+      throw Fault("refused", who() + " could not be reached safely.");
     Request r; r.url = k["realm"] + (k["realm"].find('?') == std::string::npos ? "?" : "&") + (k["service"].empty() ? "" : "service=" + urlPart(k["service"]) + "&") + "scope=" + urlPart(scope); std::string both = user + ":" + token; if (!token.empty()) r.headers.emplace_back("authorization", "Basic " + b64plain(view(both)));
     json o = t.ask(r, {}, s).parsed(); std::lock_guard l(m); passes[scope] = {o.contains("token") ? o["token"].get<std::string>() : o.at("access_token").get<std::string>(), nowMs() + std::max<int64_t>(30, o.value("expires_in", 60) - 30) * 1000}; return true;
   }
   Response call(const std::string& method, const std::string& path, bool write, const Stop* s, Request q = {}, std::initializer_list<int> ok = {}) {
-    std::string scope = "repository:" + name + (write ? ":pull,push" : ":pull"), url = path.rfind("http", 0) == 0 ? path : at.registry + "/v2/" + name + "/" + path; if (origin(url) != origin(at.registry)) throw Fault("refused", "Docker Hub did not accept that.");
+    std::string scope = "repository:" + name + (write ? ":pull,push" : ":pull"), url = path.rfind("http", 0) == 0 ? path : at.registry + "/v2/" + name + "/" + path; if (origin(url) != origin(at.registry)) throw Fault("refused", who() + " did not accept that.");
     for (int turn = 0;; turn++) {
       Request r = q; r.method = method; r.url = url; { std::lock_guard l(m); auto p = passes.find(scope); if (p != passes.end() && p->second.until > nowMs()) r.headers.emplace_back("authorization", "Bearer " + p->second.token); }
-      Response a = ok.size() == 0 ? t.ask(r, {401}, s) : t.ask(r, {401, *ok.begin()}, s); if (a.status != 401) return a;
-      { std::lock_guard l(m); passes.erase(scope); } if (turn || !pass(a.header("www-authenticate"), scope, s)) throw Fault("sign-in", "Docker Hub does not accept this sign-in any more. Connect it again.");
+      Response a = method == "DELETE" ? t.ask(r, {401, 403, 404, 405}, s) : ok.size() == 0 ? t.ask(r, {401}, s) : t.ask(r, {401, *ok.begin()}, s); if (a.status != 401) return a;
+      { std::lock_guard l(m); passes.erase(scope); } if (turn || !pass(a.header("www-authenticate"), scope, s)) throw Fault("sign-in", who() + " does not accept this sign-in any more. Connect it again.");
     }
   }
-  void load(const Stop* s) {
-    std::vector<std::string> all; std::string path = "tags/list?n=1000"; static const std::regex next("<([^>]+)>;\\s*rel=\"?next");
-    while (!path.empty()) { auto r = call("GET", path, false, s, {}, {404}); if (r.status == 404) break; json j = r.parsed(); if (j.contains("tags") && j["tags"].is_array()) for (auto& x : j["tags"]) all.push_back(x); std::smatch k; std::string l = r.header("link"); path = std::regex_search(l, k, next) ? (k[1].str().rfind("http", 0) == 0 ? k[1].str() : at.registry + k[1].str()) : ""; }
+  void load(const Stop* s, bool checking = false) {
+    std::set<std::string> all;
+    std::string path = "tags/list?n=" + std::to_string(at.quay ? 30 + nowMs() / 6000 % 21 : 1000); static const std::regex next("<([^>]+)>;\\s*rel=\"?next");
+    while (!path.empty()) { auto r = call("GET", path, false, s, {}, {404}); if (r.status == 404) break; json j = r.parsed(); if (j.contains("tags") && j["tags"].is_array()) for (auto& x : j["tags"]) all.insert(x.get<std::string>()); std::smatch k; std::string l = r.header("link"); path = std::regex_search(l, k, next) ? (k[1].str().rfind("http", 0) == 0 ? k[1].str() : at.registry + k[1].str()) : ""; }
     std::lock_guard l(m); tags.clear(); rec = {}; recRev = 0; static const std::regex shape("([a-z0-9-]+)\\.(\\d+)\\.([0-9a-f]{64})"), rv("record-(\\d+)");
+    if (checking) for (auto& tag : all)
+      if (!std::regex_match(tag, shape)) throw Fault("repo", "That repository holds other images. Choose another name.");
+    for (auto i = recent.begin(); i != recent.end();) {
+      if (std::abs(i->second) <= nowMs()) { i = recent.erase(i); continue; }
+      if (i->second > 0) all.insert(i->first); else all.erase(i->first);
+      ++i;
+    }
     for (auto& x : all) { std::smatch k, v; if (!std::regex_match(x, k, shape)) continue; std::string n = k[1]; Tag g{x, k[3], std::stoull(k[2])}; if (isName(n)) tags[n] = g; else if (std::regex_match(n, v, rv) && std::stoll(v[1]) > recRev) { recRev = std::stoll(v[1]); rec = g; } }
   }
   void blob(const Bytes& b, const std::string& digest, const Stop* s) { auto a = call("POST", "blobs/uploads/", true, s); std::string u = a.header("location"); if (u.rfind("http", 0) != 0) u = at.registry + u; u += (u.find('?') == std::string::npos ? "?" : "&") + std::string("digest=") + urlPart("sha256:" + digest); Request r; r.body = b; r.hasBody = true; r.seconds = 7200; r.headers = {{"content-type", "application/octet-stream"}}; call("PUT", u, true, s, r); }
   Tag keep(const std::string& n, const Bytes& b, const Stop* s) {
-    t.pace(s); Bytes none = bytes("{}"); std::string d = hex(view(sha256(view(b)))), e = hex(view(sha256(view(none)))), tag = n + "." + std::to_string(b.size()) + "." + d;
-    if (!emptyThere) { if (call("HEAD", "blobs/sha256:" + e, true, s, {}, {404}).status == 404) blob(none, e, s); emptyThere = true; } blob(b, d, s);
-    json mf{{"schemaVersion", 2}, {"mediaType", MANIFEST}, {"artifactType", "application/vnd.material-storage.part"}, {"config", {{"mediaType", "application/vnd.oci.empty.v1+json"}, {"digest", "sha256:" + e}, {"size", 2}}}, {"layers", {{{"mediaType", "application/octet-stream"}, {"digest", "sha256:" + d}, {"size", b.size()}}}}};
-    Request r; r.body = bytes(mf.dump()); r.hasBody = true; r.headers = {{"content-type", MANIFEST}}; call("PUT", "manifests/" + tag, true, s, r); return {tag, d, b.size()};
+    t.pace(s);
+    Bytes layer;
+    if (at.quay) layer = quayLayer(n, b);
+    const auto& body = at.quay ? layer : b;
+    Bytes none = bytes("{}"); std::string d = hex(view(sha256(view(body)))), e = hex(view(sha256(view(none)))), tag = n + "." + std::to_string(b.size()) + "." + d;
+    if (!emptyThere) { if (call("HEAD", "blobs/sha256:" + e, true, s, {}, {404}).status == 404) blob(none, e, s); emptyThere = true; } blob(body, d, s);
+    json mf{{"schemaVersion", 2}, {"mediaType", MANIFEST}, {"artifactType", "application/vnd.material-storage.part"}, {"config", {{"mediaType", at.quay ? "application/vnd.unknown.config.v1+json" : "application/vnd.oci.empty.v1+json"}, {"digest", "sha256:" + e}, {"size", 2}}}, {"layers", {{{"mediaType", at.quay ? "application/vnd.oci.image.layer.v1.tar" : "application/octet-stream"}, {"digest", "sha256:" + d}, {"size", body.size()}}}}};
+    Request r; r.body = bytes(mf.dump()); r.hasBody = true; r.headers = {{"content-type", MANIFEST}}; call("PUT", "manifests/" + tag, true, s, r);
+    if (at.quay) { std::lock_guard l(m); recent[tag] = nowMs() + 120000; }
+    return {tag, d, b.size()};
   }
-  Bytes fetch(const Tag& g, uint64_t a, uint64_t b, const Stop* s) { Request r; r.seconds = 7200; if (a || b < g.size) r.headers = {{"range", range(a, b)}}; return cut(call("GET", "blobs/sha256:" + g.digest, false, s, r).body, a, b); }
-  bool forget(const std::string& tag, const Stop* s) { Request r; r.method = "POST"; r.url = at.hub + "/v2/auth/token"; r.headers = {{"content-type", "application/json"}}; r.body = bytes(json{{"identifier", user}, {"secret", token}}.dump()); r.hasBody = true; std::string a = t.ask(r, {}, s).parsed().at("access_token"); Request d; d.method = "DELETE"; d.url = at.hub + "/v2/repositories/" + name + "/tags/" + tag + "/"; d.headers = {{"authorization", "Bearer " + a}}; return t.ask(d, {403, 404}, s).status != 403; }
+  Bytes fetch(const Tag& g, uint64_t a, uint64_t b, const Stop* s) { Request r; r.seconds = 7200; if (at.quay) { a += 512; b += 512; } if (a || b < g.size) r.headers = {{"range", range(a, b)}}; return cut(call("GET", "blobs/sha256:" + g.digest, false, s, r).body, a, b); }
+  bool forget(const std::string& tag, const Stop* s) {
+    if (at.quay) {
+      auto drop = [&](const std::string& ref) { return call("DELETE", "manifests/" + ref, true, s).status; };
+      int status = drop(tag);
+      if (status == 405) {
+        Request head;
+        head.headers = {{"accept", "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json"}};
+        auto a = call("HEAD", "manifests/" + tag, false, s, head, {404});
+        auto digest = a.header("docker-content-digest");
+        if (a.status == 404) status = 404;
+        else if (std::regex_match(digest, std::regex("sha256:[0-9a-f]{64}"))) status = drop(digest);
+      }
+      if (status == 403 || status == 405) return false;
+      std::lock_guard l(m);
+      recent[tag] = -(nowMs() + 120000);
+      return true;
+    }
+    Request r; r.method = "POST"; r.url = at.hub + "/v2/auth/token"; r.headers = {{"content-type", "application/json"}}; r.body = bytes(json{{"identifier", user}, {"secret", token}}.dump()); r.hasBody = true; std::string a = t.ask(r, {}, s).parsed().at("access_token"); Request d; d.method = "DELETE"; d.url = at.hub + "/v2/repositories/" + name + "/tags/" + tag + "/"; d.headers = {{"authorization", "Bearer " + a}}; return t.ask(d, {403, 404}, s).status != 403; }
   std::map<std::string, uint64_t> list(const Stop* s) override { load(s); std::lock_guard l(m); std::map<std::string, uint64_t> o; for (auto& [n, g] : tags) o[n] = g.size; return o; }
   void put(const std::string& n, const Bytes& b, const Stop* s) override { Tag g = keep(n, b, s); std::lock_guard l(m); tags[n] = g; }
   Bytes get(const std::string& n, uint64_t a, uint64_t b, const Stop* s) override { Tag g; auto look = [&] { std::lock_guard l(m); auto i = tags.find(n); if (i == tags.end()) return false; g = i->second; return true; }; if (!look()) { load(s); if (!look()) throw missing(); } return fetch(g, a, std::min(b, g.size), s); }
@@ -179,6 +237,20 @@ PlacePtr memoryPlace(const std::string& i) { return std::make_shared<Memory>(i);
 PlacePtr hostPlace(Http& h, const std::string& b, std::function<std::string()> t, const std::string& i) { return std::make_shared<Host>(h, b, std::move(t), i); }
 PlacePtr githubPlace(Http& h, const std::string& o, const std::string& r, const std::string& k, const GithubAt& a) { return std::make_shared<Github>(h, o, r, k, a); }
 PlacePtr dockerPlace(Http& h, const std::string& u, const std::string& r, const std::string& k, const DockerAt& a) { return std::make_shared<Docker>(h, u, r, k, a); }
+DockerAt quayAt(const json& config) {
+  auto q = config.value("quay", json::object());
+  return {q.value("registry", "https://quay.io"), "", q.value("gap", 300), true};
+}
+void checkQuay(Http& h, const json& p, const DockerAt& at) {
+  Docker d(h, p.at("user"), p.at("repo"), p.at("token"), at);
+  Request r;
+  r.url = at.registry + "/api/v1/repository/" + d.name;
+  auto info = d.t.ask(r, {401, 403, 404});
+  if (!info.ok() || !info.parsed().value("is_public", false))
+    throw Fault("repo", "Create a public repository at Quay.io first.");
+  d.load(nullptr, true);
+  d.call("POST", "blobs/uploads/", true, nullptr);
+}
 PlacePtr radiclePlace(Http& h, const std::string& r, const std::vector<std::string>& s) { return std::make_shared<Radicle>(h, r, s); }
 void checkDocker(Http& h, const std::string& u, const std::string& k, const DockerAt& a, const Stop* s) { static const std::regex ok("[a-z0-9]{3,39}"); if (!std::regex_match(u, ok)) throw Fault("refused", "That is not a Docker Hub user name."); Docker(h, u, "material-storage-files", k, a).call("POST", "blobs/uploads/", true, s); }
 

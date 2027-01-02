@@ -24,6 +24,7 @@ test('every kind of difference is noticed', () => {
     [FREE, 'SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG', 'SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG FILES_PLACE"', /App\.xcodeproj mentions FILES_PLACE/],
     [FREE, 'path = config.xml', 'path = "../../FilesKit/config.xml"', /mentions FilesKit/],
     [PAID, 'PRODUCT_BUNDLE_IDENTIFIER = dev.dingding.materialstorage.files;', 'PRODUCT_BUNDLE_IDENTIFIER = dev.dingding.files;', /does not begin with/],
+    [PAID, 'PRODUCT_BUNDLE_IDENTIFIER = dev.dingding.materialstorage.live;', 'PRODUCT_BUNDLE_IDENTIFIER = dev.dingding.live;', /does not begin with/],
     [PAID, 'fileRef = F11E5A', 'fileRef = F11E5B', /which is not there/],
     [SHARED, '#if FILES_PLACE', '#if DEBUG', /outside of #if/],
     [ENT, '</array>', '</array><key>keychain-access-groups</key><array/>', /something else than the group/],

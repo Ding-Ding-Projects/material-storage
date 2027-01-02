@@ -1,0 +1,49 @@
+/* The pages inside the frame of the iPhone app. Swift draws the title, the way back and the bar at the foot, so a page
+   leaves room for them and loses what belongs to a website: its own title, its tabs, scroll bars, marked text on a long
+   touch, grey flashes, and fields that enlarge the page. */
+:root[data-shell="ios"] { --top: calc(env(safe-area-inset-top, 0px) + 56px); --foot: calc(env(safe-area-inset-bottom, 0px) + 96px); --edge-top: 0px; --edge-bottom: 0px; --keys: 0px; background: transparent; -webkit-text-size-adjust: 100%; }
+[data-shell="ios"] body { background: var(--bg); overflow: hidden; position: fixed; inset: 0; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; cursor: default; }
+[data-shell="ios"] :is(input, textarea, [contenteditable="true"], pre, code, .selectable, [data-user-text].can-copy, .f-preview, .plain-btn.copy) { -webkit-user-select: text; user-select: text; }
+[data-shell="ios"] :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) { font-size: max(16px, 1rem) !important; }
+[data-shell="ios"] * { scrollbar-width: none; } [data-shell="ios"] ::-webkit-scrollbar { display: none; }
+[data-shell="ios"] :is(button, a, [role="button"], md-filled-button, md-text-button, md-filled-tonal-button, md-outlined-button, md-icon-button) { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+[data-shell="ios"] .sky, [data-shell="ios"] .skip-link, [data-shell="ios"] .dv-tabs-and-actions-container, [data-shell="ios"] .dock-bar { display: none !important; }
+:root[data-shell="ios"] .app.app { padding: 0; background: none; } [data-shell="ios"] :is(.body, .main, .dock-main, .dock-host, .dock-page, .f-page, .f-sheet, .dv-dockview, .dv-groupview, .dv-content-container) { background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; margin: 0 !important; }
+[data-shell="ios"] .dock-page { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+:root[data-shell="ios"] .dock-page > div { padding: calc(var(--top) + 8px) 16px calc(var(--foot) + 24px) !important; animation: none; }
+[data-shell="ios"] :is(.f-page, .f-page > .f-sheet) { padding: 0 !important; min-height: 0; } [data-shell="ios"] .dock-page > .f-page { padding: calc(var(--top) + 8px) 16px calc(var(--foot) + 24px) !important; }
+/* The title stands in the bar above the page. What is beside it stays. */
+[data-shell="ios"] :is(.page-header, .f-head) :is(h1, h1.md-typescale-headline-large) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-shell="ios"] .page-header .t-back { display: none; } [data-shell="ios"] .f-me h1 { position: static !important; width: auto !important; height: auto !important; clip-path: none !important; font-size: 1.1rem !important; overflow-wrap: anywhere; }
+[data-shell="ios"] .page-header { gap: 10px 12px; margin-bottom: 12px; } [data-shell="ios"] .page-header .titles { flex: 1 1 100%; } [data-shell="ios"] :is(.page-header .subtitle, .f-head p) { margin: 0; font-size: .95rem; }
+
+/* Groups of lines, as in the lists that Swift draws */
+:root[data-shell="ios"][data-style] :is(.card, .t-panel, .settings-panel, .f-card, .f-links > li) { border: 0; border-radius: 26px; background: var(--s1); box-shadow: none; }
+[data-shell="ios"] .t-panel > p { margin: 0; padding: 0 16px 16px; }
+:root[data-shell="ios"][data-style] .settings-panel { padding: 0; background: none; } [data-shell="ios"] .settings-panel > header { padding: 0 4px; } [data-shell="ios"] .settings-page { max-width: none; } [data-shell="ios"] .settings-layout { display: block; } [data-shell="ios"] :is(.settings-nav, .spick) { display: none !important; }
+:root[data-shell="ios"][data-style] .setting-item { border: 0; margin: 0 0 3px; border-radius: 8px; background: var(--s1); } :root[data-shell="ios"][data-style] .setting-item:first-of-type { border-radius: 26px 26px 8px 8px; } :root[data-shell="ios"][data-style] .setting-item:last-of-type { border-radius: 8px 8px 26px 26px; } :root[data-shell="ios"][data-style] .setting-item:only-of-type { border-radius: 26px; }
+[data-shell="ios"] .setting-row { min-height: 64px; padding: 12px 8px 12px 16px; } [data-shell="ios"] .setting-text .label { font-size: 1rem; font-weight: 540; } [data-shell="ios"] .setting-text .help { font-size: .86rem; } [data-shell="ios"] .row-icon { width: 46px; height: 46px; }
+
+/* Buttons and fields for a finger */
+:root[data-shell="ios"] :is(md-filled-button, md-filled-tonal-button, md-outlined-button, md-text-button) { --md-filled-button-container-height: 48px; --md-filled-tonal-button-container-height: 48px; --md-outlined-button-container-height: 48px; --md-text-button-container-height: 46px; min-height: 46px; }
+[data-shell="ios"] :is(.h-pill, .pill, .panel-btn, .plain-btn, .btn) { min-height: 46px; } [data-shell="ios"] :is(.seg, .f-seg) button { min-height: 44px; }
+[data-shell="ios"] .search-row { gap: 6px; flex-wrap: nowrap; } [data-shell="ios"] .search-row :is(md-outlined-text-field) { flex: 1; min-width: 0; --md-outlined-text-field-container-shape: 26px; --md-outlined-text-field-outline-color: transparent; --md-outlined-text-field-hover-outline-color: transparent; background: var(--s2) !important; border-radius: 26px !important; }
+[data-shell="ios"] .search-row :is(input[type="search"]) { border-radius: 26px; min-height: 48px; }
+
+/* Sheets come from the foot and follow the finger; ui/src/ios/over.ts moves them */
+[data-shell="ios"] .scrim { display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; place-items: unset; padding: 0 0 var(--keys) !important; background: rgb(0 0 0 / .5) !important; }
+[data-shell="ios"] .scrim > :is(.sheet, .palette, .super-confirm, .onboarding) { width: auto !important; max-width: none !important; min-width: 0; margin: 0 !important; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px - var(--keys)); overflow-y: auto; overscroll-behavior: contain; border-radius: 34px 34px 0 0 !important; padding: 26px 18px calc(env(safe-area-inset-bottom, 0px) + 18px) !important; background: var(--s1) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; animation: up calc(var(--m-sheets-dur, 280ms) * var(--motion-scale, 1)) var(--m-sheets-ease, var(--ease)) backwards; will-change: transform; box-shadow: none; }
+[data-shell="ios"] .scrim > :is(.sheet, .palette, .super-confirm, .onboarding)::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: var(--ln2); opacity: .7; }
+[data-shell="ios"] .scrim > :is(.sheet, .palette):has(.sheet-head) .sheet-head h2 { font-size: 1.5rem; }
+[data-shell="ios"] .scrim .actions.row { display: flex; flex-wrap: wrap; gap: 10px; } [data-shell="ios"] .scrim .actions.row > * { flex: 1 1 auto; } [data-shell="ios"] .scrim .actions.row > .f-gap { display: none; }
+@keyframes up { from { transform: translateY(100%); } } :root[data-m-off~="sheets"][data-shell="ios"] :is(.scrim > :is(.sheet, .palette, .super-confirm, .onboarding), .float-panel), :root[data-shell="ios"][data-motion="reduced"] :is(.scrim > *, .float-panel) { animation: none; }
+[data-shell="ios"] md-dialog { max-width: min(420px, calc(100vw - 40px)); } [data-shell="ios"] .f-viewer { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); } [data-shell="ios"] :is(.f-viewer, .f-view) { background: var(--bg); } [data-shell="ios"] .f-view > header :is(button, md-icon-button) { min-width: 46px; min-height: 46px; }
+/* A panel that floats beside something has no room on a phone: it is a sheet too. */
+[data-shell="ios"] .float-panel { position: fixed !important; inset: auto 0 0 0 !important; width: auto !important; max-width: none !important; height: auto !important; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px) !important; transform: none; border-radius: 34px 34px 0 0 !important; padding-bottom: env(safe-area-inset-bottom, 0px) !important; background: var(--s1) !important; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .5) !important; animation: up calc(var(--m-sheets-dur, 280ms) * var(--motion-scale, 1)) var(--m-sheets-ease, var(--ease)) backwards; z-index: 70; }
+/* It has one size on a phone, so what moves it and sets its size back has nothing to do here. */
+[data-shell="ios"] .float-panel .panel-head { position: relative; padding: 24px 10px 8px 18px !important; border: 0; } [data-shell="ios"] .float-panel .panel-head::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: var(--ln2); opacity: .7; }
+[data-shell="ios"] .float-panel .panel-head :is(.panel-grip, h2 + .panel-btn) { display: none; } [data-shell="ios"] .float-panel .panel-head .panel-btn:last-child { min-width: 46px; min-height: 46px; border-radius: 50%; background: var(--s3); } [data-shell="ios"] .float-panel .panel-head h2 { font-size: 1.5rem; } [data-shell="ios"] .float-panel .panel-body { padding: 6px 18px 18px; }
+/* While something is open over everything, the page lets the screen under it show through. */
+:root[data-shell="ios"][data-over] body { background: transparent; } :root[data-shell="ios"][data-over] #app { visibility: hidden; }
+/* Choosing colours with a finger */
+[data-shell="ios"] .colour-field { min-height: 230px; touch-action: none; border-radius: 22px; } [data-shell="ios"] .colour-dot { width: 34px; height: 34px; margin: -17px 0 0 -17px; border-width: 3px; } [data-shell="ios"] .float-panel input[type="range"] { height: 40px; }

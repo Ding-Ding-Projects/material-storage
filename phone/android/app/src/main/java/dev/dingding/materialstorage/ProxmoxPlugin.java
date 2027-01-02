@@ -46,6 +46,32 @@ public class ProxmoxPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void plain(PluginCall call) {
+        away(call, () -> told(lines.plain(call.getString("host", ""), call.getInt("port", 0))));
+    }
+
+    @PluginMethod
+    public void finish(PluginCall call) {
+        away(call, () -> {
+            lines.finish(call.getString("line", ""));
+            return new JSObject();
+        });
+    }
+
+    @PluginMethod
+    public void door(PluginCall call) {
+        away(call, () -> {
+            PinnedLines.Seen s = lines.door(call.getString("host", "127.0.0.1"), call.getInt("port", 0));
+            return told(s).put("port", s.port);
+        });
+    }
+
+    @PluginMethod
+    public void came(PluginCall call) {
+        away(call, () -> new JSObject().put("line", lines.came(call.getString("line", ""))));
+    }
+
+    @PluginMethod
     public void read(PluginCall call) {
         away(call, () -> {
             byte[] b = lines.read(call.getString("line", ""));

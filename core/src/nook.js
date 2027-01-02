@@ -31,12 +31,12 @@ export function hiddenNames(nk) {
   };
 }
 /** A place, or the store of this device, as the private vault sees it: only its own parts, under their names inside. */
-export function veiled(p, names, listed, met) {
+export function veiled(p, names, listed, met, ready) {
   const mine = (l) => { const m = new Map(); for (const [n, s] of l) { const i = names.in(n); if (i) m.set(i, s); } return m; };
   return {
     id: p.id, kind: p.kind, extra: p.extra, last: p.last, reads: p.reads, alone: p.alone && ((f) => p.alone(f)), takes: p.takes && ((n, s, t) => p.takes(names.out(n), s, t)),
     list: async (o = {}) => mine(listed?.() ?? await p.list(o.known ? { ...o, known: { has: (n) => { const i = names.in(n); return !!i && o.known.has(i); } } } : o)),
-    get: (n, ...a) => p.get(names.out(n), ...a), put: async (n, b, ...a) => { const r = await p.put(names.out(n), b, ...a); met?.(names.out(n), b.length); return r; },
+    get: (n, ...a) => p.get(names.out(n), ...a), put: async (n, b, ...a) => { await ready?.(); const r = await p.put(names.out(n), b, ...a); met?.(names.out(n), b.length); return r; },
     remove: async (n, ...a) => { const r = await p.remove(names.out(n), ...a); if (r) met?.(names.out(n), 0); return r; },
     tell: p.tell && ((l) => p.tell(l.map(([n, s]) => [names.out(n), s]))), hear: p.hear && ((f) => p.hear((l) => f([...mine(l)]))),
   };
@@ -70,14 +70,15 @@ export function createNook(h) {
   const wipe = async (id) => { await platform.wipe?.(id); await Promise.resolve().then(() => platform.face?.drop({ id })).catch(() => {}); };
 
   // ---- Opening ----
-  const places = () => h.vault().places.filter((p) => p.kind !== 'radicle'), firm = () => places().filter((p) => !p.extra && !p.reads);
+  const places = () => h.vault().places.filter((p) => p.kind !== 'radicle'), firm = (v = h.vault()) => v.places.filter((p) => p.kind !== 'radicle' && !p.extra && !p.reads);
+  let turns = 0; // goes up with every change in here
   let heard = false; // in a round of sending the lists of the places were just read
-  const usePlaces = () => { if (n) n.vault.setPlaces(places().map((p) => veiled(p, n.names, () => (heard ? h.vault().namesAt(p.id) : null), (x, size) => h.vault()?.met(p.id, x, size))), h.me().data.copies ?? 2); };
+  const usePlaces = () => { const one = n; if (n) n.vault.setPlaces(places().map((p) => veiled(p, n.names, () => (heard ? h.vault().namesAt(p.id) : null), (x, size) => h.vault()?.met(p.id, x, size), () => h.keyed?.(p, one.id))), h.me().data.copies ?? 2); };
   async function enter(nk) {
     const f = field(); try { readData(f.shut, nk); } catch { throw new Damaged(); }
     if (n) { n.closing = false; n.last = now(); told(); return; }
     const names = hiddenNames(nk), one = { nk, id: f.id, names, closing: false, jobs: new Set(), last: now() };
-    one.vault = await openVault({ vk: nk, make: names.make, dev: h.device().id, local: veiled(await platform.parts(f.id), names), now, emit: (e) => { if (e.type === 'changed' && n === one) { h.changed(); void note(); if (!e.heard) h.soon(); } } });
+    one.vault = await openVault({ vk: nk, make: names.make, dev: h.device().id, local: veiled(await platform.parts(f.id), names), now, emit: (e) => { if (e.type === 'changed' && n === one) { turns++; h.changed(); void note(); if (!e.heard) h.soon(); } } });
     if (field()?.id !== f.id) return; n = one; await keep((r) => ({ id: f.id, ...(r.taking ? { taking: undefined, cut: r.taking.files } : {}) })); usePlaces(); clearInterval(ticker); ticker = setInterval(tick, 2000); ticker.unref?.(); told(); h.changed(); h.soon(100);
   }
   const told = () => h.tell();
@@ -148,10 +149,15 @@ export function createNook(h) {
 
   // ---- Sending without the key, and ending a move ----
   /** Writes down what is still on its way, so that it goes on while the door is closed. */
-  const note = () => { const one = n; if (!one) return Promise.resolve(); return keep(() => ({ send: n === one ? one.vault.behind().map((x) => [one.names.out(x), x[0] === 'l' ? 1 : 0]) : row.send })); };
+  const note = () => { const one = n; if (!one) return Promise.resolve(); const out = (l) => l.map((x) => [one.names.out(x), x[0] === 'l' ? 1 : 0]); return keep(() => (n === one ? { send: out(one.vault.behind()), all: out(one.vault.whole()) } : {})); };
+  /** What a place no longer has of it, although it was there once. Only what this device can send again. */
+  async function lost(to, lack) {
+    const gone = (row?.all ?? []).filter(([x, list]) => !row.send?.some(([y]) => y === x) && lack(x, list)); if (!gone.length) return []; const here = await (await platform.parts(row.id)).list(); return gone.filter(([x]) => here.has(x));
+  }
   async function sendRest(signal) {
-    const todo = row?.send ?? []; if (!todo.length) return []; const main = h.vault(), local = await platform.parts(row.id), to = firm(), want = Math.min(h.me().data.copies ?? 2, to.length), errors = [], failed = new Set(), have = (x) => to.filter((p) => main.holds(p.id, x)).length; if (!to.length) return [];
-    const put = async (p, x) => { signal?.throwIfAborted(); if (failed.has(p.id) || main.holds(p.id, x)) return; try { const b = await local.get(x); await p.put(x, b, { signal }); main.met(p.id, x, b.length); } catch (e) { signal?.throwIfAborted(); errors.push({ place: p.id, error: e }); failed.add(p.id); } };
+    if (!row?.id) return []; const main = h.vault(), local = await platform.parts(row.id), to = firm(), want = Math.min(h.me().data.copies ?? 2, to.length), errors = [], failed = new Set(), have = (x) => to.filter((p) => main.holds(p.id, x)).length; if (!to.length) return [];
+    const todo = [...row.send ?? [], ...(to.every((p) => main.answers(p.id)) ? await lost(to, (x, list) => have(x) < (list ? to.length : want)) : [])]; if (!todo.length) return [];
+    const put = async (p, x) => { signal?.throwIfAborted(); if (failed.has(p.id) || main.holds(p.id, x)) return; try { const b = await local.get(x); await h.keyed?.(p, row.id); await p.put(x, b, { signal }); main.met(p.id, x, b.length); } catch (e) { signal?.throwIfAborted(); errors.push({ place: p.id, error: e }); failed.add(p.id); } };
     for (const [x, list] of todo) if (!list) for (const p of to) if (have(x) < want) await put(p, x);
     // A list goes out only when everything that it names is somewhere.
     if (todo.every(([x, list]) => list || have(x))) for (const [x, list] of todo) if (list) for (const p of to) await put(p, x);
@@ -160,16 +166,20 @@ export function createNook(h) {
   /** Is everything about this item still as it was when it was copied? */
   const printOf = (v, id) => b64(hash(16, null, utf8(JSON.stringify([id, ...v.tree.under(id).sort()].map((k) => { const x = v.item(k); return [k, x?.version, x?.versions, x?.name, x?.parent, x?.trash]; })))));
   const partsOf = (v, ids) => [...new Set(ids.flatMap((id) => [id, ...v.tree.under(id)]).flatMap((id) => v.versions(id)).flatMap((x) => x.c).map((c) => v.tree.where(c)[0]?.[0]).filter(Boolean))];
-  const safe = (names) => { const main = h.vault(), to = firm(), want = Math.min(h.me().data.copies ?? 2, to.length); return !want || names.every((x) => to.filter((p) => main.holds(p.id, x)).length >= want); };
-  async function endMoves() {
-    const r = await look(), main = h.vault(); let again = false;
+  const safe = (names, v = h.vault(), copies = h.me().data.copies ?? 2) => { const to = firm(v), want = Math.min(copies, to.length); return !want || names.every((x) => to.filter((p) => v.holds(p.id, x)).length >= want); };
+  let ending = Promise.resolve(false); const endMoves = () => (ending = ending.catch(() => {}).then(endThem));
+  /** The old ones go when the new ones are safe. A move may be from or to another drive (`drive`), which is opened for it. */
+  async function endThem() {
+    const r = await look(), main = h.vault(); let again = false; if (!main) return false;
     for (const dir of ['moves', 'outs']) {
-      const v = dir === 'moves' ? main : n?.vault; if (!v) continue; const done = new Set();
+      if (dir === 'outs' && !n?.vault) continue; const done = new Set();
       for (const m of r[dir] ?? []) {
-        if (!v.item(m.from)) { done.add(m.from); continue; } if (!safe(m.parts)) continue;
+        const s = m.drive ? await h.other?.(m.drive) : null; if (m.drive && !s) { if (s === undefined) done.add(m.from); continue; }
+        const v = dir === 'outs' ? n?.vault : s?.vault ?? main; if (!v) continue;
+        if (!v.item(m.from)) { done.add(m.from); continue; } if (!(dir === 'outs' && s ? safe(m.parts, s.vault, s.copies) : safe(m.parts))) continue;
         // Changed in the meantime: both stay, and the person hears of it.
         if (printOf(v, m.from) !== m.print) { done.add(m.from); h.emit('nook', { changed: 1 }); continue; }
-        await v.loosen([m.from]); done.add(m.from); again = true; if (dir === 'moves') await keep(() => ({ rewrite: true })); else n.rewrite = true;
+        await v.loosen([m.from]); done.add(m.from); again = true; if (dir === 'outs') n.rewrite = true; else if (s) await s.rewrite(); else await keep(() => ({ rewrite: true }));
       }
       if (done.size) { await keep((x) => ({ [dir]: (x[dir] ?? []).filter((m) => !done.has(m.from)) })); told(); }
     }
@@ -193,17 +203,18 @@ export function createNook(h) {
   }
   const weigh = (v, ids) => ids.flatMap((id) => [id, ...v.tree.under(id)]).flatMap((id) => v.versions(id)).reduce((s, x) => s + x.size, 0);
   const tops = (v, ids) => ids.filter((id) => v.item(id) && !ids.some((o) => o !== id && v.tree.under(o).includes(id)));
-  function cross(dir, ids, parent, keepBoth) {
-    const one = needOpen(), main = h.vault(), from = dir === 'in' ? main : one.vault, to = dir === 'in' ? one.vault : main, list = tops(from, ids), total = weigh(from, list), where = dir === 'in' ? 'moves' : 'outs';
+  /** `side`: the drive the files are in or go to, when that is not the first one. */
+  function cross(dir, ids, parent, keepBoth, side) {
+    const one = needOpen(), main = side?.vault ?? h.vault(), from = dir === 'in' ? main : one.vault, to = dir === 'in' ? one.vault : main, list = tops(from, ids), total = weigh(from, list), where = dir === 'in' ? 'moves' : 'outs';
     const w = work.start(shy() ? 'check' : NOOK, title(), async (j) => {
       let base = 0; const made = [], step = { signal: j.signal, at: (x) => { void j.step({ done: base + x }).catch(() => {}); }, past: (x) => { base += x; } };
       for (const id of list) {
         await j.step({ done: base }); const print = printOf(from, id), fresh = await copyOver(from, to, id, parent, step); made.push(fresh); if (keepBoth) continue;
-        const parts = partsOf(to, [fresh]).map((x) => (dir === 'in' ? one.names.out(x) : x)); await keep((r) => ({ [where]: [...(r[where] ?? []).filter((m) => m.from !== id), { from: id, print, parts }] }));
+        const parts = partsOf(to, [fresh]).map((x) => (dir === 'in' ? one.names.out(x) : x)); await keep((r) => ({ [where]: [...(r[where] ?? []).filter((m) => m.from !== id), { from: id, print, parts, ...(side ? { drive: side.drive } : {}) }] }));
       }
-      await note(); told(); if (!firm().length) await endMoves(); h.soon(50); return { items: made };
+      await note(); told(); if (!firm(dir === 'in' ? undefined : main).length) await endMoves(); h.soon(50); side?.soon(50); return { items: made };
     }, { total, more: shy() ? {} : { way: dir } });
-    hold(w.ended); w.ended.catch(() => {}); return { work: w.id, count: list.length };
+    hold(w.ended); side?.hold?.(w.ended); w.ended.catch(() => {}); return { work: w.id, count: list.length };
   }
 
   const ops = {
@@ -248,7 +259,7 @@ export function createNook(h) {
   const wordOf = (w) => b64(hash(16, h.me().vk, utf8(`ms1 nook word ${String(w ?? '').normalize('NFKC').trim().toLowerCase()}`)));
 
   return {
-    ops, usePlaces, drop, shut, cross, hold, taking, endMoves, look,
+    ops, soon: () => h.soon(50), usePlaces, drop, shut, cross, hold, taking, endMoves, look,
     get vault() { return n?.vault; }, get key() { return needOpen().nk; }, get id() { return n?.id ?? field()?.id; }, get open() { return isOpen(); }, get title() { return title(); }, get more() { return more(); },
     /** Does this id belong to the private vault? Only while it is open. */
     owns: (id) => isOpen() && (id === NOOK || (id !== ROOT && !!id && !!n.vault.item(id))),
@@ -258,14 +269,23 @@ export function createNook(h) {
     /** One round after the files of the account. Gives what went wrong, by place. */
     async sync({ signal } = {}) {
       if (!field()) return []; await look(); let errors = []; const one = n;
-      if (one) { heard = true; try { const r = await one.vault.sync({ signal }); errors = r.errors; if (!errors.length) { const t = await one.vault.tidy({ force: !!one.rewrite }).catch(() => null); if (t?.done) one.rewrite = false; } } finally { heard = false; } await note(); } else errors = await sendRest(signal);
+      if (one) { heard = true; try { const r = await one.vault.sync({ signal }); errors = r.errors; if (errors.every((e) => e.error.code === 'hurt')) { const t = await one.vault.tidy({ force: !!one.rewrite || errors.some((e) => e.part[0] === 'l') }).catch(() => null); if (t?.done) one.rewrite = false; } } finally { heard = false; } await note(); } else errors = await sendRest(signal);
       if (await endMoves()) h.soon(50); return errors;
     },
     /** True once after files left the normal lists: those are written anew, so the old names are gone. */
     get rewrite() { return !!row?.rewrite; }, rewritten: () => keep(() => ({ rewrite: undefined })),
+    get turns() { return turns; },
+    /** What of it would go with this device: how many parts are at none of these places, and whether a PIN opens it here. Nothing is named. */
+    async left(ids) {
+      const r = await look(), main = h.vault(), f = field(), pin = !!r.pin && (!f?.hidden || shown || isOpen()); if (!f || !r.id) return { parts: 0, pin };
+      if (n) { const l = n.vault.without(ids.filter((id) => n.vault.places.some((p) => p.id === id))); return { parts: l.parts + l.lists, pin }; }
+      const lack = (x) => !ids.some((id) => main.holds(id, x)); return { parts: (r.send ?? []).filter(([x]) => lack(x)).length + (await lost(firm(), lack)).length, pin };
+    },
+    /** Documents of it that are not saved, while it is closed: that there are some, without a name. */
+    async drafts() { const r = await look(); if (!r.id) return []; const p = `draft ${r.id} `; return ((await kv.keys?.(p)) ?? []).filter((k) => k.startsWith(p) && k !== `${p}list`).map(() => ({})); },
     waits: () => (row?.send?.length ?? 0) + (row?.moves?.length ?? 0),
     async holdsHere(name) { const r = await look(); return !!r.id && (await (await platform.parts(r.id)).list()).has(name); },
-    async forgetHere() { const r = await look().catch(() => null), id = r?.id ?? field()?.id; if (id) await wipe(id); await kv.delete(at()); row = null; rowOf = ''; },
+    async forgetHere(v) { await noting; const k = `nook ${v}`, id = (await kv.get(k).catch(() => null))?.id ?? (h.me()?.vault === v ? field()?.id : undefined); if (id) await wipe(id); await kv.delete(k); row = null; rowOf = ''; },
     /** For the screens. A hidden one that nobody knocked for says only that there is nothing to set up. */
     facts() {
       const f = field(); if (!f) return { made: false, face: canFace() }; if (f.hidden && !shown && !isOpen()) return { made: false, hidden: true, face: canFace() }; const r = rowOf === at() ? row : {};

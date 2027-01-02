@@ -1,6 +1,7 @@
 // The page's side of a Proxmox server. The part that keeps the files also keeps the keys and asks the server; this file
 // remembers what came back, asks again while somebody looks at it, and says plainly what went wrong.
 import { call, on } from '../../../files/client';
+import { deafGone, hearGone, onGone } from '../gone';
 import { redraw } from '../../../load';
 import { redrawModals } from '../../../modal';
 import { keepNames } from '../../../vocab';
@@ -15,7 +16,8 @@ export class PveError extends Error { code?: string; status?: number; errors?: R
 
 export const servers: { list: Server[]; can?: boolean; find?: boolean; way?: Row; error?: Error; busy?: boolean; at: number } = { list: [], at: 0 };
 const drawn = (): void => { redraw(); redrawModals(); };
-export const pve = <T = any>(op: string, o?: unknown): Promise<T> => call<T>(`pve.${op}`, o);
+export const drawnAgain = drawn;
+export const pve = <T = any>(op: string, o?: unknown): Promise<T> => { hearGone(); return call<T>(`pve.${op}`, o); };
 export async function reload(): Promise<void> { servers.busy = true; try { Object.assign(servers, { ...rename(await pve('list')), error: undefined }); } catch (e) { servers.error = e as Error; } servers.busy = false; servers.at = Date.now(); drawn(); }
 const rename = (r: Row) => ({ list: r.servers as Server[], can: r.can as boolean, find: !!r.find, way: r.way as Row });
 export const serverOf = (id: string): Server | undefined => servers.list.find((s) => s.id === id);
@@ -63,8 +65,10 @@ export const api = <T = any>(s: string, path: string, params?: Params, every = 0
 /** After something changed there, everything on the page is asked for again. The old words stay until the new ones are there. */
 export function stale(s?: string, part = ''): void { for (const [n, k] of store) if ((!s || n.startsWith(`${s} `)) && n.includes(part) && !n.endsWith(' schema')) k.stale = true; drawn(); }
 export const forget = (s: string): void => { for (const n of [...store.keys()]) if (n.startsWith(`${s} `)) store.delete(n); goFull(s, false); };
+const clear = (): void => { store.clear(); fuller.clear(); Object.assign(servers, { list: [], at: 0, can: undefined, error: undefined, busy: false }); clearInterval(beat); beat = undefined; };
+onGone(clear);
 /** For tests. */
-export const reset = (): void => { store.clear(); fuller.clear(); Object.assign(servers, { list: [], at: 0, can: undefined, error: undefined, busy: false }); clearInterval(beat); beat = undefined; };
+export const reset = (): void => { clear(); deafGone(); hearing = false; ears.clear(); early.clear(); };
 
 // What the server of this version can be asked.
 export const schema = (s: string): Kept<Entry[]> => keep<Entry[]>(`${s} schema`, () => pve<Entry[]>('schema', { id: s }));
@@ -82,4 +86,9 @@ export const guestOf = (s: string, vmid: string | number): Guest | undefined => 
 
 const ears = new Map<string, (v: Row) => void>(); let hearing = false;
 /** News of one console or one file on its way. */
-export function hear(id: string, f: ((v: Row) => void) | undefined): void { if (!hearing) { hearing = true; on('pve' as never, ((v: Row) => ears.get(v.line ?? v.job)?.(v)) as never); } if (f) ears.set(id, f); else ears.delete(id); }
+/** A screen speaks first, sometimes before the page knows the name of its line. What it said waits here while one is being opened. */
+const early = new Map<string, Row[]>(); let opening = 0;
+function listen(): void { if (hearing) return; hearing = true; on('pve' as never, ((v: Row) => { const k = v.line ?? v.job, f = ears.get(k); if (f) f(v); else if (v.line && opening) (early.get(k) ?? early.set(k, []).get(k)!).push(v); }) as never); }
+export function hear(id: string, f: ((v: Row) => void) | undefined): void { listen(); if (f) ears.set(id, f); else ears.delete(id); }
+/** Opens a line to a screen. `ear` gets its name and gives back what hears it, from the first word on. */
+export async function openLine(o: Row, ear: (line: string) => (v: Row) => void): Promise<void> { listen(); opening++; try { const { line } = await pve<Row>('open', o), f = ear(line), l = early.get(line) ?? []; hear(line, f); for (const v of l) f(v); } finally { if (!--opening) early.clear(); } }

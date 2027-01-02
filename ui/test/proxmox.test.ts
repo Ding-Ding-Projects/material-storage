@@ -43,10 +43,24 @@ describe('machines', () => {
     await a.type('#pv-type', '100'); document.querySelector<any>('#pv-yes').click(); await wait(20); expect(told('DELETE', /qemu/)).toEqual([]); await a.type('#pv-type', '101'); document.querySelector<any>('#pv-yes').click(); await until(() => !a.s.w.guests.some((g: any) => g.vmid === 101));
   });
   it('new ones are made with what suits them', async () => {
-    a = await open({ rights: 'all' }); await a.go(a.id, 'new'); await a.still(); await until(() => document.querySelector<any>('#pv-name')); await a.type('#pv-name', 'fresh'); await until(() => a.text().includes('Make it')); await until(() => !document.querySelector<any>('#pv-make').disabled, 'the button to be ready'); await wait(20); document.querySelector<any>('#pv-make').click(); await until(() => a.s.w.guests.some((g: any) => g.name === 'fresh'), 'the new machine'); const c = told('POST', /\/qemu$/)[0].p; expect(c.scsi0).toMatch(/^local-lvm:32,/); expect(c.net0).toContain('bridge=vmbr0'); expect(c.vmid).toBe('104');
+    a = await open({ rights: 'all' }); await a.go(a.id, 'new'); await a.still(); await until(() => document.querySelector<any>('#pv-name')); await a.type('#pv-name', 'fresh'); await until(() => a.text().includes('Make it')); await until(() => !document.querySelector('#pv-make')!.hasAttribute('disabled'), 'the button to be ready'); await wait(20); document.querySelector<any>('#pv-make').click(); await until(() => a.s.w.guests.some((g: any) => g.name === 'fresh'), 'the new machine'); const c = told('POST', /\/qemu$/)[0].p; expect(c.scsi0).toMatch(/^local-lvm:32,/); expect(c.net0).toContain('bridge=vmbr0'); expect(c.vmid).toBe('104');
   });
   it('the text console opens and hears what is typed', async () => {
     globalThis.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never; a = await open({ rights: 'all' }); await a.go(a.id, 'vm', 102, 'screen'); await until(() => document.querySelector('.pv-stage[data-state="on"]'), 'the console').catch((e) => { throw new Error(`${e.message} ${a.text().slice(-400)}`); }); (document.querySelector('pv-screen') as any).type('ls\r'); await until(() => a.s.w.typed === 'ls\r'); await a.go(a.id); await wait(20);
+  });
+});
+
+describe('a screen that speaks first', () => {
+  it('is heard from its first word, also by a page that listens late', async () => {
+    a = await open({ rights: 'all' }); const { ask, hear, openLine, pve } = await import('../src/views/tools/proxmox/client'), p = await ask<any>(a.id, { method: 'POST', path: '/nodes/pve1/qemu/100/vncproxy', params: { websocket: 1 } }); let said = '', line = '';
+    await openLine({ id: a.id, path: '/nodes/pve1/qemu/100', port: p.port, ticket: p.ticket }, (x) => { line = x; return (v) => { if (v.data) said += new TextDecoder().decode(v.data); }; }); await until(() => said.startsWith('RFB 003'), 'its first word'); hear(line, undefined); await pve('close', { line });
+  });
+});
+
+describe('after the files were locked', () => {
+  it('nothing about the servers stays on the page', async () => {
+    let tell: (n: string, v: unknown) => void = () => {}; a = await open({ rights: 'all', say: (f) => { tell = f; } }); const { servers } = await import('../src/views/tools/proxmox/client'); await a.go(a.id); await until(() => a.text().includes('desk-win')); expect(servers.list.length).toBe(1);
+    tell('state', { signedIn: false }); expect(servers.list).toEqual([]); expect(servers.at).toBe(0);
   });
 });
 

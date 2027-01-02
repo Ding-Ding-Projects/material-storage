@@ -41,6 +41,17 @@ export function openWith(key, bytes) {
   const n = readU64(plain); if (n > plain.length - 8) throw new Damaged();
   return plain.subarray(8, 8 + n);
 }
+/** Whether all of it opens. One frame at a time, so a large part needs no second room of its size in memory, and with a pause every few
+ *  frames, so a screen that asks for something meanwhile does not wait until the end. */
+export async function sound(objKey, name, bytes) {
+  const size = bytes.length - HEAD - Math.ceil((bytes.length - HEAD) / (FRAME + TAG)) * TAG; if (!SIZES.includes(size) || MAGIC.some((x, i) => bytes[i] !== x)) return false;
+  const key = keyOf(objKey, name), salt = bytes.subarray(8, HEAD), frames = Math.ceil(size / FRAME);
+  for (let i = 0; i < frames; i++) {
+    const p = unlock(key, nonce(salt, i), i === frames - 1 ? LAST : MORE, bytes.subarray(HEAD + i * (FRAME + TAG), HEAD + (i + 1) * (FRAME + TAG)));
+    if (!p || (!i && readU64(p) > size - 8)) return false; if (i % 16 === 15 && i < frames - 1) await new Promise((ok) => setTimeout(ok));
+  }
+  return true;
+}
 export const open = (objKey, name, bytes) => openWith(keyOf(objKey, name), bytes);
 
 /** Reads `length` bytes of the content from `from` on. `get(a, b)` gives the stored bytes a up to b. */

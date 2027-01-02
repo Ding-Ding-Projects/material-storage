@@ -22,7 +22,7 @@ Real pictures, taken by GitHub Actions on Windows Server 2025. What it shares wi
 One account can hold many drives, each with its own files, its own key and its own storage places. Each one in use here gets a folder of its own beside the first, such as `Material Storage - Family photos`, up to 12 by themselves. All of them work at the same time.
 
 - **The small window** beside the clock names the drive it shows. Press the name to see the others and change to one. With a single drive nothing about drives is shown.
-- **Before the first file of a drive is sent**, the account's own record with the key of that drive is at the storage place. So a lost disk never leaves files behind that nobody can open.
+- **Before the first file of a drive is sent**, the account's own record with the key of that drive is at the storage place. So a lost disk never leaves files behind that nobody can open. When that record is missing there and the account's host does not answer, the files of that drive wait, and the drive says why. Only a record that the host has just confirmed replaces the one at a place.
 - **A drive that is set aside or removed** is no longer kept up on this computer. Its online-only files go from the folder, and the files that are here stay as ordinary files.
 
 ## How it keeps up
@@ -78,3 +78,21 @@ An account that is kept only on one computer is lost with it. The recovery key a
 `drive\test\build.ps1` on Windows with Visual Studio, vcpkg and Node after `npm ci`. The engine and its tests also build on Linux: `cmake -S drive/engine -B build -G Ninja && ninja -C build`.
 
 What it does beside other drives for desktops: [FEATURES.md](FEATURES.md).
+
+## Quay.io and Hugging Face on Windows
+
+In Storage places, connect Quay.io with a robot account that can write to a dedicated public repository. The name before the plus sign identifies the namespace. Leave the repository field empty for `material-storage-files` or enter the existing name. The drive checks public visibility and rejects unrelated image tags before saving the connection.
+
+Connect a regular destination before adding Hugging Face. Use a dedicated private bucket and its S3 access pair. The drive checks access and privacy and writes a description in `README.md`. This destination is an extra copy. It cannot by itself make a file safe to remove locally. Keep sign-in values out of support reports.
+
+## Telegram bot on Windows
+
+1. Connect and enable a regular storage place. Telegram is an extra encrypted copy and never counts toward your required copies.
+2. In Storage places choose **Telegram bot**. Open [@BotFather](https://t.me/BotFather), send `/newbot`, and create a dedicated bot. Keep its token private. Paste it only in the masked field in Drive and select **Verify bot**.
+3. Check the bot name, choose **Open Telegram**, press **Start** in the private chat and return to **Check connection** within ten minutes. Back or Cancel clears the pending link. Do not forward the link.
+4. Keep the encrypted index message pinned. The drive uses it to find the encrypted pieces after a restart. Use one writing device per bot. A bot with an active webhook or another listener cannot be used reliably. Keep your regular copy and account recovery information.
+5. To reconnect on another installation, stop the original writer, open the same storage account and choose **Connect again** from the destination menu. Use the same bot and Telegram account. If the index is missing, re-pin the original index before trying again. A different account cannot open its contents.
+
+The bot token is protected by Windows on this computer and excluded from the synced account. A bot chat is not a Telegram Secret Chat. Drive encrypts file contents before sending, but Telegram can see the delivery times, sizes and chat identifiers. The bot sends pieces of at most 16 MiB to stay below the hosted API download limit. Removing a destination does not guarantee that old documents have disappeared from Telegram. Review the chat separately, especially for older messages Telegram no longer lets a bot delete. Revoke unused tokens in BotFather.
+
+The other editions retain their existing personal-account connector. The bot destination requires the Windows drive. See [verification status](https://github.com/Ding-Ding-Projects/material-storage/issues/3).

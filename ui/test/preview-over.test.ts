@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { useDoor } from '../src/files/client';
 import { view } from '../src/files/viewer';
+import { closeLayers } from '../src/layers';
 import { settings } from '../src/settings';
 import { listArchive } from '../src/files/preview/archive';
 import { load } from '../src/files/preview/load';
@@ -66,6 +67,9 @@ describe('what opens from the viewer', () => {
     await vi.waitFor(() => expect(document.querySelector('.f-viewer')).toBeNull());
     expect($('#app').hasAttribute('inert')).toBe(false);
   });
+  it('keeps unsaved text as a new version when the files are locked, without a question', async () => {
+    written.length = 0; await changed('draft.txt', b('one'), (v) => `${v} two`); await closeLayers(); expect(written).toEqual(['one two']); expect(document.querySelector('.f-viewer, md-dialog, .plain-dialog')).toBeNull(); expect($('#app').hasAttribute('inert')).toBe(false);
+  });
   it('asks once before leaving unsaved text, and that question has the keys', async () => {
     await changed('a.txt', b('one'), () => 'two');
     press(document.body, 'Escape');
@@ -90,7 +94,7 @@ describe('what opens from the viewer', () => {
       expect(document.querySelectorAll('.plain-dialog').length).toBeLessThan(2);
     } finally { settings.set({ look: was }); }
   });
-  it('has no menu entry that does nothing there, and Details leaves the viewer for the panel', async () => {
+  it('has no menu entry that does nothing there, and More info leaves the viewer for the panel', async () => {
     const actions = await import('../src/files/actions'), pick = await import('../src/files/pick');
     actions.details(false);
     view(item('a.txt', b('one')));
@@ -98,8 +102,7 @@ describe('what opens from the viewer', () => {
     await until('.context-menu [role="menuitem"]');
     const entry = (label: string) => [...document.querySelectorAll<HTMLElement>('.context-menu [role="menuitem"]')].find((e) => e.querySelector('span')?.textContent === label);
     expect(entry('Open')).toBeUndefined();
-    entry('Marks and details')!.click();
-    entry('Details')!.click();
+    entry('More info')!.click();
     await vi.waitFor(() => expect(document.querySelector('.f-viewer')).toBeNull());
     await vi.waitFor(() => expect(actions.panelOpen()).toBe(true));
     expect(pick.ids()).toEqual(['a.txt']);

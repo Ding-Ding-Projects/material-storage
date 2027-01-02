@@ -7,25 +7,26 @@ const base64 = (b) => btoa(String.fromCharCode(...b));
 export const acceptOf = async (key) => base64(new Uint8Array(await crypto.subtle.digest('SHA-1', plain.encode(key + GUID))));
 export const newKey = () => base64(crypto.getRandomValues(new Uint8Array(16)));
 
-/** One message as it travels from the app to a server: always masked, as the standard asks. */
-export function frame(data, kind = 2) {
-  const n = data.length, long = n > 65535 ? 8 : n > 125 ? 2 : 0, out = new Uint8Array(6 + long + n), view = new DataView(out.buffer), mask = crypto.getRandomValues(new Uint8Array(4));
-  out[0] = 0x80 | kind; out[1] = 0x80 | (long === 8 ? 127 : long === 2 ? 126 : n);
+/** One message as it travels from the app to a server: always masked, as the standard asks. One from a server never is. */
+export function frame(data, kind = 2, server = false) {
+  const n = data.length, long = n > 65535 ? 8 : n > 125 ? 2 : 0, head = server ? 2 : 6, out = new Uint8Array(head + long + n), view = new DataView(out.buffer);
+  out[0] = 0x80 | kind; out[1] = (server ? 0 : 0x80) | (long === 8 ? 127 : long === 2 ? 126 : n);
   if (long === 2) view.setUint16(2, n); else if (long === 8) { view.setUint32(2, Math.floor(n / 2 ** 32)); view.setUint32(6, n >>> 0); }
-  out.set(mask, 2 + long); for (let i = 0, a = 6 + long; i < n; i++) out[a + i] = data[i] ^ mask[i & 3];
+  if (server) { out.set(data, head + long); return out; }
+  const mask = crypto.getRandomValues(new Uint8Array(4)); out.set(mask, 2 + long); for (let i = 0, a = 6 + long; i < n; i++) out[a + i] = data[i] ^ mask[i & 3];
   return out;
 }
 const MOST = 64 * 1024 * 1024;
-/** Takes bytes as they come and hands out whole messages. */
-export function reader(on) {
+/** Takes bytes as they come and hands out whole messages. `server` is for the other side, which only hears masked ones. */
+export function reader(on, server = false) {
   let held = new Uint8Array(0), parts = [], size = 0, kind = 0;
   return (more) => {
     held = held.length ? concat(held, more) : more;
     for (;;) {
       if (held.length < 2) return; const view = new DataView(held.buffer, held.byteOffset, held.length), end = held[0] & 0x80, op = held[0] & 15, masked = held[1] & 0x80; let n = held[1] & 127, at = 2;
       if (n === 126) { if (held.length < 4) return; n = view.getUint16(2); at = 4; } else if (n === 127) { if (held.length < 10) return; n = view.getUint32(2) * 2 ** 32 + view.getUint32(6); at = 10; }
-      if (n + size > MOST || masked) throw new Error('The server sent something that is not a console.');
-      if (held.length < at + n) return; const data = held.slice(at, at + n); held = held.subarray(at + n);
+      if (n + size > MOST || !!masked !== server) throw new Error('The server sent something that is not a console.');
+      const key = server ? at : -1; if (server) at += 4; if (held.length < at + n) return; const data = held.slice(at, at + n); if (server) for (let i = 0; i < n; i++) data[i] ^= held[key + (i & 3)]; held = held.subarray(at + n);
       if (op === 8) { on.close?.(data.length > 1 ? (data[0] << 8) | data[1] : 1005); return; } if (op === 9) { on.ping?.(data); continue; } if (op === 10) continue;
       if (op) kind = op; parts.push(data); size += n; if (end) { const whole = parts.length === 1 ? parts[0] : concat(...parts); parts = []; size = 0; on.message(whole, kind); }
     }
