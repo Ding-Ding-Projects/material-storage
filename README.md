@@ -190,3 +190,7 @@ Windows Drive can also [pair a dedicated Telegram bot for an extra encrypted cop
 [Follow bulk uploads and understand automatic tag consolidation](drive/README.md#bulk-uploads-and-tag-counts) in Windows Drive.
 
 If the Windows drive opens with only the title bar, see [how to retry startup safely](drive/README.md#if-the-drive-window-stays-blank).
+
+## Sheet data tools
+
+Select a rectangle of plain data without its heading. In Data, Remove duplicates keeps the first occurrence of each typed row and moves cells up only inside that selection. Hidden rows, formulas, tables and anchored objects are protected. Undo restores the selection. To split one text column, choose Split text into columns and a separator. Quoted fields stay together and occupied destinations stop the change. Sort and filter can select current numeric values by a threshold. Reapply it after editing.

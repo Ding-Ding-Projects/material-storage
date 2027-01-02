@@ -5,6 +5,7 @@ import { Cell, CellError, Chart, DefinedName, LIMITS, MAX_COLS, MAX_ROWS, Range,
 import { Engine, Report } from './formula/engine';
 import { Ref, mapRefs, renameColumns, renameRefs, shiftRefs, translate } from './formula/tokens';
 import { Shift, among, covered, goneFrom, inSight, lower, near, nextSeen, partSeen, seenLines, span, takingOut } from './lines';
+import { duplicateRows } from './cleanup';
 import { compare } from './formula/values';
 import { broken } from './formula/parse';
 import { checkFormula, isFormula, parseInput } from './typed';
@@ -783,6 +784,28 @@ export class Editor {
     this.put(this.workbook, 'sheets', sheets);
     this.put(this.workbook, 'names', names);
     this.put(this.workbook, 'restructured', true);
+  }
+
+  /** Compact only the selected rectangle. Do not delete unrelated cells on the same rows. */
+  removeDuplicates(sheet: Sheet, range: Range): number {
+    const g = normal(range), remove = new Set(duplicateRows(sheet, g));
+    if (!remove.size) return 0;
+    this.command(() => {
+      let to = g.r1;
+      for (let from = g.r1; from <= g.r2; from++) {
+        if (remove.has(from)) continue;
+        if (to !== from) for (let c = g.c1; c <= g.c2; c++) {
+          const cell = sheet.cells.get(keyOf(from, c));
+          this.putCell(sheet, keyOf(to, c), cell && { ...cell, raw: undefined });
+        }
+        to++;
+      }
+      for (; to <= g.r2; to++) for (let c = g.c1; c <= g.c2; c++) {
+        const k = keyOf(to, c);
+        if (sheet.cells.has(k)) this.putCell(sheet, k, undefined);
+      }
+    });
+    return remove.size;
   }
 
   // Sorting and filtering.

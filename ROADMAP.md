@@ -140,3 +140,7 @@ Uploading to a real public place, creating accounts and accepting terms are deci
 ## Windows drive startup
 
 - [ ] Verify recovery after a stalled account or drive status read in the installed native client. The simulated bridge tests pass. The original stall still needs a native reproduction.
+
+## Sheets data tools
+
+- [ ] Verify duplicate removal, split text and numeric filter selection in packaged clients. Local editing tests pass, including undo and XLSX and ODS literal text round trips. Numeric filters select the current value set and must be reapplied after changes.

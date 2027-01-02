@@ -9,3 +9,7 @@ Continue from 913d290 and the bounded status read change in this revision. The s
 ## Release verification follow-up
 
 The Linux package checks on 913d290 caught a missing retry button in the expected inventory and a non-array response for shared storage places. The picker now discards malformed rows and obsolete responses. All 61 tests in the modern interface, file information and drive picker suites passed locally. Check the new desktop workflow before installing. The startup and status read changes are on main at aeb7c81. Keep the original native stall open for verification under #4.
+
+## Sheet data tools
+
+The Data toolbar now supports removing duplicate plain rows, splitting delimited text and selecting current numeric values by threshold. Check the packaged UI, keyboard and phone layouts. See ui/test/docs-sheets-cleanup.test.ts for data preservation and undo checks.

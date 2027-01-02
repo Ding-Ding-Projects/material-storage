@@ -15,6 +15,7 @@ import { covered, nextSeen, seenLines } from './sheets/lines';
 import { numberlike } from './sheets/typed';
 import { isText, madeOf } from './sheets/written';
 import { keptParts } from './sheets/io/kept';
+import { duplicateRows, splitFields } from './sheets/cleanup';
 import { Grid } from './sheets/screen/grid';
 import { block, joined, untotalled } from './sheets/screen/place';
 import { Sorting, chartPanel, rowsSeen, sort, sortPanel, sorting } from './sheets/screen/panels';
@@ -242,6 +243,15 @@ export const sheetEngine: Engine = {
         a('currency', 'numbers', 'currency', 'currency_exchange', tp('Currency', '貨幣'), (v) => { currency = v!; give({ numFmt: `${MONEY.find(([id]) => id === v)![1]}#,##0.00` }); }, { named: true, value: currency, choices: [['HKD', 'HK$'], ['CAD', '$'], ['EUR', '€'], ['GBP', '£'], ['JPY', '¥']], ...noLooks }),
 
         a('sort-up', 'data', 'order', 'arrow_upward', tp('Smallest first', '細行先'), () => sortBy(false), { named: true }), a('sort-down', 'data', 'order', 'arrow_downward', tp('Largest first', '大行先'), () => sortBy(true), { named: true }),
+        a('distinct', 'data', 'order', 'difference', tp('Remove duplicates', '移除重複列'), () => void distinct(sheet, g), { named: true }),
+        a('split-text', 'data', 'order', 'splitscreen', tp('Split text into columns', '拆開文字做幾欄'), (v) => {
+          if (!v) return;
+          grid.attempt(() => {
+            const fields = splitFields(sheet, g, v);
+            if (fields.length) editor.setCells(sheet, fields);
+            else say(tp('No matching separators.', '搵唔到呢個分隔符號。'));
+          });
+        }, { named: true, choices: [[',', tp('Comma', '逗號')], [';', tp('Semicolon', '分號')], ['|', tp('Vertical bar', '直線')], ['\t', tp('Tab', '定位字元')], [' ', tp('Space', '空格')]] }),
         a('sort', 'data', 'order', 'filter_alt', tp('Sort and filter', '排序同篩選'), () => openSort(), { on: side === 'sort', named: true }),
         a('sum', 'data', 'total', 'functions', tp('Sum', '總和'), () => total('SUM'), { named: true }), a('average', 'data', 'total', 'avg_pace', tp('Average', '平均'), () => total('AVERAGE'), { named: true }),
         a('fill-down', 'data', 'fill', 'keyboard_double_arrow_down', tp('Copy down', '向下複製'), () => grid.copyOn(true), { named: true, shortcut: 'Ctrl+D' }), a('fill-right', 'data', 'fill', 'keyboard_double_arrow_right', tp('Copy to the right', '向右複製'), () => grid.copyOn(false), { named: true, shortcut: 'Ctrl+R' }),
@@ -259,6 +269,20 @@ export const sheetEngine: Engine = {
     }
 
     /** Joining empties every cell but the first, so it is asked about when there is something in them. */
+    async function distinct(sheet: Sheet, g: Range) {
+      if (!grid.commit()) return;
+      let n = 0;
+      if (!grid.attempt(() => { n = duplicateRows(sheet, g).length; })) return;
+      if (!n) { say(tp('No duplicate rows found.', '冇重複列。')); return; }
+      const revision = grid.revision;
+      if (await confirm(tp(`Remove duplicate rows (${n})?`, `移除 ${n} 列重複資料？`),
+        tp(`Keep the first occurrence and move cells up within ${rangeName(g)} only. Cells outside that range stay put.`, `保留第一次出現嘅資料。只會喺 ${rangeName(g)} 範圍內向上移，其他格仔唔會郁。`),
+        tp('Remove duplicates', '移除重複列'))) {
+        if (revision !== grid.revision || sheet !== grid.sheet) { say(tp('The sheet changed. Select the range again.', '工作表改咗，請再揀範圍。')); return; }
+        grid.attempt(() => { editor.removeDuplicates(sheet, g); });
+      }
+      grid.focus();
+    }
     async function join(sheet: Sheet, g: Range): Promise<void> {
       const n = editor.joining(sheet, g);
       if (!n || await confirm(tp('Join these cells?', '合併呢啲格仔？'), tp(`Only the first cell keeps what is in it. ${n === 1 ? '1 other cell is' : `${n.toLocaleString('en-CA')} other cells are`} emptied. Undo brings it back while the file is open.`, `淨係第一格嘅內容會留低，另外 ${n.toLocaleString('en-CA')} 格會清空。檔案未閂之前，復原可以攞返。`), tp('Join them', '合併'))) grid.attempt(() => editor.merge(sheet, g));

@@ -4,14 +4,14 @@ import { html } from '../../../words';
 import { btn, icon, plain, select, toggle } from '../../../c';
 import { tp } from '../../../i18n';
 import { toast } from '../../../ui';
-import { Chart, ChartKind, Range, colName, extent } from '../model';
+import { Chart, ChartKind, Range, colName, extent, keyOf, SheetError } from '../model';
 import type { Grid } from './grid';
 import { block, headed, untotalled } from './place';
 import { readCells, saidCells, seriesOf } from './chart-cells';
 import { png } from './picture';
 
 /** The block that is sorted and filtered, and what was chosen for it. */
-export interface Sorting { range: Range; header: boolean; by: number; down: boolean; col: number; look: string }
+export interface Sorting { range: Range; header: boolean; by: number; down: boolean; col: number; look: string; comparison?: string; threshold?: string }
 /** The most values listed at once. */
 const LISTED = 200;
 export const kinds = (): [ChartKind, string][] => [['bar', tp('Bars', '橫條')], ['column', tp('Columns', '直欄')], ['line', tp('Line', '折線')], ['area', tp('Area', '面積')], ['scatter', tp('Dots at two numbers', '散點')], ['pie', tp('Shares of a whole', '佔比')]];
@@ -49,6 +49,24 @@ function valuesIn(grid: Grid, range: Range, col: number): [string, number][] {
   return list;
 }
 
+// The saved filter records a set of displayed values. Do not let two
+// differently rounded numbers silently fall on the wrong side of a limit.
+export function matchingNumbers(grid: Grid, s: Sorting): string[] {
+  const limit = Number(s.threshold);
+  if (!s.threshold?.trim() || !Number.isFinite(limit)) throw new SheetError('Enter a number.', '請輸入數字。');
+  const matches = new Map<string, boolean>();
+  const end = Math.min(s.range.r2, extent(grid.sheet).r);
+  for (let r = s.range.r1 + 1; r <= end; r++) {
+    const v = grid.sheet.cells.get(keyOf(r, s.col))?.v;
+    const yes = typeof v === 'number' && (s.comparison === 'max' ? v <= limit : s.comparison === 'above' ? v > limit : s.comparison === 'below' ? v < limit : v >= limit);
+    const label = grid.editor.text(grid.sheet, r, s.col);
+    if (matches.has(label) && matches.get(label) !== yes)
+      throw new SheetError('Different values look identical. Show more decimals or change the cell format first.', '唔同嘅值顯示成一樣。請先增加小數位或者改格式。');
+    matches.set(label, yes);
+  }
+  return [...matches].filter(([, yes]) => yes).map(([label]) => label);
+}
+
 export function sortPanel(grid: Grid, s: Sorting, redraw: () => void): TemplateResult {
   const { sheet, editor } = grid, g = s.range, names = Array.from({ length: Math.min(500, g.c2 - g.c1 + 1) }, (_, i): [string, string] => { const c = g.c1 + i; return [String(c), (s.header && editor.text(sheet, g.r1, c)) || tp(`Column ${colName(c)}`, `${colName(c)} 欄`)]; });
   const f = sheet.filter?.range.r1 === g.r1 ? sheet.filter : undefined, all = s.header ? valuesIn(grid, g, s.col) : [], allowed = f?.columns.get(s.col), on = new Set(allowed ?? all.map(([v]) => v)), other = !allowed && f?.file?.has(s.col) && !f.file.get(s.col)!.endsWith('/>');
@@ -60,6 +78,12 @@ export function sortPanel(grid: Grid, s: Sorting, redraw: () => void): TemplateR
       ${toggle(tp('The first row is a heading', '第一列係標題'), s.header, (v) => { s.header = v; redraw(); })}</div>
     ${!s.header ? html`<p class="muted">${tp('To show only some rows, the block needs a heading.', '想淨係顯示部分列，要有標題先得。')}</p>` : html`<div class="sx-group">${select(tp('Show only', '只顯示'), String(s.col), names, (v) => { s.col = Number(v); s.look = ''; redraw(); })}
       ${other ? html`<p class="muted">${tp('This column has a filter from another program. It is kept until you choose something here.', '呢欄有其他程式整嘅篩選。你喺度揀咗嘢之前都會保留。')}</p>` : nothing}
+      ${select(tp('Number comparison', '比較數字'), s.comparison ?? 'min', [['min', tp('At least', '至少')], ['max', tp('At most', '最多')], ['above', tp('Greater than', '大過')], ['below', tp('Less than', '細過')]], v => { s.comparison = v; redraw(); })}
+      <form class="row wrap" @submit=${(e: Event) => { e.preventDefault(); grid.attempt(() => editor.filter(sheet, g, s.col, matchingNumbers(grid, s))); redraw(); }}>
+        <label class="dx-in"><input type="number" required step="any" data-no-draft aria-label=${tp('Compare with', '比較數值')} .value=${s.threshold ?? ''} @input=${(e: Event) => { s.threshold = (e.target as HTMLInputElement).value; }}></label>
+        <button type="submit" class="h-pill">${tp('Filter numbers', '篩選數字')}</button>
+      </form>
+      <small class="muted">${tp('Selects current matching values. Reapply after editing.', '揀出而家符合條件嘅數值。編輯之後請再篩選。')}</small>
       ${all.length > 8 ? html`<label class="dx-in"><input type="text" data-no-draft autocomplete="off" aria-label=${tp('Look for a value', '搵個值')} placeholder=${tp('Look for a value', '搵個值')} .value=${s.look} @input=${(e: Event) => { s.look = (e.target as HTMLInputElement).value; redraw(); }}></label>` : nothing}
       <div class="row wrap">${btn(tp('All of them', '全部'), () => show(new Set([...on, ...list.map(([v]) => v)])), { kind: 'text' })}${btn(tp('None of them', '全部唔要'), () => { const next = new Set(on); for (const [v] of list) next.delete(v); show(next); }, { kind: 'text' })}</div>
       <div class="sx-values">${list.slice(0, LISTED).map(([v, n]) => toggle(`${v || tp('(empty)', '（空）')} (${n})`, on.has(v), (yes) => { const next = new Set(on); if (yes) next.add(v); else next.delete(v); show(next); }))}</div>
