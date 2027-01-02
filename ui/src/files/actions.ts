@@ -57,7 +57,7 @@ async function clashFor(parent: string, list: string[], sizes?: (number | undefi
 /** Choosing may hide the app for so long that it locks. What was picked waits until the files are open again. */
 export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length || !(await whenOpen())) return; const top = topNames(files), size = new Map(files.map((f) => [(f as any).webkitRelativePath || f.name, f.size])), clash = await clashFor(parent, top, top.map((n) => size.get(n))); if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; } if (!(await whenOpen())) return; const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; if (files.length > 1) toast(tp(`Adding ${files.length} files.`, `加緊 ${files.length} 個檔案。`)); const r = await act<{ work?: string }>('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); if (r && !r.work) toast(tp('There was nothing in it to add.', '入面冇嘢可以加。')); }
 /** `photos` only from a menu that names its own ways. */
-type What = 'files' | 'folder' | 'photo' | 'photos';
+type What = 'files' | 'folder' | 'photo' | 'photos' | 'only files';
 const inPage = (what: What) => askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : what === 'photos' ? { many: true, accept: 'image/*,video/*' } : { many: true, folder: what === 'folder' });
 async function fromPhone(parent: string, what: What): Promise<void> {
   try {

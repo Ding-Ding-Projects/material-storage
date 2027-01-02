@@ -39,6 +39,8 @@
 @keyframes up { from { transform: translateY(100%); } } :root[data-m-off~="sheets"][data-shell="ios"] :is(.scrim > :is(.sheet, .palette, .super-confirm, .onboarding), .float-panel), :root[data-shell="ios"][data-motion="reduced"] :is(.scrim > *, .float-panel) { animation: none; }
 [data-shell="ios"] md-dialog { max-width: min(420px, calc(100vw - 40px)); } [data-shell="ios"] .f-viewer { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); } [data-shell="ios"] :is(.f-viewer, .f-view) { background: var(--bg); } [data-shell="ios"] .f-view > header :is(button, md-icon-button) { min-width: 46px; min-height: 46px; }
 [data-shell="ios"] .sheet.access > * { flex-shrink: 0; }
+/* Signing in, a lock and the offer of a face stand alone, without the bars of the phone: they keep clear of the clock themselves. */
+[data-shell="ios"] .app.f-covered { --edge-top: env(safe-area-inset-top, 0px); --edge-bottom: env(safe-area-inset-bottom, 0px); }
 /* A panel that floats beside something has no room on a phone: it is a sheet too. */
 [data-shell="ios"] .float-panel { position: fixed !important; inset: auto 0 0 0 !important; width: auto !important; max-width: none !important; height: auto !important; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 64px) !important; transform: none; border-radius: 34px 34px 0 0 !important; padding-bottom: env(safe-area-inset-bottom, 0px) !important; background: var(--s1) !important; box-shadow: none !important; animation: up calc(var(--m-sheets-dur, 280ms) * var(--motion-scale, 1)) var(--m-sheets-ease, var(--ease)) backwards; z-index: 70; }
 .panel-ground { position: fixed; inset: 0; z-index: 69; background: rgb(0 0 0 / .5); -webkit-tap-highlight-color: transparent; }
