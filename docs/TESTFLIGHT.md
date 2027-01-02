@@ -37,6 +37,9 @@ In the repository: **Settings**, **Environments**, **app-store**, **Add environm
 2. Make a group under **Internal Testing** and add yourself. Apple's review is meant for testers from outside.
 3. Install **TestFlight** on the iPhone and accept the invitation.
 
+Choose `main` instead when the iPhone should have something before the next release of all apps: that builds what is on main. Look first that the
+checks of the iPhone are green there.
+
 A build works for 90 days in TestFlight. The same release can be sent again, because the build number rises with every run.
 
 ## 5. The trial of the Files app
