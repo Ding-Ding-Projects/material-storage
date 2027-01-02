@@ -45,7 +45,11 @@ class Drive {
 
  private:
   struct Unit { std::string name; std::filesystem::path path; std::unique_ptr<PlainDisk> d; std::unique_ptr<Notebook> n; std::unique_ptr<Sending> out; int64_t at = 0; size_t waiting = 0; std::string trouble; };
-  struct Session { BotPairing botPair; std::mutex botLock; std::unique_ptr<Vault> v; std::unique_ptr<Notebook> n; std::unique_ptr<Disk> d; std::unique_ptr<Mirror> m; std::unique_ptr<Sending> out; std::vector<std::shared_ptr<Unit>> units; std::filesystem::path root; Stop stop; };
+  struct Session {
+    std::atomic<uint64_t> scanned{0};
+    std::atomic<bool> scanning{false}, combining{false};
+    int64_t combineAfter = nowMs() + 10 * 60000;
+    BotPairing botPair; std::mutex botLock; std::unique_ptr<Vault> v; std::unique_ptr<Notebook> n; std::unique_ptr<Disk> d; std::unique_ptr<Mirror> m; std::unique_ptr<Sending> out; std::vector<std::shared_ptr<Unit>> units; std::filesystem::path root; Stop stop; };
   using S = std::shared_ptr<Session>;
   // drive.cpp
   void start(); friend class Drives; PlacePtr raw(const json& p, std::string& base); PlacePtr placeOf(const json& p, std::shared_ptr<const HiddenNames> n); json brief(); std::pair<json, uint64_t> counted_{json(), UINT64_MAX}; bool renew(int64_t within = 0); int64_t copyTo(const PlacePtr& p, const Stop* stop); void keyed(const PlacePtr& p, const std::string& id, const Stop* stop); void knows(); bool known_ = false;

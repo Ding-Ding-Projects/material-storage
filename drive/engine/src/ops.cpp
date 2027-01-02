@@ -150,7 +150,18 @@ json Drive::safety(const S& s) {
 }
 json Drive::now() {
   auto s = have(); json r; { L l(m_); r = {{"signedIn", !!me_}, {"locked", hold_}, {"email", me_ ? json(me_->email) : json()}, {"device", device_}, {"settings", settings_}, {"sync", sync_}, {"looked", looked_}, {"paused", why_.empty() && pausedUntil_ == 0 ? json() : json{{"why", why_.empty() ? "you" : why_}, {"until", pausedUntil_}}}, {"questions", questions_}, {"bringing", bringing_}, {"lately", lately_}, {"work", work_.list()}, {"sent", http_.sent()}, {"received", http_.received()}, {"vpn", me_ && !hold_ ? vpnState() : json()}}; json is = json::array(); for (auto& [p, w] : issues_) is.push_back({{"path", p}, {"message", w}}); r["issues"] = is; } r["facts"] = pc_.facts ? pc_.facts() : json::object(); if (!s || hold_) return r;
-  r["root"] = textOf(s->root); json up = json::array(); if (s->out) { for (auto& w : s->out->list()) up.push_back(w); auto l = s->out->limit(); r["limit"] = {{"on", l.on}, {"bytes", l.bytes}, {"used", l.used}, {"then", l.then}, {"since", l.since}}; } json bs = json::array(); { L l(m_); for (auto& b : settings_["backup"]) { json x = b; for (auto& u : s->units) if (u->name == b.at("name")) { x["at"] = u->at; x["waiting"] = u->waiting; x["trouble"] = u->trouble; x["files"] = u->n->count(); for (auto& w : u->out->list()) { json y = w; y["backup"] = u->name; up.push_back(y); } } bs.push_back(x); } } r["uploads"] = up; r["backups"] = bs; r["safety"] = safety(s); if (r["sync"]["state"] == "idle" && r["paused"].is_null() && s->v->owes()) r["sync"]["state"] = "working"; return r;
+  {
+    std::lock_guard l(q_);
+    r["scanning"] = s->scanning.load() || full_ || !dirs_.empty();
+  }
+  r["scanned"] = s->scanning ? s->scanned.load() : 0;
+  r["pendingParts"] = s->v->pendingCopies();
+  r["combining"] = s->combining.load();
+  r["root"] = textOf(s->root); json up = json::array(); if (s->out) { for (auto& w : s->out->list()) up.push_back(w); auto l = s->out->limit(); r["limit"] = {{"on", l.on}, {"bytes", l.bytes}, {"used", l.used}, {"then", l.then}, {"since", l.since}}; } json bs = json::array(); { L l(m_); for (auto& b : settings_["backup"]) { json x = b; for (auto& u : s->units) if (u->name == b.at("name")) { x["at"] = u->at; x["waiting"] = u->waiting; x["trouble"] = u->trouble; x["files"] = u->n->count(); for (auto& w : u->out->list()) { json y = w; y["backup"] = u->name; up.push_back(y); } } bs.push_back(x); } } r["uploads"] = up; r["backups"] = bs; if (s->scanning && s->scanned > 0) {
+    L l(m_);
+    if (safe_.is_object()) r["safety"] = safe_;
+  } else r["safety"] = safety(s);
+  if (r["sync"]["state"] == "idle" && r["paused"].is_null() && s->v->owes()) r["sync"]["state"] = "working"; return r;
 }
 
 json Drive::drive(const std::string& op, const json& o) {

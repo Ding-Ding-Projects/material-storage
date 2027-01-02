@@ -106,7 +106,7 @@ PlacePtr Drive::placeOf(const json& p, std::shared_ptr<const HiddenNames> n) { s
 /// A few numbers for the list of drives.
 json Drive::brief() {
   auto s = have(); if (!s) return {{"waiting", 0}}; json r = s->v->look([&](auto& t) { if (t.stamp() != counted_.second) { uint64_t n = 0, z = 0; for (auto& i : t.all()) { auto x = t.item(i); if (x && !x->folder && !t.inTrash(i)) { n++; z += x->size; } } counted_ = {{{"files", n}, {"size", z}}, t.stamp()}; } return counted_.first; });
-  size_t up = s->v->owes(); if (s->out) for (auto& w : s->out->list()) up += json(w).value("state", "") != "later"; r["waiting"] = up; L l(m_); size_t bad = 0; for (auto& [k, x] : trouble_) bad += k != "account"; if (bad) r["trouble"] = bad; if (sync_["state"] == "working") r["busy"] = true; return r;
+  size_t up = s->v->pendingCopies(); if (s->out) for (auto& w : s->out->list()) up += json(w).value("state", "") != "later"; r["waiting"] = up; L l(m_); size_t bad = 0; for (auto& [k, x] : trouble_) bad += k != "account"; if (bad) r["trouble"] = bad; if (sync_["state"] == "working") r["busy"] = true; return r;
 }
 void Drive::usePlaces() { L l(m_); places_.clear(); json off = me_->data.value("off", json::array()); std::vector<PlacePtr> on; for (auto& p : me_->data.value("places", json::array())) { PlacePtr x; try { x = make(p); } catch (const std::exception&) {} places_.emplace_back(p, x); if (x && std::find(off.begin(), off.end(), p.at("id")) == off.end()) on.push_back(x); } on_ = on; if (s_) s_->v->setPlaces(on, me_->data.value("copies", 2)); }
 void Drive::change(const std::function<json(json)>& f) { std::lock_guard w(writing_); Account a; { L l(m_); if (!me_) throw Fault("signed-out", "Sign in first."); a = *me_; } a.change(f); { L l(m_); if (!me_ || me_->vault != a.vault) return; me_->record = a.record; me_->data = a.data; me_->session = a.session; } remember(); say("state"); }
@@ -152,7 +152,7 @@ void Drive::say(const char* name) { std::string n = name; if (n == "state") emit
 void Drive::tellLoop() { for (;;) { { std::unique_lock l(q_); goTell_.wait(l, [&] { return tell_ || end_; }); if (end_) return; tell_ = false; } try { say("files"); } catch (const std::exception&) {} } }
 void Drive::poke(int64_t in) { { std::lock_guard l(q_); talkAt_ = std::min(talkAt_, nowMs() + in); } goTalk_.notify_all(); }
 void Drive::post(std::function<void(const S&)> f) { { std::lock_guard l(q_); tasks_.push_back(std::move(f)); } go_.notify_all(); }
-void Drive::touched(const std::vector<std::string>& d) { { std::lock_guard l(q_); for (auto& x : d) if (x == "*") full_ = true; else dirs_.insert(x); passAt_ = nowMs() + (std::getenv("DRIVE_FAST") ? 200 : FIRST); bringAt_ = std::min(bringAt_, nowMs() + 1500); } go_.notify_all(); goBring_.notify_all(); }
+void Drive::touched(const std::vector<std::string>& d) { { std::lock_guard l(q_); for (auto& x : d) if (x == "*") full_ = true; else dirs_.insert(x); passAt_ = std::min(passAt_, nowMs() + (std::getenv("DRIVE_FAST") ? 200 : FIRST)); bringAt_ = std::min(bringAt_, nowMs() + 1500); } go_.notify_all(); goBring_.notify_all(); }
 void Drive::lookAll(int64_t in) { { std::lock_guard l(q_); full_ = true; passAt_ = std::min(passAt_, nowMs() + in); bringAt_ = nowMs() + 1000; backAt_ = std::min(backAt_, nowMs() + 1500); } go_.notify_all(); goBring_.notify_all(); goBack_.notify_all(); }
 bool Drive::quiet() const { std::lock_guard l(const_cast<std::mutex&>(q_)); int64_t soon = nowMs() + 5000; return tasks_.empty() && !passing_ && !talking_ && !bringing2_ && !backing_ && !full_ && dirs_.empty() && passAt_ > soon && talkAt_ > soon && bringAt_ > soon && backAt_ > soon; }
 
@@ -164,11 +164,23 @@ void Drive::passLoop() {
     auto s = have(); if (!s || hold_ || !s->m) continue;
     for (auto& f : todo) try { f(s); } catch (const std::exception&) {}
     if (!pass) continue; std::string bad; PassResult r;
+    s->scanned = 0;
+    s->scanning = true;
+    auto lastNotice = nowMs();
+    s->m->examined = [this, session = s.get(), lastNotice]() mutable {
+      session->stop.check();
+      auto count = ++session->scanned;
+      if (count % 32 == 0 && nowMs() - lastNotice >= 750) {
+        lastNotice = nowMs();
+        emit_("drive", json::object());
+      }
+    };
     try { { L l(m_); s->m->rules.leaveOut = settings_["leaveOut"].get<std::vector<std::string>>(); auto h = settings_["hidden"].get<std::vector<std::string>>(); s->m->rules.hidden = {h.begin(), h.end()}; s->m->rules.device = device_["name"]; json dev = me_->data.value("devices", json::array()); s->m->rules.nameOf = [dev](const std::string& d) { for (auto& x : dev) if (x.value("id", "") == d) return x.value("name", std::string("another device")); return std::string("another device"); }; }
       s->out->begin(); r = s->m->pass(full ? nullptr : &dirs); s->out->end(full); s->m->settle(); if (full) lastFull = nowMs(); tries = r.again ? tries + 1 : 0;
       L l(m_); if (full) issues_.clear(); issues_.erase("*"); for (auto& [p, w] : r.later) if (w != "This one is being read.") issues_[p] = w; questions_ = json::array(); for (auto& q : s->m->questions()) questions_.push_back({{"id", q.id}, {"kind", q.kind}, {"more", q.more}}); safe_ = nullptr;
     } catch (const Fault& f) { bad = f.what(); tries++; L l(m_); if (f.code != "stopped") issues_["*"] = bad; } catch (const std::exception& e) { bad = e.what(); tries++; L l(m_); issues_["*"] = bad; }
     if (!bad.empty() || r.again) { std::lock_guard l(q_); if (!bad.empty() || full) full_ = true; else dirs_.insert(dirs.begin(), dirs.end()); if (tries > 3) full_ = true; passAt_ = std::min(passAt_, nowMs() + std::min<int64_t>(3000ll << std::min(tries, 6), 120000)); }
+    s->scanning = false;
     if (r.up || r.moved || r.binned || r.kept) poke(200); else if (!s->out->list().empty()) poke(200); bool wanted; { L l(m_); wanted = !soon_.empty(); } if (r.down || wanted) { std::lock_guard l(q_); bringAt_ = nowMs() + (wanted ? 0 : 500); } goBring_.notify_all(); say("files");
   }
 }
@@ -197,7 +209,41 @@ void Drive::talk(const S& s) {
     // Every place also gets the copy that opens with the recovery key, and only the newest one.
     std::vector<std::pair<json, PlacePtr>> ps; int64_t rev; { L l(m_); ps = places_; rev = first_ ? me_->session.value("rev", int64_t(0)) : me_->record.at("rev").get<int64_t>(); } if (newest) for (auto& [i, p] : ps) if (p && p->kind != "host" && !p->reads && !trouble_.count(p->id) && i.value("kind", "") != "host" && copied_[p->id] != rev) try { auto got = copyTo(p, &s->stop); copied_[p->id] = first_ ? rev : got; } catch (const Stopped&) { throw; } catch (const std::exception&) {}
     for (auto& p : s->v->places()) if (!r.codes.count(p->id)) try { p->look(&s->stop); p->home(&s->stop); } catch (const Stopped&) { throw; } catch (const std::exception&) {}
-    if (r.errors.empty()) try { s->v->tidy(); } catch (const Stopped&) { throw; } catch (const std::exception&) {} s->v->makeRoom(0);
+    if (r.errors.empty()) {
+      auto shareFree = [&] {
+        L l(m_);
+        return me_ && !hold_ && me_->data.value("shares", json::array()).empty();
+      };
+      try { s->v->tidy(shareFree() && newest ? 14LL * 86400000 : INT64_MAX, false, &s->stop); }
+      catch (const Stopped&) { throw; } catch (const std::exception&) {}
+      // Maintenance starts only after ten quiet minutes. Yield between
+      // objects to a new scan, a paused connection or queued user work.
+      constexpr int64_t delay = 10 * 60000;
+      auto quiet = [&] {
+        if (s->scanning || s->stop.on || !pausedWhy().empty() || !shareFree()) return false;
+        for (auto* out : outs) if (out->limit().on || !out->list().empty()) return false;
+        {
+          L l(m_);
+          if (!issues_.empty() || !questions_.empty() || !trouble_.empty() || !bringing_.is_null()) return false;
+          for (auto& u : us) if (u->waiting || !u->trouble.empty()) return false;
+          for (auto& [info, p] : places_) if (!p || p->pausedUntil() > nowMs()) return false;
+        }
+        std::lock_guard l(q_);
+        return !passing_ && !backing_ && !bringing2_ && !full_ && dirs_.empty() && tasks_.empty();
+      };
+      if (!newest || any || fresh || r.sent || r.changed || r.holes || !r.safe || s->v->pendingCopies())
+        s->combineAfter = nowMs() + delay;
+      else if (nowMs() >= s->combineAfter && quiet()) {
+        s->combineAfter = nowMs() + delay;
+        s->combining = true;
+        emit_("drive", json::object());
+        try {
+          if (s->v->combineSmall(&s->stop, quiet)) poke(0);
+        } catch (...) { s->combining = false; throw; }
+        s->combining = false;
+      }
+    } else s->combineAfter = nowMs() + 10 * 60000;
+    s->v->makeRoom(0);
     { std::lock_guard l(q_); if (whole) full_ = true; passAt_ = std::min(passAt_, nowMs() + (r.changed || whole ? 0 : 50)); if (backs) backAt_ = nowMs(); } go_.notify_all(); goBack_.notify_all();
   } catch (const Stopped&) { L l(m_); sync_["state"] = "idle"; } catch (const std::exception& e) { L l(m_); sync_["state"] = "trouble"; sync_["errors"] = json::array({plain(e)}); }
   { L l(m_); sync_["total"] = 0; safe_ = nullptr; } say("state");

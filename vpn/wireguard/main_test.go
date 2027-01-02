@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -51,17 +52,33 @@ func hexed(s string) string { h, _ := key(s); return h }
 
 func (s *server) start(t *testing.T) {
 	t.Helper()
-	dev, n, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("198.51.100.1")}, nil, 1420)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.net = n
-	s.dev = device.NewDevice(dev, conn.NewStdNetBind(), device.NewLogger(device.LogLevelSilent, ""))
-	if err = s.dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\npublic_key=%s\npreshared_key=%s\nallowed_ip=198.51.100.7/32\n", hexed(s.private), s.port, hexed(s.client), hexed(s.psk))); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.dev.Up(); err != nil {
-		t.Fatal(err)
+	// The network inside tells the device to come up at the same moment as this test does. When the two meet, the device can lose
+	// its port and take any other, where nobody looks for it. So this looks whether the port is really taken, and begins anew if not.
+	var n *netstack.Net
+	for i := 0; ; i++ {
+		dev, in, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("198.51.100.1")}, nil, 1420)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, s.net = in, in
+		s.dev = device.NewDevice(dev, conn.NewStdNetBind(), device.NewLogger(device.LogLevelSilent, ""))
+		err = s.dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\npublic_key=%s\npreshared_key=%s\nallowed_ip=198.51.100.7/32\n", hexed(s.private), s.port, hexed(s.client), hexed(s.psk)))
+		if err == nil {
+			err = s.dev.Up()
+		}
+		if err == nil {
+			c, busy := net.ListenPacket("udp4", fmt.Sprintf(":%d", s.port))
+			if busy != nil {
+				break
+			}
+			_ = c.Close()
+			err = errors.New("the server came up at another port")
+		}
+		s.dev.Close()
+		if i == 20 {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	u, err := n.ListenUDPAddrPort(netip.MustParseAddrPort("198.51.100.1:53"))
 	if err != nil {

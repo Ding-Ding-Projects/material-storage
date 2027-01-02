@@ -4,3 +4,6 @@ See [tracking issue 1](https://github.com/Ding-Ding-Projects/material-storage/is
 
 ## Telegram bot
 The native drive uses a dedicated bot, a private Start challenge and a pinned encrypted index. See [setup and recovery](drive/README.md#telegram-bot-on-windows). Local simulated tests verify pairing and restore. Record the released build, installed version and live recovery in [#3](https://github.com/Ding-Ding-Projects/material-storage/issues/3) without including private identifiers or credentials. Quay.io uploads were observed on 0.1.185. Live per-provider recovery and Hugging Face remain unverified.
+
+## Bulk import and storage maintenance
+See [issue 4](https://github.com/Ding-Ding-Projects/material-storage/issues/4) and the [drive guide](drive/README.md#bulk-uploads-and-tag-counts). The native scan change and tray were merged in 2dda1aa. The later consolidation change requires a subsequent build. Test with an idle, dedicated registry and verify recovery before and after expiry. Do not remove original objects by hand. Registry deletion can be refused even when uploads work.

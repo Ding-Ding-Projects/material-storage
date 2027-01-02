@@ -126,3 +126,8 @@ Uploading to a real public place, creating accounts and accepting terms are deci
 ## Telegram bot
 - [x] Test private pairing, encrypted index reopening, chunked reads, tamper rejection and extra-copy handling against a local Bot API.
 - [ ] Verify the released drive with a dedicated bot and a live restore. See [#3](https://github.com/Ding-Ding-Projects/material-storage/issues/3).
+
+## Bulk uploads and tag counts
+- [x] Exercise a bulk scan through publication and reopen the imported folder. Verify tray states with a simulated bridge.
+- [x] Test bounded consolidation, interrupted uploads, missing copies and recovery before and after simulated expiry.
+- [ ] Check the installed tray on a real large import and confirm tag retirement after 14 days. See [#4](https://github.com/Ding-Ding-Projects/material-storage/issues/4).

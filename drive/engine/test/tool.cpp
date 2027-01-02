@@ -57,6 +57,11 @@ int main() {
     }
     if (op == "repos") return places.at(0)->repos(); if (op == "finish") { v->clearPlace(places.at(0), {}); return {}; } if (op == "without") { places.at(0)->without(o.at("n"), nullptr); return {}; } if (op == "home") { places.at(0)->home(nullptr); return {}; } if (op == "look") { places.at(0)->look(nullptr); return {}; } if (op == "forget") { v->forget({s("id")}); return {}; }
     if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }
+    if (op == "combine") {
+      int remaining = o.value("checks", 1000);
+      return v->combineSmall(nullptr, [&] { return remaining-- > 0; });
+    }
+    if (op == "pendingCopies") return v->pendingCopies();
     if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage(o.value("own", false));
     if (op == "folder") return v->folder(s("parent"), s("name")); if (op == "rename") { v->rename(s("id"), s("name")); return {}; } if (op == "move") { v->move(s("id"), s("parent")); return {}; } if (op == "trash") { v->trash({s("id")}, o.value("on", true)); return {}; }
     if (op == "add" || op == "write") { Bytes b = o.contains("file") ? readFile(pathOf(s("file"))) : bytes(s("text")); return op == "add" ? v->add(s("parent"), s("name"), bytesSource(b), o.value("mtime", nowMs())) : v->write(s("id"), bytesSource(b), o.value("mtime", nowMs())); }
