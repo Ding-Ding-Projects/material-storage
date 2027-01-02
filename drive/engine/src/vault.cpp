@@ -202,7 +202,7 @@ std::vector<std::string> Vault::carryOn(const PlacePtr& from, const std::functio
   if (theirs.empty()) return stay; std::map<std::string, std::map<std::string, uint64_t>> have; for (auto& p : to) try { have[p->id] = p->list(stop); } catch (const Stopped&) { throw; } catch (const std::exception&) {}
   for (auto& n : theirs) {
     int got = 0, want = std::max(1, std::min<int>(copies_, int(have.size()))); for (auto& [id, l] : have) got += l.count(n) > 0; Bytes b;
-    for (auto& p : to) { if (got >= want) break; auto h = have.find(p->id); if (h == have.end() || h->second.count(n)) continue; if (stop) stop->check(); try { if (b.empty()) b = from->get(n, 0, UINT64_MAX, stop); p->putList(n, b, stop); { Lock l(m_); at_[p->id][n] = b.size(); } got++; } catch (const Stopped&) { throw; } catch (const std::exception&) {} }
+    for (auto& p : to) { if (got >= want) break; auto h = have.find(p->id); if (h == have.end() || h->second.count(n)) continue; if (stop) stop->check(); try { if (b.empty()) b = from->get(n, 0, UINT64_MAX, stop); p->put(n, b, stop); { Lock l(m_); at_[p->id][n] = b.size(); } got++; } catch (const Stopped&) { throw; } catch (const std::exception&) {} }
     if (!got) stay.push_back(n);
   }
   return stay;

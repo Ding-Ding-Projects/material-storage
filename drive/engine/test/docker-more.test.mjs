@@ -75,3 +75,24 @@ test('both engines send, remove and tidy in random order, and nothing that someb
 test('what it costs the drive to list ten repositories', async (t) => {
   const { r, place, cpp } = await world(t), p = place(); for (let i = 0; i < 70; i++) await p.put(`p${[...randomBytes(26)].map((b) => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('')}`, randomBytes(50)); assert.equal(r.repos.size, 10); const e = await cpp({ token: '' }); r.slow = 60; r.got.length = 0; let a = performance.now(); await e('sync'); const first = [r.got.length, Math.round(performance.now() - a)]; r.got.length = 0; a = performance.now(); await e('sync'); t.diagnostic(`ten repositories, every answer 60 ms late: ${first[0]} requests and ${first[1]} ms the first time, ${r.got.length} requests and ${Math.round(performance.now() - a)} ms after that`);
 });
+const drop = (r, name) => r.repos.delete(name), deleted = /was deleted at Docker Hub and made again|is missing at Docker Hub/;
+test('a repository that follows, deleted and made again: the drive does not take it for the one that was there', async (t) => {
+  for (const inside of [[], ['latest']]) {
+    const { r, cpp, add, count } = await world(t), e = await cpp(); for (let i = 0; i < 22; i++) { await add(e, `f${i}`, randomBytes(70_000 + i)); await good(e); } assert.ok(r.repos.has(THREE)); drop(r, TWO); const two = r.make(TWO, true); for (const x of inside) two.tags.set(x, { type: 'x', body: Buffer.from(x) });
+    await add(e, 'more', randomBytes(70_000)); for (const c of [e, await cpp(), await cpp({ token: '' })]) assert.match((await c('sync')).errors.join(' '), new RegExp(`${TWO} was deleted at Docker Hub and made again`)); assert.equal(count(TWO), inside.length, 'nothing was sent there');
+    await e('without', { n: 2 }); for (let i = 0; i < 3; i++) await e('sync'); assert.deepEqual(r.real(two).filter((x) => inside.includes(x)), inside); await good(await cpp());
+  }
+});
+test('the first repository deleted while the drive sends: it says so, and so does every reader', async (t) => {
+  const { r, cpp, js, add, count } = await world(t), e = await cpp(), files = new Map(); for (let i = 0; i < 20; i++) { const b = randomBytes(70_000 + i); files.set(await add(e, `f${i}`, b), b); await good(e); } assert.ok(r.repos.has(TWO));
+  await add(e, 'more', randomBytes(70_000)); let parts = 0; r.fail = (m, p) => { if (m === 'PUT' && p.includes(`${ONE}/manifests/`) && !parts++) drop(r, ONE); }; const s = await e('sync'); r.fail = null; assert.match(s.errors.join(' '), deleted); assert.equal(count(ONE), 0, 'what made it again was taken back');
+  for (const c of [e, await cpp(), await cpp({ token: '' })]) assert.match((await c('sync')).errors.join(' '), deleted); await assert.rejects((await cpp())('readRecord'), deleted); assert.equal((await (await js()).sync()).errors[0]?.error.code, 'repo-missing');
+  await e('without', { n: 1 }); for (let i = 0; i < 3; i++) await e('sync'); await good(e); const v = await js({ token: undefined }); assert.deepEqual((await v.sync()).errors, []); for (const [id, b] of files) assert.equal(sha(await v.read(id)), sha(b));
+});
+test('a gap in the numbers does not hide the ones behind it from the drive', async (t) => {
+  const { r, cpp, add } = await world(t); r.make(TWO, true).tags.set('latest', { type: 'x', body: Buffer.from('mine') }); const e = await cpp(); for (let i = 0; i < 16; i++) { await add(e, `f${i}`, randomBytes(70_000 + i)); await good(e); } assert.ok(r.repos.has(THREE)); drop(r, ONE); for (const c of [e, await cpp()]) assert.match((await c('sync')).errors.join(' '), deleted); await assert.rejects((await cpp())('readRecord'), deleted);
+});
+test('where the next repository cannot be made, the drive uses those that are there as far as they go', async (t) => {
+  const { r, cpp, add, count } = await world(t, { may: 'write', fresh: 'private' }); r.make(ONE, true); r.make('sam/other', false); const e = await cpp(); let s; for (let i = 0; i < 12 && !s?.errors.length; i++) { await add(e, `f${i}`, randomBytes(70_000 + i)); s = await e('sync'); }
+  assert.match(s.errors.join(' '), /is nearly full, and Docker Hub did not let this app make/); assert.ok(count(ONE) >= 9, `${count(ONE)} tags`); assert.deepEqual((await e('repos')).blocked, { name: TWO, web: 'https://hub.docker.com/repositories/sam', to: 9 });
+});

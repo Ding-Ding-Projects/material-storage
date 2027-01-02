@@ -63,6 +63,6 @@ export function askPin(create: boolean): Promise<boolean> {
       ${create ? field(t('pin.again'), (v) => { again = v; }, false) : nothing}
       <p class="regex-error" role="alert">${error}</p>
       <div class="row">${btn(t('action.cancel'), () => modal.close(), { kind: 'text' })}<button class="plain-btn primary-btn" type="submit">${t('action.continue')}</button></div>
-    </form>`, { label: title, onClose: () => resolve(result) });
+    </form>`, { label: title, stays: false, onClose: () => resolve(result) });
   });
 }

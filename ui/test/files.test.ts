@@ -55,7 +55,7 @@ describe('settings that travel with the account', () => {
 describe('the explorer', () => {
   it('shows folders and files, and never reads a name as page code', async () => {
     show(folderPage('root')); await settle(); const el = show(folderPage('root')), text = el.textContent!;
-    for (const n of ['Trip', 'Rent.pdf', '早晨.txt', '<b>odd</b>.jpg']) expect(text).toContain(n); expect(el.querySelector('b')).toBeNull();
+    for (const n of ['Trip', 'Rent.pdf', '早晨.txt', '<b>odd</b>.jpg']) expect(text).toContain(n); expect([...el.querySelectorAll('b')].map((b) => b.textContent)).not.toContain('odd'); expect(el.querySelector('.f-name b')).toBeNull();
     expect(el.querySelectorAll('.f-tile')).toHaveLength(4);
   });
   it('keeps every action in the plain look', async () => {
@@ -110,11 +110,12 @@ describe('how many copies there are', () => {
     d = await said({ trouble: { message: `The repository ${one}_more-2 is missing at Docker Hub. The parts that lay there cannot be read.`, code: 'repo-missing', repo: `${one}_more-2`, n: 2 } }); expect(d.textContent).toContain('is missing at Docker Hub'); expect(d.querySelector('.f-repos')).toBeNull();
   });
   it('counts only places that this device reaches and that take every file', async () => {
-    const said = async (...l: any[]) => { ears.get('state')!({ ...state, places: l }); show(homePage()); await settle(); return [show(statusLine()).textContent!, show(homePage()).textContent!]; };
+    const safe = (at: string[]) => ({ files: 3, waiting: 0, short: 0, failed: 0, fails: [], unknown: 0, spread: 0, open: 0, least: at.length, checked: true, places: at, everywhere: at, used: at, spreadAt: [], since: Date.now(), batch: null, finished: null, mark: 1 });
+    const said = async (...l: any[]) => { ears.get('state')!({ ...state, copies: 1, places: l, standing: { ...safe(l.filter((p) => !p.away && p.kind !== 'radicle').map((p) => p.id)) } }); show(homePage()); await settle(); return [show(statusLine()).textContent!, show(homePage()).textContent!]; };
     const folder = { ...PLACE, id: 'f', kind: 'folder', dir: 'E:\\Box' }, elsewhere = { ...folder, id: 'e', away: true }, stars = { ...PLACE, id: 'r', kind: 'radicle' };
-    let [line, home] = await said(folder, elsewhere, stars); expect(line).toContain('Copied to 1 place'); expect(line).not.toContain('places'); expect(home).toContain('Everything is copied');
-    [line, home] = await said(elsewhere, stars); expect(line).toContain('Only on this device'); expect(home).not.toContain('Everything is copied');
-    expect((await said(folder, PLACE))[0]).toContain('Copied to 2 places');
+    let [line, home] = await said(folder, elsewhere, stars); expect(line).toContain('All 3 files are safe'); expect(home).toContain('At the folder Box, today'); expect(home).not.toContain('Radicle');
+    [line, home] = await said(elsewhere, stars); expect(line).toContain('Only on this device'); expect(home).not.toContain('safe');
+    expect((await said(folder, PLACE))[1]).toContain('At the folder Box and GitHub, today');
   });
 });
 describe('places and the drive', () => {

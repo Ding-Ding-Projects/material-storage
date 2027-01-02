@@ -32,6 +32,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] More than one repository at Docker Hub: before one has 1000 tags the next makes itself, and all stay one storage place. Tried with both engines on one stand-in for Docker Hub, and with the engine of release 0.1.153 beside it. Not with a real account
 - [x] Quay.io, an extra copy at Hugging Face, and a small restaurant in every image
 - [ ] An extra copy at Telegram: built, waits for the registration
+- [ ] One line on every page with files that says what is being sent, what waits or that all is safe at named places, with every file behind it. Built and tested with a folder and with places in memory; not tried on a phone or with a screen reader yet
+- [ ] Sending that goes on when the iPhone app is left, and a screen that stays on while it sends
 - [ ] Docker Hub with Docker's own sign-in page instead of a token
 - [ ] Radicle from Windows, through a node that runs elsewhere, such as a Material Radicle host
 - [ ] GitHub for real from the screens of the app, Docker Hub and Radicle for real
@@ -63,16 +65,17 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Web version as a container, with accounts, files and a way through to GitHub and Docker Hub (that way only against stand-ins)
 - [x] Android, with sharing: tried on a pretend phone before each release (account, files in, a restart, a shared text, the sheet for sending on). The trial key lives in a cache of GitHub Actions; if it is ever lost, the next version does not install over the old one, so a key of the owner is better
 - [x] iPhone, with sharing: tried on a pretend iPhone before each release (account, files in, a restart, the sheet for sending on). The file is not signed, so an iPhone installs it only after someone signs it with their own Apple account. The try does what a signing tool such as AltStore does: it gives the app a name of its own, signs it, and later puts a newly signed copy over it; the account and the files are still there
+- [ ] iPhone and Android: open with a face, a finger or the code of the phone. It is built, with tests of the engine and of every screen. Before a release, the pretend phones turn it on and open with it, which only warns when it fails. Left: a real iPhone and a real Android, see below
 - [ ] iPhone in TestFlight ([the steps](docs/TESTFLIGHT.md)): the newest release is put together for Apple by GitHub, unsigned, and that part works. Signed with the key of the owner and sent on 2026-12-31 (0.1.113). Apple took the upload; the app has not been opened on a real iPhone from there yet
 - [x] Android: files go on being added while another app is open, and with the screen off in the deepest sleep. Tried on a pretend phone: 3,351 made-up files went in while the app was away
 - [ ] iPhone: the same, through the longer time that iOS 26 gives to work a person began, and half a minute before that. A pretend iPhone does not offer the longer time, so only a real one can show it
 - [ ] Before April 2027: build the iPhone app with Xcode 27 (iOS 27 SDK). Apple accepted 0.1.113, built with the iOS 26.5 SDK, and says uploads need the newer one from April 2027 (ITMS-90725). Both `testflight.yml` and `phone-release.yml` use `macos-latest`, so check which Xcode that machine has and choose 27 by name if it is not the default.
 - [ ] iPhone: a place of its own in the Files app ([the plan](docs/FILES-APP-PLAN.md)), in the version for the paid account. First looking, opening and downloading, then saving back, then an entry for each drive. The unsigned file for free accounts stays without it. Built so far: the reader, the second Xcode project and a trial with made-up files that is sent only on request. Next: the owner tells Apple about the group, then the trial on a real iPhone
-- [ ] iPhone and Android: offer Face ID or the fingerprint when an account is made, ask for it by itself only after signing out (never on coming back to the app), and give it a switch in Settings (the button on the lock screen exists)
+- [ ] iPhone and Android: offer Face ID or the fingerprint when an account is made, and ask for it only after signing out, never when the app starts, is renewed or comes back. Signing out keeps the account on the phone, locked behind it, or forgets the phone. Has a switch in Settings (built and tried on pretend phones, not yet on a real one)
 - [ ] Show at any time, and for each file, what is still being sent and what is safely at the storage places
 - [ ] On a phone: a tap on the search field opens the search, and a picture can be enlarged with two fingers, moved, and left again with the button at the top
-- [ ] More info in the first level of the menu of a file: its size and facts, where its copies are, and whether the app may be deleted from this phone without losing anything. Yes only when every file, the index and a copy of the account record are somewhere else, and the person can get in again (account on a host, or the recovery key kept)
-- [ ] A dot on every file and folder, in the same colours as its details: uploaded, not yet, in progress, or trouble. With a shape for each, so colour is never the only sign; the one in progress has a circle that fills in real time with what the place has really accepted; a folder shows the worst state inside it
+- [x] More info in the first level of the menu of a file: its size and facts, where its copies are, and whether the app may be deleted from this phone without losing anything. Yes only when every file, the index and a copy of the account record are somewhere else, and the person can get in again (account on a host, or the recovery key kept)
+- [x] A dot on every file and folder, in the same colours as its details: uploaded, not yet, in progress, or trouble. With a shape for each, so colour is never the only sign; the one in progress has a circle that fills in real time with what the place has really accepted; a folder shows the worst state inside it
 - [ ] The app on a phone, arranged for a thumb from the first screen on: every feature keeps a home, more places to search, and more things done to many files at once. Designed on a canvas first, then built
 - [x] Pages looked at in four widths, in English, Cantonese and the plain look, for anything cut off or lying over something else (`scripts/layout-check.mjs`)
 - [x] Nobody who listens on the network can read files, names, passwords, keys or sign-ins: an upload and a download with made-up files are recorded and searched at every change, with and without a VPN (`scripts/sniff`). An own host outside the home network needs https
@@ -92,7 +95,11 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Virtual machines, and the parts of the other tools that need an account or a licence; [docs/FEATURES.md](docs/FEATURES.md) names each
 - The browser extension with Chrome or Edge on Windows: the link that opens the app is set by the installer, and only its tests ran
 
+**On phones**
+- Opening with a real face or finger: the key in the Secure Enclave and in the Android keystore, a copy signed with a free Apple account, the same app after a new signature, Android phones with their own face unlock, and the cover in the list of open apps
+
 **Everywhere**
+- The private vault with a real face or finger: only pretend phones so far. On the Android one a newly added finger ended the key, as it should. The pretend iPhone cannot add a real new face, so there it is not proven
 - A real VPN such as NordVPN: only made-up servers so far. It takes the connection file and, for OpenVPN, the user name and password for manual setup
 - A model with a graphics card: GitHub's machines have none, so speed there is only estimated
 - GitHub, with a real account: the code sign-in needs a registered app (its client ID goes into the repository variable `OAUTH_CLIENT_ID`), a token works without it

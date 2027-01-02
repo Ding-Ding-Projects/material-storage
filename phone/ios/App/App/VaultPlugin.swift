@@ -107,7 +107,7 @@ public class VaultPlugin: CAPPlugin, CAPBridgedPlugin {
     // MARK: The list of open apps
 
     private var asking = false, wentAway = false, on = false
-    private var covering: UIView?
+    private var covering: [UIView] = []
 
     /// On while the vault is open.
     @objc func cover(_ call: CAPPluginCall) {
@@ -132,14 +132,19 @@ public class VaultPlugin: CAPPlugin, CAPBridgedPlugin {
         guard wentAway else { return uncover() }
         wentAway = false
         // Should the page never answer, the app does not stay hidden.
-        let now = covering
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if let now, now === self.covering { self.uncover() } }
+        let now = covering.first
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if let now, now === self.covering.first { self.uncover() } }
     }
 
-    private func uncover() { covering?.removeFromSuperview(); covering = nil }
+    private func uncover() { for v in covering { v.removeFromSuperview() }; covering = [] }
 
     private func putCover() {
-        guard covering == nil, on, let window = bridge?.viewController?.view.window else { return }
+        guard covering.isEmpty, on else { return }
+        // Every window, and not only the one of the page: a picture that is shown over it takes the page out of its window.
+        covering = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.filter { !$0.isHidden }.map { lid($0) }
+    }
+
+    private func lid(_ window: UIWindow) -> UIView {
         let view = UIView(frame: window.bounds), sign = UIImageView(image: UIImage(systemName: "lock.fill")), name = UILabel(), stack = UIStackView(arrangedSubviews: [sign, name])
         view.backgroundColor = .systemBackground
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -155,6 +160,6 @@ public class VaultPlugin: CAPPlugin, CAPBridgedPlugin {
         view.addSubview(stack)
         NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: view.centerXAnchor), stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
         window.addSubview(view)
-        covering = view
+        return view
     }
 }

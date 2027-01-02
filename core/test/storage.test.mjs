@@ -126,7 +126,7 @@ test('an account that began on one device moves to a host with everything', asyn
 
 test('a key store that refuses, or lost its key, costs a password and nothing else', async () => {
   const no = () => Promise.reject(new Error('The keychain did not open (-34018).')), a = await app(tmp('app'), { secret: { put: no, get: no } }); await a.call('create', local()); await a.call('write', { name: 'n.txt', text: 'kept' }); await a.close();
-  const b = await app(a.dir, { secret: { put: secret.put, get: no } }); assert.equal((await b.call('state')).locked, true); await assert.rejects(b.call('unlockHere'), /type the password again/); await b.call('unlock', { password: PW }); assert.equal(Buffer.from(await b.call('read', { id: b.vault.find('n.txt') })).toString(), 'kept'); await b.close();
+  const b = await app(a.dir, { secret: { put: secret.put, get: no } }); assert.equal((await b.call('state')).locked, true); assert.deepEqual(await b.call('face.open'), { yes: false, why: 'none' }); await b.call('unlock', { password: PW }); assert.equal(Buffer.from(await b.call('read', { id: b.vault.find('n.txt') })).toString(), 'kept'); await b.close();
   const c = await app(a.dir); assert.equal((await c.call('state')).locked, false); assert.ok(c.vault.find('n.txt'));
 });
 
@@ -141,7 +141,9 @@ test('a device without a key store asks for the password after a restart, and no
 test('a file that is only at a storage place opens right after a start, before anything was brought up to date', async () => {
   const { createHost } = await import('../../host/src/server.js'), h = own(await createHost({ dir: tmp('host') })), { port } = await h.listen(0, '127.0.0.1'), host = { kind: 'own', base: `http://127.0.0.1:${port}` };
   const a = await app(); await a.call('create', local({ host })); const b = await app(); await b.call('signIn', local({ host }));
-  await a.call('write', { name: 'far.txt', text: 'not on this device' }); await a.call('sync'); await b.call('sync'); await b.close();
+  await a.call('write', { name: 'far.txt', text: 'not on this device' }); await a.call('sync');
+  // A round that was already under way may have looked before the file was there.
+  for (let i = 0; i < 100 && !b.vault.find('far.txt'); i++) await b.call('sync'); await b.close();
   const c = await app(b.dir), id = c.vault.find('far.txt'); assert.equal((await c.call('item', { id })).here, false);
   const [x, y] = await Promise.all([c.call('read', { id }), c.call('read', { id })]); for (const r of [x, y]) assert.equal(Buffer.from(r).toString(), 'not on this device'); await c.close();
   await h.close(); const d = await app(b.dir); await assert.rejects(d.call('read', { id }), (e) => !/No storage place/.test(e.message) && /does not answer/.test(e.message));

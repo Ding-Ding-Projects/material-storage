@@ -37,8 +37,10 @@ export function nextRecord(r, vk, { data, kdf = r.kdf, passwordKey, recoveryKey,
 }
 const SECRET = new Set(['token', 'secret', 'password', 'refresh', 'key']);
 const withoutSignIns = (x) => (Array.isArray(x) ? x.map(withoutSignIns) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => !SECRET.has(k)).map(([k, v]) => [k, withoutSignIns(v)])) : x);
+/** A record that moved to another host counts from 1 again. `past` in its data is how far it had come, so that the copy at a place,
+ *  where nobody may be allowed to take away the older one, is always the one with the highest number. */
 export function publicCopy(r, vk) {
-  const n = { v: 1, vault: r.vault, rev: r.rev, slots: { recovery: r.slots.recovery } };
-  n.data = seal(vk, n, withoutSignIns(readData(r, vk)));
+  const data = readData(r, vk), n = { v: 1, vault: r.vault, rev: r.rev + (data.past ?? 0), slots: { recovery: r.slots.recovery } };
+  n.data = seal(vk, n, withoutSignIns(data));
   return n;
 }

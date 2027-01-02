@@ -51,7 +51,7 @@ function ios() {
     async ready() {
       told('starting the pretend iPhone'); spawnSync('xcrun', ['simctl', 'boot', phone]); spawnSync('xcrun', ['simctl', 'bootstatus', phone], { timeout: 540_000 }); told('it is up');
       execFileSync('xcrun', ['simctl', 'install', phone, app], { timeout: 240_000 }); told('the app is on it'); tell('-s', `${bio}.enrollmentChanged`, '1'); tell('-p', `${bio}.enrollmentChanged`);
-      for (let i = 1; i < 4; i++) { const r = spawnSync('xcrun', ['simctl', 'launch', '--terminate-running-process', `--stdout=${files[0]}`, `--stderr=${files[1]}`, phone, id], { timeout: 180_000 }); told(`opened the app: ${r.status === 0 ? 'yes' : `no, ${i}`}`); if (r.status === 0) return; }
+      for (let i = 1; i < 4; i++) { const r = spawnSync('xcrun', ['simctl', 'launch', '--terminate-running-process', `--stdout=${files[0]}`, `--stderr=${files[1]}`, phone, id, ...(process.env.NEW_LOOK ? ['-newLook', 'YES'] : [])], { timeout: 180_000 }); told(`opened the app: ${r.status === 0 ? 'yes' : `no, ${i}`}`); if (r.status === 0) return; }
     },
     // Not waited for, and never two at once: one that comes late would answer the next question.
     yes: () => { if (face) return; face = spawn('xcrun', ['simctl', 'spawn', phone, 'notifyutil', '-p', `${bio}_Sim.pearl.match`], { stdio: 'ignore', timeout: 20_000, killSignal: 'SIGKILL' }); const n = ++faces; told(`face ${n} goes`); face.on('exit', (code) => { face = null; told(`face ${n} was shown: ${code}`); }); }, no: () => tell('-p', `${bio}_Sim.pearl.nomatch`),

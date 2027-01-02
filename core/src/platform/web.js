@@ -88,7 +88,7 @@ export async function webPlatform({ save, name, kind = 'web', config, load, can,
   }
   const parts = async (v) => { if (!made.has(v)) made.set(v, files ? await fileParts(v) : tableParts(book, v)); return made.get(v); };
   return {
-    kv: { get: (k) => book.get('app', k), set: (k, v) => book.set('app', k, v), delete: (k) => book.delete('app', k) }, secret: await boxFor(book), name, kind, config, look, load, parts,
+    kv: { get: (k) => book.get('app', k), set: (k, v) => book.set('app', k, v), delete: (k) => book.delete('app', k), keys: async (start = '') => (await book.keys('app')).filter((k) => String(k).startsWith(start)) }, secret: await boxFor(book), name, kind, config, look, load, parts,
     wipe: async (v) => { await (await parts(v)).wipe(); made.delete(v); }, target: collect(save), can: able,
   };
 }

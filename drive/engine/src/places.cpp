@@ -153,7 +153,7 @@ std::optional<Tag> readTag(const std::string& x) {
 struct Docker {
   struct Pass { std::string token; int64_t until = 0; };
   std::string user, token, name; DockerAt at; std::shared_ptr<Desk> desk; Talker& t; std::recursive_mutex& m; std::map<std::string, Pass> passes; bool emptyThere = false; int n;
-  std::set<std::string> tags; bool there = false; int64_t read = 0, looked = 0; size_t since = 0, busy = 0; std::optional<bool> open;
+  std::set<std::string> tags, saw; bool there = false, swept = false; int64_t read = 0, looked = 0, sure = 0; size_t since = 0, busy = 0; std::optional<bool> open;
   Docker(std::string u, const std::string& r, std::string k, DockerAt a, std::shared_ptr<Desk> d, int i = 1) : user(std::move(u)), token(std::move(k)), name(lower(user.substr(0, user.find('+'))) + "/" + r), at(std::move(a)), desk(std::move(d)), t(desk->t), m(desk->m), n(i) {}
   std::map<std::string, int64_t> recent; std::set<std::map<std::string, bool>*> lists;
   std::string who() const { return at.quay ? "Quay.io" : "Docker Hub"; }
@@ -177,7 +177,9 @@ struct Docker {
     }
   }
   /// What is sent or taken away while a list is on its way counts as well.
-  void note(const std::string& tag, bool yes) { Held l(m); for (auto* x : lists) (*x)[tag] = yes; if (yes) { tags.insert(tag); there = true; since++; } else tags.erase(tag); }
+  void note(const std::string& tag, bool yes) { Held l(m); for (auto* x : lists) (*x)[tag] = yes; if (yes) { tags.insert(tag); there = true; since++; } else { tags.erase(tag); saw.erase(tag); } }
+  bool has(const std::string& tag, const Stop* s) { Request q; q.headers = {{"accept", "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json"}}; return call("HEAD", "manifests/" + tag, true, s, q, {404}).status != 404; }
+  bool holds() { Held l(m); return std::any_of(tags.begin(), tags.end(), [](auto& x) { auto g = readTag(x); return g && g->part; }); }
   /// Every tag that is there. false when there is no such repository. Anything else that goes wrong is an error and changes nothing here.
   bool load(const Stop* s) {
     std::set<std::string> all; std::map<std::string, bool> news; { Held l(m); lists.insert(&news); } struct Off { Docker& d; std::map<std::string, bool>* n; ~Off() { Held l(d.m); d.lists.erase(n); } } off{*this, &news};
@@ -190,7 +192,10 @@ struct Docker {
       ++i;
     }
     for (auto& [x, yes] : news) if (yes) { all.insert(x); is = true; } else all.erase(x);
-    tags = std::move(all); there = is; read = nowMs(); since = 0; return is;
+    // Not one tag of the last list is there any more: it may have been deleted and made again, so nothing that was sent before is there either.
+    if (!saw.empty() && std::none_of(saw.begin(), saw.end(), [&](auto& x) { return all.count(x) > 0; })) swept = true;
+    if (!is || swept) emptyThere = false;
+    saw = all; tags = std::move(all); there = is; read = nowMs(); since = 0; return is;
   }
   void blob(const Bytes& b, const std::string& digest, const Stop* s) { auto a = call("POST", "blobs/uploads/", true, s); std::string u = a.header("location"); if (u.rfind("http", 0) != 0) u = at.registry + u; u += (u.find('?') == std::string::npos ? "?" : "&") + std::string("digest=") + urlPart("sha256:" + digest); Request r; r.body = b; r.hasBody = true; r.seconds = 7200; r.headers = {{"content-type", "application/octet-stream"}}; call("PUT", u, true, s, r); }
   Tag keep(const std::string& nm, const Bytes& b, const Stop* s) {
@@ -232,13 +237,14 @@ using Repo = std::shared_ptr<Docker>;
 
 /// A place at a registry. When its repository has nearly 1000 tags, the next parts go to one beside it, "name_more-2", and so on.
 /// The first one names every other with a tag of its own before a part goes there, so one list of the first says what else has to be
-/// read. Lists of changes and the record stay in the first. The same work as core/src/places/dockerhub.js, and the same bytes.
+/// read. Lists of changes and the record stay in the first. Somebody may delete either one by hand, and then the next thing that is sent
+/// there makes it again, without what it said. So one only counts while both say so, and it is asked again around what is sent. The same work as core/src/places/dockerhub.js, and the same bytes.
 struct Registry : Place {
-  std::string user, token, repo; DockerAt at; std::shared_ptr<Desk> desk; Repo first; std::map<int, Repo> others; std::map<std::string, std::vector<std::pair<Repo, Tag>>> parts; std::optional<Tag> record; bool loaded = false;
+  std::string user, token, repo; DockerAt at; std::shared_ptr<Desk> desk; Repo first; std::map<int, Repo> others; std::map<std::string, std::vector<std::pair<Repo, Tag>>> parts; std::optional<Tag> record; bool loaded = false, searched = false, unsure = false; std::optional<Fault> blocked; int64_t blockedTo = 0;
   Registry(Http& h, std::string u, std::string r, std::string k, DockerAt a) : user(std::move(u)), token(std::move(k)), repo(std::move(r)), at(std::move(a)), desk(std::make_shared<Desk>(h, at.quay ? "Quay.io" : "Docker Hub", at.gap)), first(make(1)) { id = (at.quay ? "quay " : "docker ") + first->name; kind = at.quay ? "quay" : "dockerhub"; }
   Repo make(int n) const { return std::make_shared<Docker>(user, n == 1 ? repo : repo + "_more-" + std::to_string(n), token, at, desk, n); }
   Repo known(int n) { Held l(desk->m); auto i = others.find(n); return i == others.end() ? make(n) : i->second; }
-  size_t spare() const { return std::max<size_t>(2, (at.limit + 4) / 5); } size_t room() const { return at.limit - std::min(at.limit, spare()); } size_t often() const { return std::max<size_t>(1, spare() / 8); }
+  size_t spare() const { return std::max<size_t>(2, (at.limit + 4) / 5); } size_t room() const { return at.limit - std::min(at.limit, spare()); }
   json older() const { return at.older && !at.quay ? at.older() : json::array(); }
   Bytes words(int n) const { return bytes("material-storage more " + first->name + " " + std::to_string(n)); }
   std::string mark(const std::string& what, int n) const { Bytes b = words(n); return what + "." + std::to_string(b.size()) + "." + hex(view(sha256(view(b)))); } std::string more(int n) const { return mark("more-" + std::to_string(n), n); }
@@ -246,27 +252,76 @@ struct Registry : Place {
   std::vector<Repo> all() const { Held l(desk->m); std::vector<Repo> o{first}; for (auto& [n, r] : others) o.push_back(r); return o; }
   void sort() { Held l(desk->m); parts.clear(); record.reset(); for (auto& r : all()) for (auto& x : r->tags) { auto g = readTag(x); if (!g) continue; if (g->part) parts[g->name].emplace_back(r, *g); else if (r == first && g->rev && (!record || g->rev > record->rev)) record = g; } }
   Fault lost(const Repo& r) const { Fault f("repo-missing", "The repository " + r->name + " is missing at Docker Hub. The parts that lay there cannot be read."); f.repo = r->name; f.n = r->n; return f; }
-  /// The first repository, and the numbers of those that follow.
-  std::set<int> begin(const Stop* s, bool anyway = false) {
-    first->load(s); std::set<int> o; bool none; { Held l(desk->m); none = first->tags.empty(); for (auto& x : first->tags) if (auto g = readTag(x); g && g->more && x == more(g->more)) o.insert(g->more); }
-    // No first one is a new place, unless one that follows it is there.
-    if (!at.quay && none) for (int n = 2;; n++) {
-      auto r = known(n); bool there = false; try { there = r->load(s); } catch (const Fault& f) { if (!token.empty() || f.code != "sign-in") throw; } if (!there || !mine(r)) break;
-      if (!first->there && !anyway) { Fault f("repo-missing", "The repository " + first->name + " is missing at Docker Hub, and " + r->name + " is still there."); f.repo = first->name; f.n = 1; throw f; } { Held l(desk->m); others[n] = r; } o.insert(n);
-    }
-    return o;
+  Fault lost(const Repo& r, bool again) const { Fault f = lost(r); return again ? about(f, "The repository " + r->name + " was deleted at Docker Hub and made again. The parts that lay there cannot be read.") : f; }
+  static Fault about(const Fault& f, const std::string& text) { Fault o(f.code, text, f.again); o.repo = f.repo; o.n = f.n; o.status = f.status; return o; }
+  Fault lostFirst(const Repo& r) { bool there; { Held l(desk->m); there = first->there; } Fault f("repo-missing", there ? "The repository " + first->name + " was deleted at Docker Hub and made again, and it no longer names " + r->name + "." : "The repository " + first->name + " is missing at Docker Hub, and " + r->name + " is still there."); f.repo = first->name; f.n = 1; return f; }
+  /// The numbers that the first repository names.
+  std::set<int> named() { Held l(desk->m); std::set<int> o; for (auto& x : first->tags) if (auto g = readTag(x); g && g->more && x == more(g->more)) o.insert(g->more); return o; }
+  /// The numbers of what is called like a follower, from the person's list at Docker Hub. It may hold back private ones without a word, and it may say nothing.
+  std::set<int> listed(const Stop* s) {
+    std::set<int> o; std::string base = repo + "_more-", who = first->name.substr(0, first->name.find('/')); static const std::regex digits("[2-9]|[1-9]\\d{1,5}");
+    try {
+      for (int page = 1;; page++) {
+        std::string path = "/v2/namespaces/" + who + "/repositories?page_size=100&page=" + std::to_string(page) + "&name=" + urlPart(base); Request q; q.method = "GET"; q.url = at.hub + path;
+        if (!token.empty()) try { q = first->site("GET", path, nullptr, s); } catch (const Stopped&) { throw; } catch (const Fault& f) { if (f.until) throw; }
+        auto a = t().ask(q, {400, 401, 403, 404, 405}, s); if (!a.ok()) return o; json j = a.parsed();
+        for (auto& y : j.value("results", json::array())) { std::string n = y.value("name", ""); if (!n.starts_with(base)) continue; n = n.substr(base.size()); if (std::regex_match(n, digits)) o.insert(std::stoi(n)); }
+        if (!j.contains("next") || !j["next"].is_string()) return o;
+      }
+    } catch (const Stopped&) { throw; } catch (const Fault& f) { if (f.until) throw; return o; } catch (const std::exception&) { return o; }
+  }
+  /// Repositories that say they follow the first one and hold parts, without being named there. There are none unless the first one was deleted.
+  /// The numbers may have gaps, of somebody's own images or of what was given up, so the search ends after three that are not there.
+  std::vector<Repo> search(const std::set<int>& skip, const Stop* s) {
+    std::map<int, Repo> found; std::map<int, bool> tried;
+    auto look = [&](int n) { if (skip.count(n)) return true; if (auto i = tried.find(n); i != tried.end()) return i->second; if (s) s->check(); auto r = known(n); bool is = false; try { is = r->load(s); } catch (const Fault& f) { if (!token.empty() || f.code != "sign-in") throw; } if (is && r->holds() && mine(r)) found[n] = r; return tried[n] = is; };
+    for (int n : listed(s)) look(n); for (int n = 2, gone = 0; gone < 3; n++) gone = look(n) ? 0 : gone + 1;
+    std::vector<Repo> o; for (auto& [n, r] : found) o.push_back(r); return o;
   }
   /// Everything, or an error: a list that is not whole is never given. One after the other, so each keeps to the way of this thread (vpn.h).
-  void load(const Stop* s) {
-    auto named = begin(s); std::set<int> ask = named; { Held l(desk->m); for (auto& [n, r] : others) ask.insert(n); } std::map<int, Repo> got;
-    for (int n : ask) { if (s) s->check(); auto r = known(n); bool there; try { there = r->load(s); } catch (const Fault& f) { if (token.empty() && f.code == "sign-in") { Fault p("repo-private", "The repository " + r->name + " at Docker Hub is private, so nobody can read it without the sign-in."); p.repo = r->name; throw p; } throw; } if (there) got[n] = r; else if (named.count(n)) throw lost(r); }
-    Held l(desk->m); others = std::move(got); sort(); loaded = true;
+  void load(const Stop* s) { { Held l(desk->m); unsure = true; } for (int turn = 0; !listAll(s, turn >= 3); turn++) {} Held l(desk->m); unsure = false; }
+  bool listAll(const Stop* s, bool final) {
+    std::set<int> had; { Held l(desk->m); for (auto& [n, r] : others) had.insert(n); } first->load(s); auto names = named(); std::map<int, Repo> got;
+    if (!at.quay) {
+      auto ask = names; ask.insert(had.begin(), had.end());
+      for (int n : ask) { if (s) s->check(); auto r = known(n); try { r->load(s); } catch (const Fault& f) { if (token.empty() && f.code == "sign-in") { Fault p("repo-private", "The repository " + r->name + " at Docker Hub is private, so nobody can read it without the sign-in."); p.repo = r->name; throw p; } throw; } got[n] = r; }
+      // One that is not named is looked for once, and again whenever the first one may have been made anew.
+      bool look; { Held l(desk->m); look = !searched || first->swept || first->tags.empty(); } if (look) { std::set<int> skip; for (auto& [n, r] : got) skip.insert(n); for (auto& r : search(skip, s)) got[r->n] = r; searched = true; }
+      // Another device may have made or finished one in the meantime. It does so in an order that one more look at the first one settles.
+      auto odd = [&]() -> Repo { for (auto& [n, r] : got) { bool there; { Held l(desk->m); there = r->there; } if (names.count(n) ? !there || !mine(r) : there && r->holds() && mine(r)) return r; } return nullptr; };
+      if (odd()) { first->load(s); names = named(); if (!final && std::any_of(names.begin(), names.end(), [&](int n) { return !got.count(n); })) return false; if (auto r = odd()) { bool there; { Held l(desk->m); there = r->there; } throw names.count(r->n) ? lost(r, there) : lostFirst(r); } }
+    }
+    Held l(desk->m); first->swept = false; for (int n : had) others.erase(n); for (auto& [n, r] : got) if (names.count(n)) others[n] = r; sort(); loaded = true; for (auto& r : all()) r->sure = nowMs(); return true;
+  }
+  /// Whether a repository that was just listed is still what it was: one that follows says so, and the first one names all the others.
+  bool sound(const Repo& r) { Held l(desk->m); if (r != first) return r->there && mine(r); auto names = named(); return !first->swept && names.size() == others.size() && std::all_of(others.begin(), others.end(), [&](auto& x) { return names.count(x.first) > 0; }); }
+  /// One small question instead of a list: whether it says so this very moment.
+  bool still(const Repo& r, const Stop* s) { std::string tag; { Held l(desk->m); if (at.quay || (r == first && others.empty())) return true; tag = r == first ? more(others.begin()->first) : mark("follows", r->n); } bool yes = r->has(tag, s); Held l(desk->m); r->sure = yes ? nowMs() : 0; return yes; }
+  /// Sends something to a repository that is still what it was. Had it been deleted on the way, it was just made again without what it said,
+  /// so what was sent is taken back. Everything is listed anew then, which says what is missing, and there is no answer.
+  std::optional<Tag> send(const Repo& r, const std::string& n, const Bytes& b, const Stop* s) {
+    bool first_, again, old; { Held l(desk->m); first_ = !at.quay && !loaded; } if (first_) load(s);  // whoever has not looked yet does not know whether something is missing
+    { Held l(desk->m); again = unsure; old = r->sure < nowMs() - 10000; } if (again || (old && !still(r, s))) { load(s); return {}; }
+    Tag g = r->keep(n, b, s); if (still(r, s)) return g;
+    try { r->forget(g.tag, s); } catch (const Stopped&) { throw; } catch (const Fault& f) { if (f.until) throw; } load(s); return {};
+  }
+  // Where no next repository can be made, those that are there are filled further, with less room left and looked at more often.
+  size_t brim() const { return at.limit - std::max<size_t>(1, (at.limit + 49) / 50); } size_t often(size_t top) const { return std::max<size_t>(1, (at.limit - top) / (top == room() ? 8 : 4)); }
+  static Fault halfList() { return Fault("trouble", "Docker Hub did not give the whole list.", true); }
+  Repo free(size_t top, const Stop* s) {
+    auto full = [&](const Repo& r) { Held l(desk->m); return r->tags.size() + r->busy >= top; };
+    for (int turn = 0;; turn++) {
+      if (turn > 4) throw halfList(); bool anew = false;
+      for (auto& r : all()) { if (full(r) || (r != first && foreign(r))) continue; bool again; { Held l(desk->m); again = r->since >= often(top) || r->read < nowMs() - 60000; } if (again) { r->load(s); if (!sound(r)) { load(s); anew = true; break; } sort(); } if (!full(r)) return r; }
+      if (!anew) return nullptr;
+    }
   }
   /// Where the next part goes: the first repository that has room, counted anew while others may be sending too. While the account has
   /// a device whose app sees the first one only, everything goes on into that, or that app would take the parts for missing.
   Repo choose(const Stop* s) {
-    if (at.quay || !older().empty()) return first; if (!loaded) load(s);
-    for (auto& r : all()) { if (full(r) || (r != first && foreign(r))) continue; bool again; { Held l(desk->m); again = r->since >= often() || r->read < nowMs() - 60000; } if (again) { if (!r->load(s) && r != first) throw lost(r); sort(); } if (!full(r)) return r; } return next(s);
+    if (at.quay || !older().empty()) return first; bool look; { Held l(desk->m); look = !loaded || unsure; } if (look) load(s); if (auto r = free(room(), s)) return r;
+    bool may; { Held l(desk->m); may = !blocked || blockedTo <= nowMs(); } if (may) try { auto r = next(s); Held l(desk->m); blocked.reset(); return r; } catch (const Fault& f) { if (f.code != "repo-more") throw; Held l(desk->m); blocked = f; blockedTo = nowMs() + 600000; }
+    if (auto r = free(brim(), s)) return r; Held l(desk->m); if (blocked) throw Fault(*blocked); throw halfList();
   }
   /// Makes the next repository. Two devices may do so at the same moment: both write the same there.
   Repo next(const Stop* s) {
@@ -277,7 +332,7 @@ struct Registry : Place {
         if (f.until) throw; if (turn < 2 && f.code != "sign-in") { try { r->load(s); } catch (const Stopped&) { throw; } catch (const std::exception&) {} continue; }
         if (f.code == "sign-in" || f.status) { Fault x("repo-more", first->name + " is nearly full, and Docker Hub did not let this app make " + r->name + ". A free account may have one private repository only. Make " + r->name + " there by yourself, and choose Public."); x.repo = r->name; x.status = f.status; throw x; } throw;
       }
-      first->keep("more-" + std::to_string(n), words(n), s); { Held l(desk->m); others[n] = r; } try { seen(r, s); } catch (const Stopped&) { throw; } catch (const std::exception&) {} if (!full(r)) return r;
+      if (!send(first, "more-" + std::to_string(n), words(n), s)) { n = 1; continue; } { Held l(desk->m); others[n] = r; } try { seen(r, s); } catch (const Stopped&) { throw; } catch (const std::exception&) {} if (!full(r)) return r;
     }
   }
   /// Docker Hub's own address makes a public one when the token may do that. Otherwise the first thing sent there makes it, public or private as the person set it.
@@ -289,11 +344,11 @@ struct Registry : Place {
   void seen(const Repo& r, const Stop* s) { { Held l(desk->m); r->looked = nowMs(); } bool yes = false; try { yes = r->call("GET", "tags/list?n=1", false, s, {}, {404}, true).ok(); } catch (const Fault& f) { if (f.code != "sign-in") throw; } Held l(desk->m); r->open = yes; }
 
   std::map<std::string, uint64_t> list(const Stop* s) override { load(s); Held l(desk->m); std::map<std::string, uint64_t> o; for (auto& [n, g] : parts) o[n] = g[0].second.size; return o; }
-  void store(const std::string& n, const Bytes& b, const Repo& r, const Stop* s) {
-    struct Busy { Docker& d; explicit Busy(Docker& x) : d(x) { Held l(d.m); d.busy++; } ~Busy() { Held l(d.m); d.busy--; } } busy(*r); Tag g = r->keep(n, b, s); Held l(desk->m); auto& v = parts[n]; std::erase_if(v, [&](auto& x) { return x.first->n == r->n && x.second.tag == g.tag; }); v.emplace_back(r, g);
+  bool store(const std::string& n, const Bytes& b, const Repo& r, const Stop* s) {
+    struct Busy { Docker& d; explicit Busy(Docker& x) : d(x) { Held l(d.m); d.busy++; } ~Busy() { Held l(d.m); d.busy--; } } busy(*r); auto g = send(r, n, b, s); if (!g) return false; Held l(desk->m); auto& v = parts[n]; std::erase_if(v, [&](auto& x) { return x.first->n == r->n && x.second.tag == g->tag; }); v.emplace_back(r, *g); return true;
   }
-  void put(const std::string& n, const Bytes& b, const Stop* s) override { store(n, b, n[0] == 'p' ? choose(s) : first, s); }
-  void putList(const std::string& n, const Bytes& b, const Stop* s) override { store(n, b, first, s); }
+  void put(const std::string& n, const Bytes& b, const Stop* s) override { for (int turn = 0; !store(n, b, n[0] == 'p' ? choose(s) : first, s); turn++) if (turn > 2) throw halfList(); }
+  void putList(const std::string& n, const Bytes& b, const Stop* s) override { for (int turn = 0; !store(n, b, first, s); turn++) if (turn > 2) throw halfList(); }
   Bytes get(const std::string& n, uint64_t a, uint64_t b, const Stop* s) override {
     auto find = [&] { Held l(desk->m); auto i = parts.find(n); return i == parts.end() ? std::vector<std::pair<Repo, Tag>>() : i->second; }; auto v = find(); if (v.empty()) { load(s); v = find(); } if (v.empty()) throw missing(); std::exception_ptr last;
     for (auto& [r, g] : v) try { return r->fetch(g, a, std::min(b, g.size), s); } catch (const Stopped&) { throw; } catch (const std::exception&) { last = std::current_exception(); } std::rethrow_exception(last);
@@ -302,24 +357,39 @@ struct Registry : Place {
     std::vector<std::pair<Repo, Tag>> v; { Held l(desk->m); auto i = parts.find(n); if (i == parts.end()) return true; v = i->second; }
     for (auto& [r, g] : v) { if (!r->forget(g.tag, s)) return false; Held l(desk->m); auto i = parts.find(n); if (i == parts.end()) continue; std::erase_if(i->second, [&](auto& x) { return x.first->n == r->n && x.second.tag == g.tag; }); if (i->second.empty()) parts.erase(i); } return true;
   }
-  json readRecord(const Stop* s) override { begin(s); sort(); std::optional<Tag> g; { Held l(desk->m); g = record; } if (!g) return nullptr; return parse(str(view(first->fetch(*g, 0, g->size, s)))); }
-  void writeRecord(const json& r, const Stop* s) override { std::optional<Tag> old; { Held l(desk->m); old = record; } int64_t rev = r.at("rev"); auto text = r.dump(); Tag g = first->keep("record-" + std::to_string(rev), bytes(text), s); g.rev = rev; { Held l(desk->m); record = g; } if (old && old->rev != rev) try { first->forget(old->tag, s); } catch (const Stopped&) { throw; } catch (const Fault&) {} }
+  json readRecord(const Stop* s) override {
+    first->load(s); sort(); std::optional<Tag> g; { Held l(desk->m); g = record; } if (!g) { load(s); Held l(desk->m); g = record; }  // no record is a new place, unless other repositories show that the first one was deleted
+    if (!g) return nullptr; return parse(str(view(first->fetch(*g, 0, g->size, s)))); }
+  void writeRecord(const json& r, const Stop* s) override {
+    std::optional<Tag> old; { Held l(desk->m); old = record; } int64_t rev = r.at("rev"); if (old && old->rev > rev) rev = old->rev + 1;  // at a new account host the count began anew, and the highest one is what is read
+    auto text = r.dump(); std::optional<Tag> g; for (int turn = 0; !g; turn++) { if (turn > 1) throw halfList(); g = send(first, "record-" + std::to_string(rev), bytes(text), s); } g->rev = rev; { Held l(desk->m); record = g; }
+    if (old && old->rev != rev) try { first->forget(old->tag, s); } catch (const Stopped&) { throw; } catch (const Fault&) {}
+  }
   int64_t pausedUntil() const override { return desk->t.pausedUntil(); }
   json repos() const override {
     json w = older(); Held l(desk->m); if (!loaded) return nullptr; json a = json::array(); for (auto& r : all()) { size_t n = 0; for (auto& x : r->tags) { auto g = readTag(x); n += g && g->part; } json o{{"name", r->name}, {"web", (at.quay ? "https://quay.io/repository/" : "https://hub.docker.com/r/") + r->name}, {"tags", r->tags.size()}, {"parts", n}}; if (r->open) o["open"] = *r->open; if (!at.quay) o["settings"] = "https://hub.docker.com/repository/docker/" + r->name + "/settings"; a.push_back(o); }
-    json o{{"list", a}, {"waits", w}}; if (!at.quay) { int n = 2; while (others.count(n)) n++; o["limit"] = at.limit; o["from"] = room(); o["next"] = first->name + "_more-" + std::to_string(n); } return o;
+    json o{{"list", a}, {"waits", w}}; if (!at.quay) { int n = 2; while (others.count(n)) n++; o["limit"] = at.limit; o["from"] = room(); o["next"] = first->name + "_more-" + std::to_string(n); if (blocked) o["blocked"] = {{"name", blocked->repo}, {"web", "https://hub.docker.com/repositories/" + first->name.substr(0, first->name.find('/'))}, {"to", brim()}}; } return o;
   }
   void look(const Stop* s) override { if (at.quay || !loaded) return; for (auto& r : all()) { { Held l(desk->m); if (!r->there || r->open == true || r->looked >= nowMs() - 600000) continue; } seen(r, s); } }
   bool keepAll() const override { { Held l(desk->m); if (std::none_of(parts.begin(), parts.end(), [&](auto& x) { return away(x.second); })) return false; } return !older().empty(); }
   bool away(const std::vector<std::pair<Repo, Tag>>& v) const { return std::none_of(v.begin(), v.end(), [&](auto& x) { return x.first == first; }); }
   /// An older app came into the account after there were more repositories: what it cannot see is copied into the first one, a few at a time.
   void home(const Stop* s) override {
-    if (at.quay || token.empty() || !loaded || older().empty()) return; std::vector<std::pair<Repo, Tag>> todo; { Held l(desk->m); for (auto& [n, v] : parts) if (away(v) && todo.size() < 40) todo.push_back(v[0]); } for (auto& [r, g] : todo) store(g.name, r->fetch(g, 0, g.size, s), first, s);
+    if (at.quay || token.empty() || !loaded || older().empty()) return; std::vector<std::pair<Repo, Tag>> todo; { Held l(desk->m); for (auto& [n, v] : parts) if (away(v) && todo.size() < 40) todo.push_back(v[0]); } for (auto& [r, g] : todo) if (!store(g.name, r->fetch(g, 0, g.size, s), first, s)) return;
   }
-  void finish(const Stop* s) override { if (at.quay || token.empty()) return; load(s); { Held l(desk->m); if (!parts.empty()) return; } for (auto& r : all()) { if (r == first || !mine(r) || !first->forget(more(r->n), s)) continue; r->forget(mark("follows", r->n), s); Held l(desk->m); others.erase(r->n); } }
+  void finish(const Stop* s) override {
+    if (at.quay || token.empty()) return; load(s); { Held l(desk->m); if (!parts.empty()) return; }
+    for (auto& r : all()) {
+      if (r == first || !first->forget(more(r->n), s)) continue; r->load(s); if (!r->holds()) { r->forget(mark("follows", r->n), s); r->load(s); }
+      // Another device sent something there just now, and it saw the mark. So the repository stays.
+      if (r->holds()) { if (!mine(r)) r->keep("follows", words(r->n), s); first->keep("more-" + std::to_string(r->n), words(r->n), s); } else { Held l(desk->m); others.erase(r->n); }
+    }
+  }
+  /// The person says that a repository was taken away and will not come back. Only its mark goes, and only when it is really not there.
   void without(int n, const Stop* s) override {
-    if (at.quay) return; if (n == 1) { for (int x : begin(s, true)) first->keep("more-" + std::to_string(x), words(x), s); return; } first->load(s); { Held l(desk->m); if (!first->tags.count(more(n))) return; } auto r = make(n);
-    if (r->load(s)) throw Fault("refused", "The repository " + r->name + " is there again."); if (!first->forget(more(n), s)) throw Fault("sign-in", "This sign-in may not do that at Docker Hub."); Held l(desk->m); others.erase(n);
+    if (at.quay) return; first->load(s); if (n == 1) { for (auto& r : search(named(), s)) first->keep("more-" + std::to_string(r->n), words(r->n), s); Held l(desk->m); first->swept = false; return; }
+    { Held l(desk->m); if (!first->tags.count(more(n))) return; } auto r = make(n);
+    if (r->load(s) && mine(r)) throw Fault("refused", "The repository " + r->name + " is there again."); if (!first->forget(more(n), s)) throw Fault("sign-in", "This sign-in may not do that at Docker Hub."); Held l(desk->m); others.erase(n);
   }
 };
 

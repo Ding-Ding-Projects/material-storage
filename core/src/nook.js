@@ -71,13 +71,14 @@ export function createNook(h) {
 
   // ---- Opening ----
   const places = () => h.vault().places.filter((p) => p.kind !== 'radicle'), firm = (v = h.vault()) => v.places.filter((p) => p.kind !== 'radicle' && !p.extra && !p.reads);
+  let turns = 0; // goes up with every change in here
   let heard = false; // in a round of sending the lists of the places were just read
   const usePlaces = () => { const one = n; if (n) n.vault.setPlaces(places().map((p) => veiled(p, n.names, () => (heard ? h.vault().namesAt(p.id) : null), (x, size) => h.vault()?.met(p.id, x, size), () => h.keyed?.(p, one.id))), h.me().data.copies ?? 2); };
   async function enter(nk) {
     const f = field(); try { readData(f.shut, nk); } catch { throw new Damaged(); }
     if (n) { n.closing = false; n.last = now(); told(); return; }
     const names = hiddenNames(nk), one = { nk, id: f.id, names, closing: false, jobs: new Set(), last: now() };
-    one.vault = await openVault({ vk: nk, make: names.make, dev: h.device().id, local: veiled(await platform.parts(f.id), names), now, emit: (e) => { if (e.type === 'changed' && n === one) { h.changed(); void note(); if (!e.heard) h.soon(); } } });
+    one.vault = await openVault({ vk: nk, make: names.make, dev: h.device().id, local: veiled(await platform.parts(f.id), names), now, emit: (e) => { if (e.type === 'changed' && n === one) { turns++; h.changed(); void note(); if (!e.heard) h.soon(); } } });
     if (field()?.id !== f.id) return; n = one; await keep((r) => ({ id: f.id, ...(r.taking ? { taking: undefined, cut: r.taking.files } : {}) })); usePlaces(); clearInterval(ticker); ticker = setInterval(tick, 2000); ticker.unref?.(); told(); h.changed(); h.soon(100);
   }
   const told = () => h.tell();
@@ -148,9 +149,14 @@ export function createNook(h) {
 
   // ---- Sending without the key, and ending a move ----
   /** Writes down what is still on its way, so that it goes on while the door is closed. */
-  const note = () => { const one = n; if (!one) return Promise.resolve(); return keep(() => ({ send: n === one ? one.vault.behind().map((x) => [one.names.out(x), x[0] === 'l' ? 1 : 0]) : row.send })); };
+  const note = () => { const one = n; if (!one) return Promise.resolve(); const out = (l) => l.map((x) => [one.names.out(x), x[0] === 'l' ? 1 : 0]); return keep(() => (n === one ? { send: out(one.vault.behind()), all: out(one.vault.whole()) } : {})); };
+  /** What a place no longer has of it, although it was there once. Only what this device can send again. */
+  async function lost(to, lack) {
+    const gone = (row?.all ?? []).filter(([x, list]) => !row.send?.some(([y]) => y === x) && lack(x, list)); if (!gone.length) return []; const here = await (await platform.parts(row.id)).list(); return gone.filter(([x]) => here.has(x));
+  }
   async function sendRest(signal) {
-    const todo = row?.send ?? []; if (!todo.length) return []; const main = h.vault(), local = await platform.parts(row.id), to = firm(), want = Math.min(h.me().data.copies ?? 2, to.length), errors = [], failed = new Set(), have = (x) => to.filter((p) => main.holds(p.id, x)).length; if (!to.length) return [];
+    if (!row?.id) return []; const main = h.vault(), local = await platform.parts(row.id), to = firm(), want = Math.min(h.me().data.copies ?? 2, to.length), errors = [], failed = new Set(), have = (x) => to.filter((p) => main.holds(p.id, x)).length; if (!to.length) return [];
+    const todo = [...row.send ?? [], ...(to.every((p) => main.answers(p.id)) ? await lost(to, (x, list) => have(x) < (list ? to.length : want)) : [])]; if (!todo.length) return [];
     const put = async (p, x, list) => { signal?.throwIfAborted(); if (failed.has(p.id) || main.holds(p.id, x)) return; try { const b = await local.get(x); await h.keyed?.(p, row.id); await p.put(x, b, { signal, list: !!list }); main.met(p.id, x, b.length); } catch (e) { signal?.throwIfAborted(); errors.push({ place: p.id, error: e }); failed.add(p.id); } };
     for (const [x, list] of todo) if (!list) for (const p of to) if (have(x) < want) await put(p, x);
     // A list goes out only when everything that it names is somewhere.
@@ -263,14 +269,23 @@ export function createNook(h) {
     /** One round after the files of the account. Gives what went wrong, by place. */
     async sync({ signal } = {}) {
       if (!field()) return []; await look(); let errors = []; const one = n;
-      if (one) { heard = true; try { const r = await one.vault.sync({ signal }); errors = r.errors; if (!errors.length) { const t = await one.vault.tidy({ force: !!one.rewrite }).catch(() => null); if (t?.done) one.rewrite = false; } } finally { heard = false; } await note(); } else errors = await sendRest(signal);
+      if (one) { heard = true; try { const r = await one.vault.sync({ signal }); errors = r.errors; if (errors.every((e) => e.error.code === 'hurt')) { const t = await one.vault.tidy({ force: !!one.rewrite || errors.some((e) => e.part[0] === 'l') }).catch(() => null); if (t?.done) one.rewrite = false; } } finally { heard = false; } await note(); } else errors = await sendRest(signal);
       if (await endMoves()) h.soon(50); return errors;
     },
     /** True once after files left the normal lists: those are written anew, so the old names are gone. */
     get rewrite() { return !!row?.rewrite; }, rewritten: () => keep(() => ({ rewrite: undefined })),
+    get turns() { return turns; },
+    /** What of it would go with this device: how many parts are at none of these places, and whether a PIN opens it here. Nothing is named. */
+    async left(ids) {
+      const r = await look(), main = h.vault(), f = field(), pin = !!r.pin && (!f?.hidden || shown || isOpen()); if (!f || !r.id) return { parts: 0, pin };
+      if (n) { const l = n.vault.without(ids.filter((id) => n.vault.places.some((p) => p.id === id))); return { parts: l.parts + l.lists, pin }; }
+      const lack = (x) => !ids.some((id) => main.holds(id, x)); return { parts: (r.send ?? []).filter(([x]) => lack(x)).length + (await lost(firm(), lack)).length, pin };
+    },
+    /** Documents of it that are not saved, while it is closed: that there are some, without a name. */
+    async drafts() { const r = await look(); if (!r.id) return []; const p = `draft ${r.id} `; return ((await kv.keys?.(p)) ?? []).filter((k) => k.startsWith(p) && k !== `${p}list`).map(() => ({})); },
     waits: () => (row?.send?.length ?? 0) + (row?.moves?.length ?? 0),
     async holdsHere(name) { const r = await look(); return !!r.id && (await (await platform.parts(r.id)).list()).has(name); },
-    async forgetHere() { const r = await look().catch(() => null), id = r?.id ?? field()?.id; if (id) await wipe(id); await kv.delete(at()); row = null; rowOf = ''; },
+    async forgetHere(v) { await noting; const k = `nook ${v}`, id = (await kv.get(k).catch(() => null))?.id ?? (h.me()?.vault === v ? field()?.id : undefined); if (id) await wipe(id); await kv.delete(k); row = null; rowOf = ''; },
     /** For the screens. A hidden one that nobody knocked for says only that there is nothing to set up. */
     facts() {
       const f = field(); if (!f) return { made: false, face: canFace() }; if (f.hidden && !shown && !isOpen()) return { made: false, hidden: true, face: canFace() }; const r = rowOf === at() ? row : {};

@@ -19,6 +19,7 @@ import { bytes } from '../kit/format';
 import { find } from '../files/pages';
 import { look as lookOf } from '../files/view';
 import { extOf, shows } from '../files/kinds';
+import { onDots } from '../files/dot';
 import { blobOf, thumbOf } from '../files/thumb';
 import { base64, put } from '../files/phone';
 import { view } from '../files/viewer';
@@ -65,6 +66,10 @@ function foot(): void {
 }
 /** At most one drawing for each picture of the screen. */
 function later(): void { soon ??= setTimeout(() => { soon = undefined; if (covered) return; foot(); const l = parse(); if (l.name === 'home') show(home()); drawSheets(); }, 120); }
+
+/** The dots of a list move on without the page being drawn by anybody else. What did not change is not sent again. */
+let dots: ReturnType<typeof setTimeout> | undefined;
+onDots(() => { dots ??= setTimeout(() => { dots = undefined; if (covered !== false) return; const l = parse(); if (own(l)) show({ ...OWN[l.name](l), id: routeOf(l) }); drawSheets(); }, 400); });
 
 let wantsKeys = false, heading = '', headed = 0;
 function drawn(l: Location, over: boolean): void {

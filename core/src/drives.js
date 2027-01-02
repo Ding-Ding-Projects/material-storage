@@ -17,7 +17,7 @@ import { createStorage, sharedParts } from './storage.js';
 const SECRET = ['token', 'secret', 'password', 'refresh', 'key'], IDLE = 5 * 60_000, GONE = 400 * 86_400_000, ROOM = 190_000;
 const NONE = { v: 1, list: [], gone: [] };
 /** What goes to the engine of the account, whichever drive is shown. */
-const ACCOUNT = /^(create|signIn|recover|fromPlace|askMail|changePassword|rehost|settings|renameDevice|dropDevice|formats|openLink|liveHost|(host|vpn|google|face|github|lasting|telegram|draft|chat|chats|nook|proxmox|ssh)(\..+)?)$/;
+const ACCOUNT = /^(create|signIn|recover|fromPlace|askMail|changePassword|rehost|settings|renameDevice|dropDevice|formats|openLink|liveHost|(host|vpn|google|face|kept|key|github|lasting|telegram|draft|chat|chats|nook|proxmox|ssh)(\..+)?)$/;
 const CALM = /^(files|sent|place|checked|trouble|web)$/;
 
 // ---- The list of drives inside the account record ----
@@ -84,12 +84,15 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     if (!signedIn()) return;
     // At once, so that nobody asks for a drive that is gone.
     if (shown && (!entry(shown) || entry(shown).aside || entry(shown).leaving)) { shown = ''; emit('files', { stamp: main.vault?.tree.stamp ?? 0, drive: '' }); }
-    const here = (await kv.get('drives here')) ?? [];
+    // Each account knows its own drives here, so signing out of one never touches what another one left on this device.
+    const all = (await kv.get('drives here')) ?? [], old = all.filter((id) => entry(id) || box.gone.some(([g]) => g === id)); let here = [...new Set([...(await hereOf()), ...old])];
+    if (old.length) { await keepHere(here); const rest = all.filter((id) => !old.includes(id)); if (rest.length) await kv.set('drives here', rest); else await kv.delete('drives here'); }
     for (const e of [...open.values()]) { const x = entry(e.id); if (!x || x.leaving || x.aside) { await shut(e.id); continue; } const s = await e.ready.catch(() => null); if (s?.me && JSON.stringify(s.me.data) !== JSON.stringify(x.data)) s.inside.take(x.data); }
     // A drive that was removed for good leaves this device too. One that is missing for any other reason stays.
-    const away = here.filter((id) => !entry(id) && box.gone.some(([g]) => g === id)); for (const id of away) await wipe(id); if (away.length) await kv.set('drives here', here.filter((id) => !away.includes(id)));
+    const away = here.filter((id) => !entry(id) && box.gone.some(([g]) => g === id)); for (const id of away) await wipe(id); if (away.length) await keepHere((here = here.filter((id) => !away.includes(id))));
   }));
-  const wipe = async (id) => { await platform.wipe?.(id); for (const k of [`web ${id} list`, `${id} bringing`]) await kv.delete(k).catch(() => {}); delete facts[id]; };
+  const hereAt = (v = first()) => `drives here ${v}`, hereOf = async (v) => (await kv.get(hereAt(v))) ?? [], keepHere = (l, v) => (l.length ? kv.set(hereAt(v), l) : kv.delete(hereAt(v)));
+  const wipe = async (id) => { await platform.wipe?.(id); for (const k of [`web ${id} list`, `${id} bringing`, ...(await kv.keys?.(`${id} `).catch(() => [])) ?? []]) await kv.delete(k).catch(() => {}); delete facts[id]; };
 
   // ---- What is known of the drives that are not open: only on this device, locked with the key of the account ----
   let box2; const drawer = { get: (k) => (box2 ??= main.inside.drawer('drive')).get(k), put: (k, v) => (box2 ??= main.inside.drawer('drive')).put(k, v) };
@@ -102,6 +105,10 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   const later = new Map(); function noteSoon(id) { if (later.has(id)) return; const t = setTimeout(() => { later.delete(id); const s = engineNow(id); if (s?.vault && !s.me?.hold) { note(id, s); tell(); } }, 1000); t.unref?.(); later.set(id, t); }
   async function keepFacts() { clearTimeout(factsTimer); if (!signedIn()) return; const t = JSON.stringify(Object.fromEntries(Object.entries(facts).map(([k, { stamp, ...v }]) => [k, v]))); if (t === factsWas) return; factsWas = t; await drawer.put('facts', JSON.parse(t)).catch(() => {}); }
 
+  /** Goes up with every change to a file of any drive, whichever is open. An engine that opens again begins with another number, which is no change. */
+  const marks = new Map(); let turns = 0, leftAt = -1;
+  function changes() { for (const d of everyone()) { const s = engineNow(d.id), m = marks.get(d.id); if (!s?.vault || s.me?.hold) continue; const at = s.inside.stamp(); if (m?.of === s.vault) turns += Math.max(0, at - m.at); marks.set(d.id, { of: s.vault, at }); } return turns; }
+
   // ---- Engines ----
   const engineNow = (id) => (isFirst(id) ? main : open.get(id)?.s);
   async function engine(id) {
@@ -110,7 +117,7 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     e = { id, used: now() }; open.set(id, e); e.ready = make(d).then((s) => { e.s = s; return s; }, (x) => { if (open.get(id) === e) open.delete(id); throw x; }); const s = await e.ready; facts[id] = { ...facts[id], last: now() }; trim(); return s;
   }
   async function make(d) {
-    const names = namesOf(d), id = d.id, a = main.inside, here = (await kv.get('drives here')) ?? []; if (!here.includes(id)) await kv.set('drives here', [...here, id]);
+    const names = namesOf(d), id = d.id, a = main.inside, here = await hereOf(); if (!here.includes(id)) await keepHere([...here, id]);
     const inner = {
       id, vk: unb64(d.vk), mark: `${id.slice(0, 8)}-`, newName: names.make, out: names.out, data: () => entry(id)?.data ?? d.data, hide: (p) => { const x = hiddenPlace(p, names), { put } = x; return Object.assign(x, { put: async (...o) => { await a.keyed(p, id, async (r) => (await unpackDrives(r)).list.some((y) => y.id === id)); return put(...o); } }); }, place: a.place, copyRecord: a.copyRecord, device: a.device, devices: a.devices,
       async change(f) { let out; await edit((b) => ({ ...b, list: b.list.map((x) => (x.id === id ? { ...x, data: (out = f(x.data)) } : x)) })); if (!out) throw new Error('That drive is not there any more.'); return out; },
@@ -120,7 +127,7 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     const own = (k) => (k === 'device' || k.startsWith('dressed ') ? k : `${id} ${k}`);
     return createStorage({ ...platform, kv: { get: (k) => kv.get(own(k)), set: (k, v) => kv.set(own(k), v), delete: (k) => kv.delete(own(k)) }, drive: undefined, ...(platform.live ? { live: Object.create(platform.live, { close: { value: async () => {} } }) } : {}) }, { now, cost, inner, pool, kin, emit: (name, value) => heard(id, name, value) });
   }
-  async function shut(id) { const e = open.get(id); if (!e) return; const s = await e.ready.catch(() => null); if (open.get(id) === e) open.delete(id); works.delete(id); await platform.driveOff?.(id).catch(() => {}); if (s) { if (s.vault && !s.me?.hold) note(id, s); await s.close(); } }
+  async function shut(id) { const e = open.get(id); if (!e) return; const s = await e.ready.catch(() => null); if (open.get(id) === e) open.delete(id); works.delete(id); await platform.driveOff?.(id).catch(() => {}); if (s) { const m = marks.get(id); if (s.vault && !s.me?.hold && m?.of === s.vault) turns += Math.max(0, s.inside.stamp() - m.at); marks.delete(id); if (s.vault && !s.me?.hold) note(id, s); await s.close(); } }
   /** Nothing of it is going on and nothing waits to be sent, so it can be closed. */
   const calm = (e) => { const s = e.s; if (!s || e.id === shown || e.held > 0 || platform.driveOn?.(e.id)) return false; if (!s.vault || s.inside.busy()) return false; if (s.vault.alone() && s.vault.places.length && !s.inside.trouble.size) return false; return !(s.me?.data.shares ?? []).some((x) => x.live?.run === 'app' && platform.live?.runs?.(x.id)); };
   function trim() { const l = [...open.values()].filter(calm).sort((a, b) => a.used - b.used); for (const e of l) if (open.size > most || now() - e.used > idle) void shut(e.id).catch(() => {}); }
@@ -144,6 +151,8 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     if (name === 'work') { works.set(id, value.map((w) => (id === 'first' ? w : { ...w, drive: id }))); emit('work', worksNow()); return; }
     if (name === 'state') { if (id === 'first') void (signedIn() ? enter() : Promise.resolve()).then(learn).catch((e) => emit('trouble', plainError(e))).then(tell); else tell(); return; }
     const mine = id === 'first' ? '' : id; if (name === 'files') { const s = engineNow(id); if (s) noteSoon(mine || first()); if (mine !== shown) { if (!mine && main.inside.nook.open) emit(name, { stamp: value?.stamp, drive: shown }); tell(); return; } }
+    // A dot belongs to a file, and only files of the open drive and of the private vault are on the screen.
+    if (name === 'dots') { if (mine === shown || (!mine && main.inside.nook.open)) emit(name, mine === shown ? value : { ...value, all: false }); return; }
     if (id !== 'first' && !CALM.test(name)) return; emit(name, mine && value && typeof value === 'object' ? { ...value, drive: mine } : value);
   }
   const worksNow = () => [...works.values()].flat().sort((a, b) => (a.started ?? Infinity) - (b.started ?? Infinity));
@@ -157,7 +166,7 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
   function state() {
     const m = main.inside.state(); if (!m.signedIn || m.locked || m.opening) return m; if (!facts[first()]?.stamp && main.vault) note(first(), main);
     const s = open.get(shown)?.s, c = s?.vault && !s.me.hold ? s.inside.state() : null, data = main.me.data, used = new Map(); for (const d of everyone()) for (const p of d.data.places ?? []) used.set(p.id, (used.get(p.id) ?? 0) + 1);
-    return { ...m, ...(c ? { copies: c.copies, places: c.places, here: c.here, sync: c.sync, cut: c.cut, code: c.code ?? m.code } : {}), drive: c ? shown : first(), drives: [row({ id: first(), ...data.first, at: data.made, data }, true, used), ...box.list.map((d) => row(d, false, used))] };
+    return { ...m, standing: { ...(c ?? m).standing, stamp: changes() }, ...(c ? { copies: c.copies, places: c.places, here: c.here, sync: c.sync, cut: c.cut, code: c.code ?? m.code } : {}), drive: c ? shown : first(), drives: [row({ id: first(), ...data.first, at: data.made, data }, true, used), ...box.list.map((d) => row(d, false, used))] };
   }
 
   // ---- Places for a new drive ----
@@ -251,9 +260,22 @@ export async function createDrives(platform, { emit = () => {}, now = Date.now, 
     async lock() { for (const e of open.values()) { const s = await e.ready.catch(() => null); if (s?.vault && !s.me.hold) await s.call('lock'); } await keepFacts(); const r = await main.call('lock'); inn = ''; box = NONE; seen = undefined; keys.clear(); pool.clear(); tell(); return r; },
     unlock: async (o) => { const r = await main.call('unlock', o); await enter(); return r; },
     unlockHere: async (o) => { const r = await main.call('unlockHere', o); await enter(); return r; },
+    /** An account that waited here behind a face is forgotten, and its drives with it. */
+    'kept.forget': async (o = {}) => { const l = main.inside.kept(), e = o.vault ? l.find((x) => x.vault === o.vault) : l[0], r = await main.call('kept.forget', o); if (e && e.host.kind !== 'device') { for (const id of await hereOf(e.vault)) await wipe(id); await keepHere([], e.vault); } return r; },
+    /** Can the app go? Every drive has to say so. One that is set aside had everything at its places when it was. */
+    async leave({ fresh = true } = {}) {
+      need(); const l = box.list.filter((d) => !d.aside && !d.leaving), asked = now(), one = (d, v) => v.why.map((w) => ({ ...w, drive: d.id })), got = [];
+      for (let i = 0; i < l.length; i += 3) got.push(...await Promise.all(l.slice(i, i + 3).map(async (d) => { let e; try { const s = await engine(d.id); e = open.get(d.id); if (e) e.held = (e.held ?? 0) + 1; return [d, await s.call('leave', { fresh })]; } catch { need(); return [d, null]; } finally { if (e) e.held--; } })));
+      const m = await main.call('leave', { fresh, more: l.length > 0 }), rest = got.filter(([, v]) => v), why = [...(l.length ? one({ id: first() }, m) : m.why), ...got.flatMap(([d, v]) => (v ? one(d, v) : [{ code: 'checking', drive: d.id }]))], sum = (f) => rest.reduce((n, [, v]) => n + f(v), 0);
+      // What changed in any drive while the others were asked makes the answer old at once.
+      leftAt = changes(); if (main.me.safe) { if (why.length) main.me.safe = undefined; else if (l.length) main.me.safe.at = Math.min(main.me.safe.at, asked); }
+      const places = [...new Set([...m.places, ...rest.flatMap(([, v]) => v.places)])];
+      return { ...m, yes: !why.length, why, stamp: leftAt, files: m.files + sum((v) => v.files), places, way: m.way.by === 'key' ? { ...m.way, sign: [...new Set([...m.way.sign, ...rest.flatMap(([, v]) => v.places)])] } : m.way,
+        gone: { ...m.gone, downloads: m.gone.downloads + sum((v) => v.gone.downloads), spoiled: [...m.gone.spoiled, ...rest.flatMap(([, v]) => v.gone.spoiled)] } };
+    },
     async signOut(o = {}) {
-      const keep = main.me?.host.kind === 'device' || o.wipe === false, here = (await kv.get('drives here')) ?? []; await keepFacts(); for (const id of [...open.keys()]) await shut(id); const r = await main.call('signOut', o); inn = '';
-      if (!keep) { for (const id of here) await wipe(id); await kv.delete('drives here'); } await kv.delete('drive shown'); box = NONE; seen = undefined; facts = {}; factsWas = ''; shown = ''; keys.clear(); pool.clear(); works.clear(); tell(); return r;
+      const who = first(), keep = main.me?.host.kind === 'device' || o.wipe === false || (!o.forget && !!main.me?.face && !!platform.guard), here = await hereOf(who); await keepFacts(); if (main.me?.safe && leftAt !== changes()) main.me.safe = undefined; for (const id of [...open.keys()]) await shut(id); const r = await main.call('signOut', o); inn = '';
+      if (!keep) { for (const id of here) await wipe(id); await keepHere([], who); } await kv.delete('drive shown'); box = NONE; seen = undefined; facts = {}; factsWas = ''; shown = ''; keys.clear(); pool.clear(); works.clear(); tell(); return r;
     },
     /** With `all`, every drive that has something to send, such as before signing out. */
     sync: async ({ all, in: id } = {}) => { if (!all) return (signedIn() ? await engine(id ?? shown) : main).call('sync'); need(); const out = []; for (const d of everyone()) if (isFirst(d.id) || open.has(d.id) || facts[d.id]?.left) if (!d.aside && !d.leaving) { const r = await (await engine(d.id)).call('sync'); for (const e of r.errors ?? []) out.push({ ...e, drive: d.id }); } return { errors: out, left: waiting() }; },

@@ -3,8 +3,10 @@ import { tp, t } from '../i18n';
 import { bytes } from '../kit/format';
 import { formatTime } from '../ui';
 import type { Item } from '../files/client';
-import { act, copyPlaces, folder, full, places } from '../files/state';
-import { placeIcon, placeName } from '../files/details';
+import { act, folder, full, places } from '../files/state';
+import { atPlace, hereOf, placeIcon, placeName, verdictOf } from '../files/details';
+import { fresh } from '../files/dot';
+import { ADD, ruined } from '../files/safety';
 import { hrefOf, inside, NOOK } from '../files/nook';
 import { view } from '../files/viewer';
 import * as pick from '../files/pick';
@@ -14,26 +16,23 @@ import { chooseFrom, fileMenu, menu, sheet, sifted } from './menus';
 import { dotOf } from './files';
 
 const go = (hash: string) => () => { location.hash = hash; };
-/** What a person wants to know first: would the file be lost with the iPhone? Only a place that has all of it counts. */
-export function keeps(w: { packs: number; places: Record<string, number> } | undefined, on: { id: string; trouble?: unknown; away?: unknown }[]): { safe: boolean; n: number } {
-  const n = w?.packs ? on.filter((p) => !p.trouble && (w.places[p.id] ?? 0) >= w.packs).length : 0; return { safe: n > 0, n };
-}
 export function about(one?: Item): boolean {
   const first = one ?? (pick.count() === 1 ? pick.items()[0] : undefined);
   if (!first && pick.count() > 1) { fileMenu(undefined, 'list'); return true; }
   const at = /^#\/files\/([^/?]+)/.exec(location.hash)?.[1], here = at ? folder(at).value?.folder : undefined, x0 = first ?? here; if (!x0) return false;
   sheet('about', (s): Page => {
-    const x = full(x0.id).value, file = x0.kind === 'file', w = x?.where, on = places().filter((p) => !p.off), k = keeps(w, copyPlaces()), l = [x ?? x0] as Item[];
+    const was = full(x0.id).value, x = was && fresh(was), file = x0.kind === 'file', w = x?.where, on = places().filter((p) => !p.off), v = x && verdictOf(x), again = !!x && file && ruined(x), l = [x ?? x0] as Item[];
     const fact = (id: string, title: string, sub: string, icon: string, o: Partial<Line> = {}): Line => ({ id, title, sub, icon, ...o });
     const parts: (Part | false | undefined)[] = [
-      file && { id: 'safe', style: 'cards', items: [{ id: 'safe', title: !x ? tp('Looking', '睇緊') : k.safe ? tp('The iPhone can lose it', '部 iPhone 冇咗都唔怕') : tp('Keep the app on this iPhone', '唔好刪呢部 iPhone 嘅 app'), icon: k.safe ? 'cloud_done' : 'mobile', tone: k.safe ? 'green' : 'tc',
-        sub: !x ? undefined : k.safe ? tp(`All of it is at ${k.n === 1 ? 'one storage place' : `${k.n} storage places`}, so deleting the app loses nothing of it.`, `成個檔案喺 ${k.n} 個儲存地方，刪咗 app 都唔會冇。`) : on.length ? tp('No storage place has all of it yet. Deleting the app now would lose it.', '仲未有儲存地方有晒成個檔案，而家刪 app 就會冇咗。') : tp('It is nowhere else. Deleting the app would lose it.', '其他地方都冇，刪 app 就會冇咗。'), ...(on.length || !x ? {} : { after: 'next', run: go('#/places') }) }] },
+      // Would the file be lost with the iPhone? The same answer as everywhere else: the engine counts the lists too, not only the parts.
+      file && { id: 'safe', style: 'cards', items: [{ id: 'safe', title: !x ? tp('Looking', '睇緊') : v ? tp(...v.head) : tp('Checking', '睇緊'), sub: v ? `${tp(...v.text)}${again ? ` ${tp(...ADD)}.` : ''}` : undefined, icon: v?.safe ? 'cloud_done' : v?.bad ? 'sync_problem' : 'mobile', tone: v?.safe ? 'green' : v?.bad ? 'ec' : 'tc',
+        ...(again ? { after: 'next', run: () => a.choose(x0.parent ?? 'root', 'files') } : on.length || !x ? {} : { after: 'next', run: go('#/places') }) }] },
       { id: 'quick', style: 'tiles', items: [
         !inside(x0) && { id: 'share', title: tp('Share', '分享'), icon: 'link', tone: 'sc', run: () => a.share(l) }, { id: 'star', title: (x ?? x0).star ? tp('Unstar', '除星') : tp('Star', '加星'), icon: 'star', tone: 'sc', run: () => void a.star(l) }, { id: 'more', title: tp('More', '更多'), icon: 'more_horiz', tone: 'sc', run: () => menu(a.menuFor(l, 'list')) },
       ] },
       file && { id: 'where', style: 'lines', title: tp('Where it is', '擺咗喺邊'), items: [
-        fact('here', tp('This iPhone', '呢部 iPhone'), !w || w.here >= w.packs ? tp('all of it', '全部') : w.here ? tp('a part', '一部分') : tp('not kept here', '冇留喺度'), 'mobile'),
-        ...on.map((p) => { const n = w?.places[p.id] ?? 0, ok = !!w?.packs && n >= w.packs; return fact(`place ${p.id}`, placeName(p), p.away ? tp('another device sees to it', '另一部機睇住') : p.trouble ? tp('has a problem', '有啲問題') : ok ? tp('there', '喺度') : n ? `${Math.round((n / w!.packs) * 100)}%` : tp('not yet', '未送到'), placeIcon(p.kind), { tone: p.trouble ? 'ec' : undefined, after: 'next', run: go('#/places') }); }),
+        fact('here', tp('This iPhone', '呢部 iPhone'), tp(...hereOf(w)), 'mobile', { tone: w?.hurt ? 'ec' : undefined }),
+        ...on.map((p) => fact(`place ${p.id}`, placeName(p), x ? tp(...atPlace(p, x)) : tp('Looking', '睇緊'), placeIcon(p.kind), { tone: p.trouble ? 'ec' : undefined, after: 'next', run: go('#/places') })),
         !on.length && fact('connect', tp('Connect a storage place', '接駁儲存地方'), tp('So a lost device loses nothing', '冇咗部機都唔怕'), 'add_link', { after: 'next', run: go('#/places') }),
       ] },
       { id: 'facts', style: 'lines', title: tp('About it', '關於佢'), items: [
