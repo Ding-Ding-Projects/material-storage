@@ -8,7 +8,7 @@ import { render, nothing, TemplateResult } from 'lit';
 import { settings, SHIPPED_NAME } from './settings';
 import { t, tf, tp, tParts } from './i18n';
 import { parse, Location } from './router';
-import { icon, plain } from './c';
+import { btn, icon, plain, progress } from './c';
 import { setRerender } from './load';
 import { jobs } from './jobs';
 import { contextMenu, copy, toast, sound, formatTime, MenuItem } from './ui';
@@ -51,7 +51,7 @@ import { emblem, nameOf, openDrive, openSwitcher, sideDrive } from './files/my-d
 import { hostPage } from './files/host-page';
 import { accountPage } from './files/account';
 import { cover } from './files/auth';
-import { copyPlaces, me, open as inside, places, ready } from './files/state';
+import { copyPlaces, me, open as inside, places, ready, requestState, startupPhase } from './files/state';
 import { line } from './files/safety';
 import { choose, newFolder, newText } from './files/actions';
 import { docPage, newDocument, newSheet, newSlides } from './docs/way-in';
@@ -158,6 +158,20 @@ function bottomBar(): TemplateResult {
 
 const busyText = () => (jobs.running().length ? html`${icon('sync')} <span>${tf('shell.working', { count: jobs.running().length })}</span>` : nothing);
 
+function startup(): TemplateResult {
+  const phase = startupPhase();
+  const title = phase === 'failed' ? tp('Could not open storage', '打唔開儲存空間')
+    : tp('Opening storage', '打開緊儲存空間');
+  const detail = phase === 'failed' ? tp('The drive did not return your account status. Try again.', '磁碟未能傳回戶口狀態。請再試。')
+    : phase === 'slow' ? tp('Still waiting for the drive. You can wait or try again.', '仲等緊磁碟回應。你可以繼續等，或者再試。')
+    : tp('Checking your account on this device.', '檢查緊呢部機嘅戶口。');
+  return html`<div class="f-gate"><div class="f-once one small"><section>
+    <div role="status"><h1>${title}</h1><p>${detail}</p></div>
+    ${phase === 'failed' ? nothing : progress()}
+    ${phase === 'loading' ? nothing : html`<div class="f-go">${btn(tp('Try again', '再試'), requestState, { important: true })}</div>`}
+  </section></div></div>`;
+}
+
 function titleBar(): TemplateResult {
   const s = settings.effective();
   const unread = notifications.unread();
@@ -228,7 +242,7 @@ function drawNow(): void {
   document.documentElement.dataset.page = current.name;
   // Written only when it is another one: the browser works out every style of the page again, also for the same language.
   const speaks = s.language === 'yue' && !s.schoolMode ? 'zh-HK' : 'en'; if (document.documentElement.lang !== speaks) document.documentElement.lang = speaks;
-  const over = ready() ? cover() : html`<div class="f-gate" aria-busy="true"></div>`; document.documentElement.toggleAttribute('data-gate', !!over);
+  const over = ready() ? cover() : startup(); document.documentElement.toggleAttribute('data-gate', !!over);
   if (over) { render(html`<div class="app f-covered">${titleBar()}<main id="content" tabindex="-1">${over}</main></div>`, root); drawBusyOnly(); phone?.drawn(current, true); return; }
   render(html`<div class="app ${s.adhd.focus ? 'focus-mode' : ''}">
     ${plain() ? nothing : html`<div class="sky at-${placeOf(current.name)}" aria-hidden="true"><i></i><i></i><i></i><i></i></div>`}

@@ -10,13 +10,19 @@ import { filterBy, newSearch, searchBox } from '../../../ui/src/regex/search-box
 import { storage } from './door';
 import { details } from '../../../ui/src/files/actions';
 import { set as setPicked } from '../../../ui/src/files/pick';
-import { act, drive, watch, type Now, type Upload } from './data';
+import { act, drive, driveUnavailable, look, watch, type Now, type Upload } from './data';
 import { own } from './own';
 
 watch(() => { if (/^#\/(drive|uploads|lost|keep|backup|asks|back|drive-settings)/.test(location.hash || '#/drive')) redraw(); });
 const top = (h: string, p: unknown, tools: unknown = nothing) => html`<header class="f-head"><div><h1>${h}</h1><p class="muted">${p}</p></div><div class="f-tools">${tools}</div></header>`;
 const page = (...body: unknown[]) => html`<div class="f-page"><section class="f-sheet d-page">${body}</section></div>`;
-const wait = () => page(html`<div class="f-none" aria-busy="true"></div>`);
+export function driveWait(): TemplateResult {
+  if (driveUnavailable()) return html`<div class="f-none"><h2 role="alert">${tp('Could not read drive status', '讀唔到磁碟狀態')}</h2>
+    ${btn(tp('Try again', '再試'), () => void look(), { important: true })}</div>`;
+  const label = tp('Loading drive details', '載入緊磁碟資料');
+  return html`<div class="f-none" role="status"><h2>${label}</h2>${bar(undefined, label)}</div>`;
+}
+const wait = () => page(driveWait());
 const ic = (n: string, tone = '') => (plain() ? nothing : html`<span class="d-ic" data-tone=${tone}>${icon(n)}</span>`);
 const row = (i: string, h: unknown, p: unknown, right: unknown = nothing, tone = '') => html`<div class="d-row">${ic(i, tone)}<div class="d-text"><strong>${h}</strong><small>${p}</small></div>${right}</div>`;
 export const bar = (share: number | undefined, label: string) => share == null
