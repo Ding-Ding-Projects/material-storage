@@ -22,7 +22,18 @@ async function first(): Promise<void> {
   await call('create', { email: 'check@example.org', password: 'a throwaway pass 5', host: { kind: 'device' } }); say('an account was made');
   const b = await call('bring', { from: { files: [{ file: new File([BIG], 'big.bin'), path: 'Folder/big.bin' }, { file: new File(['good morning'], '早晨.txt'), path: 'Folder/早晨.txt' }] } }); await done(b.work); say(`${b.count} files went in`);
   const r = await native('request', { url: 'https://registry-1.docker.io/v2/', method: 'GET', headers: {} }); if (r.status !== 401 || !r.headers['www-authenticate']) throw new Error(`Docker Hub answered ${r.status}.`); say('the phone reached a place that refuses pages');
-  const id = await put(BIG), back = new Uint8Array(await (await fetch((globalThis as any).Capacitor.convertFileSrc(r.path.replace(r.id, id)))).arrayBuffer()); if (!same(back, BIG)) throw new Error('Bytes changed on the way to the phone.'); await native('drop', { id }); say('bytes stay the same between page and phone');
+  // The response path is in the network staging folder on iOS. Write the
+  // synthetic round-trip bytes to that same folder, not the private file area.
+  const id = await put(BIG, true);
+  try {
+    const response = await fetch((globalThis as any).Capacitor.convertFileSrc(r.path.replace(r.id, id)));
+    if (!response.ok || !same(new Uint8Array(await response.arrayBuffer()), BIG))
+      throw new Error('Bytes changed on the way to the phone.');
+  } finally {
+    await native('drop', { id });
+    await native('drop', { id: r.id });
+  }
+  say('bytes stay the same between page and phone');
   // What the page itself keeps may be cleared by the phone at any time. Here it is, on purpose, before the next start.
   for (const d of (await indexedDB.databases?.()) ?? []) await new Promise((r) => { const q = indexedDB.deleteDatabase(d.name!); q.onsuccess = q.onerror = q.onblocked = () => r(0); });
   try { for await (const n of (await navigator.storage.getDirectory() as any).keys()) await (await navigator.storage.getDirectory()).removeEntry(n, { recursive: true }); } catch { /* no such store here */ }
