@@ -1,4 +1,5 @@
 // Under the hood of one server: what Proxmox itself can only do in its shell, each with a form of its own.
+import { onGone } from '../../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../../words';
 import { btn, icon, iconBtn, plain, select, textField, toggle } from '../../../../c';
@@ -24,6 +25,7 @@ const fileRow = (s: string, n: string, f: (typeof FILES)[number]): TemplateResul
 
 // ---- The first time ----
 const way = { at: '', user: 'root', password: '', key: '', all: true, busy: '', error: '' };
+onGone(() => { Object.assign(way, { at: '', password: '', key: '', busy: '', error: '' }); });
 function wayIn(s: string, n: string): TemplateResult {
   if (way.at !== `${s} ${n}`) Object.assign(way, { at: `${s} ${n}`, user: 'root', password: '', key: known()?.hosts.find((h) => h.pve?.s === s)?.keys?.[0] ?? '', all: true, busy: '', error: '' });
   const all = nodesOf(s), others = all.filter((x) => x !== n && !entryOf(s, x)), l = [n, ...(way.all ? others : [])], keys = ssh.all?.keys ?? [];
@@ -90,7 +92,7 @@ function running(s: string, n: string, id: string): TemplateResult {
 /** The page under `under` of a server. */
 export function underPage(s: string, n: string, p: string[]): TemplateResult {
   const l = known(); if (!l) return ssh.error ? note('bad', user(ssh.error.message), btn(tp('Try again', '再試'), () => void fresh(), { kind: 'outlined' })) : html`<div class="pv-wait" aria-busy="true"><i></i><i></i></div>`;
-  if (!l.can) return note('plain', html`<strong>${tp('This needs the app', '呢個要用 app')}</strong><div>${tp('A page in a browser cannot open a line of this kind. It works in the app for Windows and Linux.', '瀏覽器入面嘅網頁開唔到呢種線。Windows 同 Linux 嘅 app 就得。')}</div>`);
+  if (!l.can) return note('plain', html`<strong>${tp('Not from here', '呢度唔得')}</strong><div>${tp('A page in a browser cannot open a line of this kind by itself. It works in the app for Windows, Linux, iPhone and Android, and in the web version on a host of your own, signed in with an account there.', '瀏覽器入面嘅網頁自己開唔到呢種線。Windows、Linux、iPhone 同 Android 嘅 app 就得，或者用自己主機嘅網頁版，用嗰度嘅戶口登入。')}</div>`);
   const key = `${s} ${n} ${p.join('/')}`; if (asked.at !== key) { asked = { at: key, most: 60 }; if (!(p[0] === undefined)) { st.text = ''; } }
   if (!entryOf(s, n)) return wayIn(s, n);
   return !p[0] ? start(s, n) : p[0] === 'all' ? all(s, n) : p[0] === 'job' ? jobPage(s, n, p[1], p[2]) : p[0] === 'file' ? filePage(s, n, p[1]) : p[0] === 'run' ? running(s, n, p[1]) : p[0] === 'for' ? machine(s, n, p[1]) : area(s, n, p[0]);

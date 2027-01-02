@@ -50,7 +50,7 @@ afterAll(async () => { await engine?.terminate(); });
 
 describe('the private vault', () => {
   it('is nowhere while it is switched off', async () => {
-    await go('#/files'); expect(PAGES.some((p) => p.id === 'vault')).toBe(false); expect(document.body.textContent).not.toMatch(/vault/i); expect(buildCommands().some((c) => /vault/i.test(c.label))).toBe(false); await go('#/vault'); expect(document.body.textContent).not.toMatch(/how do you want to open it/i); await go('#/files'); switchOn(true); await wait(60); expect(app.querySelector('.rail a[href="#/vault"]')).toBeTruthy();
+    switchOn(false); await wait(60); await go('#/files'); expect(PAGES.some((p) => p.id === 'vault')).toBe(false); expect(document.body.textContent).not.toMatch(/vault/i); expect(buildCommands().some((c) => /vault/i.test(c.label))).toBe(false); await go('#/vault'); expect(document.body.textContent).not.toMatch(/how do you want to open it/i); await go('#/files'); switchOn(true); await wait(60); expect(app.querySelector('.rail a[href="#/vault"]')).toBeTruthy();
   }, 20_000);
   it('is made with a PIN typed twice and the last group of its recovery code', async () => {
     await go('#/vault'); await type('v-one', '123456'); await type('v-two', '123456'); await press('Next: your way back in'); await until(() => /guessed first/.test(document.body.textContent!), 'a weak PIN is refused');

@@ -266,6 +266,20 @@ func connect(o js.Value) (any, error) {
 			c.agents = true
 		}
 	}
+	// Each window of a program there comes as a line of its own, and only when the person asked for windows.
+	if o.Get("window").Type() == js.TypeFunction {
+		wins := c.c.HandleChannelOpen("x11")
+		go func() {
+			for w := range wins {
+				ch, reqs, err := w.Accept()
+				if err != nil {
+					continue
+				}
+				go ssh.DiscardRequests(reqs)
+				_, _ = call(o, "window", lineTo(ch))
+			}
+		}()
+	}
 	connMu.Lock()
 	next++
 	id := next

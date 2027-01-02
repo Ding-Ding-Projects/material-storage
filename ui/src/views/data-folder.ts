@@ -4,7 +4,8 @@ import { html } from '../words';
 import { redraw } from '../records/redraw';
 import { pageHeader, card } from './parts';
 import { btn, progress } from '../c';
-import { t, tf } from '../i18n';
+import { t, tf, tp } from '../i18n';
+import { PAGES } from '../pages';
 import { confirm } from '../ui';
 
 export interface Folders { profile: string; saves: string; defaults: { profile: string; saves: string }; restartNeeded?: boolean }
@@ -15,6 +16,9 @@ export interface DesktopData {
   restart(): Promise<void>;
 }
 const api = (): DesktopData | undefined => (globalThis as any).materialStorage?.data;
+/** The drive can show its folder, and not move it. */
+const shown = (): { path(): Promise<string>; open(): Promise<unknown> } | undefined => (globalThis as any).materialStorage?.dataFolder;
+let place = '';
 
 let folders: Folders | null = null;
 let asked = false;
@@ -36,6 +40,15 @@ async function apply(mode: 'copy' | 'fresh', kind = picked?.kind, path: string |
 export function dataFolderView() {
   const d = api();
   if (d && !asked) { asked = true; void reload(); }
+  const s = d ? undefined : shown();
+  if (s) {
+    if (!asked) { asked = true; void s.path().then((p) => { place = p; redraw(); }); }
+    const keep = PAGES.find((p) => (p.id as string) === 'keep');
+    return html`${pageHeader(t('nav.data'), t('data.about'))}<div class="grid">
+      ${card(html`<h2 class="md-typescale-title-large">${t('data.profile')}</h2><p class="help">${t('data.profile.help')}</p><p><code class="path">${place}</code></p>
+        <p class="help">${t('data.fixed')}</p><div class="row">${btn(tp('Open the folder', '打開資料夾'), () => void s.open(), { kind: 'tonal', icon: 'folder_open' })}${keep ? btn(t(keep.key), () => { location.hash = '#/keep'; }, { kind: 'text', icon: keep.icon }) : nothing}</div>`)}
+      ${card(html`<h2 class="md-typescale-title-large">${t('data.saves')}</h2><p class="help">${t('data.saves.ask')}</p>`)}</div>`;
+  }
   if (!d) return html`${pageHeader(t('nav.data'), t('data.about'))}${card(html`<p role="status">${t('data.web')}</p>`)}`;
   const row = (kind: 'profile' | 'saves') => folders ? card(html`<h2 class="md-typescale-title-large">${t(`data.${kind}`)}</h2><p class="help">${t(`data.${kind}.help`)}</p>
     <p><code class="path">${folders[kind]}</code> ${folders[kind] === folders.defaults[kind] ? html`<span class="badge">${t('data.default')}</span>` : nothing}</p>

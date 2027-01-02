@@ -94,7 +94,7 @@ async function start() {
   const need = local.startBringing((list) => tell('told:bringing', list));
   engine = createEngine({
     file: join(here, '..', 'app-engine', 'engine.mjs').replace('app.asar', 'app.asar.unpacked'), dir: profile, safeStorage, need, proxy: () => session.defaultSession.resolveProxy('https://api.github.com'),
-    show: (path) => shell.openPath(path), news: (name, value) => { if (name === 'drive') void engine.call('drive.state').then((r) => { onDrive = !!r.value?.on; }); if (name === 'web') handoff?.changed(value); tell('storage:news', { name, value }); },
+    show: (path) => shell.openPath(path), news: (name, value) => { if (name === 'drive') void engine.call('drive.state').then((r) => { onDrive = !!(r.value?.any ?? r.value?.on); }); if (name === 'web') handoff?.changed(value); tell('storage:news', { name, value }); },
   });
   let stopped = false;
   app.on('before-quit', (event) => {

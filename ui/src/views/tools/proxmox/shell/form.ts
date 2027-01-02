@@ -1,4 +1,5 @@
 // A job as a form: what it asks for, the exact command it makes of that, and how it went.
+import { onGone } from '../../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../../words';
 import { btn, icon, iconBtn, plain, select, textField, toggle } from '../../../../c';
@@ -19,6 +20,7 @@ function opened(s: string, n: string, j: Job, q: string): Open {
   const at = `${s} ${n} ${j.id} ${q}`; if (now?.at !== at) { const v = start(j, Object.fromEntries(new URLSearchParams(q))); now = { at, v, wrong: {}, own: new Set(), busy: false }; if (j.look && !Object.keys(wrong(j, v)).length) void go(s, n, j, now); } return now;
 }
 export const forget = (): void => { now = undefined; };
+onGone(forget);
 export const jobLink = (s: string, n: string, id: string, v?: V): string => `${to(s, 'node', n, 'under', 'job', id)}${v && Object.keys(v).length ? `/${encodeURIComponent(new URLSearchParams(v).toString())}` : ''}`;
 
 /** The way back, and on a phone also which server this is. */

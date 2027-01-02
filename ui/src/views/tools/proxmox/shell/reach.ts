@@ -2,6 +2,7 @@
 // how it went, and work that goes on by itself at the server.
 // @ts-expect-error The shared engine is plain JavaScript.
 import { quote } from '../../../../../../core/src/ssh/quote.js';
+import { onGone } from '../../gone';
 import { jobs as bar } from '../../../../jobs';
 import { tp } from '../../../../i18n';
 import { toast } from '../../../../ui';
@@ -69,6 +70,7 @@ export function reason(r: Ran): string {
 // ---- Work that goes on at the server by itself ----
 export interface Work { id: string; what: string; title: string; at: number; code?: number; log: string; seen: number; lost?: string }
 const works = new Map<string, Work>(), watched = new Map<string, Promise<number | undefined>>(), wkey = (s: string, n: string, id: string) => `${s} ${n} ${id}`;
+onGone(() => { works.clear(); watched.clear(); });
 export const workOf = (s: string, n: string, id: string): Work | undefined => works.get(wkey(s, n, id));
 export const pause = { ms: 1500 };
 /** Starts it, so that a cut line, a locked phone or a closed app does not end it. */

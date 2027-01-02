@@ -314,6 +314,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       for (const p of places) if (!p.reads && !p.keepAll?.()) for (const n of [...at.get(p.id).keys()]) if (tree.gone(n) && await p.remove(n)) { at.get(p.id).delete(n); removed++; }
       return { done: true, dropped: drop.length, removed };
     })),
+    /** Whether this is a part of these files, as far as their lists say. Everything that is not a part counts as one of ours. */
+    ours: (name) => ours(name),
     /** Keeps a part on this device, so it opens without a connection. */
     async hold(name) { if (here.has(name)) return; await lookFor(name); for (const p of places) if (at.get(p.id).has(name)) { const b = await p.get(name, 0, sizes.get(name)); open(keys.obj, name, b); await store(name, b); return; } throw new Error('No storage place has this part right now.'); },
     holds: (place, name) => (place === 'here' ? here.has(name) : !!at.get(place)?.has(name)),
@@ -326,20 +328,20 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
       const firm = places.filter((p) => !p.extra && !p.reads), want = Math.min(copies, firm.length), have = (n) => firm.filter((p) => at.get(p.id).has(n)).length;
       return [...tree.packs().filter((n) => here.has(n) && have(n) < want), ...[...seen].filter((n) => here.has(n) && !covered(n) && have(n) < firm.length)];
     },
-    /** Parts at a place that no list names and that do not open with this key: they belong to the private vault, and only look like the others. */
-    async strangers(place) {
+    /** Parts at a place that no list names and that do not open with this key: they belong to the private vault or to another drive, and only look like the others. `skip` knows some of them already. */
+    async strangers(place, skip = () => false) {
       const p = places.find((x) => x.id === place) ?? place, l = at.get(p.id) ?? new Map(), known = new Set(tree.packs()), out = [];
-      for (const [n, s] of l) if (n[0] === 'p' && !known.has(n)) try { await openRange(keys.obj, n, s, 0, 1, (a, b) => p.get(n, a, b)); } catch (e) { if (e instanceof Damaged) out.push(n); else if (!e.missing) throw e; }
+      for (const [n, s] of l) if (n[0] === 'p' && !known.has(n) && !skip(n)) try { await openRange(keys.obj, n, s, 0, 1, (a, b) => p.get(n, a, b)); } catch (e) { if (e instanceof Damaged) out.push(n); else if (!e.missing) throw e; }
       return out;
     },
     /** Lets go of contents on this device that are safe elsewhere. Gives the bytes freed. */
     makeRoom: (keep = 0) => talking(() => inLine(async () => { let total = 0, freed = 0; const p = [...here].filter((n) => n[0] === 'p'); for (const n of p) total += sizes.get(n); for (const n of p) { if (total <= keep) break; const firm = places.filter((x) => !x.extra); if (firm.filter((x) => at.get(x.id).has(n)).length < Math.max(1, Math.min(copies, firm.length))) continue; await local.remove(n); here.delete(n); total -= sizes.get(n); freed += sizes.get(n); } return freed; })),
     /** Reads every part at every place again and says what does not open. */
-    async verify({ onPart = () => {}, deep = true } = {}) { const bad = [], known = new Set(tree.packs()); let i = 0; const all = places.flatMap((p) => [...at.get(p.id).keys()].filter((n) => (n[0] === 'p' && known.has(n)) || n[0] === 'l').map((n) => [p, n])); for (const [p, n] of all) { await onPart({ done: i++, total: all.length, place: p.id }); try { const b = await p.get(n, 0, deep ? sizes.get(n) : 24); if (deep) open(keys.obj, n, b); } catch (e) { bad.push({ place: p.id, part: n, error: e }); at.get(p.id).delete(n); } } return bad; },
-    /** With `own`, only what the lists here name. */
-    usage(own = false) { const out = {}, known = own && new Set(tree.packs()); for (const p of places) { let b = 0, n = 0; for (const [k, s] of at.get(p.id)) if (!own || k[0] !== 'p' || known.has(k)) { b += s; n++; } out[p.id] = { bytes: b, parts: n }; } let b = 0; for (const n of here) b += sizes.get(n) ?? 0; return { places: out, here: { bytes: b, parts: here.size } }; },
+    async verify({ onPart = () => {}, deep = true } = {}) { const bad = []; let i = 0; /* a part that no list here names belongs to something else of the same person, and this key does not open it */ const all = places.flatMap((p) => [...at.get(p.id).keys()].filter((n) => (n[0] === 'p' ? tree.knows(n) : n[0] === 'l')).map((n) => [p, n])); for (const [p, n] of all) { await onPart({ done: i++, total: all.length, place: p.id }); try { const b = await p.get(n, 0, deep ? sizes.get(n) : 24); if (deep) open(keys.obj, n, b); } catch (e) { bad.push({ place: p.id, part: n, error: e }); at.get(p.id).delete(n); } } return bad; },
+    /** What lies there of these files. Parts of something else are not counted, so a number never tells that there is more. */
+    usage() { const out = {}; for (const p of places) { let b = 0, n = 0; for (const [k, s] of at.get(p.id)) if (ours(k)) { b += s; n++; } out[p.id] = { bytes: b, parts: n }; } let b = 0; for (const n of here) b += sizes.get(n) ?? 0; return { places: out, here: { bytes: b, parts: here.size } }; },
   };
-  const errorsIn = () => missing.size > 0;
+  const errorsIn = () => missing.size > 0, ours = (n) => n[0] !== 'p' || tree.knows(n);
   // What another window writes is taken in as it happens, after what is here already.
   local.hear?.((names) => void inLine(() => take(names)).catch(() => {}));
   return inLine(() => vault.load());

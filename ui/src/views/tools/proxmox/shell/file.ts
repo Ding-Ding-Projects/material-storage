@@ -1,5 +1,6 @@
 // A settings file: as a form or as text, with what changes beside it. The old one is always kept, and a file that its own
 // program does not accept is not taken into use.
+import { onGone } from '../../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../../words';
 import { btn, icon, textField } from '../../../../c';
@@ -30,6 +31,7 @@ const WHY: Record<number, () => string> = { 9: () => tp('Somebody else changed t
 
 interface Edit { at: string; text: string; v: V; as: string; busy: boolean; did?: Did; error?: string; wrong: ReturnType<typeof wrong>; own: Set<string>; from?: string }
 let now: Edit | undefined; export const forget = (): void => { now = undefined; };
+onGone(forget);
 const fits = (c: Conf): Job => ({ id: `file ${c.id}`, area: 'files', t: c.t, s: c.s, f: c.f, cmd: () => '' });
 function diff(a: string, b: string): TemplateResult {
   const l = changed(a, b), show = new Set<number>(); l.forEach(([k], i) => { if (k !== ' ') for (let d = -2; d <= 2; d++) show.add(i + d); }); let gap = false;

@@ -6,6 +6,7 @@
 #include "drives.h"
 #include "vpn.h"
 #include "work.h"
+#include "telegram.h"
 
 namespace ms {
 class Drive;
@@ -44,7 +45,7 @@ class Drive {
 
  private:
   struct Unit { std::string name; std::filesystem::path path; std::unique_ptr<PlainDisk> d; std::unique_ptr<Notebook> n; std::unique_ptr<Sending> out; int64_t at = 0; size_t waiting = 0; std::string trouble; };
-  struct Session { std::unique_ptr<Vault> v; std::unique_ptr<Notebook> n; std::unique_ptr<Disk> d; std::unique_ptr<Mirror> m; std::unique_ptr<Sending> out; std::vector<std::shared_ptr<Unit>> units; std::filesystem::path root; Stop stop; };
+  struct Session { BotPairing botPair; std::mutex botLock; std::unique_ptr<Vault> v; std::unique_ptr<Notebook> n; std::unique_ptr<Disk> d; std::unique_ptr<Mirror> m; std::unique_ptr<Sending> out; std::vector<std::shared_ptr<Unit>> units; std::filesystem::path root; Stop stop; };
   using S = std::shared_ptr<Session>;
   // drive.cpp
   void start(); friend class Drives; PlacePtr raw(const json& p, std::string& base); PlacePtr placeOf(const json& p, std::shared_ptr<const HiddenNames> n); json brief(); std::pair<json, uint64_t> counted_{json(), UINT64_MAX}; bool renew(int64_t within = 0); int64_t copyTo(const PlacePtr& p, const Stop* stop); void keyed(const PlacePtr& p, const std::string& id, const Stop* stop); void knows(); bool known_ = false;
@@ -52,6 +53,7 @@ class Drive {
   void passLoop(); void talkLoop(); void finish(); void bringLoop(); void backupLoop(); void tellLoop(); void talk(const S& s); void poke(int64_t in = 0); void post(std::function<void(const S&)> f); std::string pausedWhy(Way w = Way::any); void useVpn(); json vpnState(); json vpnOp(const std::string& op, const json& o); void cleanFolder(const S& s, bool all);
   json put(const std::string& name, const json& v); json get(const std::string& name);
   // ops.cpp
+  json pairTelegram(const std::string& op, const json& o, const S& s);
   json op(const std::string& op, const json& o); json files(const std::string& op, const json& o, const S& s); json placesOp(const std::string& op, const json& o); json drive(const std::string& op, const json& o); json state(); json dress(const S& s, const Item& it); json path(const S& s, const std::string& id); json addPlace(json p); std::vector<HiddenNames> othersAt(const std::string& place); json safety(const S& s); json share(const S& s, const json& o); json opened(const std::string& link, Bytes* out); void putBackAll(); void letGo(S& s); json moveTo(const std::string& where);
 
   Machine pc_; std::function<void(const std::string&, const json&)> emit_; Drive* first_ = nullptr; std::unique_ptr<Http> ownHttp_; Http& http_; std::unique_ptr<Vpn> ownVpn_; Vpn& vpn_; std::vector<PlacePtr> on_;  /* the places in use */ Work work_; Kdf* cost_ = nullptr; std::optional<Outer> outer_; std::shared_ptr<HiddenNames> names_;  // the account and the names of parts, when this is not its first drive

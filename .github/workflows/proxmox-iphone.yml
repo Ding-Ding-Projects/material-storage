@@ -1,0 +1,24 @@
+name: Proxmox on iPhone
+# Tries the connection of the iPhone app on a Mac. Macs are few, so this one waits its turn by itself and is only started
+# by what it is about.
+on:
+  push:
+    branches: [main]
+    paths: ['phone/ios/App/App/PinnedLines.swift', 'phone/line-check/**', 'core/src/platform/pinned-phone.js', 'core/test/ssh.test.mjs', 'core/test/proxmox.test.mjs', '.github/workflows/proxmox-iphone.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'proxmox-iphone-${{ github.ref }}', cancel-in-progress: false }
+jobs:
+  iphone:
+    name: The connection of the iPhone app
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts --workspace core
+      - run: mkdir -p out && swiftc -O -swift-version 5 -o out/try phone/ios/App/App/PinnedLines.swift phone/line-check/main.swift
+      - run: node --test core/test/proxmox.test.mjs core/test/ssh.test.mjs
+        env: { PVE_PHONE: out/try }
+      - run: node phone/line-check/trust.mjs out/try

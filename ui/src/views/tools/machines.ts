@@ -1,5 +1,6 @@
 // Machine tools: what this computer has, its virtual disk files and its VMware machines. Every
 // action runs in the desktop app; a browser explains that and does nothing.
+import { inBrowser } from '../../where';
 import { TemplateResult, nothing } from 'lit';
 import { html } from '../../words';
 import { tp } from '../../i18n';
@@ -147,7 +148,7 @@ export function view(params: string[]): TemplateResult {
   const top = html`${head(tp('Machine tools', '機器工具'), tp('Virtual disks and test virtual machines, on this computer.', '虛擬磁碟同測試虛擬機，全部喺呢部機。'))}`;
   // What the last action said belongs to the tab it happened on.
   if (at !== lastTab) { lastTab = at; if (!busy) said = undefined; }
-  if (!api()) return html`${top}${note('plain', tp('This page needs the Windows desktop app. A browser cannot reach disks or virtual machines on a computer.', '呢頁要用 Windows 桌面版。瀏覽器掂唔到電腦入面嘅磁碟同虛擬機。'))}`;
+  if (!api()) return html`${top}${note('plain', inBrowser() ? tp('This page needs the Windows desktop app. A browser cannot reach disks or virtual machines on a computer.', '呢頁要用 Windows 桌面版。瀏覽器掂唔到電腦入面嘅磁碟同虛擬機。') : tp('This page works in Material Storage, the main app. The drive does not manage other disks or virtual machines.', '呢頁要用主程式 Material Storage。磁碟程式唔會管其他磁碟同虛擬機。'))}`;
   return html`${top}
     ${tabs(tp('Machine tools', '機器工具'), at || 'overview', [['overview', '#/tools/machines', tp('Overview', '總覽')], ['disks', '#/tools/machines/disks', tp('Virtual disks', '虛擬磁碟')], ['vms', '#/tools/machines/vms', tp('Test machines', '測試機')], ['pack', '#/tools/machines/pack', tp('Quick pack', '快速打包')], ['installer', '#/tools/machines/installer', tp('Installer builder', '安裝程式製作')]])}
     ${at === 'disks' ? disks() : at === 'vms' ? machines() : at === 'pack' ? html`${state()}${load<Host>('machines:check', () => ask({ op: 'check' }), (h) => quickPack(ask, act, h.supported))}` : at === 'installer' ? html`${state()}${load<Host>('machines:check', () => ask({ op: 'check' }), (h) => installerBuilder(ask, act, h.supported))}` : overview()}`;

@@ -155,3 +155,23 @@ test('Hugging Face checks privacy, signs requests and cannot replace the require
   assert.equal((await e('read', { id })).text, 'extra copy');
   assert.equal(await e('makeRoom'), 0);
 });
+
+import { botServer } from './bot-server.mjs';
+test('Telegram reads across the download limit and refuses altered parts and missing pins', async (t) => {
+  const bot = await botServer(t), e = tool(t), dir = temp(t), boundary = 16 << 20;
+  const data = randomBytes(boundary + 321), file = join(dir, 'sealed.bin');
+  writeFileSync(file, data);
+  const place = { id: 'telegramBot 123456/99', bot: 123456, chat: 99 };
+  const request = { base: bot.config.base, place, token: bot.token, vk: b64(newVaultKey()),
+    name: 'p' + 'a'.repeat(26), from: 0, to: data.length };
+  assert.equal(await e('botTransfer', { ...request, file }), sha(data));
+  const second = tool(t);
+  assert.equal(await second('botTransfer', { ...request, from: boundary - 100, to: boundary + 100 }),
+    sha(data.subarray(boundary - 100, boundary + 100)));
+  await assert.rejects(second('botTransfer', { ...request, vk: b64(newVaultKey()) }), /damaged|changed/i);
+  const piece = [...bot.files.values()].find(b => b.length === boundary);
+  piece[0] ^= 1;
+  await assert.rejects(second('botTransfer', request), /damaged|changed/i);
+  bot.pin = null;
+  await assert.rejects(second('botTransfer', request), /missing/);
+});

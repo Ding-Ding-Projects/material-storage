@@ -15,8 +15,8 @@ has_group() { value "$1" "${2:-}com.apple.security.application-groups" | sed 's/
 
 parts() { # app, version, build: both programs are there, for an iPhone, and belong together
   local app=$1 version=$2 build=$3 name p program
-  for name in app extension; do
-    if [ "$name" = app ]; then p=$app program=App want=$id; else p=$app/PlugIns/Files.appex program=Files want=$id.files; fi
+  for name in app extension 'part for the lock screen'; do
+    case $name in app) p=$app program=App want=$id ;; extension) p=$app/PlugIns/Files.appex program=Files want=$id.files ;; *) p=$app/PlugIns/Live.appex program=Live want=$id.live ;; esac
     [ -f "$p/Info.plist" ] || stop "The $name is missing."
     [ "$(value "$p/Info.plist" CFBundleIdentifier)" = "$want" ] || stop "The $name has another bundle ID than $want."
     [ "$(value "$p/Info.plist" CFBundleShortVersionString) $(value "$p/Info.plist" CFBundleVersion)" = "$version $build" ] || stop "The $name is not version $version ($build)."
@@ -42,6 +42,8 @@ case ${1:-} in
     # From the inside to the outside: a signature holds the ones of what lies in it.
     find "$app" \( -name '*.dylib' -o -name '*.framework' \) -prune -exec codesign --force --sign - --timestamp=none {} \;
     codesign --force --sign - --timestamp=none --entitlements $here/Files/Files.entitlements "$app/PlugIns/Files.appex"
+    # The part for the lock screen asks for no right of its own, so nothing has to be told to Apple for it.
+    codesign --force --sign - --timestamp=none "$app/PlugIns/Live.appex"
     codesign --force --sign - --timestamp=none --entitlements $here/App/App.entitlements "$app"
     codesign --verify --deep --strict "$app"; signed "$app"
     for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion ITSAppUsesNonExemptEncryption DTXcode DTSDKName; do echo "$k $(value "$app/Info.plist" $k)"; done

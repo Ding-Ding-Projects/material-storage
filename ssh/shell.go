@@ -70,6 +70,15 @@ func shell(o js.Value) (any, error) {
 			return nil, coded{"ssh-session", "The server opens no terminal for you."}
 		}
 	}
+	// Windows of programs there. The server only learns a word made up for this connection, never the one of the screen here.
+	shows := false
+	if cookie := text(o, "x11"); cookie != "" {
+		shows, _ = s.SendRequest("x11-req", true, ssh.Marshal(struct {
+			Single        bool
+			Proto, Cookie string
+			Screen        uint32
+		}{false, "MIT-MAGIC-COOKIE-1", cookie, 0}))
+	}
 	s.Stdout, s.Stderr = out{o, "data"}, out{o, "data"}
 	if yes(o, "plain") && o.Get("errors").Type() == js.TypeFunction {
 		s.Stderr = out{o, "errors"}
@@ -119,6 +128,7 @@ func shell(o js.Value) (any, error) {
 		return nil, nil
 	}
 	return map[string]any{
+		"shows": shows,
 		"send":   js.FuncOf(func(_ js.Value, a []js.Value) any { _, _ = put(append([]byte{}, bytesOf(a[0])...)); return nil }),
 		"finish": js.FuncOf(func(js.Value, []js.Value) any { _, _ = put(nil); return nil }),
 		"size":   later(func(v js.Value) (any, error) { return nil, s.WindowChange(number(v, "rows", 24), number(v, "cols", 80)) }),
