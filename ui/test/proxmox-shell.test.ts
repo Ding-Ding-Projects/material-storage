@@ -74,7 +74,7 @@ describe('the jobs of the shell', () => {
     for (const id of ['zpool-destroy', 'zfs-destroy', 'disk-wipe', 'vg-remove', 'lv-remove', 'fs-make', 'zfs-rollback', 'esp-format', 'c-expected', 'c-leave', 'user-drop', 'ce-zap']) { const j = JOBS.find((x) => x.id === id)!, a = typeof j.ask === 'function' ? j.ask(ways(j)[0]) : j.ask; expect(a?.type, id).toBeTruthy(); }
   });
   it('send a nested command whole', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ms-nest-')), log = join(dir, 'log'); for (const n of ['ssh', 'zfs']) { writeFileSync(join(dir, n), n === 'ssh' ? '#!/bin/sh\nfor a; do l=$a; done\nexec sh -c "$l"\n' : `#!/bin/sh\nfor a; do printf '[%s]' "$a"; done >> ./log\necho >> ./log\n`); chmodSync(join(dir, n), 0o755); }
+    const dir = mkdtempSync(join(tmpdir(), 'ms-nest-')), log = join(dir, 'log'); for (const n of ['ssh', 'zfs']) { writeFileSync(join(dir, n), n === 'ssh' ? '#!/bin/sh\nfor a; do l=$a; done\nexec sh -c "$l"\n' : `#!/bin/sh\nl=$(printf '[%s]' "$@"); echo "$l" >> ./log\n` /* both ends of the pipe write at once, so each in one piece */); chmodSync(join(dir, n), 0o755); }
     const j = JOBS.find((x) => x.id === 'zfs-send')!;
     // Set the path inside the shell so the test doubles win on both Windows and Unix.
     const command = j.cmd({ snap: "tank/it's $(touch x)@a", host: 'root@h', to: 'b/c', deep: '1' }, 'pve1');

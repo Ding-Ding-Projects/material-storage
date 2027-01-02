@@ -33,8 +33,10 @@ bool Drive::open() const { L l(m_); return me_ && !hold_ && s_; } std::string Dr
 int64_t Drive::copyTo(const PlacePtr& p, const Stop* stop) {
   if (first_) return first_->copyTo(p, stop); json rec; Bytes vk; auto take = [&] { L l(m_); if (!me_ || hold_) throw Fault("signed-out", "Sign in first."); rec = me_->record; vk = me_->vk; }; take();
   json there; try { there = p->readRecord(stop); } catch (const Fault& f) { if (f.code != "damaged") throw; } auto rev = [](const json& r) { return r.is_object() && r.contains("rev") && r["rev"].is_number_integer() ? r["rev"].get<int64_t>() : int64_t(0); };
-  if (rev(there) > rev(rec)) { renew(1); take(); }  // another device was quicker
-  p->writeRecord(publicCopy(rec, view(vk)), stop); return rev(rec);
+  // That of another account is the only way back in for its owner, so it is never written over.
+  if (there.is_object() && there.contains("vault") && there["vault"] != rec.at("vault")) return rev(rec);
+  json copy = publicCopy(rec, view(vk)); if (rev(there) > rev(copy)) { renew(1); take(); copy = publicCopy(rec, view(vk)); }  // another device was quicker
+  p->writeRecord(copy, stop); return rev(rec);
 }
 /// Another drive has its key only in the record of the account. So before a part of it goes to a place, the record that lies there has to have that key, or nobody could open the part again.
 void Drive::keyed(const PlacePtr& p, const std::string& id, const Stop* stop) {
