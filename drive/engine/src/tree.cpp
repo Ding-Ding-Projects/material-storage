@@ -20,7 +20,31 @@ void Tree::apply(const json& op) {
   else if (o == "ver") { if (!timed || !op.contains("c") || !op["c"].is_array() || n.empty()) return; Version v; v.id = text(op, "id"); v.size = uint64_t(std::max<int64_t>(0, number(op, "size"))); v.mtime = number(op, "mtime"); v.cs = uint64_t(std::max<int64_t>(0, number(op, "cs"))); v.t = t; for (auto& c : op["c"]) v.c.push_back(c.is_string() ? c.get<std::string>() : ""); nodes_[n].vers[v.id] = std::move(v); }
   else if (o == "pack") { if (packs_.count(p) || !op.contains("c") || !op["c"].is_array()) return; auto& l = packs_[p]; for (auto& c : op["c"]) if (c.is_array() && c.size() >= 5 && c[0].is_string()) { Piece x{p, c[1], c[2], c[3], c[4].is_number() ? c[4].get<int>() != 0 : false}; l.emplace_back(c[0].get<std::string>(), x); chunks_[l.back().first].push_back(x); } }
   else if (o == "idle") idle_[p] = t; else if (o == "drop") gone_[p] = t; else if (o == "forget") dead_[n] = t; else return;  // from a newer version: not understood here
-  stamp_++; sight_.reset();
+  stamp_++;
+  // Content and version changes do not affect the directory layout.
+  if (o == "forget" || (o == "set" && (op["f"] == "kind" || op["f"] == "parent" || op["f"] == "name" || op["f"] == "trash")))
+    sight_.reset();
+}
+
+// Appending a new file with a fresh timestamp and an unused name cannot
+// change any existing paths. Merges, folder moves and collisions still rebuild.
+void Tree::insertLocal(const std::string& id, const std::string& parent, const std::string& name, bool folder, json& ops) {
+  auto folded = lower(nfc(name));
+  auto prior = std::move(sight_);
+  auto field = [&](const char* f, const std::string& value) {
+    json record{{"o", "set"}, {"n", id}, {"f", f}, {"x", value}, {"t", tick().toJson()}};
+    apply(record);
+    ops.push_back(std::move(record));
+  };
+  field("kind", folder ? "folder" : "file");
+  field("name", name);
+  if (parent != ROOT) field("parent", parent);
+  if (!prior || folder || prior->byName[parent].count(folded)) return;
+  prior->byName[parent][folded] = id;
+  prior->names[id] = name;
+  prior->parent[id] = parent;
+  prior->kids[parent].push_back(id);
+  sight_ = std::move(prior);
 }
 
 const Tree::Sight& Tree::see() const {
@@ -40,6 +64,8 @@ const Tree::Sight& Tree::see() const {
       std::string n = get(id, "name")->get<std::string>();
       if (taken.count(lower(n))) { size_t dot = isFolder(id) ? std::string::npos : n.rfind('.'); if (dot == 0) dot = std::string::npos; std::string a = n.substr(0, dot), b = dot == std::string::npos ? "" : n.substr(dot); for (int i = 2;; i++) { n = a + " (" + std::to_string(i) + ")" + b; if (!used.count(lower(n))) break; } used.insert(lower(n)); }
       taken.insert(lower(n)); s->names[id] = n;
+      auto& found = s->byName[dir][lower(nfc(n))];
+      if (found.empty()) found = id; else found = ROOT; // ambiguous normalization needs the original search
     }
   }
   sight_ = std::move(s); return *sight_;
@@ -62,7 +88,14 @@ std::vector<std::string> Tree::under(const std::string& id) const { std::vector<
 std::vector<std::string> Tree::all() const { std::vector<std::string> o; for (auto& [k, v] : see().names) o.push_back(k); return o; }
 std::string Tree::parentOf(const std::string& id) const { auto& p = see().parent; auto i = p.find(id); return i == p.end() ? "" : i->second; }
 bool Tree::inTrash(const std::string& id) const { for (std::string at = id; !at.empty() && at != ROOT; at = parentOf(at)) if (truth(get(at, "trash"))) return true; return false; }
-std::string Tree::find(const std::string& parent, const std::string& name) const { auto low = lower(nfc(name)); std::string near; for (auto& k : kids(parent)) { if (truth(get(k, "trash"))) continue; auto& n = see().names.at(k); if (n == name) return k; if (near.empty() && lower(nfc(n)) == low) near = k; } return near; }
+std::string Tree::find(const std::string& parent, const std::string& name) const { auto low = lower(nfc(name));
+  const auto& index = see().byName;
+  auto folder = index.find(parent);
+  if (folder == index.end()) return "";
+  auto found = folder->second.find(low);
+  if (found == folder->second.end()) return "";
+  if (found->second != ROOT) return truth(get(found->second, "trash")) ? "" : found->second;
+  std::string near; for (auto& k : kids(parent)) { if (truth(get(k, "trash"))) continue; auto& n = see().names.at(k); if (n == name) return k; if (near.empty() && lower(nfc(n)) == low) near = k; } return near; }
 std::vector<Piece> Tree::where(const std::string& c) const { std::vector<Piece> o; auto i = chunks_.find(c); if (i != chunks_.end()) for (auto& p : i->second) if (!gone_.count(p.pack)) o.push_back(p); return o; }
 std::optional<int64_t> Tree::idle(const std::string& p) const { auto i = idle_.find(p); if (i == idle_.end()) return {}; return i->second.ms; }
 std::vector<std::string> Tree::packs() const { std::vector<std::string> o; for (auto& [p, c] : packs_) if (!gone_.count(p)) o.push_back(p); return o; }

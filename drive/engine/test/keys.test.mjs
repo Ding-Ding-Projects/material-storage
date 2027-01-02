@@ -132,3 +132,20 @@ test('Telegram pairs a dedicated private bot, keeps the token local and reopens 
   await until('the pinned index opens after a restart', () => bot.methods.includes('getFile'));
   assert.equal((await d.say('state')).places.find(p => p.id === id).away, false);
 });
+
+test('a bulk folder scan stays visible through preparation and publication', async (t) => {
+  const { d } = await begin(t);
+  const root = join(d.home, 'Material Storage', 'bulk');
+  mkdirSync(root, { recursive: true });
+  for (let n = 0; n < 600; n++) writeFileSync(join(root, n + '.txt'), 'small file ' + n);
+  await d.say('drive.look');
+  let active = false;
+  await until('600 files are indexed and sent', async () => {
+    const now = await d.say('drive.now');
+    active ||= now.scanning || now.pendingParts > 0;
+    return now.safety?.files >= 600 && !now.scanning && now.pendingParts === 0 && now.sync.state === 'idle';
+  });
+  assert.ok(active);
+  await d.say('@again');
+  await until('the folder reopens', async () => (await d.say('drive.now')).safety?.files >= 600);
+});
