@@ -135,6 +135,13 @@ the same in whatever order lists arrive. Two rules settle what is left:
 if still nobody needs it, it is dropped and removed. A device that finds a chunk missing that it still holds
 writes it again.
 
+**Small files.** Before anything is offered to a place for the first time, the small `p` objects of many files are
+written anew as a few full ones, of up to 16 MiB, and the lists that name them as one list with the number of the
+first. The old ones are removed from the device after that. What was offered once stays as it is. Small objects that
+are at the places already, and ones that hold mostly what nobody needs, are joined later, one step at a time: the new
+object is sent and read back from every place, and only then the old ones are marked `idle`, as above. The device
+that does it says so in the account data, as `joining: { dev, until }`, so that two do not do the same work.
+
 **Snapshots.** `{ "v": 1, "snap": { device: seq, ... }, "ops": [ ... ] }` holds everything up to those
 numbers. The lists it covers may then be removed.
 

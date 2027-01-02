@@ -49,13 +49,14 @@ class Notebook {  // any thread may ask it something
  public:
   /// `key`: 32 bytes. Everything in the file is locked with it.
   Notebook(const std::filesystem::path& p, Bytes key); ~Notebook();
+  std::vector<Row> matching(const std::string& parent, const std::string& local) const;
   std::optional<Row> byId(const std::string& id) const; std::optional<Row> byFile(uint64_t file) const; std::vector<Row> kids(const std::string& parent) const;
   void put(const Row& r); void drop(const std::string& id); size_t count() const { std::lock_guard l(m_); return rows_.size(); } void clear();
   template <class F> void each(F f) const { std::lock_guard l(m_); for (auto& [k, v] : rows_) f(v); }
   json value(const std::string& key) const; void value(const std::string& key, const json& v);
   void begin(); void commit();
  private:
-  mutable std::recursive_mutex m_; void run(const char* sql); Bytes shut(const std::string& key, const json& v) const; json undo(const std::string& key, const Bytes& b) const; Bytes key_; sqlite3* db_ = nullptr; std::unordered_map<std::string, Row> rows_; std::unordered_map<uint64_t, std::string> files_; std::unordered_map<std::string, std::set<std::string>> kids_; std::map<std::string, json> values_; int deep_ = 0;
+  mutable std::recursive_mutex m_; void run(const char* sql); Bytes shut(const std::string& key, const json& v) const; json undo(const std::string& key, const Bytes& b) const; Bytes key_; sqlite3* db_ = nullptr; std::unordered_map<std::string, Row> rows_; std::unordered_map<uint64_t, std::string> files_; std::unordered_map<std::string, std::set<std::string>> kids_; std::map<std::pair<std::string, std::string>, std::set<std::string>> byName_; std::map<std::string, json> values_; int deep_ = 0;
 };
 
 struct Question { std::string id, kind; json more; };  // kind: "vanished" or "two"
@@ -67,6 +68,7 @@ class Mirror {
   Mirror(Vault& v, Disk& d, Notebook& n) : v_(v), d_(d), n_(n) {}
   MirrorRules rules;
   /// Something was taken in or came along: { what, path, id }.
+  std::function<void()> examined;
   std::function<void(const std::string& what, const std::string& path, const std::string& id)> told;
   /// When set, large files are prepared by someone else. It gives the result, or nothing while it is not ready.
   std::function<std::optional<Vault::Ready>(const std::string& path, const Entry& e, const Source& s)> prepare;
