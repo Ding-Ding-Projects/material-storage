@@ -87,7 +87,9 @@ Account Account::moved(HostPtr h, const Account& f, const std::string& email, co
   // A slip here would become the password at the new host, so it has to be the one of today.
   if (f.record.at("slots").contains("password")) try { openEither(f.record, view(passwordKeys(password, f.record.at("kdf")).key)); } catch (const Fault& x) { if (x.code == "wrong-password") throw Fault("wrong", "That is not your password now."); throw; }
   Account a; a.host = h; a.email = mail(email); strong(password, a.email); auto k = costOf(a.email, cost); auto pk = passwordKeys(password, k.toJson()); a.sheet = newRecovery(); auto rk = recoveryKeys(a.sheet); a.vk = f.vk; a.vault = f.vault; a.data = f.data;
-  a.data["past"] = f.data.value("past", int64_t(0)) + f.record.at("rev").get<int64_t>();  // the count begins anew there, and the copies at the places go on with theirs a.record = makeRecord(a.vault, view(a.vk), k, view(pk.key), view(rk.key), a.data); a.session = h->create(a.email, pk.proof, rk.proof, a.record, invite); return a;
+  // The count begins anew at the other host, and the copies at the places go on with theirs.
+  a.data["past"] = f.data.value("past", int64_t(0)) + f.record.at("rev").get<int64_t>();
+  a.record = makeRecord(a.vault, view(a.vk), k, view(pk.key), view(rk.key), a.data); a.session = h->create(a.email, pk.proof, rk.proof, a.record, invite); return a;
 }
 void Account::change(const std::function<json(json)>& f) { for (int i = 0;; i++) { json r = i ? host->load(session) : record; json d = f(readRecord(r, view(vk))), n = nextRecord(r, view(vk), &d); try { host->save(session, n); record = n; data = d; return; } catch (const Fault& e) { if (e.code != "behind" || i > 4) throw; } } }
 bool Account::refresh() { json r = host->load(session); if (!r.is_object() || r.at("rev").get<int64_t>() <= record.at("rev").get<int64_t>()) return false; data = readRecord(r, view(vk)); record = r; return true; }
