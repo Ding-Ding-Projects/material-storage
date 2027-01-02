@@ -19,7 +19,7 @@ import { colours } from './settings';
 const go = (hash: string) => () => { location.hash = hash; };
 /** Each page in a few words, so that nobody has to open it to know what it is for. */
 const SAYS: Record<string, () => string> = {
-  drives: () => tp('Your files as a disk of the computer', '將檔案變做電腦嘅一隻碟'), recent: () => tp('Newest first', '最新行先'), starred: () => tp('What you want close at hand', '你想就手攞到嘅嘢'), bin: () => tp('Waits until you empty it', '等到你清空為止'), search: () => tp('Names, tags, notes and folders', '檔名、標籤、備註同資料夾'),
+  drives: () => (me().drives ? tp('Each with its own files and places', '每隻有自己嘅檔案同地方') : tp('Your files as a disk of the computer', '將檔案變做電腦嘅一隻碟')), recent: () => tp('Newest first', '最新行先'), starred: () => tp('What you want close at hand', '你想就手攞到嘅嘢'), bin: () => tp('Waits until you empty it', '等到你清空為止'), search: () => tp('Names, tags, notes and folders', '檔名、標籤、備註同資料夾'),
   places: () => tp('Where the locked copies go', '鎖好嘅副本擺去邊'), downloads: () => tp('Files from a web address', '由網址攞檔案'), vpn: () => tp('Send everything through a VPN', '全部經 VPN 送'), host: () => tp('Keep accounts on a computer of your own', '喺自己部機擺戶口'),
   account: () => tp('Password, devices, lock and sign out', '密碼、裝置、上鎖同登出'), activity: () => tp('What runs and what waits', '做緊同等緊嘅嘢'), resets: () => tp('When Codex may start afresh', 'Codex 幾時可能重設'), appearance: () => tp('Colours, rainbow and shapes', '顏色、彩虹同形狀'), locks: () => tp('PIN and what it covers', 'PIN 同佢鎖啲乜'),
 };
@@ -31,7 +31,7 @@ export function moreScreen(): Page {
     const f = filterBy(q, destinations(), (d) => `${d.label} ${d.detail} ${d.words}`, redraw);
     return { ...base, search: field(q, t('catalog.search'), redraw, f.error), parts: [f.items.length ? { id: 'found', style: 'lines', items: f.items.map((d) => ({ id: d.href, title: d.label, sub: d.detail, icon: d.icon, after: 'next', run: go(d.href) })) } : { id: 'none', style: 'empty', items: [{ id: 'none', title: t('command.none'), icon: 'search_off', tone: 'sc' }] }] };
   }
-  const shown = PAGES.filter((p) => !['home', 'files', 'photos', 'shared'].includes(p.id) && (p.id !== 'drives' || me().can.drive));
+  const shown = PAGES.filter((p) => !['home', 'files', 'photos', 'shared'].includes(p.id) && (p.id !== 'drives' || me().can.drive || me().drives));
   return { ...base, parts: [
     { id: 'first', style: 'tiles', items: [{ id: 'tools', title: t('nav.tools'), icon: 'handyman', tone: 'p', run: go('#/tools') }, { id: 'colours', title: tp('Colours', '顏色'), icon: 'palette', tone: 'tc', run: colours }, { id: 'duck', title: '🐤', tone: 'sc', run: go('#/confusion') }] },
     ...PAGE_GROUPS.map((g) => ({ id: g, style: 'lines' as const, title: t(`catalog.group.${g}`), items: shown.filter((p) => p.group === g && p.id !== 'confusion').map(line) })),

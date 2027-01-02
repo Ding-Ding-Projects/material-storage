@@ -55,5 +55,6 @@ the bar is tapped.
 | Notices, account, help, accessibility | Bell and person in the title; More |
 | Settings, search in them, motion, reset one or all | Settings |
 | Colours, rainbow, glass, plain look, each part's own look | Settings, Colours; More, Colours |
+| Drives: change, add, all of them | Person in the title, Drives; More, Drives |
 | Private vault | More, when it is named; holding the title for three seconds when it is hidden |
 | Tools, among them the Proxmox manager | More, Tools |

@@ -16,6 +16,7 @@ import * as pick from '../files/pick';
 import * as a from '../files/actions';
 import { openPalette } from '../palette';
 import { allWork, Work } from '../workbar';
+import { hereName, hereNamed } from '../files/my-drives';
 import type { Line, Page, Part, Field } from './describe';
 import { chooseFrom, fileMenu, holdMenu, regexHelp } from './menus';
 import { topTools } from './top';
@@ -145,10 +146,10 @@ export function home(): Page {
 export function folderScreen(id: string, route: string): Page {
   const s = folder(id), v = s.value, root = id === 'root', q = searchOf(route);
   if (s.error && !v) return { id: route, title: tp('That folder is not here', '搵唔到呢個資料夾'), sub: s.error.message, search: toSearch(), parts: [none('folder_off', tp('That folder is not here', '搵唔到呢個資料夾'), s.error.message, [{ id: 'home', title: tp('To my files', '返去我的檔案'), icon: 'folder_open', run: go('#/files') }])] };
-  const items = v?.items ?? [], f = filterBy(q, sieve(items), (x) => `${x.name} ${x.tags.join(' ')} ${x.note}`, redraw), title = root ? t('nav.files') : v?.folder.name ?? '', size = items.reduce((n, x) => n + x.size, 0);
+  const items = v?.items ?? [], f = filterBy(q, sieve(items), (x) => `${x.name} ${x.tags.join(' ')} ${x.note}`, redraw), title = root ? hereName() : v?.folder.name ?? '', size = items.reduce((n, x) => n + x.size, 0);
   const folderMore: Line = { id: 'folder', title: tp('More for this folder', '呢個資料夾嘅更多'), icon: 'more_vert', run: () => (root ? holdMenu(undefined, 'files', id) : fileMenu(v!.folder, 'list', true)) };
   return {
-    id: route, theirs: !root, title, sub: v ? [count(items.length), size ? bytes(size) : ''].filter(Boolean).join(', ') : undefined, tools: root ? [selectTool(), switchLook(), ...topTools()] : [selectTool(), switchLook(), folderMore], search: root ? toSearch() : field(q, tp(`Search in ${title}`, `喺 ${title} 入面搵`), redraw, f.error), ...picking('files'), ...again,
+    id: route, theirs: !root || hereNamed() || undefined, title, sub: v ? [count(items.length), size ? bytes(size) : ''].filter(Boolean).join(', ') : undefined, tools: root ? [selectTool(), switchLook(), ...topTools()] : [selectTool(), switchLook(), folderMore], search: root ? toSearch() : field(q, tp(`Search in ${title}`, `喺 ${title} 入面搵`), redraw, f.error), ...picking('files'), ...again,
     parts: !v ? [wait()] : [items.length ? chips(items) : undefined, ...filesOf(f.items, { where: 'files', key: `folder ${id}` }), !f.items.length && (items.length ? none('filter_alt', tp('Nothing here fits that', '冇嘢啱'), tp('Try fewer letters, or take the filters off.', '打少啲字，或者清除篩選。'), [{ id: 'clear', title: tp('Clear', '清除'), icon: 'filter_alt_off', run: () => { clearFilters(); q.text = ''; redraw(); } }]) : none('upload_file', tp('Nothing in here yet', '入面仲未有嘢'), tp('What you add is locked on this iPhone before anything leaves it.', '你加嘅嘢會喺呢部 iPhone 鎖好先會送出去。'), [{ id: 'add', title: tp('Add files', '加檔案'), icon: 'add', run: () => a.choose(id, 'files') }]))],
   };
 }

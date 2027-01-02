@@ -13,13 +13,12 @@ import * as pick from '../files/pick';
 import * as a from '../files/actions';
 import { act } from '../files/state';
 import type { Line, Part } from './describe';
+import { hereName } from '../files/my-drives';
+import { drivesPart } from './drives';
 import { sheet, sifted } from './menus';
 import { workCards } from './files';
 
 const go = (hash: string) => () => { location.hash = hash; };
-/** Lines that other parts put into the sheet of the person, such as a switch between drives. */
-const more: (() => Line[])[] = [];
-export const alsoForPerson = (f: () => Line[]): void => { more.push(f); };
 /** What of everything that goes on is done, from nothing to all. */
 export function share(): number | undefined { const l = allWork().filter((w) => !w.waiting); if (!l.length) return undefined; const known = l.filter((w) => w.share !== undefined); return known.length ? known.reduce((n, w) => n + w.share!, 0) / known.length : 0.1; }
 
@@ -35,7 +34,8 @@ export function person(): void {
     const l = workCards(6), on = copyPlaces(), unread = notifications.unread();
     return { id: 'person', title: me().email ?? '', sub: tp(`${bytes(me().here?.bytes ?? 0)} on this iPhone`, `呢部 iPhone 有 ${bytes(me().here?.bytes ?? 0)}`), ...sifted('person', s, tp('Search here', '喺呢度搵'), [
       l.length > 0 && { id: 'work', style: 'cards', title: tp('Going on now', '而家做緊'), more: t('nav.activity'), onMore: go('#/activity'), items: l },
-      { id: 'ways', style: 'lines', items: [...more.flatMap((f) => f()),
+      drivesPart(),
+      { id: 'ways', style: 'lines', items: [
         { id: 'places', title: t('nav.places'), sub: places().length ? (on.length ? on.map(placeName).join(', ') : tp('Nothing copies right now', '而家冇嘢抄緊')) : tp('Only on this iPhone so far', '暫時淨係喺呢部 iPhone'), icon: 'cloud', after: 'next', run: go('#/places') },
         { id: 'sync', title: tp('Look for changes now', '即刻睇下有冇改動'), icon: 'sync', run: () => void act('sync') },
         { id: 'notices', title: t('nav.notifications'), sub: tf('notices.unreadCount', { count: unread }), icon: 'notifications', after: 'next', run: go('#/notifications') },
@@ -50,7 +50,7 @@ export function person(): void {
 }
 /** The sheet of the large button. It adds to the folder that is open. */
 export function add(): void {
-  const at = hereFolder(), name = at === 'root' ? t('nav.files') : folder(at).value?.folder.name ?? t('nav.files');
+  const at = hereFolder(), name = at === 'root' ? hereName() : folder(at).value?.folder.name ?? t('nav.files');
   const line = (id: string, title: string, icon: string, run: () => unknown, next = false): Line => ({ id, title, icon, after: next ? 'next' : undefined, run });
   sheet('add', (s) => ({ id: 'add', title: tp(`Add to ${name}`, `加去 ${name}`), sub: tp('Locked on this iPhone before anything leaves it', '喺呢部 iPhone 鎖好先會送出去'), ...sifted('add', s, tp('Search what you can add', '搵可以加乜'), [
     { id: 'big', style: 'tiles', items: [{ ...line('photo', tp('Take a photo', '影張相'), 'photo_camera', () => a.choose(at, 'photo')), tone: 'p' }, { ...line('photos', t('nav.photos'), 'photo_library', () => a.choose(at, 'photos')), tone: 'tc' }, { ...line('files', tp('Files', '檔案'), 'upload_file', () => a.choose(at, 'files')), tone: 'sc' }] },
