@@ -223,6 +223,13 @@ export const sheetEngine: Engine = {
         a('paste-values', 'cells', 'clip', 'content_paste_go', tp('Paste only what they say', '淨係貼數值'), () => paste(true), { shortcut: 'Ctrl+Shift+V' }),
         a('brush', 'cells', 'clip', 'format_paint', tp('Copy the look', '複製樣式'), () => { grid.brush = grid.brush === undefined ? grid.sheet.cells.get(keyOf(grid.active.r, grid.active.c))?.s ?? 0 : undefined; look(); }, { on: grid.brush !== undefined, ...noLooks }),
         a('empty', 'cells', 'clip', 'backspace', one ? tp('Empty the cell', '清空格仔') : tp('Empty the cells', '清空啲格仔'), () => { grid.attempt(() => editor.clear(sheet, g)); }, { shortcut: 'Delete' }),
+        a('cell-font', 'cells', 'look', 'font_download', tp('Font', '字款'), v => give({ fontName: v }), {
+          named: true, value: style.fontName, choices: ['Arial', 'Calibri', 'Courier New', 'Georgia', 'Noto Sans HK', 'Times New Roman', 'Verdana'].map(name => [name, name]), ...noLooks,
+        }),
+        a('cell-size', 'cells', 'look', 'format_size', tp('Font size', '字體大小'), v => {
+          const size = Number(v);
+          if (size > 0 && size <= 409) give({ fontSize: size });
+        }, { named: true, value: String(style.fontSize), choices: [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72].map(size => [String(size), size + ' pt']), ...noLooks }),
         a('bold', 'cells', 'look', 'format_bold', tp('Bold', '粗體'), () => give({ bold: !style.bold || undefined }), { shortcut: 'Ctrl+B', on: !!style.bold, ...noLooks }),
         a('italic', 'cells', 'look', 'format_italic', tp('Italic', '斜體'), () => give({ italic: !style.italic || undefined }), { shortcut: 'Ctrl+I', on: !!style.italic, ...noLooks }),
         a('underline', 'cells', 'look', 'format_underlined', tp('Underline', '底線'), () => give({ underline: !style.underline || undefined }), { shortcut: 'Ctrl+U', on: !!style.underline, ...noLooks }),

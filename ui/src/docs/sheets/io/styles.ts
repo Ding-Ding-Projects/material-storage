@@ -88,6 +88,9 @@ export function readStyles(root: XNode | null, theme: string[]): Style[] {
     const fmt = Number(xf.attrs.numFmtId ?? 0);
     style.numFmt = c.numFmts.get(fmt) ?? BUILTIN[fmt] ?? BY_LANGUAGE[fmt] ?? 'General';
     const font = c.fonts[Number(xf.attrs.fontId ?? 0)];
+    const family = attr(first(font, 'name'), 'val'), size = Number(attr(first(font, 'sz'), 'val'));
+    if (family) style.fontName = family;
+    if (size > 0 && size <= 409) style.fontSize = size;
     if (on(first(font, 'b'))) style.bold = true;
     if (on(first(font, 'i'))) style.italic = true;
     if (first(font, 'u') && attr(first(font, 'u'), 'val') !== 'none') style.underline = true;
@@ -142,11 +145,16 @@ export function extendStyles(text: string, styles: Style[], from: number, sameFi
       own.numFmtId = String(id);
       own.applyNumberFormat = '1';
     }
-    if (!same([style.bold, style.italic, style.underline, style.color], [old.bold, old.italic, old.underline, old.color])) {
+    if (style.fontName !== old.fontName || style.fontSize !== old.fontSize || !same([style.bold, style.italic, style.underline, style.color], [old.bold, old.italic, old.underline, old.color])) {
       const font = c.fonts[Number(own.fontId ?? 0)];
       // Only what was changed is written anew: a double underline stays one when the font turns bold.
       const changed: Record<string, string> = {};
       for (const [tag, now, before] of [['b', style.bold, old.bold], ['i', style.italic, old.italic], ['u', style.underline, old.underline]] as const) if (!!now !== !!before) changed[tag] = now ? `<${p}${tag}/>` : '';
+      if (style.fontName !== old.fontName) {
+        changed.name = style.fontName ? `<${p}name${attrs({ val: style.fontName })}/>` : '';
+        changed.scheme = '';
+      }
+      if (style.fontSize !== old.fontSize) changed.sz = style.fontSize ? `<${p}sz${attrs({ val: style.fontSize })}/>` : '';
       if (style.color !== old.color) changed.color = colourXml(`${p}color`, style.color);
       const keep = kids(font).filter((n) => changed[n.local] === undefined).map((n) => text.slice(n.start, n.end)).join('');
       added.fonts.push(`<${p}font>${Object.values(changed).join('')}${keep}</${p}font>`);

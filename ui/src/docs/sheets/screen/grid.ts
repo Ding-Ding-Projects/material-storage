@@ -20,8 +20,8 @@ const SIZE = 13.5;
  * not. Files have rows that are lower than these letters, made for smaller ones, so there the lines stand closer to the
  * edge, and where that is not enough the letters are smaller: they are never cut.
  */
-export function letters(h: number, zoom: number, lines: number): { size: number; line?: number; pad?: number } {
-  const size = SIZE * zoom, line = size * (lines ? 1.45 : 1.4), room = Math.max(1, h - 1);
+export function letters(h: number, zoom: number, lines: number, base = SIZE): { size: number; line?: number; pad?: number } {
+  const size = base * zoom, line = size * (lines ? 1.45 : 1.4), room = Math.max(1, h - 1);
   if (room < line) return { size: Math.min(size, room / 1.25), line: room, pad: lines ? 0 : undefined };
   if (!lines || room >= lines * line + 12) return { size };
   return { size, pad: Math.min(6, (room - Math.min(lines, Math.floor(room / line)) * line) / 2) };
@@ -315,6 +315,7 @@ export class Grid {
     const formula = this.formulas && cell?.f !== undefined, shown = formula ? { text: `=${cell!.f}`, color: undefined } : cell ? formatValue(v, style.numFmt, wb.date1904) : { text: '', color: undefined };
     const number = typeof v === 'number' && !formula, align = style.align ?? (number ? 'right' : typeof v === 'boolean' || v instanceof CellError ? 'center' : 'left');
     if (align !== 'left') s.textAlign = align;
+    if (style.fontName) s.fontFamily = JSON.stringify(style.fontName);
     if (style.bold) s.fontWeight = '650';
     if (style.italic) s.fontStyle = 'italic';
     if (style.underline) s.textDecoration = 'underline';
@@ -326,9 +327,10 @@ export class Grid {
     if (sheet.frozen.rows > r) e.classList.add('held');
     if (shown.text) {
       const t = document.createElement('span'), wrap = style.wrap || (shown.text.includes('\n') && !number), weight = style.bold ? 650 : 400;
-      const over = wrap ? shown.text.slice(0, 2000).split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(wide(l, `${weight} ${SIZE * zoom}px ${this.family}`) / Math.max(20, w - 20))), 0) : 0, fit = letters(h, zoom, over), font = `${weight} ${fit.size}px ${this.family}`;
+      const family = s.fontFamily || this.family, base = style.fontSize ? style.fontSize * 4 / 3 : SIZE;
+      const over = wrap ? shown.text.slice(0, 2000).split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(wide(l, `${weight} ${base * zoom}px ${family}`) / Math.max(20, w - 20))), 0) : 0, fit = letters(h, zoom, over, base), font = `${weight} ${fit.size}px ${family}`;
       t.textContent = shown.text;
-      if (fit.size < SIZE * zoom) s.fontSize = `${fit.size}px`;
+      if (style.fontSize || fit.size < SIZE * zoom) s.fontSize = `${fit.size}px`;
       if (fit.line) s.lineHeight = `${fit.line}px`;
       if (fit.pad !== undefined) s.paddingBlock = `${fit.pad}px`;
       // A line that has no room is left out whole.
@@ -828,9 +830,11 @@ export class Grid {
       for (const [key, cell] of this.sheet.cells) {
         const r = Math.floor(key / MAX_COLS), c = key % MAX_COLS, i = axis === 'rows' ? r : c;
         if (i < from || i > to || cell.v === null || joined(this.sheet, r, c) || ++seen > 20_000) continue;
-        const style = wb.styles[cell.s], text = this.editor.text(this.sheet, r, c), lines = text.split('\n'), need = Math.max(...lines.map((l) => wide(l, `${style?.bold ? 650 : 400} 13.5px ${this.family}`)));
-        const room = this.place.cols.size(c) / this.place.zoom - 20, rows = style?.wrap ? lines.reduce((n, l) => n + Math.max(1, Math.ceil(wide(l, `400 13.5px ${this.family}`) / Math.max(20, room))), 0) : lines.length;
-        size.set(i, Math.max(size.get(i) ?? 0, axis === 'rows' ? rows * 20 + 14 : need + 28 + (this.funnels?.r1 === r ? 30 : 0)));
+        const style = wb.styles[cell.s], px = style?.fontSize ? style.fontSize * 4 / 3 : SIZE;
+        const font = `${style?.bold ? 650 : 400} ${px}px ${style?.fontName ? JSON.stringify(style.fontName) : this.family}`;
+        const text = this.editor.text(this.sheet, r, c), lines = text.split('\n'), need = Math.max(...lines.map((l) => wide(l, font)));
+        const room = this.place.cols.size(c) / this.place.zoom - 20, rows = style?.wrap ? lines.reduce((n, l) => n + Math.max(1, Math.ceil(wide(l, font) / Math.max(20, room))), 0) : lines.length;
+        size.set(i, Math.max(size.get(i) ?? 0, axis === 'rows' ? rows * Math.ceil(px * 1.45) + 14 : need + 28 + (this.funnels?.r1 === r ? 30 : 0)));
       }
       const all = [...size]; if (!all.length) return;
       this.editor.setSizes(this.sheet, axis, new Map(all.map(([i, px]) => [i, Math.min(axis === 'rows' ? 400 : 480, px) / 1.2])));
@@ -853,7 +857,7 @@ export class Grid {
     if (this.brush === undefined) return;
     const s = this.editor.workbook.styles[this.brush] ?? { numFmt: 'General' };
     this.brush = undefined;
-    this.attempt(() => this.editor.setStyle(this.sheet, this.range, { numFmt: s.numFmt, bold: s.bold, italic: s.italic, underline: s.underline, color: s.color, fill: s.fill, border: s.border, align: s.align, wrap: s.wrap }));
+    this.attempt(() => this.editor.setStyle(this.sheet, this.range, { numFmt: s.numFmt, fontName: s.fontName, fontSize: s.fontSize, bold: s.bold, italic: s.italic, underline: s.underline, color: s.color, fill: s.fill, border: s.border, align: s.align, wrap: s.wrap }));
     this.o.looked();
   }
 

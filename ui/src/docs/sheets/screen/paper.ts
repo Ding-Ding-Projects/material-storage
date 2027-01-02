@@ -30,6 +30,8 @@ export function paper(grid: Grid, say: (m: string) => void): HTMLElement {
       if (m) { d.rowSpan = rows.filter((x) => x >= m.r1 && x <= m.r2).length; d.colSpan = cols.filter((x) => x >= m.c1 && x <= m.c2).length; }
       d.textContent = grid.formulas && cell?.f !== undefined ? `=${cell.f}` : shown.text;
       d.style.textAlign = style.align ?? (typeof v === 'number' ? 'right' : typeof v === 'boolean' || v instanceof CellError ? 'center' : 'left');
+      if (style.fontName) d.style.fontFamily = JSON.stringify(style.fontName);
+      if (style.fontSize) d.style.fontSize = `${style.fontSize}pt`;
       d.style.fontWeight = style.bold ? '700' : '400';
       if (style.italic) d.style.fontStyle = 'italic';
       if (style.underline) d.style.textDecoration = 'underline';

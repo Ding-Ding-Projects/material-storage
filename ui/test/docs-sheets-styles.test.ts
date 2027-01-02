@@ -2,7 +2,7 @@
 // old one with only the changed properties. Every file here is made up.
 import { describe, it, expect } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
-import { Editor, formatValue, keyOf, open, save, parseRef, type Sheet, type Workbook } from '../src/docs/sheets';
+import { Editor, createWorkbook, formatValue, keyOf, open, save, parseRef, type Sheet, type Workbook } from '../src/docs/sheets';
 
 const b = (s: string) => new TextEncoder().encode(s);
 const zip = (parts: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, b(v)])));
@@ -240,5 +240,23 @@ describe('styles do not let a small file keep the app busy', () => {
 describe('fractions', () => {
   it.each([[1.5, '# ?/?', '1 1/2'], [0.999, '# ?/?', '1'], [2, '# ??/??', '2'], [0, '# ?/?', '0'], [-0.25, '?/?', '-1/4'], [0.3, '?/8', '2/8']])('%s as %s', (value, code, text) => {
     expect(formatValue(value, code, false).text).toBe(text);
+  });
+});
+
+describe('cell fonts', () => {
+  it.each(['xlsx', 'ods'] as const)('preserves family, size and other formatting after reopening %s', format => {
+    const book = createWorkbook(format), sheet = book.sheets[0], editor = new Editor(book);
+    editor.setInput(sheet, 0, 0, 'Heading');
+    editor.setStyle(sheet, range('A1'), { fontName: 'Times New Roman', fontSize: 18, bold: true });
+    editor.setStyle(sheet, range('A1'), { italic: true });
+    const read = open(save(book), 'book.' + format);
+    expect(read.styles[at(read.sheets[0], 'A1')!.s]).toMatchObject({ fontName: 'Times New Roman', fontSize: 18, bold: true, italic: true });
+    const edit = new Editor(read);
+    edit.setStyle(read.sheets[0], range('A1'), { fontName: 'Georgia', fontSize: 12 });
+    edit.undo();
+    expect(read.styles[at(read.sheets[0], 'A1')!.s].fontSize).toBe(18);
+    edit.redo();
+    const final = open(save(read), 'book.' + format);
+    expect(final.styles[at(final.sheets[0], 'A1')!.s]).toMatchObject({ fontName: 'Georgia', fontSize: 12, bold: true, italic: true });
   });
 });

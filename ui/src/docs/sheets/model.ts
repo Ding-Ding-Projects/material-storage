@@ -54,6 +54,8 @@ export interface Edge { style: string; color?: string }
 export interface Borders { top?: Edge; right?: Edge; bottom?: Edge; left?: Edge }
 export interface Style {
   numFmt: string;
+  fontName?: string;
+  fontSize?: number; // points
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -318,4 +320,4 @@ export function styleIndex(wb: Workbook, style: Style): number {
   return wb.styles.length - 1;
 }
 const edge = (e?: Edge) => (e ? `${e.style}/${e.color ?? ''}` : '');
-const styleKey = (s: Style) => [s.numFmt, !!s.bold, !!s.italic, !!s.underline, s.color ?? '', s.fill ?? '', edge(s.border?.top), edge(s.border?.right), edge(s.border?.bottom), edge(s.border?.left), s.align ?? '', !!s.wrap, s.base ?? ''].join('|');
+const styleKey = (s: Style) => [JSON.stringify([s.fontName, s.fontSize]), s.numFmt, !!s.bold, !!s.italic, !!s.underline, s.color ?? '', s.fill ?? '', edge(s.border?.top), edge(s.border?.right), edge(s.border?.bottom), edge(s.border?.left), s.align ?? '', !!s.wrap, s.base ?? ''].join('|');

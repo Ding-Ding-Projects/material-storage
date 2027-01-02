@@ -99,7 +99,7 @@ const GROUPS = ['table-cell-properties', 'paragraph-properties', 'text-propertie
 const READ = {
   'table-cell-properties': ['fo:background-color', 'fo:wrap-option', ...SIDES.map((s) => `fo:border-${s}`)],
   'paragraph-properties': ['fo:text-align'],
-  'text-properties': ['fo:font-weight', 'fo:font-style', 'style:text-underline-style', 'fo:color'],
+  'text-properties': ['fo:font-family', 'style:font-name', 'fo:font-size', 'fo:font-weight', 'fo:font-style', 'style:text-underline-style', 'fo:color'],
 } as const;
 type Said = Record<string, string>;
 // A parent shared by very many styles is looked through once.
@@ -132,6 +132,10 @@ export function readStyle(node: XNode | undefined, find: (name: string) => XNode
     Object.assign(own, saidBy(n));
   }
   const out: Style = { numFmt: (data === undefined ? undefined : format(data)) ?? 'General' };
+  const family = own['fo:font-family'] || own['style:font-name'];
+  if (family) out.fontName = family.replace(/^['"]|['"]$/g, '');
+  const size = own['fo:font-size'];
+  if (size?.endsWith('pt') && parseFloat(size) > 0 && parseFloat(size) <= 409) out.fontSize = parseFloat(size);
   if (own['fo:font-weight'] === 'bold') out.bold = true;
   if (own['fo:font-style'] === 'italic') out.italic = true;
   if (own['style:text-underline-style'] && own['style:text-underline-style'] !== 'none') out.underline = true;
@@ -251,6 +255,11 @@ export function styleXml(name: string, st: Style, was: Style, base: StyleBase): 
     font[`fo:font-${property}`] = value;
     for (const script of ['asian', 'complex']) if (kid(node, 'text-properties')?.attrs[`style:font-${property}-${script}`] !== undefined) font[`style:font-${property}-${script}`] = value;
   };
+  if (st.fontName !== was.fontName) {
+    font['fo:font-family'] = st.fontName;
+    font['style:font-name'] = undefined;
+  }
+  if (st.fontSize !== was.fontSize) font['fo:font-size'] = st.fontSize ? `${st.fontSize}pt` : undefined;
   if (!!st.bold !== !!was.bold) scripts('weight', st.bold ? 'bold' : 'normal');
   if (!!st.italic !== !!was.italic) scripts('style', st.italic ? 'italic' : 'normal');
   if (!!st.underline !== !!was.underline) font['style:text-underline-style'] = st.underline ? 'solid' : 'none';
