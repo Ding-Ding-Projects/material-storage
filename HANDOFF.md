@@ -22,3 +22,7 @@ This merge includes bb4bf29, the slide and sheet editors and multiple storage re
 [0.1.211](https://github.com/Ding-Ding-Projects/material-storage/releases/tag/desktop-v0.1.211-211-dde314bdb03e) is a normal release. [TestFlight 211.13](https://github.com/Ding-Ding-Projects/material-storage/actions/runs/53242576473) selected source dde314b and reported successful upload. Apple processing and tester installation remain separate. This version predates the editor integration.
 
 The subsequent integration preserves file safety counts during scans, clears pending sync timers when a round starts and waits for final import saves when closing. Local storage, retry and restart tests passed with one platform skip. Verify the combined release and use an idle installation boundary. Do not interrupt a running import.
+
+## Drive startup recovery
+
+The title-only window was reported on a computer with 0.1.214 installed. The underlying native stall has not been reproduced. The startup view, delayed reply handling and desktop job-list independence landed in 913d290. The bridge also bounds unanswered status reads. Six drive tests and 96 related interface tests passed across these changes. Verify the packaged executable with a disposable test account, including delayed state, stalled drive details, lock and retry. Preserve pending transfers. Track under #4.

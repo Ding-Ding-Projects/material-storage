@@ -31,11 +31,12 @@ export async function look(): Promise<void> {
   asking = true;
   try {
     const r = await storage('drive.now');
-    if (r?.value) now = r.value;
+    now = r?.value;
     unavailable = !now;
   } catch {
     // A redraw must not immediately submit another request after a failed read.
-    unavailable = !now;
+    now = undefined;
+    unavailable = true;
   } finally {
     asking = false;
   }

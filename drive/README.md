@@ -112,3 +112,9 @@ See [bulk import and consolidation verification](https://github.com/Ding-Ding-Pr
 ## Cross-device coordination
 
 The Windows drive and the JavaScript clients use the same short-lived `joining` reservation in the account. A device that sees another current reservation defers consolidation. A reservation lasts 20 minutes and expires automatically after an interruption. Devices that cannot reach the account should not start consolidation. Keep regular copies available throughout recovery.
+
+## If the drive window stays blank
+
+Opening storage checks the account before showing files. If that takes more than 15 seconds, wait or select **Try again**. A late reply cannot replace a newer lock or sign-out. The desktop can show the workspace before its background job list arrives.
+
+**Loading drive details** means the account has answered and the drive is still preparing its overview. A status read that has no reply after 20 seconds releases the refresh queue. Account reads expire after 60 seconds. These limits never cancel uploads or writes. If the window still cannot open, record the version, the last message and how long it stayed there. Keep the drive folder and local data intact. Do not include account details or file names in a public report.

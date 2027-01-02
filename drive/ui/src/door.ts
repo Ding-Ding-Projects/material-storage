@@ -4,8 +4,34 @@ import { pretend } from './pretend';
 const view = (globalThis as any).chrome?.webview, waiting = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>(), ears = new Map<string, Set<(v: any) => void>>(); let n = 0;
 export const real = !!view;
 const tell = (name: string, value: any) => { for (const f of ears.get(name) ?? []) f(value); };
-const ask = (what: string, o?: unknown, files?: File[]): Promise<any> => new Promise((ok, no) => { const id = ++n; waiting.set(id, { ok, no }); if (!view) { pretend(what, o, tell).then((v) => ok(v), no); return; } if (files?.length) view.postMessageWithAdditionalObjects({ id, what, o }, files); else view.postMessage({ id, what, o }); });
-view?.addEventListener('message', ({ data: m }: any) => { if (m.news) { tell(m.news, m.value); return; } const w = waiting.get(m.id); waiting.delete(m.id); if (m.failed && !m.call) w?.no(new Error(m.failed.message)); else w?.ok(m.call ? (m.failed ? { failed: m.failed } : { value: m.value }) : m.value); });
+// Bound only idempotent status reads. A stalled native reply must not keep
+// every later refresh behind it. Never time out a transfer or a write here.
+const ask = (what: string, o?: unknown, files?: File[]): Promise<any> => {
+  if (!view) return pretend(what, o, tell);
+  const id = ++n;
+  const op = what === 'call' ? (o as { op?: string } | undefined)?.op : undefined;
+  const timeout = op === 'drive.now' ? 20_000 : op === 'state' ? 60_000 : 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise((ok, no) => {
+    waiting.set(id, { ok, no });
+    if (timeout) timer = setTimeout(() => {
+      waiting.delete(id);
+      ok({ failed: { code: 'busy', message: 'The drive did not answer in time.' } });
+    }, timeout);
+    if (files?.length) view.postMessageWithAdditionalObjects({ id, what, o }, files);
+    else view.postMessage({ id, what, o });
+  }).finally(() => {
+    clearTimeout(timer);
+    waiting.delete(id);
+  });
+};
+view?.addEventListener('message', ({ data: m }: any) => {
+  if (m.news) { tell(m.news, m.value); return; }
+  const w = waiting.get(m.id);
+  if (!w) return;
+  if (m.failed && !m.call) w.no(new Error(m.failed.message));
+  else w.ok(m.call ? (m.failed ? { failed: m.failed } : { value: m.value }) : m.value);
+});
 export const on = (name: string, f: (v: any) => void): (() => void) => { if (!ears.has(name)) ears.set(name, new Set()); ears.get(name)!.add(f); return () => { ears.get(name)!.delete(f); }; };
 const text64 = (b: ArrayBuffer): string => { const u = new Uint8Array(b); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 /** A request to the drive. Refusals come back as { failed }, as the screens of ui/ expect. */
