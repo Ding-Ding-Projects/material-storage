@@ -191,10 +191,13 @@ test('registry consolidation keeps originals until verified replacement copies s
     return e;
   };
   const e = await fresh('writer', true), ids = [];
-  for (let i = 0; i < 6; ++i) ids.push(await e('add', { parent: ROOT, name: i + '.txt', text: 'small ' + i }));
-  assert.ok(await e('pendingCopies') > 0);
-  assert.equal(await e('combine'), 0);
-  assert.deepEqual((await e('sync')).errors, []);
+  // Each one is offered before the next one is saved. Files that wait together go out as one part.
+  for (let i = 0; i < 6; ++i) {
+    ids.push(await e('add', { parent: ROOT, name: i + '.txt', text: 'small ' + i }));
+    assert.ok(await e('pendingCopies') > 0);
+    assert.equal(await e('combine'), 0);
+    assert.deepEqual((await e('sync')).errors, []);
+  }
   assert.equal(await e('pendingCopies'), 0);
   const originals = tags();
   assert.equal(originals.length, 6);

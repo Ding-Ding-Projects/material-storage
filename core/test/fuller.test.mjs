@@ -110,7 +110,8 @@ const PW = 'purple otters dance 41', cost = { ops: 2, mem: 64 << 20 }, secret = 
 async function app(now) { const s = await createStorage(nodePlatform({ dir: tmp('app'), secret, name: 'Test', config: { joinPace: 0 } }), { cost, now, emit: () => {} }); open.push(s); await s.call('create', { email: 'a@b.co', password: PW, host: { kind: 'device' } }); await s.call('place.folder', { dir: tmp('disk') }); return s; }
 
 test('the app puts small parts together by itself, and only when no other device is at it', async () => {
-  const a = await app(); for (let i = 0; i < 12; i++) { await a.call('write', { name: `${i}.bin`, text: Buffer.from(random(30_000)).toString('hex') }); await a.vault.sync({ together: false }); } const small = () => a.vault.tree.packs().filter((n) => a.vault.tree.idle(n) === undefined).length; assert.equal(small(), 12);
+  // The app also sends by itself now and then, so that must not put them together here either.
+  const a = await app(), sync = a.vault.sync; a.vault.sync = (o) => sync({ ...o, together: false }); for (let i = 0; i < 12; i++) { await a.call('write', { name: `${i}.bin`, text: Buffer.from(random(30_000)).toString('hex') }); await a.vault.sync(); } a.vault.sync = sync; const small = () => a.vault.tree.packs().filter((n) => a.vault.tree.idle(n) === undefined).length; assert.equal(small(), 12);
   await a.inside.change((d) => ({ ...d, joining: { dev: 'somebody else', until: Date.now() + 600_000 } })); for (let i = 0; i < 3; i++) await a.call('sync'); assert.equal(small(), 12, 'the other device has its turn');
   await a.inside.change((d) => ({ ...d, joining: { dev: 'somebody else', until: Date.now() - 1 } })); for (let i = 0; i < 5; i++) await a.call('sync'); assert.equal(small(), 1); assert.deepEqual((await a.call('state')).sync.errors, []);
   for (const x of (await a.call('list')).items) assert.equal((await a.call('read', { id: x.id })).length, 60_000);

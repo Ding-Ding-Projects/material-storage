@@ -21,7 +21,8 @@ async function first(): Promise<void> {
   await until('The sign-in screen', () => cover() && document.querySelector('.f-once') && document.body.innerText.length > 100); say('the sign-in screen is there');
   await call('create', { email: 'check@example.org', password: 'a throwaway pass 5', host: { kind: 'device' } }); say('an account was made');
   const b = await call('bring', { from: { files: [{ file: new File([BIG], 'big.bin'), path: 'Folder/big.bin' }, { file: new File(['good morning'], '早晨.txt'), path: 'Folder/早晨.txt' }] } }); await done(b.work); say(`${b.count} files went in`);
-  const r = await native('request', { url: 'https://registry-1.docker.io/v2/', method: 'GET', headers: {} }); if (r.status !== 401 || !r.headers['www-authenticate']) throw new Error(`Docker Hub answered ${r.status}.`); say('the phone reached a place that refuses pages');
+  // Docker Hub itself has a bad moment now and then, and that says nothing about the phone.
+  const ask = () => native('request', { url: 'https://registry-1.docker.io/v2/', method: 'GET', headers: {} }); let r = await ask(); for (let i = 0; i < 5 && r.status >= 500; i++) { await new Promise((ok) => setTimeout(ok, 5000)); r = await ask(); } if (r.status !== 401 || !r.headers['www-authenticate']) throw new Error(`Docker Hub answered ${r.status}.`); say('the phone reached a place that refuses pages');
   // The response path is in the network staging folder on iOS. Write the
   // synthetic round-trip bytes to that same folder, not the private file area.
   const id = await put(BIG, true);

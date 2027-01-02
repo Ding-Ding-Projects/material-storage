@@ -20,6 +20,8 @@ class Tree {
   void apply(const json& op);
   void insertLocal(const std::string& id, const std::string& parent, const std::string& name, bool folder, json& ops);
   Time tick();
+  /// Forgets a part that another one stands in for. Only for one that nobody else ever heard of.
+  void unpack(const std::string& pack);
   std::optional<Item> item(const std::string& id) const;
   std::vector<std::string> kids(const std::string& id) const;
   std::vector<std::string> under(const std::string& id) const;
