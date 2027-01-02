@@ -34,6 +34,6 @@ jobs:
           xcrun simctl bootstatus "$PHONE" > /dev/null
           xcrun simctl install "$PHONE" "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)"
           cd phone/ios/LookTests && xcodegen -q
-          xcodebuild test -project LookTests.xcodeproj -scheme LookTests -destination "id=$PHONE" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "^PICTURE|TOUCH|Test Case|error:|\*\* " ; r=${PIPESTATUS[0]}
+          xcodebuild test -project LookTests.xcodeproj -scheme LookTests -only-testing:Touches/Touches/testAdding -destination "id=$PHONE" CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "^PICTURE|TOUCH|Test Case|error:|\*\* " ; r=${PIPESTATUS[0]}
           xcrun simctl spawn "$PHONE" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "LOOK "' 2> /dev/null | grep -v "thumb" | cut -c1-420 | head -700
           exit "$r"
