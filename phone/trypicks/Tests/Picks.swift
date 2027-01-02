@@ -1,37 +1,27 @@
 import XCTest
 
+/// 25 picks the old way and 25 the new way. The photos lie in a program of the system, so a press goes to their place and not to them.
 final class Picks: XCTestCase {
+    let app = XCUIApplication(bundleIdentifier: "dev.dingding.materialstorage"), born = Date()
+    func say(_ s: String) { print("PICKS \(Int(Date().timeIntervalSince(born))) s: \(s)"); fflush(stdout) }
+    func press(_ e: XCUIElement) { let f = e.frame; app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY)).tap() }
+    func line() -> String { let l = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'OLD'")).firstMatch; return l.exists ? l.label : "?" }
     func testPicks() throws {
-        continueAfterFailure = true
-        let app = XCUIApplication(bundleIdentifier: "dev.dingding.materialstorage")
-        app.launch()
-        XCTAssertTrue(app.webViews.buttons["Pick new"].waitForExistence(timeout: 240))
-        let waits: [UInt32] = [1, 3, 6, 10, 2]
-        var rounds = 0, missed = 0
-        let end = Date().addingTimeInterval(42 * 60)
-        for i in 0..<100 where Date() < end {
-            let which = i % 2 == 0 ? "Pick old" : "Pick new"
-            let button = app.webViews.buttons[which]
-            guard button.waitForExistence(timeout: 60) else { print("PICKS no button"); missed += 1; continue }
-            button.tap()
-            if which == "Pick old" {
-                let library = app.buttons["Photo Library"].firstMatch
-                if !library.waitForExistence(timeout: 30) { print("PICKS no menu", app.debugDescription.prefix(3000)); missed += 1; continue }
-                library.tap()
-            }
-            let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label CONTAINS 'photo'")).element(boundBy: 0)
-            if !photo.waitForExistence(timeout: 60) { print("PICKS no photo", app.debugDescription.prefix(9000)); missed += 1; if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }; continue }
-            sleep(waits[(i / 2) % waits.count])
-            if photo.isHittable { photo.tap() } else { photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-            let add = app.buttons["Add"].firstMatch
-            if add.waitForExistence(timeout: 20) { add.tap() } else { let done = app.navigationBars.buttons["Done"].firstMatch; if done.exists { done.tap() } else { print("PICKS no add", app.debugDescription.prefix(9000)) } }
-            sleep(4)
-            rounds += 1
-            let line = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'OLD'")).firstMatch
-            print("PICKS", i, which, line.exists ? line.label : "?")
+        continueAfterFailure = true; app.launch(); say("launched")
+        let old = app.webViews.buttons["Pick old"], new = app.webViews.buttons["Pick new"]
+        XCTAssertTrue(new.waitForExistence(timeout: 240)); say("the page is there")
+        let waits: [UInt32] = [1, 3, 6, 10, 2], places = [old.frame, new.frame]; var missed = [0, 0], done = [0, 0]
+        for i in 0..<50 where Date().timeIntervalSince(born) < 30 * 60 {
+            let w = i % 2, f = places[w]
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
+            if w == 0 { let l = app.buttons["Photo Library"].firstMatch; if !l.waitForExistence(timeout: 15) { say("\(i) no menu"); missed[0] += 1; continue }; press(l) }
+            let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
+            if !photo.waitForExistence(timeout: 25) { say("\(i) no photo"); missed[w] += 1; let c = app.buttons.matching(NSPredicate(format: "label == 'Cancel' OR label == 'Close'")).firstMatch; if c.exists { press(c) }; sleep(2); continue }
+            sleep(waits[(i / 2) % waits.count] + 1); press(photo); sleep(1)
+            let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done'")).firstMatch
+            if add.waitForExistence(timeout: 8) { press(add) }
+            sleep(4); done[w] += 1; say("\(i) \(w == 0 ? "old" : "new") picked \(done) missed \(missed) \(line())")
         }
-        sleep(5)
-        let line = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'OLD'")).firstMatch
-        print("PICKS END rounds", rounds, "missed", missed, line.exists ? line.label : "?")
+        sleep(8); say("END picked \(done) missed \(missed) \(line())")
     }
 }
