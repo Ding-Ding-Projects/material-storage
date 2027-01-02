@@ -78,7 +78,7 @@ bool Vault::sameContent(const std::string& id, const std::string& ver, const Sou
 
 // ---- Changing ----
 static Fault gone() { return {"gone", "That is not there any more."}; }
-std::string Vault::node(const std::string& parent, const std::string& name, bool folder) { auto p = tree_.item(parent); if (!p) throw gone(); if (!p->folder) throw Fault("refused", "That is not a folder."); std::string n = newId(); set(n, "kind", folder ? "folder" : "file"); set(n, "name", name); if (parent != Tree::ROOT) set(n, "parent", parent); return n; }
+std::string Vault::node(const std::string& parent, const std::string& name, bool folder) { auto p = tree_.item(parent); if (!p) throw gone(); if (!p->folder) throw Fault("refused", "That is not a folder."); std::string n = newId(); tree_.insertLocal(n, parent, name, folder, ops_); return n; }
 void Vault::version(const std::string& id, const Ready& r, int64_t mtime) { std::string v = newId(); named_[v]; op({{"o", "ver"}, {"n", id}, {"id", v}, {"size", r.size}, {"mtime", mtime}, {"cs", r.cs}, {"c", r.chunks}, {"t", tree_.tick().toJson()}}); set(id, "cur", v); }
 std::string Vault::folder(const std::string& parent, const std::string& name, bool more) { auto n = named(name); Lock l(m_); auto id = node(parent, n, true); if (!more) commit(); return id; }
 std::string Vault::addReady(const std::string& parent, const std::string& name, const Ready& r, int64_t mtime, bool more) { auto n = named(name); Lock l(m_); auto id = node(parent, n, false); version(id, r, mtime); if (!more) commit(); return id; }
@@ -210,6 +210,24 @@ void Vault::clearPlace(const PlacePtr& from, const std::vector<std::string>& sha
   for (auto& n : mine) { if (stop) stop->check(); from->remove(n, stop); Lock l(m_); at_[from->id].erase(n); }
 }
 uint64_t Vault::makeRoom(uint64_t keep) { std::lock_guard one(talk_); Lock l(m_); uint64_t total = 0, freed = 0; std::vector<std::string> p; for (auto& n : here_) if (n[0] == 'p') { p.push_back(n); total += sizes_[n]; } int firm = 0; for (auto& x : places_) firm += !x->extra; for (auto& n : p) { if (total <= keep) break; int k = 0; for (auto& x : places_) k += !x->extra && has(x->id, n); if (k < std::max(1, std::min(copies_, firm))) continue; if (!local_->remove(n, nullptr)) continue; here_.erase(n); total -= sizes_[n]; freed += sizes_[n]; } return freed; }
+// A prepared file can disappear from Sending before any destination has
+// its content. Count missing regular copies and unpublished lists separately.
+size_t Vault::pendingCopies() const {
+  Lock l(m_);
+  size_t pending = pack_ ? 1 : 0;
+  if (!ops_.empty()) ++pending;
+  int regular = 0;
+  for (auto& p : places_) if (!p->extra && !p->reads) ++regular;
+  const int required = std::max(1, std::min(copies_, regular));
+  auto count = [&](const std::string& n) {
+    int copies = 0;
+    for (auto& p : places_) if (!p->extra && !p->reads && has(p->id, n)) ++copies;
+    return copies;
+  };
+  for (auto& n : tree_.packs()) if (!tree_.idle(n) && count(n) < required) ++pending;
+  for (auto& n : seen_) if (!covered(n) && here_.count(n) && count(n) < std::max(1, regular)) ++pending;
+  return pending;
+}
 size_t Vault::waitingParts() const { Lock l(m_); size_t n = pack_ ? 1 : 0; for (auto& p : tree_.packs()) n += std::none_of(places_.begin(), places_.end(), [&](auto& x) { return has(x->id, p); }); return n; }
 json Vault::usage(bool own) const { Lock l(m_); json o{{"places", json::object()}}; for (auto& p : places_) { uint64_t b = 0; size_t n = 0; auto i = at_.find(p->id); if (i != at_.end()) for (auto& [k, s] : i->second) if (!own || k[0] != 'p' || tree_.knows(k)) { b += s; n++; } o["places"][p->id] = {{"bytes", b}, {"parts", n}}; } uint64_t b = 0; for (auto& n : here_) { auto s = sizes_.find(n); b += s == sizes_.end() ? 0 : s->second; } o["here"] = {{"bytes", b}, {"parts", here_.size()}}; return o; }
 

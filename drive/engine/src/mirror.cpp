@@ -35,6 +35,7 @@ std::string Mirror::freeName(const std::string& dir, const std::string& parent, 
 void Mirror::look(const std::string& dir, const std::string& id, Work& w) {
   std::vector<Entry> list; try { list = d_.list(dir); } catch (const Fault& f) { if (f.code == "root") throw; w.leave.insert(id); w.r.again = true; return; }  // a folder that cannot be read is not an empty one
   for (auto& e : list) {
+    if (examined) examined();
     bool aside = e.name.rfind(ASIDE, 0) == 0; if (e.skip || (!aside && leftOut(e.name))) continue; std::string path = join(dir, e.name); auto r = e.file ? n_.byFile(e.file) : std::nullopt; if (r && r->folder != e.folder) r.reset(); if (e.file && !w.here.insert(e.file).second) continue;
     try {
       if (!r) { takeIn(dir, id, e, w); continue; }
@@ -66,7 +67,7 @@ void Mirror::takeIn(const std::string& dir, const std::string& parent, const Ent
   if (auto t = nameTrouble(name); !t.empty()) throw Fault("name", t);
   Row r; r.parent = parent; r.local = e.name; r.name = name; r.folder = e.folder; r.file = e.file;
   // Many programs save by writing a new file and giving it the old name. That is the same file with a new version.
-  for (auto& k : n_.kids(parent)) if (k.folder == e.folder && lower(k.local) == lower(e.name) && k.file != e.file && !w.here.count(k.file)) { auto at = d_.where(k.file); if (at && !leftOut(at->substr(at->rfind('/') == std::string::npos ? 0 : at->rfind('/') + 1))) continue; if (goneFromVault(k.id)) continue; k.file = e.file; k.local = e.name; k.held = false; if (e.folder) { n_.put(k); d_.adopt(path, {k.id, ""}, seen, true); look(path, k.id, w); } else { k.stamp = e.stamp - 1; k.pending = false; n_.put(k); changedHere(path, k, e, w); } return; }
+  for (auto& k : n_.matching(parent, e.name)) if (k.folder == e.folder && k.file != e.file && !w.here.count(k.file)) { auto at = d_.where(k.file); if (at && !leftOut(at->substr(at->rfind('/') == std::string::npos ? 0 : at->rfind('/') + 1))) continue; if (goneFromVault(k.id)) continue; k.file = e.file; k.local = e.name; k.held = false; if (e.folder) { n_.put(k); d_.adopt(path, {k.id, ""}, seen, true); look(path, k.id, w); } else { k.stamp = e.stamp - 1; k.pending = false; n_.put(k); changedHere(path, k, e, w); } return; }
   auto have = v_.look([&](auto& t) { return t.find(parent, name); }); bool known = !have.empty() && (n_.byId(have) || hidden(have)); auto it = have.empty() ? std::nullopt : v_.item(have);
   if (e.folder) {
     r.id = it && it->folder && !known ? have : v_.folder(parent, name, true); r.name = v_.item(r.id)->name; auto n = d_.adopt(path, {r.id, ""}, seen, true); r.file = n.file; r.stamp = n.stamp; n_.put(r); if (w.r.kept == 0) note("folder", path, r.id); look(path, r.id, w); return;

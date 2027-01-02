@@ -75,6 +75,7 @@ class Vault {
   void clearPlace(const PlacePtr& from, const std::vector<std::string>& shared, const Stop* stop = nullptr);
   /** With `own`, only what the lists here name. */
   json usage(bool own = false) const;
+  size_t pendingCopies() const;
   size_t waitingParts() const;  // contents that no place holds yet
   json share(const std::string& id, const std::string& page, const Stop* stop = nullptr);
   const VaultKeys& keys() const { return keys_; }
