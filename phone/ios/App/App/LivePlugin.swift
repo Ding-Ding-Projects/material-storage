@@ -50,6 +50,7 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
     private func find(_ id: String) -> Activity<LiveAttributes>? { Activity<LiveAttributes>.activities.first { $0.attributes.id == id && ($0.activityState == .active || $0.activityState == .stale) } }
 
     /// Whether the app is on the screen is known on the main thread alone. What follows happens in the line for live activities.
+    @available(iOS 16.2, *)
     private func front(_ then: @escaping (Bool) -> Void) { DispatchQueue.main.async { let on = UIApplication.shared.applicationState != .background; LiveLine.ask { then(on) } } }
 
     /// Starts it or renews it. `stale` says after how many seconds of silence it no longer counts as news.
