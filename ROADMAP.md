@@ -156,5 +156,8 @@ Uploading to a real public place, creating accounts and accepting terms are deci
 
 ## Phone recovery evidence
 
-- [x] Test startup with Live Activities unavailable, recovery controls for a silent storage read, relaunch with the service restored, file picker dismissal and lock screen in the iOS simulator. [Run 53273925234](https://github.com/Ding-Ding-Projects/material-storage/actions/runs/53273925234) includes the original screenshots.
-- [x] Verify the signed TestFlight upload of build 235.18 from release 0.1.235. Apple processing, installation, and physical-device checks remain separate.
+- [x] Verify startup recovery, file selection and lock in the iOS simulator.
+- [x] Upload signed build 235.18 to TestFlight.
+- [ ] Verify processing, installation and recovery on a physical phone.
+
+The README links the test results and screenshots.
