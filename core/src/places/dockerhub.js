@@ -192,6 +192,7 @@ export function dockerPlace({ user, repo = DOCKER_REPO, token, fetch = (...a) =>
    * said, so what was sent is taken back. Everything is listed anew then, which says what is missing, and there is no answer.
    */
   async function send(r, n, bytes, signal) {
+    if (!quay && !loaded) await load(signal); // whoever has not looked yet does not know whether something is missing
     if (unsure || (r.sure < now() - 10_000 && !(await still(r, signal)))) { await load(signal); return null; }
     const k = await r.keep(n, bytes, signal); if (await still(r, signal)) return k;
     await r.forget(k.tag, signal).catch((e) => { if (stopped(e, signal)) throw e; }); await load(signal); return null;
