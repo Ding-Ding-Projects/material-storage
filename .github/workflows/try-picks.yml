@@ -1,0 +1,21 @@
+name: Try the picker
+on: { push: { branches: [try/picks2] } }
+permissions: { contents: read }
+jobs:
+  picks:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: |
+          npm ci --no-audit --no-fund; (cd phone && npm ci --no-audit --no-fund); node scripts/config.mjs
+          VITE_TRY=picks npm run build --workspace ui; (cd phone && npm run sync -- ios)
+          xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" build
+      - run: |
+          brew install xcodegen > /dev/null; cd phone/trypicks && xcodegen
+          phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const l=Object.entries(d).filter(([k])=>/iOS/.test(k)).sort().reverse().flatMap(([,v])=>v).filter((x)=>/^iPhone/.test(x.name));console.log(l[0].udid)')
+          xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" > /dev/null; xcrun simctl install "$phone" "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)"
+          for i in 1 2 3; do sips -z 3000 4000 -s format jpeg /System/Library/Desktop\ Pictures/*.heic --out /tmp/p$i.jpg > /dev/null 2>&1 || true; done; ls -la /tmp/p*.jpg || true
+          xcodebuild test -project Picks.xcodeproj -scheme Picks -destination "id=$phone" -derivedDataPath /tmp/dd 2>&1 | grep -E "PICKS|error:|Test Case|Application|Button|Image|StaticText" | cut -c1-240 | head -900
