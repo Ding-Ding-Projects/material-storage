@@ -23,3 +23,7 @@ The server supports a one-time first code, host title, startup port log and offl
 ## iPhone startup recovery
 
 This change integrates the startup portion of 90e22e2, keeps native Live Activities work off the storage request queue, bounds optional capability reads, and shows progress without waiting for the job list. The biometric offer still waits for known jobs. The shared TypeScript and iOS target checks passed, along with 132 focused tests. Confirm a signed TestFlight upload and physical phone startup under #5. The exact cause on the reporting phone is unknown.
+
+## Host launcher
+
+The Windows host launcher includes a keyboard menu, detached and log modes and explicit SSH selection. Check host/test/setup.ps1 for simulated lifecycle verification. Local preflight correctly stops on an unresponsive local Docker Desktop engine. The original loopback test against a remote context was removed, including its empty volume and network. Recheck the corrected launcher on a responsive local engine and dedicated LAN target. The full portable host wizard and migration workflow remain open.

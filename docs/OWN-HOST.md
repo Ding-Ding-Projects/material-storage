@@ -46,3 +46,11 @@ sign-in could be read on the way. In your own network they take a private addres
 network who listens could still read the sign-in to the host, so https is better there too. Put it behind a program that adds https, such as
 Caddy, and set `PROXIES=1`. Without https someone on the way could change the app that a browser loads.
 Files themselves are locked either way.
+
+## Starting with host.bat
+
+On Windows, run `host.bat --help` for the choices or double-click to use the arrow keys and Enter. The launcher requires Docker Desktop with Linux containers, Compose v2 and GitHub CLI for the first download. It targets the local Docker Desktop pipe regardless of the currently selected context. Use `--check` for a read-only preflight and `--detached` to start. The default address is local to this computer. The launcher verifies the published service before reporting readiness.
+
+Use `--name` to keep setups separate, `--port` to choose an unprivileged port and `--bind` for a private address. Remote operation additionally requires `--where user@computer`, an existing SSH key and a verified host key. A new network deployment needs FIRST_CODE_HASH as described in [the host setup guide](HOST-SETUP.md#implemented-host-controls). Never put the code in a command or a URL. No public binding is supported. Retain the same name, address and port when reopening a host. The launcher refuses to replace an unknown service or reuse a detached data volume.
+
+Use `--status` for the project state, `--logs` to start and view recent output (F to follow or pause, S to cycle services and Q to leave), and `--stop` to stop the managed service without deleting data. The launcher does not install Docker or migrate an old setup.
