@@ -1,5 +1,6 @@
 // Opens the built page in a real browser and tries it. Usage: node site/check.mjs <chromium|webkit|firefox> [names of parts, with commas]
 // Playwright is looked for in PLAYWRIGHT (a folder with node_modules) or beside this file. CHROME can name a browser to use.
+import { readStatus } from './read-status.mjs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync, existsSync, statSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -201,14 +202,17 @@ const parts = {
   async links() {
     const pages = ['index.html', 'yue/index.html', 'both/index.html', '404.html', 'open/index.html', ...['', 'yue/', 'both/'].flatMap((l) => built.guides.map((g) => `${l}guides/${g.id}.html`))], away = new Set(); let n = 0;
     for (const f of pages) { const html = readFileSync(dist + f, 'utf8').replace(/<script[^>]*application\/json[\s\S]*?<\/script>/, ''), ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])); ok(new Set(html.match(/ id="[^"]+"/g)).size === (html.match(/ id="[^"]+"/g) || []).length, `${f}: every id once`); for (const [, u] of html.matchAll(/ (?:href|src)="([^"]+)"/g)) { n++; if (u.startsWith('#')) ok(ids.has(u.slice(1)), `${f}: ${u}`); else if (/^https:/.test(u)) away.add(u); else if (u.startsWith('data:')) continue; else ok(existsSync(dist + new URL(u, home + f).pathname.slice(BASE.length)), `${f}: ${u}`); } }
-    if (process.env.ONLINE) await Promise.all([...away].filter((u) => !u.includes('github.io')).map(async (u) => { const r = await fetch(u, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(20000) }).catch((e) => ({ status: String(e) })); if ([403, 429].includes(r.status)) return console.log(`turned the check away (${r.status}): ${u}`); if (typeof r.status === 'string' && /(^|\.)telegram\.org$/.test(new URL(u).hostname)) return console.log(`not reachable from GitHub's machines: ${u}`); ok(r.status === 200, `answers: ${u}`, String(r.status)); }));
+    if (process.env.ONLINE) await Promise.all([...away].filter((u) => !u.includes('github.io')).map(async (u) => { const r = await readStatus(u); if ([403, 429].includes(r.status)) return console.log(`turned the check away (${r.status}): ${u}`); if (typeof r.status === 'string' && /(^|\.)telegram\.org$/.test(new URL(u).hostname)) return console.log(`not reachable from GitHub's machines: ${u}`); ok(r.status === 200, `answers: ${u}`, String(r.status)); }));
     console.log(`${n} links in the pages, ${away.size} lead away${process.env.ONLINE ? ' and were asked' : ''}`);
   },
 };
 const names = Object.keys(parts), run = only ? only.split(',') : names;
 const one = async (k) => { try { await parts[k](); } catch (e) { fails++; console.error(`FAILED part ${k}: ${String(e).slice(0, 700)}`); } };
 // Four parts at a time: more would only wait for each other.
-const queue = [...run]; await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await one(queue.shift()); }));
+// The offline test deliberately closes connections on this shared server.
+// Finish every other check before disconnecting it.
+const queue = run.filter(k => k !== 'more'); await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await one(queue.shift()); }));
+if (run.includes('more')) await one('more');
 if (missing.size) { fails++; console.error('Not there: ' + [...missing].slice(0, 5)); }
 await browser.close(); server.close();
 console.log(`${name}: ${done - fails < 0 ? 0 : done - fails} of ${done} checks passed`); process.exit(fails ? 1 : 0);
