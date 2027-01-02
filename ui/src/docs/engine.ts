@@ -31,7 +31,7 @@ export interface Finding {
   pieces(): Piece[];
   /** Marks the places, the current one more strongly, and brings it into sight when asked. */
   mark(hits: Hit[], current: number, reveal?: boolean): void;
-  /** One step of undo. An engine that had to leave places as they are answers how many it replaced. */
+  /** One step of undo. Gives how many were replaced when that may be fewer than were asked for; why is then said already. */
   replace(edits: (Hit & { text: string })[]): number | void;
   /** Where on the screen the current place is, or nothing when there is none. */
   where(): DOMRect | undefined;
@@ -61,8 +61,32 @@ export interface Desk {
   /** The facts about what is chosen, for a screen with no room for the others. Empty when there is nothing to add up. */
   brief(): string[];
 }
+/**
+ * What an engine adds that lays out a workplace of its own, as slides do, where a text has one page of paper. The frame
+ * then gives it all the room there is and leaves out what only belongs to a page: outline, white paper, page alone.
+ */
+export interface Workplace {
+  /** Ids of the actions under the thumb on a phone. */
+  quick: string[];
+  /** Buttons at the end of the header. The last is the main one. */
+  lead(): DocAction[];
+  zoom(percent: number): void;
+  /** What the numbers of `count` leave out. */
+  countNote: string;
+  /** Groups of actions in the menu of the place the pointer is at. */
+  menu(at: MouseEvent): string[];
+  /** Names and icons for groups of actions the frame does not know. */
+  groups: Record<string, [label: string, icon: string]>;
+  /** Keys that have no button. */
+  keys(): [key: string, label: string][];
+  /** A key pressed anywhere in the window. True when it was used. */
+  key(e: KeyboardEvent): boolean;
+  /** Takes away what stands over the whole window. Called when the files are locked. */
+  rest(): void;
+}
 export interface Editing {
   desk?: Desk;
+  place?: Workplace;
   find: Finding;
   /** Numbers about the whole file: words, characters and the like. */
   count(): [label: string, value: number][];
@@ -108,10 +132,12 @@ export interface Engine {
   open(bytes: Uint8Array, name: string, host: HTMLElement, o: { readOnly: boolean; onChange: () => void; onLook?: () => void; ask: Asks }): Editing;
 }
 
-const TEXT = ['docx', 'odt', 'rtf'], SHEETS = ['xlsx', 'ods', 'csv'];
+const TEXT = ['docx', 'odt', 'rtf'], SHEETS = ['xlsx', 'ods', 'csv'], SLIDES = ['pptx', 'odp'];
 export const isSheet = (name: string): boolean => SHEETS.includes(extOf(name));
+export const isSlides = (name: string): boolean => SLIDES.includes(extOf(name));
 /** Whether a file of this name opens in the editor. */
-export const canEdit = (name: string): boolean => TEXT.includes(extOf(name)) || isSheet(name);
+export const canEdit = (name: string): boolean => TEXT.includes(extOf(name)) || isSheet(name) || isSlides(name);
 /** The code of an engine is fetched when a file of its kind is opened, and not before. */
 export const engineFor = (name: string): Promise<Engine> => (isSheet(name) ? import('./sheet-engine').then((m) => m.sheetEngine)
+  : isSlides(name) ? import('./slides-engine').then((m) => m.slidesEngine)
   : canEdit(name) ? import('./text-engine').then((m) => m.textEngine) : Promise.reject(new Error('No editor for this kind of file.')));

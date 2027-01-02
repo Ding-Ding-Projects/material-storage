@@ -28,6 +28,7 @@ describe('a document opens in the editor, and every other file in the viewer', (
     openItem(item('a.zip'));
     expect([location.hash, !!shown(), toEditor()]).toEqual(['', true, null]);
     escape(); await gone();
+    for (const name of ['a.pptx', 'a.odp']) { openItem(item(name)); expect([location.hash, shown()]).toEqual([`#/doc/${name}`, null]); location.hash = ''; }
     openItem(item('b.docx', { trash: true }));
     expect([location.hash, !!shown(), toEditor()]).toEqual(['', true, null]);
   });
