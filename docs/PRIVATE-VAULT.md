@@ -1,7 +1,5 @@
 # The private vault
 
-It is not in the apps yet: the engine is here, its screens are being built.
-
 One account may have one private vault: a place for files with a lock of its own. The account password does not open it.
 This is the format and what has to hold. It follows section 3 of `DRIVES.md` (a drive with `shut`), with the differences named below.
 

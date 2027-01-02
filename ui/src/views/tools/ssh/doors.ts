@@ -1,4 +1,5 @@
 // Port forwarding, as what it is: a door here that opens there, or the other way round.
+import { onGone } from '../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../words';
 import { btn, icon, plain, select, textField, toggle } from '../../../c';
@@ -36,3 +37,4 @@ let once = false;
 /** Doors that open by themselves, the first time the SSH pages are looked at. */
 export function openOwn(all: All): void { if (once) return; once = true; for (const d of all.doors) if (d.auto && d.state !== 'open' && (all.doorsHere || d.kind === 'there' || d.kind === 'socks-there')) turn(d, true); }
 export const closeOwn = (): void => { once = false; f = {}; wrong = ''; };
+onGone(closeOwn);

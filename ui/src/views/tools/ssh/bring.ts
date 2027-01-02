@@ -1,4 +1,5 @@
 // Takes over what a person has from OpenSSH or PuTTY. What cannot come along is said.
+import { onGone } from '../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../words';
 import { btn, icon, textField } from '../../../c';
@@ -12,6 +13,7 @@ import { fresh, tell } from './client';
 interface Found { files: number; hosts: { name: string; host: string; port: number; user: string; have: boolean }[]; left: string[]; keys: { name: string; locked: boolean; type?: string; have: boolean; bad?: string; certificate: boolean }[]; known: number; hidden: number }
 const o = { at: 0, f: undefined as Found | undefined, hosts: new Set<string>(), keys: new Set<string>(), known: true, pass: {} as Record<string, string>, me: '', error: '', busy: false, did: undefined as { hosts: number; keys: number; known: number; not: { name: string; why: string }[] } | undefined };
 export const forgetBring = (): void => { Object.assign(o, { at: 0, f: undefined, pass: {}, error: '', busy: false, did: undefined }); o.hosts.clear(); o.keys.clear(); };
+onGone(forgetBring);
 async function find(files?: { name: string; text: string }[]): Promise<void> { o.at = Date.now(); o.did = undefined; o.error = ''; try { const f = (o.f = await tell<Found>('find', { files })); o.hosts = new Set(f.hosts.filter((h) => !h.have).map((h) => h.name)); o.keys = new Set(f.keys.filter((k) => !k.have && !k.bad && !k.locked).map((k) => k.name)); o.known = !!f.known; } catch (e) { o.error = (e as Error).message; } redraw(); }
 /** Windows writes its exports two bytes to a letter. */
 const words = (b: ArrayBuffer): string => { const [x, y] = new Uint8Array(b, 0, Math.min(2, b.byteLength)); return new TextDecoder(x === 0xff && y === 0xfe ? 'utf-16le' : 'utf-8').decode(b); };

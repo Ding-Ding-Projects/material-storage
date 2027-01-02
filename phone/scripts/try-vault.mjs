@@ -21,12 +21,12 @@ function android() {
   }
   /** Goes through the settings of Android until it says that the finger is there. */
   async function enroll(n) {
-    await unlock(); sh('am', 'start', '-W', '-a', 'android.settings.FINGERPRINT_ENROLL');
+    await unlock(); sh('am', 'start', '-W', '-a', n > 1 ? 'android.settings.FINGERPRINT_SETTINGS' : 'android.settings.FINGERPRINT_ENROLL');
     for (let i = 0; i < 45; i++) {
       await wait(1500); const l = nodes(), all = l.map((x) => x.text).join(' | '); if (i % 6 === 0) told(`settings: ${all.replace(/( \| )+/g, ' | ').slice(0, 200)}`);
-      if (/fingerprint added|Add another/i.test(all)) { picture(`finger-${n}`); const d = l.find((x) => /^Done$/i.test(x.text)); if (d) press(d); sh('input', 'keyevent', 'KEYCODE_HOME'); return true; }
+      if (/fingerprint added/i.test(all)) { picture(`finger-${n}`); const d = l.find((x) => /^Done$/i.test(x.text)); if (d) press(d); sh('input', 'keyevent', 'KEYCODE_HOME'); return true; }
       if (/re-enter|enter your (device )?pin|confirm your pin|use your device pin/i.test(all)) { sh('input', 'text', '1111'); sh('input', 'keyevent', '66'); continue; }
-      const go = l.find((x) => /^(I agree|Agree|More|Next|Continue|Start|Got it|OK)$/i.test(x.text)); if (go && !/lift|touch the sensor|keep going/i.test(all)) { press(go); continue; }
+      const go = l.find((x) => /^(I agree|Agree|Add fingerprint|More|Next|Continue|Start|Got it|OK)$/i.test(x.text)); if (go && !/lift|touch the sensor|keep going/i.test(all)) { press(go); continue; }
       finger(n); await wait(300); finger(n);
     }
     picture(`finger-${n}-failed`); return false;
@@ -43,17 +43,20 @@ function android() {
 function ios() {
   const sim = (...a) => quiet('xcrun', 'simctl', ...a), list = JSON.parse(String(sim('list', 'devices', 'available', '-j'))).devices;
   const phone = Object.entries(list).filter(([k]) => /iOS/.test(k)).sort().reverse().flatMap(([, v]) => v).find((x) => /^iPhone/.test(x.name)).udid;
-  const bio = 'com.apple.BiometricKit', tell = (...a) => sim('spawn', phone, 'notifyutil', ...a), files = [join(out, 'log.txt'), join(out, 'log.err')];
+  const bio = 'com.apple.BiometricKit', tell = (...a) => sim('spawn', phone, 'notifyutil', ...a), files = [join(out, 'log.txt'), join(out, 'log.err')]; let face = null, faces = 0;
   const picture = (n) => { const r = spawnSync('xcrun', ['simctl', 'io', phone, 'screenshot', join(out, `${n}.png`)], { timeout: 90_000 }); if (r.status !== 0) told(`no picture of ${n}`); };
   const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? walk(join(d, x.name)) : [join(d, x.name)]));
   return {
     picture, log: () => files.map((f) => (existsSync(f) ? readFileSync(f, 'utf8') : '')).join('\n'),
     async ready() {
       told('starting the pretend iPhone'); spawnSync('xcrun', ['simctl', 'boot', phone]); spawnSync('xcrun', ['simctl', 'bootstatus', phone], { timeout: 540_000 }); told('it is up');
-      execFileSync('xcrun', ['simctl', 'install', phone, app]); tell('-s', `${bio}.enrollmentChanged`, '1'); tell('-p', `${bio}.enrollmentChanged`);
-      execFileSync('xcrun', ['simctl', 'launch', '--terminate-running-process', `--stdout=${files[0]}`, `--stderr=${files[1]}`, phone, id]);
+      execFileSync('xcrun', ['simctl', 'install', phone, app], { timeout: 240_000 }); told('the app is on it'); tell('-s', `${bio}.enrollmentChanged`, '1'); tell('-p', `${bio}.enrollmentChanged`);
+      for (let i = 1; i < 4; i++) { const r = spawnSync('xcrun', ['simctl', 'launch', '--terminate-running-process', `--stdout=${files[0]}`, `--stderr=${files[1]}`, phone, id], { timeout: 180_000 }); told(`opened the app: ${r.status === 0 ? 'yes' : `no, ${i}`}`); if (r.status === 0) return; }
     },
-    yes: () => tell('-p', `${bio}_Sim.pearl.match`), no: () => tell('-p', `${bio}_Sim.pearl.nomatch`),
+    // Not waited for, and never two at once: one that comes late would answer the next question.
+    yes: () => { if (face) return; face = spawn('xcrun', ['simctl', 'spawn', phone, 'notifyutil', '-p', `${bio}_Sim.pearl.match`], { stdio: 'ignore', timeout: 20_000, killSignal: 'SIGKILL' }); const n = ++faces; told(`face ${n} goes`); face.on('exit', (code) => { face = null; told(`face ${n} was shown: ${code}`); }); }, no: () => tell('-p', `${bio}_Sim.pearl.nomatch`),
+    /** A face that does not fit brings a window with Try again. Nothing here can press it, and leaving the app ends it too. */
+    async giveUp() { sim('launch', phone, 'com.apple.Preferences'); await wait(5000); sim('launch', phone, id); },
     /** Another app takes the screen. The picture that the system took of ours, for the list of open apps, is a file. */
     async leave() {
       sim('launch', phone, 'com.apple.Preferences'); await wait(12_000); picture('left'); const data = String(sim('get_app_container', phone, id, 'data')).trim(); let n = 0;
@@ -65,14 +68,14 @@ function ios() {
 }
 
 const p = kind === 'ios' ? ios() : android(); await p.ready(); const did = new Set(), once = async (k, text, f) => { if (did.has(k) || !text.includes(k)) return; did.add(k); await f(); };
-let code = 1;
+let code = 1; const said = new Set();
 for (const end = Date.now() + (kind === 'ios' ? 25 : 12) * 60_000; Date.now() < end; await wait(1500)) {
-  const text = p.log(); writeFileSync(join(out, 'heard.txt'), text);
+  const text = p.log(); writeFileSync(join(out, 'heard.txt'), text); for (const [x] of text.matchAll(/TRY .*/g)) if (!said.has(x)) { said.add(x); told(x); }
   if (/TRY FAILED|FATAL EXCEPTION/.test(text)) { p.picture('failed'); break; }
   if (text.includes('TRY VAULT DONE')) { code = 0; break; }
   const asks = [...new Set([...text.matchAll(/TRY ASKS (\w+\.\d)/g)].map((m) => m[1]))].at(-1);
-  if (asks && !text.includes(`TRY ANSWER ${asks} `) && !(asks.startsWith('new') && text.includes('TRY NEW FINGER'))) { if (!did.has(asks)) { did.add(asks); await wait(2500); p.picture(`asks-${asks}`); } p.yes(); }
-  await once('TRY NO PLEASE', text, async () => { await wait(5000); p.picture('asks-no'); for (let i = 0; i < 12 && !p.log().includes('TRY after a no'); i++) { p.no(); await wait(2500); if (kind === 'ios' && i === 4) told('::warning::it still asks after five faces that do not fit'); } });
+  if (asks && !text.includes(`TRY ANSWER ${asks} `) && !(asks.startsWith('new') && text.includes('TRY NEW FINGER'))) { if (!did.has(asks)) { did.add(asks); await wait(2500); if (kind !== 'ios') p.picture(`asks-${asks}`); } p.yes(); }
+  await once('TRY NO PLEASE', text, async () => { await wait(5000); if (kind !== 'ios') p.picture('asks-no'); for (let i = 0; i < 12 && !p.log().includes('TRY after a no'); i++) { p.no(); await wait(2500); if (i === 1) { p.picture('no-face'); await p.giveUp?.(); await wait(4000); } } });
   await once('TRY LEAVE NOW', text, async () => { p.picture('open-vault'); await p.leave(); });
   await once('TRY BACK AGAIN', text, async () => p.picture('back-again'));
   await once('TRY ANOTHER FINGER', text, () => p.another());

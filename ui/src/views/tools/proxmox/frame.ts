@@ -1,5 +1,6 @@
 // What every page of the Proxmox manager shares: the way around, what is said when a server cannot be reached, small
 // gauges, rows, and menus.
+import { onGone } from '../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../words';
 import { btn, icon, iconBtn, plain, select, textField } from '../../../c';
@@ -24,6 +25,7 @@ export const many = (n: number, one: string, more: string, yue: string): string 
 
 // ---- When something stands in the way ----
 const word = { s: '', password: '', code: '', challenge: '', ways: [] as string[], kind: 'totp', busy: false, wrong: '' };
+onGone(() => { Object.assign(word, { s: '', password: '', code: '', challenge: '', busy: false, wrong: '' }); });
 /** Signs in with the password, for what a key may not do, or because this server keeps no key. */
 export function passwordForm(s: Server, why: string, then?: () => void): TemplateResult {
   if (word.s !== s.id) Object.assign(word, { s: s.id, password: '', code: '', challenge: '', wrong: '', busy: false });
