@@ -15,3 +15,7 @@ The Linux package checks on 913d290 caught a missing retry button in the expecte
 The Data toolbar now supports removing duplicate plain rows, splitting delimited text and selecting current numeric values by threshold. Check the packaged UI, keyboard and phone layouts. See ui/test/docs-sheets-cleanup.test.ts for data preservation and undo checks.
 
 Cell fonts now use the style model, grid, format brush, printing and XLSX and ODS readers and writers. All 552 Sheets tests passed. Verify packaged rendering and external office interoperability separately.
+
+## Account host setup
+
+The server supports a one-time first code, host title, startup port log and offline usage facts. All 11 account-host tests and Compose validation passed. Packaging, deployment automation, hardware and live access checks remain separate. Preserve the data volume on upgrades.

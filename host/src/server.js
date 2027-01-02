@@ -14,8 +14,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data: https:; media-src 'self' blob:; frame-src 'self' blob:; connect-src 'self' https: wss://*.web.telegram.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /** `proxies`: how many programs of your own stand in front and add X-Forwarded-For. */
-export async function createHost({ dir, web, open, proxies = 0, version = process.env.STORAGE_VERSION ?? '0.1.0', now, far }) {
-  const accounts = await createAccounts({ dir, open, ...(now ? { now } : {}) }), started = Date.now(), stores = new Map(), used = new Map();
+export async function createHost({ dir, web, open, firstCodeHash, title, proxies = 0, version = process.env.STORAGE_VERSION ?? '0.1.0', now, far }) {
+  const accounts = await createAccounts({ dir, open, firstCodeHash, title, ...(now ? { now } : {}) }), started = Date.now(), stores = new Map(), used = new Map();
   const store = (a) => { if (!stores.has(a.id)) stores.set(a.id, folderPlace(join(dir, 'files', a.id))); return stores.get(a.id); };
   const usage = async (a) => { if (!used.has(a.id)) { let n = 0; for (const s of (await store(a).list()).values()) n += s; used.set(a.id, n); } return used.get(a.id); };
   const shared = folderPlace(join(dir, 'shared')), proxmox = await createProxmox({ dir });
@@ -37,7 +37,10 @@ export async function createHost({ dir, web, open, proxies = 0, version = proces
   }
   async function api(req, res, path) {
     const [what, id] = path, is = (m, w, n = 1) => req.method === m && what === w && path.length === n;
-    if (is('GET', 'about')) return { name: 'Material Storage', id: accounts.host.id, version, accounts: accounts.count() === 0 ? 'first' : accounts.host.open ? 'open' : 'invite' };
+    if (is('GET', 'about')) return { name: 'Material Storage', id: accounts.host.id, version,
+      ...(accounts.host.title ? { title: accounts.host.title } : {}),
+      ...(!accounts.count() && accounts.host.firstProtected ? { first: 'code' } : {}),
+      accounts: accounts.count() === 0 ? 'first' : accounts.host.open ? 'open' : 'invite' };
     if (is('POST', 'accounts')) return accounts.create(await json(req), from(req));
     if (is('POST', 'sessions')) return accounts.signIn(await json(req), from(req));
     if (is('POST', 'recover')) return accounts.recover(await json(req), from(req));
@@ -64,7 +67,7 @@ export async function createHost({ dir, web, open, proxies = 0, version = proces
     }
     if (what === 'host') {
       owner(a);
-      if (is('GET', 'host')) { const d = await statfs(dir), list = []; for (const x of accounts.list()) list.push({ ...x, used: await usage(x) }); return { version, started, free: d.bavail * d.bsize, open: accounts.host.open, accounts: list }; }
+      if (is('GET', 'host')) { const d = await statfs(dir), list = []; for (const x of accounts.list()) list.push({ ...x, used: await usage(x) }); return { version, started, title: accounts.host.title, free: d.bavail * d.bsize, open: accounts.host.open, accounts: list }; }
       if (is('PUT', 'host')) return accounts.settings(await json(req));
       if (is('POST', 'host', 2) && id === 'invite') return accounts.invite();
       if (req.method === 'PUT' && path.length === 3 && id === 'accounts') { await accounts.setLimit(path[2], Number((await json(req)).limit)); return {}; }

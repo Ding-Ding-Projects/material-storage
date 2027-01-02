@@ -2,7 +2,13 @@
 
 This is the plan for **Material Storage Host**. It is a small portable Windows program that puts an account host into Docker, on this computer or on another one reached over SSH. The plan also covers the changes that let a phone or another computer connect in one step, and that move an account there and back.
 
-State: a plan only, written against `main` at `be2d3b8`. The code it relies on was read again. Nothing was built, run or tried. Points marked **(check)** are collected in section 15.
+## Implemented host controls
+
+Compose accepts HOST_IMAGE, HOST_BIND, HOST_PORT, HOST_TITLE and FIRST_CODE_HASH. The last setting takes the SHA-256 hex digest of a private random setup code. Enter the original code in the invitation field when creating the owner. Keep the original outside the deployment files. The server only publishes whether a code is needed. Each code works once. After removing the last account, configure a new digest and restart the host. Removing the setting does not reopen a protected host. Existing unprotected deployments retain their old behavior.
+
+Run `node host/src/main.js --facts` against the host data directory to get account count, private storage bytes and shared storage bytes without opening a listener. The regular startup log now prints only the port.
+
+The rest of this document describes the intended deployment workflow. The original design was written against `main` at `be2d3b8`. The code it relies on was read again. Nothing was built, run or tried. Points marked **(check)** are collected in section 15.
 
 ## 1. What works today, by hand
 

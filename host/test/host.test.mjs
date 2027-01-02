@@ -93,3 +93,45 @@ test('a shared link of this host leads to the page that opens it', async (t) => 
   const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs'), { tmpdir } = await import('node:os'), { join } = await import('node:path'), web = mkdtempSync(join(tmpdir(), 'web-')); writeFileSync(join(web, 'index.html'), 'the app'); const h = await createHost({ dir: mkdtempSync(join(tmpdir(), 'host-')), web }), { port } = await h.listen(0, '127.0.0.1'), get = (p) => fetch(`http://127.0.0.1:${port}/${p}`); t.after(() => h.close());
   assert.equal(await (await get('open')).text(), 'the app', 'without that page the app opens it'); writeFileSync(join(web, 'open.html'), 'the share page'); const r = await get('open'); assert.equal(await r.text(), 'the share page'); assert.equal(r.headers.get('content-security-policy'), null, 'the page brings its own rules'); assert.equal(r.headers.get('referrer-policy'), 'no-referrer'); assert.equal(await (await get('openly')).text(), 'the app'); mkdirSync(join(web, 'x'));
 });
+
+test('owner setup requires its one-time code and cannot reopen after the owner leaves', async t => {
+  const { createHash, randomBytes } = await import('node:crypto');
+  const code = randomBytes(16).toString('base64url'), hash = createHash('sha256').update(code).digest('hex');
+  const options = { firstCodeHash: hash, title: 'Desk', open: true };
+  const s = await start(t, options), host = ownHost({ base: s.base });
+  const about = await host.about();
+  assert.equal(about.first, 'code');
+  assert.equal(about.title, 'Desk');
+  assert.equal(JSON.stringify(about).includes(hash), false);
+  const payload = { email: 'first@example.com', proof: 'a'.repeat(43), recoveryProof: 'b'.repeat(43),
+    record: { v: 1, vault: 'a'.repeat(26), rev: 1, data: '', slots: { password: '' } } };
+  await assert.rejects(host.create(payload), { code: 'closed' });
+  await assert.rejects(host.create({ ...payload, invite: 'wrong' }), { code: 'invite' });
+  const session = await host.create({ ...payload, invite: code });
+  assert.equal(s.h.accounts.who(session.token).owner, true);
+  assert.equal((await host.about()).first, undefined);
+  await s.h.accounts.remove(s.h.accounts.who(session.token), { proof: payload.proof });
+  await s.again();
+  await assert.rejects(host.create({ ...payload, invite: code }), { code: 'closed' });
+  delete options.firstCodeHash;
+  await s.again();
+  await assert.rejects(host.create(payload), { code: 'closed' });
+  const fresh = randomBytes(16).toString('base64url');
+  options.firstCodeHash = createHash('sha256').update(fresh).digest('hex');
+  await s.again();
+  const owner = await host.create({ ...payload, invite: fresh });
+  assert.equal(s.h.accounts.who(owner.token).owner, true);
+});
+
+test('host facts report counts without account names or starting a listener', async t => {
+  const { execFileSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const s = await start(t);
+  mkdirSync(join(s.dir, 'files', 'private'), { recursive: true });
+  mkdirSync(join(s.dir, 'shared'), { recursive: true });
+  writeFileSync(join(s.dir, 'files', 'private', 'p'), 'abc');
+  writeFileSync(join(s.dir, 'shared', 's'), '12345');
+  const output = execFileSync(process.execPath, [fileURLToPath(new URL('../src/main.js', import.meta.url)), '--facts'],
+    { env: { ...process.env, STORAGE_DIR: s.dir }, timeout: 10000 });
+  assert.deepEqual(JSON.parse(output), { accounts: 0, bytes: 3, shared: 5 });
+});

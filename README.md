@@ -196,3 +196,7 @@ If the Windows drive opens with only the title bar, see [how to retry startup sa
 Select a rectangle of plain data without its heading. In Data, Remove duplicates keeps the first occurrence of each typed row and moves cells up only inside that selection. Hidden rows, formulas, tables and anchored objects are protected. Undo restores the selection. To split one text column, choose Split text into columns and a separator. Quoted fields stay together and occupied destinations stop the change. Sort and filter can select current numeric values by a threshold. Reapply it after editing.
 
 Under Cells, choose a font and point size for the selected cells. Fit the row height for large text. Printing and copying formatting use the selected font. XLSX and ODS store the choice. A device without that font substitutes a locally available one.
+
+## Host setup
+
+The server accepts an optional one-time owner code through the invitation field, a host title and configurable Compose bindings. See [host setup](docs/HOST-SETUP.md#implemented-host-controls) before publishing a new host on your network.

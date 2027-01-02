@@ -15,15 +15,23 @@ const PROOF = /^[A-Za-z0-9_-]{43}$/, EMAIL = /^[^\s@]{1,64}@[^\s@]{1,185}\.[^\s@
 const text = (x, re) => { if (typeof x !== 'string' || !re.test(x)) throw new No(400, 'refused'); return x; };
 const good = (r) => { if (!r || typeof r !== 'object' || r.v !== 1 || !/^[a-z2-7]{26}$/.test(r.vault) || !Number.isInteger(r.rev) || r.rev < 1 || typeof r.data !== 'string' || typeof r.slots?.password !== 'string' || JSON.stringify(r).length > 200_000) throw new No(400, 'refused'); return r; };
 
-export async function createAccounts({ dir, now = Date.now, open = false }) {
+export async function createAccounts({ dir, now = Date.now, open = false, firstCodeHash = '', title = '' }) {
+  if (firstCodeHash && !/^[a-f0-9]{64}$/i.test(firstCodeHash)) throw new Error('Invalid first code configuration.');
+  const firstHash = firstCodeHash.toLowerCase();
   const all = new Map(), byToken = new Map(), tries = new Map(), lines = new Map();
   const file = (id) => join(dir, 'accounts', `${id}.json`), hostFile = join(dir, 'host.json');
   const read = async (p) => JSON.parse(await readFile(p, 'utf8'));
-  const host = { invites: [], open, ...(await read(hostFile).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; })) };
-  for (const n of await readdir(join(dir, 'accounts')).catch(() => [])) if (/^[0-9a-f]{32}\.json$/.test(n)) { const a = await read(join(dir, 'accounts', n)); all.set(a.email, a); for (const s of a.sessions) byToken.set(s.h, a); }
+  const host = { invites: [], open, title: [...title.trim()].slice(0, 40).join(''), usedFirstCodes: [], ...(await read(hostFile).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; })) };
+  for (const n of await readdir(join(dir, 'accounts')).catch(e => { if (e.code === 'ENOENT') return []; throw e; })) if (/^[0-9a-f]{32}\.json$/.test(n)) { const a = await read(join(dir, 'accounts', n)); all.set(a.email, a); for (const s of a.sessions) byToken.set(s.h, a); }
   const save = (a) => saveFile(file(a.id), JSON.stringify(a)), saveHost = () => saveFile(hostFile, JSON.stringify(host));
   // One host can have several addresses. This tells an app that they are the same one.
-  if (!host.id) { host.id = randomBytes(12).toString('hex'); await saveHost(); }
+  // Once protected, removing the configuration must not silently reopen registration.
+  const protectedHost = host.firstProtected || !!firstHash;
+  if (!host.id || (protectedHost && !host.firstProtected)) {
+    host.id ||= randomBytes(12).toString('hex');
+    host.firstProtected = protectedHost;
+    await saveHost();
+  }
   /** One change at a time for each name, so two devices cannot both be "the next one". */
   const inLine = (k, work) => { const r = (lines.get(k) ?? Promise.resolve()).then(work), end = r.catch(() => {}); lines.set(k, end); void end.then(() => { if (lines.get(k) === end) lines.delete(k); }); return r; };
   /** Slower with every wrong try, for each email and for each address it comes from. */
@@ -40,6 +48,18 @@ export async function createAccounts({ dir, now = Date.now, open = false }) {
     create: ({ email, proof, recoveryProof, record, invite }, from) => inLine('new', async () => {
       const e = mail(email); text(proof, PROOF); text(recoveryProof, PROOF); if (good(record).rev !== 1) throw new No(400, 'refused');
       const first = all.size === 0;
+      if (first && protectedHost) {
+        const attempt = 'first ' + from;
+        mayTry(attempt);
+        if (!firstHash || host.usedFirstCodes.includes(firstHash)) throw new No(403, 'closed');
+        if (typeof invite !== 'string' || !timingSafeEqual(Buffer.from(sha(invite), 'hex'), Buffer.from(firstHash, 'hex'))) {
+          missed(attempt);
+          throw new No(403, invite ? 'invite' : 'closed');
+        }
+        // Consume before issuing a session. A storage failure cannot allow replay.
+        host.usedFirstCodes.push(firstHash);
+        await saveHost();
+      }
       if (!first && !host.open) { mayTry(`invite ${from}`); const i = host.invites.findIndex((x) => x.h === sha(String(invite ?? '')) && x.until > now()); if (i < 0) { if (invite) missed(`invite ${from}`); throw new No(403, invite ? 'invite' : 'closed'); } if (all.has(e)) throw new No(409, 'taken'); host.invites.splice(i, 1); await saveHost(); }
       if (all.has(e)) throw new No(409, 'taken');
       const a = { id: randomBytes(16).toString('hex'), email: e, owner: first, made: now(), proof: await keep(proof), recovery: await keep(recoveryProof), record, sessions: [], limit: 0 };
@@ -61,7 +81,7 @@ export async function createAccounts({ dir, now = Date.now, open = false }) {
     // ---- For the owner ----
     list: () => [...all.values()].map((a) => ({ id: a.id, email: a.email, owner: a.owner, made: a.made, limit: a.limit, devices: a.sessions.filter((s) => s.until > now()).length })),
     async invite() { const code = randomBytes(12).toString('base64url'); host.invites = host.invites.filter((x) => x.until > now()).slice(-49); host.invites.push({ h: sha(code), until: now() + 7 * DAY }); await saveHost(); return { code, until: now() + 7 * DAY }; },
-    async settings(o) { if (typeof o.open === 'boolean') host.open = o.open; await saveHost(); return { open: host.open }; },
+    async settings(o) { if (typeof o.title === 'string') host.title = [...o.title.trim()].slice(0, 40).join(''); if (typeof o.open === 'boolean') host.open = o.open; await saveHost(); return { open: host.open }; },
     async setLimit(id, limit) { const a = [...all.values()].find((x) => x.id === id); if (!a || !Number.isFinite(limit) || limit < 0) throw new No(404, 'refused'); a.limit = limit; await save(a); },
   };
 }
