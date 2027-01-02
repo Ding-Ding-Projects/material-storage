@@ -70,11 +70,23 @@ final class Touches: XCTestCase {
         picture("62-photos-picked"); let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done'")).firstMatch; if add.waitForExistence(timeout: 5) { let f = add.frame; at(f.midX, f.midY).tap() } else { wrong.append("the photo picker has no button to add") }
         rest(6); tap("tab-files"); rest(2); picture("63-photos-in"); if !any("IMG_").waitForExistence(timeout: 20) { wrong.append("the photos did not come in") }
         step("the picker for files"); app.buttons["add"].tap(); rest(1.4); at(size.width * 0.82, size.height * 0.38).tap(); rest(5); picture("64-files")
-        let off = app.buttons["Cancel"].exists ? app.buttons["Cancel"] : app.navigationBars.buttons.firstMatch; if off.exists { let f = off.frame; at(f.midX, f.midY).tap(); rest(1.5) } else { wrong.append("the picker for files did not open") }; picture("65-files-closed"); if !any("tab-files").isHittable { wrong.append("the picker for files did not close") }
+        let off = app.buttons.matching(NSPredicate(format: "label == 'Cancel' OR label == 'Close' OR label == 'close'")).firstMatch; if off.waitForExistence(timeout: 20) { let f = off.frame; at(f.midX, f.midY).tap(); rest(1.5) } else { wrong.append("the picker for files did not open") }; picture("65-files-closed"); if !any("tab-files").isHittable { wrong.append("the picker for files did not close") }
         for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE adding, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
     }
 
     /// Colours with a finger, the sheet about a file, the bin and the way out of it, squares instead of lines, and the dark look.
+    /// The files come back after every start, also when the system never answers about live activities. When the phone itself does
+    /// not answer, the page says so.
+    func testStarting() {
+        let on = ["-newLook", "YES"]; app.launchArguments = on; app.launch(); if !come() { picture("80-nothing"); XCTFail("The files never came."); return }
+        step("closed in the middle and opened again"); app.buttons["add"].tap(); rest(0.5); app.terminate(); app.launch(); if !any("Lake at dawn.jpg").waitForExistence(timeout: 40) { wrong.append("the files did not come back") }; picture("81-again")
+        step("no answer about live activities"); app.terminate(); app.launchArguments = on + ["-liveSilent", "YES"]; app.launch(); if !any("Lake at dawn.jpg").waitForExistence(timeout: 40) { wrong.append("without live activities the files did not come") }; picture("82-no-live")
+        tap("tab-files"); tap("tab-photos"); XCUIDevice.shared.press(.home); rest(12); app.activate(); rest(2); tap("tab-files"); if !any("Budget 2027.xlsx").waitForExistence(timeout: 10) { wrong.append("after being away the files are gone") }; picture("83-away")
+        step("no answer at all"); app.terminate(); app.launchArguments = on + ["-phoneSilent", "YES"]; app.launch(); if !any("Try again").waitForExistence(timeout: 40) { wrong.append("the page stays empty when the phone does not answer") }; picture("84-silent")
+        step("all well again"); app.terminate(); app.launchArguments = on; app.launch(); if !any("Lake at dawn.jpg").waitForExistence(timeout: 40) { wrong.append("the files did not come back in the end") }; picture("85-well")
+        for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE starting, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
+    }
+
     func testMore() {
         app.launchArguments = ["-newLook", "YES", "-lookTalks", "YES"]; app.launch(); if !any("tab-files").waitForExistence(timeout: 420) { picture("40-nothing"); XCTFail("The app did not open."); return }; rest(8)
         let size = app.frame.size
