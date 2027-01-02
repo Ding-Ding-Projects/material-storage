@@ -44,7 +44,8 @@ export interface State {
   nook?: Nook;
   vpn?: Vpn;
   signedIn: boolean; /** Opened with a face, a finger or the code of the phone: the key lies behind that answer, or only the screen does. */ face?: 'bound' | 'screen'; locked?: boolean; opening?: boolean; email?: string; host?: HostKind; device: { id: string; name: string; kind: string }; devices?: { id: string; name: string; kind: string; seen: number; /** Its app knows of drives. */ drives?: number }[]; copies?: number; settings?: any;
-  can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean; githubCli?: boolean }; ready: { firebase?: boolean; github?: boolean; telegram?: boolean };
+  can: { folder?: boolean; drive?: boolean; radicle?: boolean; disk?: boolean; share?: boolean; biometric?: boolean; web?: boolean; githubCli?: boolean }; ready: { firebase?: boolean; github?: boolean; telegram?: boolean; google?: boolean };
+  /** What opens the account. `folder` is the page of the person's own Drive, `linked` says that this device may look there. */ ways?: { password: boolean; google: boolean; folder?: string; linked: boolean };
   places?: Place[]; here?: { bytes: number; parts: number }; code?: { code: string; page: string; minutes: number } | null;
   sync?: { state: 'idle' | 'working' | 'trouble'; at: number; done: number; total: number; errors: (PlaceError & { place?: string })[]; holes: number; stage?: 'checking' | 'parts' | 'list'; place?: string; now?: { place: string; part: string; size: number; at: number }; /** Whether a place has said what it holds since the app was opened. */ told?: boolean; /** Parts that are at no place yet. */ open?: number };
   standing?: Standing; /** What the person said about the recovery key. */ key?: KeyNote | null;
@@ -59,7 +60,9 @@ export interface Standing {
 /** Every file that is on its way, waits, failed or was finished lately. */
 export interface Copies { sending: { count: number; items: Item[] }; waiting: { count: number; items: Item[] }; failed: { count: number; items: Item[] }; finished: (Item & { at: number })[] }
 export interface Job { id: string; kind: 'nook' | 'in' | 'out' | 'check' | 'keep' | 'share' | 'web' | 'clear' | 'move'; drive?: string; title: string; detail?: string; state: 'waiting' | 'running' | 'paused' | 'done' | 'failed' | 'stopped'; done: number; total: number; unit: string; items?: { done: number; total?: number }; item?: string; error?: string; code?: string; started?: number; ended?: number; speed?: number; more?: Record<string, any> }
-export interface News { nook: { open: boolean; soon?: boolean }; state: State; drives: DriveRow[]; dots: { t: number; all?: boolean; items?: [string, Stand | FolderStand][] }; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number; lost?: number; unread?: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
+/** How asking at Google went, and what comes next. */
+export interface GoogleNews { ok: boolean; next?: 'in' | 'new' | 'password' | 'connected'; email?: string; error?: PlaceError }
+export interface News { google: GoogleNews; nook: { open: boolean; soon?: boolean }; state: State; drives: DriveRow[]; dots: { t: number; all?: boolean; items?: [string, Stand | FolderStand][] }; files: { stamp: number }; work: Job[]; settings: any; sent: any; place: { ok: boolean; id?: string; error?: PlaceError }; checked: { bad: number; lost?: number; unread?: number }; trouble: PlaceError; drive: any; vpn: VpnNow; web: WebItem | { gone: string[] } }
 /** A download from a website, as the list of this device keeps it. */
 export interface WebItem { id: string; name: string; host: string; open: boolean; parent: string; size: number | null; at: number; state: 'waiting' | 'going' | 'later' | 'cut' | 'done' | 'failed' | 'stopped'; error?: string; code?: string; item?: string; work?: string }
 

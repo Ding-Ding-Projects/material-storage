@@ -17,6 +17,7 @@ import { byCode, faceOn, isPhone, keptNow, named, offering, pick, useOther } fro
 import { facePage, keptPage, phoneLock } from './face-pages';
 import { veil } from './veil';
 import { readInvite } from './invite';
+import { googleButton, googleOr, googlePage, googleReady, googleWaiting, waiting } from './google';
 
 type Way = 'new' | 'in' | 'lost' | 'place';
 const f = { way: 'new' as Way, place: 'github' as 'github' | 'dockerhub' | 'quay' | 'folder', token: '', user: '', dir: '', before: '' as '' | 'firebase' | 'own' | 'device', email: '', password: '', host: '' as '' | 'firebase' | 'own' | 'device', base: '', invite: '', sheet: '', link: '', show: false, busy: false, wrong: '', sheetToKeep: '' };
@@ -48,6 +49,8 @@ async function go(): Promise<void> {
   } catch (e) { const code = (e as any).code; f.wrong = zh((e as Error).message) ?? String(e); if (code === 'taken') f.way = 'in'; if (code === 'invite' || code === 'closed') f.show = true; sound('error'); }
   f.busy = false; redraw();
 }
+/** Google is only asked for an account at the shared host. */
+export const usedShared = (): void => { f.host = 'firebase'; f.password = ''; f.wrong = ''; try { localStorage.setItem(LAST, JSON.stringify({ host: 'firebase', base: f.base })); } catch { /* no storage */ } };
 /** The account host is gone: any storage place and the recovery key are enough. The account then lives here, or at another host. */
 const toPlace = () => { f.before = f.host; f.host = 'device'; f.way = 'place'; f.wrong = ''; redraw(); };
 const back = () => { if (f.way === 'place') { f.host = f.before; f.way = 'lost'; } else f.way = 'in'; f.wrong = ''; redraw(); };
@@ -81,6 +84,7 @@ export function gate(): TemplateResult {
       ${f.wrong ? html`<p class="f-wrong" role="alert">${f.wrong}</p>` : nothing}
       <div class="f-go">${lost ? btn(tp('Back', '返去'), back, { kind: 'text' }) : f.way === 'in' ? btn(tp('I forgot it', '唔記得咗'), () => { f.way = 'lost'; redraw(); }, { kind: 'text' }) : html`<span></span>`}${btn(f.busy ? tp('Making the keys', '整緊鎖匙') : f.way === 'new' ? tp('Start', '開始') : f.way === 'in' ? tp('Sign in', '登入') : place ? tp('Open my files', '打開我啲檔案') : tp('Set it', '設定'), () => void go(), { important: true, disabled: f.busy })}</div>
       <button type="submit" hidden></button>
+      ${!lost && w === 'firebase' && googleReady() ? googleOr() : nothing}
       ${f.way === 'lost' ? html`<p class="f-foot">${btn(tp('The host is gone? Open from a storage place.', '主機冇咗？喺儲存地方打開'), toPlace, { kind: 'text', icon: 'cloud_download' })}</p>` : nothing}
       <details class="f-where" ?open=${w === 'own' && !served}><summary>${tp('Where the account lives', '戶口擺喺邊')}: <b>${w === 'own' ? tp('your own host', '你自己部機') : w === 'device' ? tp('this device', '呢部機') : tp('our shared host', '我哋部共用機')}</b></summary>
         ${select(tp('Account host', '戶口主機'), w, [...(s.ready.firebase ? [['firebase', tp('Our shared host, at Firebase. Free.', '我哋嘅共用機，喺 Firebase，免費')] as [string, string]] : []), ['own', tp('A host I run myself', '我自己開嘅機')], ['device', tp('Only this device, for now', '暫時淨係呢部機')]], (v) => { f.host = v as typeof f.host; redraw(); })}
@@ -104,7 +108,7 @@ export const showSheet = (sheet: string): void => { f.sheetToKeep = sheet; kept 
 let unlock = '', bad = '', opening = false;
 export function lockPage(): TemplateResult {
   const go = async () => { opening = true; bad = ''; redraw(); try { await call('unlock', { password: unlock }); unlock = ''; } catch (e) { bad = zh((e as Error).message) ?? ''; } opening = false; redraw(); };
-  return html`<div class="f-gate"><div class="f-once one small"><form @submit=${(e: Event) => { e.preventDefault(); void go(); }}><h1>${tp('Locked', '鎖住咗')}</h1><p data-user-text>${me().email}</p>${input('unlock', tp('Password', '密碼'), unlock, (v) => { unlock = v; }, { type: 'password', auto: 'current-password', focus: true })}${bad ? html`<p class="f-wrong" role="alert">${bad}</p>` : nothing}<div class="f-go">${btn(tp('Sign out', '登出'), () => void signOut(), { kind: 'text' })}${btn(opening ? tp('Opening', '打開緊') : tp('Open', '打開'), () => void go(), { important: true, disabled: opening })}</div><button type="submit" hidden></button></form></div></div>`;
+  return html`<div class="f-gate"><div class="f-once one small"><form @submit=${(e: Event) => { e.preventDefault(); void go(); }}><h1>${tp('Locked', '鎖住咗')}</h1><p data-user-text>${me().email}</p>${waiting('unlock') ? googleWaiting() : html`${me().ways?.password === false ? nothing : input('unlock', tp('Password', '密碼'), unlock, (v) => { unlock = v; }, { type: 'password', auto: 'current-password', focus: true })}${bad ? html`<p class="f-wrong" role="alert">${bad}</p>` : nothing}<div class="f-go">${btn(tp('Sign out', '登出'), () => void signOut(), { kind: 'text' })}${me().ways?.password === false ? nothing : btn(opening ? tp('Opening', '打開緊') : tp('Open', '打開'), () => void go(), { important: true, disabled: opening })}</div>${googleReady() && me().ways?.google ? html`<div class="f-or"><span>${tp('or', '或者')}</span></div>${googleButton('unlock')}` : nothing}`}<button type="submit" hidden></button></form></div></div>`;
 }
 export async function signOut(): Promise<void> {
   // With a face the account stays here, locked. Forgetting it is a choice of its own, and then it goes on as without a face.
@@ -137,7 +141,9 @@ function form(title: string, view: (m: Modal, s: { busy: boolean; wrong: string;
   { label: title, className: 'sheet f-small', forget: () => { for (const k of ['old', 'next', 'password']) delete s.v[k]; } });
 }
 export const changePassword = (): void => form(tp('Change the password', '改密碼'), (_m, s) => html`${input('old', tp('Password now', '而家嘅密碼'), s.v.old ?? '', (v) => { s.v.old = v; }, { type: 'password', auto: 'current-password' })}${input('next', tp('New password', '新密碼'), s.v.next ?? '', (v) => { s.v.next = v; }, { auto: 'new-password', help: tp('At least 12 characters. Your other devices ask for it once.', '最少 12 個字。其他機會問一次。') })}`, async (v) => { await call('changePassword', { old: v.old ?? '', password: v.next ?? '' }); toast(tp('Changed', '改好')); }, tp('Change', '改'));
+/** For an account that only Google and the recovery key open so far. */
+export const setPassword = (): void => form(tp('Set a password', '設定密碼'), (_m, s) => html`${input('next', tp('New password', '新密碼'), s.v.next ?? '', (v) => { s.v.next = v; }, { type: 'password', auto: 'new-password', help: tp('At least 12 characters. A few words work well.', '最少 12 個字，幾個英文字就好好。') })}`, async (v) => { await call('google.password', { password: v.next ?? '' }); toast(tp('Set', '設定好')); }, tp('Set it', '設定'));
 export const moveHouse = (): void => form(tp('Move the account to a host', '將戶口搬去主機'), (m, s) => html`<p>${tp('Then your other devices can sign in too. Files and keys stay the same.', '之後其他機都登入到。檔案同鎖匙唔變。')}</p>${select(tp('Host', '主機'), s.v.kind ?? (me().ready.firebase ? 'firebase' : 'own'), [...(me().ready.firebase ? [['firebase', tp('Our shared host, at Firebase. Free.', '我哋嘅共用機，喺 Firebase，免費')] as [string, string]] : []), ['own', tp('A host I run myself', '我自己開嘅機')]], (v) => { s.v.kind = v; m.redraw(); })}${(s.v.kind ?? (me().ready.firebase ? 'firebase' : 'own')) === 'own' ? html`${input('mv-base', tp('Its address', '佢個地址'), s.v.base ?? '', (v) => { s.v.base = v; })}${input('mv-inv', tp('Invitation, if it asks for one', '如果要邀請碼'), s.v.invite ?? '', (v) => { s.v.invite = v; })}` : nothing}${input('mv-mail', tp('Email', '電郵'), s.v.email ?? me().email ?? '', (v) => { s.v.email = v; }, { type: 'email' })}${input('mv-pw', tp('Your password', '你嘅密碼'), s.v.password ?? '', (v) => { s.v.password = v; }, { type: 'password' })}`,
   async (v) => { const kind = v.kind ?? (me().ready.firebase ? 'firebase' : 'own'), r = await call('rehost', { ...(v.anyway ? { anyway: true } : {}), email: v.email || me().email, password: v.password ?? '', invite: v.invite || undefined, host: kind === 'own' ? { kind, base: v.base ?? '' } : { kind } }).catch((e: { code?: string; message: string }) => { if (e.code !== 'old-host') throw e; v.anyway = '1'; throw new Error(`${zh(e.message)} ${tp('Press Move again to go on without it.', '再撳「搬」就唔等佢。')}`); }); f.sheetToKeep = r.sheet; kept = false; redraw(); }, tp('Move', '搬'));
 /** What covers the window instead of the pages, or null. */
-export function cover(): TemplateResult | null { const s = me(); if (!s.signedIn) { const k = keptNow(); return k ? keptPage(k) : gate(); } if (s.locked || veil.on) return isPhone() ? phoneLock() : lockPage(); return keepSheet() ?? (isPhone() && offering() ? facePage() : null); }
+export function cover(): TemplateResult | null { const s = me(); if (!s.signedIn) { const k = keptNow(); return k ? keptPage(k) : googlePage() ?? gate(); } if (s.locked || veil.on) return isPhone() ? phoneLock() : lockPage(); return keepSheet() ?? (isPhone() && offering() ? facePage() : null); }
