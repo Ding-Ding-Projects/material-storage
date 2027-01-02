@@ -47,3 +47,7 @@ Earlier versions now have an on-demand paragraph comparison with the current doc
 ## Version labels and signed build
 
 The signed TestFlight upload 222.17 succeeded in run 53268120547 from 4829e0a. Verify Apple processing and an in-place phone update separately. Version labels follow the exact stored revision in normal drives. Fourteen storage tests and sixteen editor tests passed. Verify the native drive build and all-platform publication from this revision. Keep the unresolved Sheets merge and experimental branches separate. Hardware, external accounts and remaining roadmap work are still open.
+
+## Phone transfer display
+
+The optional foreground display switch and both native handlers are present. The focused transfer, startup, settings and biometric suites passed 99 tests. Verify built iPhone and Android behavior, including lock, pause and stale progress, on physical devices. Track remaining editor and deployment work under #6.

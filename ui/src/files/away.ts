@@ -29,13 +29,29 @@ export function standing(now = Date.now()): Standing {
   return { ...say('done', tp('Everything is done', '全部搞掂'), ''), share: 1 };
 }
 
+const SCREEN = 'material-storage.transfer-screen.v1';
+export function screenOn(): boolean {
+  try { return localStorage.getItem(SCREEN) === 'yes'; } catch { return false; }
+}
+export function setScreenOn(enabled: boolean): void {
+  try {
+    if (enabled) localStorage.setItem(SCREEN, 'yes');
+    else localStorage.removeItem(SCREEN);
+  } catch {
+    toast(tp('Could not save this setting.', '儲存唔到呢個設定。'), { tone: 'error' });
+    return;
+  }
+  tell();
+}
+
 let last = '', at = 0, timer: ReturnType<typeof setTimeout> | undefined, over: (() => void)[] = [], ran = false;
 const busy = (s: Standing): boolean => s.state === 'going' || s.state === 'waiting';
 function tell(): void {
   clearTimeout(timer); timer = undefined; const s = standing();
   // A page that only looks at its files has nothing to say.
   if (!ran && !busy(s)) return; if (!ran && s.state === 'waiting') return; ran = busy(s);
-  const words = { ...s, paused: tp('Goes on when you open the app', '打開個 app 就會繼續'), done: tp('Everything is done', '全部搞掂'), stop: tp('Pause', '暫停') }; for (const k of ['title', 'line', 'paused', 'done', 'stop'] as const) words[k] = applyVocabulary(words[k]); const key = JSON.stringify(words);
+  const screen = screenOn() && open() && !document.hidden && s.state === 'going' && allWork().some(w => !w.held && /^(f:|d:)/.test(w.id));
+  const words = { ...s, screen, paused: tp('Goes on when you open the app', '打開個 app 就會繼續'), done: tp('Everything is done', '全部搞掂'), stop: tp('Pause', '暫停') }; for (const k of ['title', 'line', 'paused', 'done', 'stop'] as const) words[k] = applyVocabulary(words[k]); const key = JSON.stringify(words);
   // The same numbers are said again now and then: work that says nothing for long looks stuck.
   if (key !== last || Date.now() - at > 15_000) { last = key; at = Date.now(); void native('tell', words).catch(() => {}); }
   if (ran) timer = setTimeout(tell, 2000); else { const l = over; over = []; for (const f of l) f(); }
@@ -52,6 +68,6 @@ async function back(): Promise<void> {
 }
 export function start(): void {
   (globalThis as any).storageWorkEnds = () => new Promise<void>((ok) => { if (busy(standing())) over.push(ok); else ok(); });
-  onWork(soon); document.addEventListener('visibilitychange', () => { if (document.hidden) tell(); else void back(); });
+  onWork(soon); document.addEventListener('visibilitychange', () => { tell(); if (!document.hidden) void back(); });
   (globalThis as any).Capacitor?.addListener?.('Work', 'pause', () => { for (const w of allWork()) w.pause?.(); });
 }

@@ -5,7 +5,7 @@ vi.mock('../src/work-news', () => ({ onWork: (f: () => void) => { news = f; }, w
 vi.mock('../src/workbar', () => ({ allWork: () => work }));
 const called: string[] = []; vi.mock('../src/files/client', () => ({ call: async (op: string) => { called.push(op); return {}; } }));
 let work: any[] = [];
-const { standing, start } = await import('../src/files/away');
+const { standing, start, screenOn, setScreenOn } = await import('../src/files/away');
 const adding = (done: number, total: number) => { jobs.splice(0, jobs.length, { kind: 'in', items: { done, total } }); work = [{ id: 'f:w1', title: 'My secret plan.pdf', share: done / total, pause: () => called.push('pause') }]; };
 
 describe('what a phone is told about the work', () => {
@@ -23,6 +23,16 @@ describe('what a phone is told about the work', () => {
     vi.stubGlobal('Capacitor', { getPlatform: () => 'ios', addListener: (_p: string, n: string, f: () => void) => { heard[n] = f; }, nativePromise: async (_p: string, what: string, o: any) => { told.push([what, o]); return what === 'away' ? away : {}; } });
     start(); news(); await vi.advanceTimersByTimeAsync(3000); expect(told).toEqual([]); // nothing goes on, so nothing is said
     adding(1, 4); news(); await vi.advanceTimersByTimeAsync(1000); expect(told.at(-1)![1]).toMatchObject({ state: 'going', in: 1, left: 3 });
+    expect(told.at(-1)![1]).toMatchObject({ screen: false });
+    setScreenOn(true);
+    expect(screenOn()).toBe(true);
+    expect(told.at(-1)![1]).toMatchObject({ screen: true });
+    now.open = false;
+    setScreenOn(true);
+    expect(told.at(-1)![1]).toMatchObject({ screen: false });
+    now.open = true;
+    setScreenOn(false);
+    expect(screenOn()).toBe(false);
     let over = false; void (globalThis as any).storageWorkEnds().then(() => { over = true; }); await vi.advanceTimersByTimeAsync(4000); expect(over).toBe(false); const n = told.length; await vi.advanceTimersByTimeAsync(20_000); expect(told.length).toBeGreaterThan(n); // also when no number moves
     heard.pause(); expect(called).toContain('pause');
     jobs.length = 0; work = []; await vi.advanceTimersByTimeAsync(7000); expect(over).toBe(true); expect(told.at(-1)![1].state).toBe('done');

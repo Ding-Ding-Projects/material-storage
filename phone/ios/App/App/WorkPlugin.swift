@@ -72,7 +72,27 @@ public final class StorageWork: NSObject {
     }
     private var told: [String: Any]?
 
-    @objc private func leaving() { if going { ask() } }
+    private var displayTimer: Timer?
+    private var ownsDisplay = false
+    // Release even if the web view stops sending progress while the app is foregrounded.
+    func keepDisplay(_ enabled: Bool) {
+        displayTimer?.invalidate()
+        displayTimer = nil
+        if enabled && UIApplication.shared.applicationState == .active {
+            if !UIApplication.shared.isIdleTimerDisabled {
+                UIApplication.shared.isIdleTimerDisabled = true
+                ownsDisplay = true
+            }
+            if ownsDisplay {
+                displayTimer = Timer.scheduledTimer(withTimeInterval: 35, repeats: false) { [weak self] _ in self?.keepDisplay(false) }
+            }
+        } else if ownsDisplay {
+            UIApplication.shared.isIdleTimerDisabled = false
+            ownsDisplay = false
+        }
+    }
+
+    @objc private func leaving() { keepDisplay(false); if going { ask() } }
 
     @objc private func left() {
         guard going else { return }
@@ -200,6 +220,7 @@ public class WorkPlugin: CAPPlugin, CAPBridgedPlugin {
         let state = StorageProgress.State(rawValue: call.getString("state") ?? "")
         let p = state.map { StorageProgress(state: $0, title: call.getString("title") ?? "Material Storage", line: call.getString("line") ?? "", filesIn: call.getInt("in") ?? 0, filesLeft: call.getInt("left") ?? 0, share: min(1, max(0, call.getDouble("share") ?? 0)), at: Date()) }
         DispatchQueue.main.async {
+            StorageWork.shared.keepDisplay(state == .going && call.getBool("screen") == true)
             StorageWork.shared.tell(p, paused: call.getString("paused"), done: call.getString("done"))
             call.resolve(["long": StorageWork.shared.long])
         }

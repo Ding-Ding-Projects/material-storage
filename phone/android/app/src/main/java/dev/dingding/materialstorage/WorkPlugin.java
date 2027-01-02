@@ -70,9 +70,32 @@ public class WorkPlugin extends Plugin {
         cut = false;
     }
 
+    private final android.os.Handler display = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean ownsDisplay;
+    private final Runnable releaseDisplay = () -> keepDisplay(false);
+
+    private void keepDisplay(boolean enabled) {
+        display.removeCallbacks(releaseDisplay);
+        if (getActivity() == null) return;
+        android.view.Window window = getActivity().getWindow();
+        int flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        if (enabled && window.getDecorView().hasWindowFocus()) {
+            if ((window.getAttributes().flags & flag) == 0) {
+                window.addFlags(flag);
+                ownsDisplay = true;
+            }
+            if (ownsDisplay) display.postDelayed(releaseDisplay, 35000);
+        } else if (ownsDisplay) {
+            window.clearFlags(flag);
+            ownsDisplay = false;
+        }
+    }
+
     @PluginMethod
     public void tell(PluginCall call) {
         Standing s = new Standing(call);
+        boolean screen = s.state.equals("going") && Boolean.TRUE.equals(call.getBoolean("screen", false));
+        display.post(() -> keepDisplay(screen));
         boolean was = now != null && now.going();
         now = s;
         if (s.going()) {
@@ -88,6 +111,7 @@ public class WorkPlugin extends Plugin {
 
     @Override
     protected void handleOnPause() {
+        keepDisplay(false);
         begin();
     }
 

@@ -1,6 +1,8 @@
 // The files' own part of the Settings page.
 import type { SettingItem } from '../views/settings-items';
-import { btn, select } from '../c';
+import { screenOn, setScreenOn } from './away';
+import { redraw } from '../load';
+import { btn, select, toggle } from '../c';
 import { idleAfter, setIdle } from './idle';
 import { tp } from '../i18n';
 import { docOpen, outsideOpener, setDocOpen } from '../docs/opening';
@@ -17,6 +19,7 @@ export const FILE_ITEMS: SettingItem[] = [
   { id: 'files-places', section: 'connection', label: 'files.set.places', help: 'files.set.places.help', from: () => tp(places().length === 1 ? '1 place connected' : `${places().length} places connected`, `接駁咗 ${places().length} 個地方`), control: () => btn(tp('Open', '打開'), go('#/places'), { kind: 'tonal' }) },
   { id: 'files-web', section: 'connection', label: 'files.set.web', help: 'files.set.web.help', control: () => btn(tp('Open', '打開'), go('#/downloads'), { kind: 'tonal' }) },
   { id: 'files-vpn', section: 'connection', label: 'files.set.vpn', help: 'files.set.vpn.help', from: () => vpnWords().line, control: () => btn(tp('Open', '打開'), go('#/vpn'), { kind: 'tonal' }) },
+  { id: 'files-screen', section: 'connection', label: 'files.set.screen', help: 'files.set.screen.help', when: isPhone, words: 'display awake transfer upload screen', from: () => tp('This device only', '淨係呢部機'), control: () => toggle(tp('Keep screen on during transfers', '傳送期間保持螢幕亮著'), screenOn(), enabled => { setScreenOn(enabled); redraw(); }) },
   { id: 'files-password', section: 'connection', label: 'files.set.password', help: 'files.set.password.help', from: () => tp('Known only to you', '淨係你知'), control: () => btn(tp('Change', '改'), changePassword, { kind: 'text' }) },
   { id: 'files-face', section: 'connection', label: 'files.set.face', help: 'files.set.face.help', named: openWith, when: isPhone, words: 'face finger fingerprint Face ID Touch ID lock code biometric 樣 面容 指紋 手指 鎖 密碼', from: () => tp('This device only', '淨係呢部機'), control: () => faceSwitch(), wide: () => faceAbout() },
   { id: 'files-idle', section: 'connection', label: 'files.set.idle', help: 'files.set.idle.help', explain: () => (isPhone() ? named('Your files stay open until you lock them or sign out, also when the app is closed and opened again. With a time here, they lock after that long without a touch, or when you leave the app. Then the button for {name} opens them, and your password always does.', '你啲檔案會一直開住，直到你鎖或者登出，閂咗個程式再打開都係。揀咗時間，咁耐冇掂過或者離開個程式就會鎖。用 {name} 都開到，用密碼就一定開到。') : undefined), from: () => tp('This device only', '淨係呢部機'), control: () => select(tp('Lock by itself', '自己鎖'), String(idleAfter()), [['0', tp('Never', '唔會')], ['-1', tp('When the app is left', '離開個程式就鎖')], ['1', tp('After 1 minute', '1 分鐘後')], ['5', tp('After 5 minutes', '5 分鐘後')], ['15', tp('After 15 minutes', '15 分鐘後')], ['60', tp('After 1 hour', '1 個鐘後')]], (v) => setIdle(Number(v))) },
