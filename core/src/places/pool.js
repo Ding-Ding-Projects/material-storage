@@ -8,7 +8,8 @@ export function createPool({ now = Date.now } = {}) {
     const raw = e.raw, v = Object.create(raw);
     const inLine = (f, signal) => { const r = e.line.then(() => { signal?.throwIfAborted(); return f(); }); e.line = r.catch(() => {}); return r; };
     const one = (n) => { if (typeof raw[n] === 'function') v[n] = (...a) => inLine(() => raw[n](...a), a.at(-1)?.signal); };
-    for (const n of ['putShared', 'writeRecord', 'settle', 'dress', 'introduce']) one(n);
+    for (const n of ['putShared', 'writeRecord', 'settle', 'dress', 'introduce', 'look', 'home', 'finish']) one(n);
+    if (typeof raw.without === 'function') v.without = (...a) => inLine(async () => { try { return await raw.without(...a); } finally { e.list = null; } }, a.at(-1)?.signal);
     v.put = (n, b, o) => inLine(async () => { await raw.put(n, b, o); e.list?.set(n, b.length); }, o?.signal);
     v.remove = async (n, o) => { const r = await raw.remove(n, o); if (r !== false) e.list?.delete(n); return r; };
     /** A drive that asks again gets a new answer. One that did not see the last answer yet gets that, if it is not old. */

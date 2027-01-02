@@ -143,6 +143,11 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     const r = writing.then(async () => { if (inner) { me.data = await inner.change(f); tellState(); return me.record; } const n = await saveData(me.host, me.session, me.vk, f, me.record); me.record = n; me.data = readData(n, me.vk); await remember(); tellState(); return n; });
     writing = r.catch(() => {}); return r;
   }
+  /** An app that was updated says so in the account the next time it reaches the host. Until then every other device sends as if this one knew one repository only. */
+  async function knows() {
+    if (inner) return; await writing; const own = (d) => (d.devices ?? []).find((x) => x.id === device.id); if (own(me.data)?.repos) return;
+    await change((d) => { const was = own(d); return { ...d, devices: was ? d.devices.map((x) => (x === was ? { ...x, repos: 1 } : x)) : [...(d.devices ?? []), { ...device, seen: now(), repos: 1 }].slice(-40) }; });
+  }
   async function fresh() {
     if (inner) return;
     const r = await me.host.load(me.session); if (!r || r.rev <= me.record.rev) return;
@@ -178,6 +183,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       Object.assign(sync, { state: 'working', done: 0, total: 0 }); tellState();
       try {
         let newest = true; await fresh().catch(async (e) => { newest = false; if (e.code === 'open') await toHttps(); if (e.code === 'signed-out') trouble.set('account', plainError(e)); });
+        if (newest) await knows().catch(() => {});
         const r = await vault.sync({ signal: stop.signal, onPart: ({ done, total }) => { if (done > sync.done) show2(); Object.assign(sync, { done, total }); tellState(); } });
         // The files carry a mark for what no place has yet, so they are shown anew once the places have said what they hold.
         changed();

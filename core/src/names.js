@@ -28,7 +28,7 @@ export function hiddenPlace(place, names) {
   const own = (n) => (n[0] === 'p' || n[0] === 'l' ? names.out(n) : n), x = Object.create(place);
   return Object.assign(x, {
     async list(o) { const out = new Map(); for (const [n, s] of await place.list(o)) { const k = names.read(n); if (k) out.set(k, s); } return out; },
-    get: (n, a, b, o) => place.get(own(n), a, b, o), put: (n, b, o) => place.put(own(n), b, o), remove: (n, o) => place.remove(own(n), o),
+    get: (n, a, b, o) => place.get(own(n), a, b, o), put: (n, b, o) => place.put(own(n), b, n[0] === 'p' ? o : { ...o, list: true }), remove: (n, o) => place.remove(own(n), o),
     ...(place.publicAt ? { publicAt: (n) => place.publicAt(own(n)) } : {}),
     // Radicle never lets go of anything and is not for this.
     ...(place.kind === 'radicle' ? { put() { throw new PlaceError('Only the first drive can send to Radicle.', { only: true }); }, takes: () => false } : {}),
