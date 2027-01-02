@@ -98,6 +98,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Opening with a real face or finger: the key in the Secure Enclave and in the Android keystore, a copy signed with a free Apple account, the same app after a new signature, Android phones with their own face unlock, and the cover in the list of open apps
 
 **Everywhere**
+- The private vault with a real face or finger: only pretend phones so far. On the Android one a newly added finger ended the key, as it should. The pretend iPhone cannot add a real new face, so there it is not proven
 - A real VPN such as NordVPN: only made-up servers so far. It takes the connection file and, for OpenVPN, the user name and password for manual setup
 - A model with a graphics card: GitHub's machines have none, so speed there is only estimated
 - GitHub, with a real account: the code sign-in needs a registered app (its client ID goes into the repository variable `OAUTH_CLIENT_ID`), a token works without it
