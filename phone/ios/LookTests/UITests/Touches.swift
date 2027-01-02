@@ -16,11 +16,15 @@ final class Touches: XCTestCase {
     private func any(_ text: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR identifier == %@", text, text)).firstMatch }
     @discardableResult private func there(_ text: String, _ s: Double = 8) -> Bool { let yes = any(text).waitForExistence(timeout: s); if !yes { wrong.append("\(text) is not there"); print("TOUCH WRONG \(text) is not there") }; return yes }
     private func tap(_ text: String) { if there(text) { any(text).tap(); rest() } }
+    /// The first start offers to open with a face. That is a page over everything, and "Not now" has to lead to the files.
+    private func come() -> Bool {
+        for _ in 0..<80 { if any("Lake at dawn.jpg").exists { return true }; let no = app.buttons["Not now"]; if no.exists { picture("00-face"); no.tap(); rest(2); picture("00-face-gone") }; rest(4) }; return false
+    }
     private func step(_ s: String) { print("TOUCH \(s)") }
 
     func testLook() {
         app.launchArguments = ["-newLook", "YES", "-lookTalks", "YES"]; app.launch()
-        if !any("Lake at dawn.jpg").waitForExistence(timeout: 420) { picture("00-nothing"); print("TOUCH TREE \(app.debugDescription.prefix(6000))"); XCTFail("The files never came."); return }
+        if !come() { picture("00-nothing"); print("TOUCH TREE \(app.debugDescription.prefix(6000))"); XCTFail("The files never came."); return }
         rest(2.5); picture("01-home")
         let size = app.frame.size
         step("the files"); tap("tab-files"); rest(); picture("02-files")
@@ -57,7 +61,7 @@ final class Touches: XCTestCase {
     /// Photos and files come in through the iPhone's own pickers, which open over whatever the phone draws.
     func testAdding() {
         app.launchArguments = ["-newLook", "YES", "-lookTalks", "YES"]; app.launch()
-        if !any("Lake at dawn.jpg").waitForExistence(timeout: 420) { picture("60-nothing"); XCTFail("The files never came."); return }
+        if !come() { picture("60-nothing"); XCTFail("The files never came."); return }
         rest(6); let size = app.frame.size
         step("adding photos"); app.buttons["add"].tap(); rest(1.4); at(size.width / 2, size.height * 0.38).tap(); rest(4); picture("61-photos")
         // They lie in a program of the system, so a press goes to their place and not to them.
