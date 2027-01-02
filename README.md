@@ -231,3 +231,13 @@ If the phone does not answer, the app explains which step is waiting. Try again 
 ![Bilingual phone startup recovery at 320 pixels](docs/pictures/phone-recovery/fit-retry-both.png)
 
 These images show the built interface in a browser with a simulated iOS storage bridge that withheld the first read. The retry test restored the bridge and reached sign-in. They illustrate recovery, not physical device testing.
+
+### Native iPhone startup test
+
+| Storage read deliberately stalled | Reopened after storage responded |
+| --- | --- |
+| ![Recovery controls after a stalled read](docs/pictures/phone-recovery/simulator-waiting.jpg) | ![The file list returns after a normal launch](docs/pictures/phone-recovery/simulator-reopened.jpg) |
+
+These are the original 84-silent and 85-well screenshots from [the iOS simulator test](https://github.com/Ding-Ding-Projects/material-storage/actions/runs/53273925234) at [9f7b812](https://github.com/Ding-Ding-Projects/material-storage/commit/9f7b812a8d44311c05e85e12cab41e9526fb34ce), using synthetic files. The test also opened files while Live Activities did not respond. It did not access a personal account or test a physical device.
+
+[Signed TestFlight upload 235.18](https://github.com/Ding-Ding-Projects/material-storage/actions/runs/53275521189/attempts/2) used [release 0.1.235](https://github.com/Ding-Ding-Projects/material-storage/releases/tag/desktop-v0.1.235-235-fc53d6dd975b). Update through TestFlight without deleting the installed app. The release download is unsigned.

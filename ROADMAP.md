@@ -153,3 +153,8 @@ Uploading to a real public place, creating accounts and accepting terms are deci
 
 - [ ] Verify version names in the packaged desktop and phone editors, including restart, clearing and older files. The JavaScript storage and editor tests passed. The native test is part of the drive workflow.
 - [ ] Check local read-aloud voices, spelling suggestions, paragraph comparisons, cell fonts, slide layouts and PowerPoint picture cropping on installed clients. Preserve the full original editor backlog above.
+
+## Phone recovery evidence
+
+- [x] Test startup with Live Activities unavailable, recovery controls for a silent storage read, relaunch with the service restored, file picker dismissal and lock screen in the iOS simulator. [Run 53273925234](https://github.com/Ding-Ding-Projects/material-storage/actions/runs/53273925234) includes the original screenshots.
+- [x] Verify the signed TestFlight upload of build 235.18 from release 0.1.235. Apple processing, installation, and physical-device checks remain separate.

@@ -30,3 +30,7 @@ The title-only window was reported on a computer with 0.1.214 installed. The und
 ## Release and editor progress
 
 Signed TestFlight 0.1.222 (222.17) uploaded successfully from 4829e0a in run 53268120547. It includes iPhone startup recovery. The unsigned download for 0.1.222 predates that fix. The installed Windows drive reported 0.1.222 after the upgrade. Keep issues 4 and 5 open for existing-profile and physical-device checks. The editor supports version labels in encrypted drive metadata, with the separate private vault excluded. Check the native drive tests and release built from the label change.
+
+## Verified signed phone update
+
+TestFlight 235.18 was uploaded from release 0.1.235 (fc53d6d) in run 53275521189, attempt 2. The iOS simulator completed its startup recovery, picker and lock tests on 9f7b812, a test-only change. The Windows desktop and Drive installations both reported 0.1.235. The 0.1.235 Android and unsigned iOS downloads matched both the release metadata and SHA256SUMS-phone.txt. See issues 4, 5 and 6 for physical-device, installer and remaining roadmap work.
