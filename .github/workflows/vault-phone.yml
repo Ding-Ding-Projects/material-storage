@@ -86,7 +86,7 @@ jobs:
           xcodebuild -quiet -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" build
       - name: Let the app try itself
         timeout-minutes: 50
-        run: node phone/scripts/try-vault.mjs ios "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)" try
+        run: NEW_LOOK=1 node phone/scripts/try-vault.mjs ios "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)" try
       - if: always()
         run: |
           cd "try"; for f in *.png; do sips -Z 800 -s format jpeg -s formatOptions 50 "$f" --out "${f%.png}.jpg" > /dev/null; echo "PICTURE ${f%.png}"; base64 -b 3000 -i "${f%.png}.jpg" | sed 's/^/DATA /'; done

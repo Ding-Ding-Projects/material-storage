@@ -1,4 +1,5 @@
 // Every computer a person reaches over SSH: the list, adding one in a single field, and all that can be set for it.
+import { onGone } from '../gone';
 import { nothing, TemplateResult } from 'lit';
 // @ts-expect-error The shared engine is plain JavaScript.
 import { whereOf } from '../../../../../core/src/ssh/ops.js';
@@ -38,6 +39,7 @@ export function servers(all: All): TemplateResult {
 type Form = { at: string; where: string; password: string; keep: boolean; busy: boolean; error: string; more: boolean; h: Partial<Host> & { envs?: string; tmux?: boolean; way?: '' | 'socks' | 'http'; via?: string; viaWord?: string } };
 let f: Form | undefined; const TMUX = 'tmux new-session -A -s material-storage || exec "$SHELL" -l';
 export const forgetForm = (): void => { f = undefined; };
+onGone(forgetForm);
 export function form(all: All, id?: string): TemplateResult {
   const was = id ? hostOf(id) : undefined; if (id && !was) return note('warn', tp('That server is not on your list.', '嗰部伺服器唔喺你清單。'));
   if (f?.at !== (id ?? 'new')) f = { at: id ?? 'new', where: was ? `${was.user ? `${was.user}@` : ''}${was.host.includes(':') ? `[${was.host}]` : was.host}${was.port === 22 ? '' : `:${was.port}`}` : '', password: '', keep: false, busy: false, error: '', more: !!was, h: was ? { ...was, envs: (was.env ?? []).map((e) => (e as unknown as string[]).join('=')).join('\n'), tmux: was.start === TMUX, way: was.proxy?.kind ?? '', via: was.proxy ? `${was.proxy.user ? `${was.proxy.user}@` : ''}${was.proxy.host}:${was.proxy.port}` : '' } : { again: true } };

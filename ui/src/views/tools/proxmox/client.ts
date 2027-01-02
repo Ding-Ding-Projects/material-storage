@@ -1,6 +1,7 @@
 // The page's side of a Proxmox server. The part that keeps the files also keeps the keys and asks the server; this file
 // remembers what came back, asks again while somebody looks at it, and says plainly what went wrong.
 import { call, on } from '../../../files/client';
+import { deafGone, hearGone, onGone } from '../gone';
 import { redraw } from '../../../load';
 import { redrawModals } from '../../../modal';
 import { keepNames } from '../../../vocab';
@@ -16,7 +17,7 @@ export class PveError extends Error { code?: string; status?: number; errors?: R
 export const servers: { list: Server[]; can?: boolean; find?: boolean; way?: Row; error?: Error; busy?: boolean; at: number } = { list: [], at: 0 };
 const drawn = (): void => { redraw(); redrawModals(); };
 export const drawnAgain = drawn;
-export const pve = <T = any>(op: string, o?: unknown): Promise<T> => call<T>(`pve.${op}`, o);
+export const pve = <T = any>(op: string, o?: unknown): Promise<T> => { hearGone(); return call<T>(`pve.${op}`, o); };
 export async function reload(): Promise<void> { servers.busy = true; try { Object.assign(servers, { ...rename(await pve('list')), error: undefined }); } catch (e) { servers.error = e as Error; } servers.busy = false; servers.at = Date.now(); drawn(); }
 const rename = (r: Row) => ({ list: r.servers as Server[], can: r.can as boolean, find: !!r.find, way: r.way as Row });
 export const serverOf = (id: string): Server | undefined => servers.list.find((s) => s.id === id);
@@ -64,8 +65,10 @@ export const api = <T = any>(s: string, path: string, params?: Params, every = 0
 /** After something changed there, everything on the page is asked for again. The old words stay until the new ones are there. */
 export function stale(s?: string, part = ''): void { for (const [n, k] of store) if ((!s || n.startsWith(`${s} `)) && n.includes(part) && !n.endsWith(' schema')) k.stale = true; drawn(); }
 export const forget = (s: string): void => { for (const n of [...store.keys()]) if (n.startsWith(`${s} `)) store.delete(n); goFull(s, false); };
+const clear = (): void => { store.clear(); fuller.clear(); Object.assign(servers, { list: [], at: 0, can: undefined, error: undefined, busy: false }); clearInterval(beat); beat = undefined; };
+onGone(clear);
 /** For tests. */
-export const reset = (): void => { hearing = false; ears.clear(); early.clear(); store.clear(); fuller.clear(); Object.assign(servers, { list: [], at: 0, can: undefined, error: undefined, busy: false }); clearInterval(beat); beat = undefined; };
+export const reset = (): void => { clear(); deafGone(); hearing = false; ears.clear(); early.clear(); };
 
 // What the server of this version can be asked.
 export const schema = (s: string): Kept<Entry[]> => keep<Entry[]>(`${s} schema`, () => pve<Entry[]>('schema', { id: s }));

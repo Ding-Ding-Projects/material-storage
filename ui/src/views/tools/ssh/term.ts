@@ -10,6 +10,8 @@ import { call } from '../../../files/client';
 import { saved } from '../../../files/save';
 import { note } from '../parts';
 import { lamp, more } from '../proxmox/frame';
+import { beforeLeaving } from '../../../files/client';
+import { onGone } from '../gone';
 import { codeOf, fresh, hear, Host, hostOf, ssh, tell } from './client';
 import './asks';
 
@@ -65,7 +67,12 @@ export class Session {
 }
 export const look = { panes: [] as string[], front: '', many: 1, find: false, text: '', regex: false, all: false, keys: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, size: typeof innerWidth === 'number' && innerWidth < 700 ? 12 : 14, hit: -1, found: 0 };
 export const sessions = (): Session[] => [...mine.values()];
-export const endAll = (): void => { for (const s of [...mine.values()]) s.end(); heard = false; early.clear(); Object.assign(look, { panes: [], front: '', many: 1, find: false, text: '', all: false }); };
+const over = (): void => { for (const s of [...mine.values()]) s.end(); early.clear(); Object.assign(look, { panes: [], front: '', many: 1, find: false, text: '', all: false }); };
+onGone(over);
+// What is being recorded is put away while the files are still open.
+beforeLeaving(async () => { for (const s of mine.values()) if (s.tape) await s.keep(); });
+/** For tests. */
+export const endAll = (): void => { over(); heard = false; };
 const shown = (): Session[] => look.panes.map((x) => mine.get(x)).filter((x): x is Session => !!x), front = (): Session | undefined => mine.get(look.front);
 function bring(id: string): void { look.front = id; if (!look.panes.includes(id)) { if (look.panes.length < look.many) look.panes.push(id); else look.panes[look.panes.length - 1] = id; } redraw(); setTimeout(() => mine.get(id)?.term?.focus(), 30); }
 /** Opens one more terminal and goes there. */

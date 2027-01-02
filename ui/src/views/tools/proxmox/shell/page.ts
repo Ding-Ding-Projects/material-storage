@@ -1,4 +1,5 @@
 // Under the hood of one server: what Proxmox itself can only do in its shell, each with a form of its own.
+import { onGone } from '../../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../../words';
 import { btn, icon, iconBtn, plain, select, textField, toggle } from '../../../../c';
@@ -24,6 +25,7 @@ const fileRow = (s: string, n: string, f: (typeof FILES)[number]): TemplateResul
 
 // ---- The first time ----
 const way = { at: '', user: 'root', password: '', key: '', all: true, busy: '', error: '' };
+onGone(() => { Object.assign(way, { at: '', password: '', key: '', busy: '', error: '' }); });
 function wayIn(s: string, n: string): TemplateResult {
   if (way.at !== `${s} ${n}`) Object.assign(way, { at: `${s} ${n}`, user: 'root', password: '', key: known()?.hosts.find((h) => h.pve?.s === s)?.keys?.[0] ?? '', all: true, busy: '', error: '' });
   const all = nodesOf(s), others = all.filter((x) => x !== n && !entryOf(s, x)), l = [n, ...(way.all ? others : [])], keys = ssh.all?.keys ?? [];
