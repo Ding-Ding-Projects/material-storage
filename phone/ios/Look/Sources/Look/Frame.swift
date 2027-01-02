@@ -226,7 +226,7 @@ import WebKit
         if let p = l.sheetPresentationController {
             let all = view.bounds.height
             p.prefersGrabberVisible = true; p.preferredCornerRadius = Tones.shared.plain ? 12 : 34; p.prefersScrollingExpandsWhenScrolledToEdge = true
-            p.detents = tall ? [.large()] : [.custom(identifier: .init("fit")) { [weak l] c in min(c.maximumDetentValue, max(220, l?.wanted ?? all / 2)) }] + [.large()]
+            p.detents = tall ? [.large()] : [.custom(identifier: .init("fit")) { [weak l] c in min(c.maximumDetentValue - 48, max(220, l?.wanted ?? all / 2)) }] + [.large()]
         }
         sheets.append((s.id, l, l)); highest.present(l, animated: true)
     }

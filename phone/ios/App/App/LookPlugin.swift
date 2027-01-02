@@ -13,8 +13,8 @@ public class LookPlugin: CAPPlugin, CAPBridgedPlugin {
 
     init(_ ground: Frame) { self.ground = ground; super.init() }
 
-    /// Off until every feature of the old look is in the new one. `-newLook YES` at the start turns it on for a try.
-    static var on: Bool { UIDevice.current.userInterfaceIdiom == .phone && UserDefaults.standard.bool(forKey: "newLook") }
+    /// On for every iPhone. `-newLook NO` at the start shows the look from before, to compare.
+    static var on: Bool { UIDevice.current.userInterfaceIdiom == .phone && (UserDefaults.standard.object(forKey: "newLook") == nil || UserDefaults.standard.bool(forKey: "newLook")) }
 
     override public func load() {
         DispatchQueue.main.async { [weak self] in self?.ground?.tell = { [weak self] what, o in if Frame.talks { NSLog("%@", "LOOK > \(what) \(o)") }; self?.notifyListeners("did", data: o.merging(["what": what]) { $1 }) } }

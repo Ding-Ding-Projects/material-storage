@@ -4,8 +4,8 @@ On an iPhone, Swift draws what a finger touches most, and the pages of the app d
 `phone/ios/Look` is the Swift part. It knows nothing of files or keys: `ui/src/ios` tells it what to show, as text, and hears
 what was pressed. Locking, storage and every rule stay in one place, the same as on a computer.
 
-The look is **switched off** until all of it was tried. `-newLook YES` at the start turns it on for a try
-(`LookPlugin.on`). iPad, Android and computers keep theirs.
+Every iPhone has this look. `-newLook NO` at the start shows the one from before, to compare (`LookPlugin.on`).
+iPad, Android and computers keep theirs.
 
 ## What Swift draws, and what stays a page
 
