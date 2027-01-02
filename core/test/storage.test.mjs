@@ -154,8 +154,14 @@ test('a large file that already lies at GitHub is shared from there, without a s
   const gh = own(await githubStandIn()), src = tmp('src'), film = randomBytes(30_300_000), note = Buffer.from('small, and copied'); writeFileSync(join(src, 'film.bin'), film); writeFileSync(join(src, 'secret.txt'), randomBytes(700_000)); writeFileSync(join(src, 'note.txt'), note);
   let sent, box; open.push({ close: () => box?.stop() }); const live = { open: async (o) => { sent = { ...o, parts: new Map() }; return { put: async (n, b) => { sent.parts.set(n, Buffer.from(b)); }, stop: async () => {}, start: async (id) => { box = createShareServer({ page: 'x', list: id, until: o.until, have: (n) => sent.parts.get(n)?.length, read: async (n, a, b) => sent.parts.get(n).subarray(a, b), far: new Map(Object.entries(o.far ?? {})), store: folderStore(tmp('orders'), 100e6) }); return { url: `http://127.0.0.1:${await box.listen()}`, name: 'box' }; } }; }, look: async () => ({ on: true }), runs: () => true };
   const a = Object.assign(await createStorage({ ...nodePlatform({ dir: tmp('app'), secret, name: 'Test', config: { far: 4 << 20, github: { api: gh.base, uploads: gh.base, web: gh.base, gap: 0 } } }), live }, { cost, emit: () => {} }), {}); open.push(a); await a.call('create', local()); await a.call('place.github', { token: gh.token });
-  // The film and something private go in together, so they meet in one locked object.
-  const r = await a.call('bring', { from: { paths: ['film.bin', 'secret.txt', 'note.txt'].map((n) => join(src, n)) } }); while (!(await a.call('work')).find((x) => x.id === r.work)?.ended) await new Promise((ok) => setTimeout(ok, 20)); await a.call('sync'); await a.call('sync');
+  // Flush a whole-chunk prefix first. It stays available for direct sharing even
+  // when the importer packs the tail together with the unrelated private file.
+  // The background sync timer must not decide whether this fixture has a reusable pack.
+  const { cutFor } = await import('../src/vault.js');
+  const prefix = film.subarray(0, 20 * cutFor(film.length));
+  await a.call('write', { name: 'film.bin', bytes: prefix });
+  await a.call('sync');
+  const r = await a.call('bring', { clash: 'version', from: { paths: ['film.bin', 'secret.txt', 'note.txt'].map((n) => join(src, n)) } }); while (!(await a.call('work')).find((x) => x.id === r.work)?.ended) await new Promise((ok) => setTimeout(ok, 20)); await a.call('sync'); await a.call('sync');
   const ids = ['film.bin', 'note.txt'].map((n) => a.vault.find(n)), s = await a.call('shareLive', { ids, run: 'ssh', where: 'me@there' }), copied = [...sent.parts.values()].reduce((n, b) => n + b.length, 0); assert.ok(Object.keys(sent.far ?? {}).length >= 1, 'something is read from GitHub'); assert.ok(sent.size < film.length * 0.7, `only ${sent.size} bytes are copied`); assert.ok(copied < film.length);
   for (const n of Object.keys(sent.far)) assert.ok(a.vault.tree.packChunks(n).every(([c]) => ids.some((id) => a.vault.tree.version(id).c.includes(c))), 'nothing else lies in what the link can open');
   assert.ok(![...Object.values(sent.far)].some((f) => JSON.stringify(f).includes(gh.token)));
