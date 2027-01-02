@@ -125,13 +125,22 @@ func sum(mb int) string {
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// free finds a port below the ones that a system gives to whoever asks for any: a server that is away for a while has to get
+// its own port again, and another program that got it meanwhile would keep it.
 func free(t *testing.T) int {
-	c, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	b := make([]byte, 2)
+	for i := 0; i < 200; i++ {
+		_, _ = rand.Read(b)
+		port := 20000 + (int(b[0])<<8|int(b[1]))%12000
+		c, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", port))
+		if err == nil {
+			_ = c.Close()
+			return port
+		}
 	}
-	defer c.Close()
-	return c.LocalAddr().(*net.UDPAddr).Port
+	t.Fatal("no free port")
+	return 0
 }
 func newServer(t *testing.T) *server {
 	s := &server{port: free(t)}
