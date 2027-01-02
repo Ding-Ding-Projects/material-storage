@@ -10,7 +10,7 @@ concurrency: { group: 'iphone-look-${{ github.ref }}', cancel-in-progress: true 
 jobs:
   press:
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,7 +28,7 @@ jobs:
           xcodebuild -project phone/ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$RUNNER_TEMP/sim" build 2>&1 | grep -E "error:|BUILD|\*\*" | sort -u || { echo 'It did not build.'; exit 1; }
           test -d "$(find "$RUNNER_TEMP/sim/Build/Products" -name '*.app' -maxdepth 2 | head -1)"
       - name: Press it
-        timeout-minutes: 40
+        timeout-minutes: 50
         run: |
           command -v xcodegen > /dev/null || brew install -q xcodegen
           xcrun simctl bootstatus "$PHONE" > /dev/null

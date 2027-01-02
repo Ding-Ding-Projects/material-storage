@@ -7,11 +7,12 @@
 import { presetBar } from '../presets';
 import { nothing, TemplateResult } from 'lit';
 import { t } from '../i18n';
-import { chip, btn, icon, plain, textField } from '../c';
+import { chip, btn, icon, iconBtn, plain, textField } from '../c';
 import { FLAGS, patternError, cleanFlags, RegexAnswer } from './engine';
 import { PIECES } from './pieces';
 import { runWithLimit, WorkerFactory } from './runner';
 import { html } from '../words';
+import { skin } from '../skin';
 
 export interface SearchState {
   text: string;
@@ -96,11 +97,13 @@ export function regexBuilder(state: SearchState, changed: () => void, onChange: 
 export function searchBox(opts: { label: string; state: SearchState; onChange: () => void; id?: string; small?: boolean }): TemplateResult {
   const { state, label, onChange } = opts;
   const changed = () => { state.runError = undefined; onChange(); };
+  // On the iPhone the builder is always in sight, and a press on it switches patterns on.
+  const always = !!skin()?.patterns, build = () => { if (state.regex) state.builderOpen = !state.builderOpen; else { state.regex = state.builderOpen = true; state.runError = undefined; } onChange(); };
   const error = state.regex && state.text ? patternError(state.text, state.flags) ?? state.runError : undefined;
   if (opts.small) return html`<div class="search-box small">
     <div class="search-row">
       ${plain() ? nothing : icon('search')}<input type="search" autocomplete="off" spellcheck="false" data-no-draft aria-label=${label} placeholder=${label} .value=${state.text} aria-invalid=${String(!!error)} @input=${(e: Event) => { state.text = (e.target as HTMLInputElement).value; changed(); }}>
-      ${state.regex ? html`<button type="button" class="rx" aria-label=${t('regex.builder')} title=${t('regex.builder')} aria-expanded=${String(state.builderOpen)} @click=${() => { state.builderOpen = !state.builderOpen; onChange(); }}>${plain() ? '…' : icon('build')}</button>` : nothing}
+      ${state.regex || always ? html`<button type="button" class="rx" aria-label=${t('regex.builder')} title=${t('regex.builder')} aria-expanded=${String(state.regex && state.builderOpen)} @click=${build}>${plain() ? '…' : icon('build')}</button>` : nothing}
       <button type="button" class="rx" aria-label=${t('regex.switch')} title=${t('regex.switch')} aria-pressed=${String(state.regex)} @click=${() => { state.regex = !state.regex; state.builderOpen = false; changed(); }}>.*</button>
     </div>
     <p class="regex-error" role="status">${error ? `${t('regex.error')}: ${error}` : ''}</p>
@@ -110,7 +113,7 @@ export function searchBox(opts: { label: string; state: SearchState; onChange: (
     <div class="search-row">
       ${textField(label, state.text, (v) => { state.text = v; changed(); }, { type: 'search', id: opts.id })}
       ${chip(t('regex.switch'), state.regex, () => { state.regex = !state.regex; state.builderOpen = state.regex; changed(); })}
-      ${state.regex ? btn(t('regex.builder'), () => { state.builderOpen = !state.builderOpen; onChange(); }, { kind: 'text', icon: 'build' }) : nothing}
+      ${always ? iconBtn('build', t('regex.builder'), build) : state.regex ? btn(t('regex.builder'), build, { kind: 'text', icon: 'build' }) : nothing}
     </div>
     <p class="regex-error" role="status">${error ? `${t('regex.error')}: ${error}` : ''}</p>
     ${state.regex && state.builderOpen ? regexBuilder(state, changed, onChange) : nothing}

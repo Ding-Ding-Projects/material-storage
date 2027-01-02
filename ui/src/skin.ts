@@ -3,6 +3,7 @@
 import type { Location } from './router';
 import type { MenuItem } from './ui';
 import type { Item } from './files/client';
+import type { SearchState } from './regex/search-box';
 
 export interface Skin {
   /** Whether the phone draws this page itself, so that the web has nothing to draw. */
@@ -17,6 +18,8 @@ export interface Skin {
   look(x: Item, others: Item[]): boolean;
   /** The sheet with everything about a file, or about the page when nothing was given. */
   about?(one?: Item): boolean;
+  /** The builder for patterns in a sheet of its own, for a search bar that has no room for it. */
+  patterns?(s: SearchState, change: () => void, done?: () => void): void;
 }
 let worn: Skin | undefined;
 export const skin = (): Skin | undefined => worn;

@@ -2,7 +2,7 @@
 import { applyVocabulary } from '../vocab';
 
 /** What a person reads of it. Their own words for things are put in here, because nothing of this passes through the page. */
-const READ = new Set(['title', 'sub', 'up', 'more', 'label', 'afterLabel', 'dotLabel', 'hint', 'regexLabel', 'wrong', 'done', 'all', 'action', 'close', 'none', 'group', 'note', 'old', 'said', 'name', 'picked']), FILES = ['files', 'grid', 'folders', 'photos'];
+const READ = new Set(['title', 'sub', 'up', 'more', 'label', 'afterLabel', 'dotLabel', 'hint', 'regexLabel', 'build', 'wrong', 'done', 'all', 'action', 'close', 'none', 'group', 'note', 'old', 'said', 'name', 'picked']), FILES = ['files', 'grid', 'folders', 'photos'];
 /** `theirs`: the title is a name that a person gave, so it stays as it is. Files and folders in a list always are. */
 export function inOwnWords<T>(o: T, names = false): T {
   if (Array.isArray(o)) return o.map((x) => inOwnWords(x, names)) as T; if (!o || typeof o !== 'object') return o;

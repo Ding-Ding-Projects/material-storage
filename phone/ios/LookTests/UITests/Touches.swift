@@ -90,6 +90,40 @@ final class Touches: XCTestCase {
         for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE more, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
     }
 
+    /// The files come back after every start, also when the system never answers about live activities. When the phone itself does
+    /// not answer, the page says so.
+    func testStarting() {
+        let on = ["-newLook", "YES"]; app.launchArguments = on; app.launch(); if !come() { picture("80-nothing"); XCTFail("The files never came."); return }
+        step("closed in the middle and opened again"); app.buttons["add"].tap(); rest(0.5); app.terminate(); app.launch(); if !any("Lake at dawn.jpg").waitForExistence(timeout: 40) { wrong.append("the files did not come back") }; picture("81-again")
+        step("no answer about live activities"); app.terminate(); app.launchArguments = on + ["-liveSilent", "YES"]; app.launch(); if !any("Lake at dawn.jpg").waitForExistence(timeout: 40) { wrong.append("without live activities the files did not come") }; picture("82-no-live")
+        tap("tab-files"); tap("tab-photos"); XCUIDevice.shared.press(.home); rest(12); app.activate(); rest(2); tap("tab-files"); if !any("Budget 2027.xlsx").waitForExistence(timeout: 10) { wrong.append("after being away the files are gone") }; picture("83-away")
+        step("no answer at all"); app.terminate(); app.launchArguments = on + ["-phoneSilent", "YES"]; app.launch(); if !any("Try again").waitForExistence(timeout: 40) { wrong.append("the page stays empty when the phone does not answer") }; picture("84-silent")
+        step("all well again"); app.terminate(); app.launchArguments = on; app.launch(); if !any("Lake at dawn.jpg").waitForExistence(timeout: 40) { wrong.append("the files did not come back in the end") }; picture("85-well")
+        for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE starting, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
+    }
+
+    /// The builder for patterns from the bar of a page, of a menu and of a sheet, and the last button of a long page.
+    func testBuilder() {
+        app.launchArguments = ["-newLook", "YES", "-lookTalks", "YES"]; app.launch(); if !come() { picture("70-nothing"); XCTFail("The files never came."); return }; rest(4)
+        let size = app.frame.size, build = { self.app.buttons.matching(NSPredicate(format: "label == 'Regex builder'")) }
+        /// Presses the button in the bar that is in front, writes a pattern and searches with it.
+        func made(_ from: String, _ pattern: String, _ name: String) {
+            step("the builder from \(from)"); let l = build(), b = (0..<l.count).map { l.element(boundBy: $0) }.last { $0.isHittable }
+            guard let b else { wrong.append("no builder on \(from)"); picture(name); return }; b.tap(); rest(1.6); if app.keyboards.count > 0 { wrong.append("the builder from \(from) opened the keyboard") }; picture(name)
+            let web = app.webViews.firstMatch, f = web.descendants(matching: .any).matching(NSPredicate(format: "elementType == %d OR elementType == %d", XCUIElement.ElementType.searchField.rawValue, XCUIElement.ElementType.textField.rawValue)).firstMatch
+            if f.waitForExistence(timeout: 5) { f.tap(); rest(0.6); f.typeText(pattern + "\n") } else { wrong.append("the builder from \(from) has no field") }; rest(0.8); tap("Search with it"); rest(1.6); picture("\(name)-found")
+        }
+        tap("tab-files"); rest(); made("a folder", "^lake", "71-builder"); if !any("Lake at dawn.jpg").exists || any("Budget 2027.xlsx").exists { wrong.append("the pattern of the builder was not used on the page") }
+        tap("tab-files"); rest(); tap("tab-files"); rest(); any("Lake at dawn.jpg").press(forDuration: 1); rest(); made("a menu", "^rena", "72-menu"); if !any("Rename").exists || any("Pick several").exists { wrong.append("the menu did not come back with the pattern") }; at(size.width / 2, 76).tap(); rest(1.2)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More for Lake'")).firstMatch.tap(); rest(1.2); made("a sheet", "^rena", "73-sheet"); if !any("Rename").exists || any("More info").exists { wrong.append("the sheet did not come back with the pattern") }; at(size.width / 2, 170).press(forDuration: 0.05, thenDragTo: at(size.width / 2, size.height - 10), withVelocity: .fast, thenHoldForDuration: 0); rest(1.2)
+        step("the end of the vault's page"); tap("tab-more"); rest(); for _ in 0..<5 where !any("Private vault").isHittable { app.swipeUp(); rest(0.5) }; tap("Private vault"); rest(2); picture("74-vault")
+        for _ in 0..<4 { app.swipeUp(); rest(0.5) }; picture("75-vault-end"); let next = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS 'your way back in'")).firstMatch, bar = any("tab-files").frame
+        if !next.exists || next.frame.maxY > bar.minY { wrong.append("the bar covers Next: \(next.frame) under \(bar)") }
+        let pins = app.webViews.secureTextFields; if pins.count > 1 { for n in 0..<2 { pins.element(boundBy: n).tap(); rest(0.6); pins.element(boundBy: n).typeText("482915"); rest(0.5) }; picture("76-vault-typed"); app.swipeUp(); rest(0.6) } else { wrong.append("the vault has no fields for a PIN") }
+        if next.isHittable { next.tap() } else { app.swipeUp(); rest(); next.tap() }; rest(3); picture("77-vault-next"); if !any("Keep this code").exists { wrong.append("Next did not lead on") }
+        for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE the builder, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
+    }
+
     /// The live activities and the widgets, as the system itself draws them.
     func testTheLockScreen() {
         let home = XCUIApplication(bundleIdentifier: "com.apple.springboard"), lock = NSSelectorFromString("pressLockButton")

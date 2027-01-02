@@ -31,7 +31,9 @@ import WebKit
         footHost = host(FootBar(foot: foot), low: true); wordHost = host(WordBar(words: words), low: true)
         for v in [lid, gate] { v.frame = view.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(v); v.isHidden = true }
         let m = UIHostingController(rootView: MenuView(model: menu)); m.view.backgroundColor = .clear; m.view.isHidden = true; addChild(m); m.view.frame = view.bounds; m.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(m.view); m.didMove(toParent: self); menuHost = m
-        menu.picked = { [weak self] id, pick in guard let self else { return }; self.tell("menu", ["id": id, "pick": pick ?? ""]); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if !self.menu.shown { self.menuHost?.view.isHidden = true } } }
+        let rest: () -> Void = { [weak self] in DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { guard let self, !self.menu.shown else { return }; self.menuHost?.view.isHidden = true } }
+        menu.picked = { [weak self] id, pick in self?.tell("menu", ["id": id, "pick": pick ?? ""]); rest() }
+        menu.built = { [weak self] id, text, regex in self?.tell("menuBuild", ["id": id, "text": text, "regex": regex]); rest() }
         foot.tab = { [weak self] id in self?.tab(id) }
         foot.press = { [weak self] id in guard let self else { return }; self.tell("press", ["screen": self.screen?.route ?? "", "section": "@bar", "id": id, "act": ""]) }
         words.press = { [weak self] id in self?.tell("word", ["id": id]); self?.words.now = nil }

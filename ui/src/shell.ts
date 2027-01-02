@@ -73,6 +73,7 @@ import { installPersonal, elementMenu } from './personal/install';
 import { aidStrip } from './personal/aids';
 import { logoSrc } from './personal/logo';
 import { skin } from './skin';
+import { startPage } from './files/starting';
 
 export { PAGES, type Page } from './pages';
 export { initTabs, closeTab, openEveryTab } from './tabs';
@@ -228,7 +229,7 @@ function drawNow(): void {
   document.documentElement.dataset.page = current.name;
   // Written only when it is another one: the browser works out every style of the page again, also for the same language.
   const speaks = s.language === 'yue' && !s.schoolMode ? 'zh-HK' : 'en'; if (document.documentElement.lang !== speaks) document.documentElement.lang = speaks;
-  const over = ready() ? cover() : html`<div class="f-gate" aria-busy="true"></div>`; document.documentElement.toggleAttribute('data-gate', !!over);
+  const over = ready() ? cover() : startPage(); document.documentElement.toggleAttribute('data-gate', !!over);
   if (over) { render(html`<div class="app f-covered">${titleBar()}<main id="content" tabindex="-1">${over}</main></div>`, root); drawBusyOnly(); phone?.drawn(current, true); return; }
   render(html`<div class="app ${s.adhd.focus ? 'focus-mode' : ''}">
     ${plain() ? nothing : html`<div class="sky at-${placeOf(current.name)}" aria-hidden="true"><i></i><i></i><i></i><i></i></div>`}

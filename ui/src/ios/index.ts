@@ -31,7 +31,7 @@ import * as a from '../files/actions';
 import { hear, here, inOwnWords, say } from './native';
 import { forget, Page, pageOf, pressed, show } from './describe';
 import { binScreen, folderScreen, home, listScreen, photosScreen, searchScreen, things, when } from './files';
-import { drawSheets, fileMenu, holdMenu, menu, menuAnswered, searchSheet, sheetShut } from './menus';
+import { drawSheets, fileMenu, holdMenu, menu, menuAnswered, menuBuild, regexHelp, searchSheet, sheetShut } from './menus';
 import { moreScreen } from './more';
 import { settingsScreen } from './settings';
 import { add, person, share } from './top';
@@ -145,6 +145,7 @@ function did(what: string, o: any): void {
     case 'top': document.querySelector<HTMLElement>('#content .dock-page:not([hidden])')?.scrollTo({ top: 0, behavior: 'smooth' }); break;
     case 'again': if (o.tab === 'photos' || o.tab === 'files') void a.ready(); break;
     case 'menu': menuAnswered(o.id, o.pick); break;
+    case 'menuBuild': menuBuild(o.id, o.text, o.regex); break;
     case 'word': words.get(o.id)?.(); words.delete(o.id); break;
     case 'thumbs': void thumbs(o.keys); break;
     case 'sheetShut': sheetShut(o.id); break;
@@ -167,7 +168,7 @@ export function start(): void {
   wear({
     covers: own, drawn, work: later, menu: (items: MenuItem[]) => menu(items),
     toast: (text, o) => { const id = ++word; if (o.onAction) words.set(id, o.onAction); if (words.size > 20) words.delete(words.keys().next().value!); say('word', { ...inOwnWords({ id, action: o.action }), text: applyVocabulary(text), bad: o.tone === 'error' || undefined, seconds: (o.timeout ?? 5000) / 1000 }); },
-    look, about,
+    look, about, patterns: regexHelp,
   });
   watchModals();
   // Nothing of the private vault stays in what the phone keeps: a picture of its page, one that was looked at, or its words.

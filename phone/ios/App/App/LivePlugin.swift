@@ -27,10 +27,16 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
     }
     deinit { hears.forEach(NotificationCenter.default.removeObserver) }
 
+    /// The system may take long to answer about live activities, or never do it until the phone is started anew. Every request of the
+    /// page waits in one line, so an answer that never comes would hold up all of them, the one for the files too. That is why this
+    /// is only ever asked in a line of its own (`LiveLine`), and never on the main thread.
     @objc func can(_ call: CAPPluginCall) {
         guard #available(iOS 16.2, *) else { call.resolve(["can": false, "why": "old", "widgets": true]); return }
-        let on = ActivityAuthorizationInfo().areActivitiesEnabled
-        call.resolve(["can": on, "why": on ? "" : "off", "widgets": true, "there": Activity<LiveAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }.map(\.attributes.id)])
+        guard !LiveLine.stuck else { call.resolve(["can": false, "why": "silent", "widgets": true]); return }
+        LiveLine.ask {
+            let on = ActivityAuthorizationInfo().areActivitiesEnabled
+            call.resolve(["can": on, "why": on ? "" : "off", "widgets": true, "there": Activity<LiveAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }.map(\.attributes.id)])
+        }
     }
 
     @available(iOS 16.2, *)
@@ -43,13 +49,17 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
     @available(iOS 16.2, *)
     private func find(_ id: String) -> Activity<LiveAttributes>? { Activity<LiveAttributes>.activities.first { $0.attributes.id == id && ($0.activityState == .active || $0.activityState == .stale) } }
 
+    /// Whether the app is on the screen is known on the main thread alone. What follows happens in the line for live activities.
+    private func front(_ then: @escaping (Bool) -> Void) { DispatchQueue.main.async { let on = UIApplication.shared.applicationState != .background; LiveLine.ask { then(on) } } }
+
     /// Starts it or renews it. `stale` says after how many seconds of silence it no longer counts as news.
     @objc func put(_ call: CAPPluginCall) {
         guard #available(iOS 16.2, *), let id = call.getString("id") else { call.resolve(["on": false]); return }
         let content = ActivityContent(state: state(call), staleDate: call.getDouble("stale").map { Date().addingTimeInterval($0) }, relevanceScore: call.getDouble("weight") ?? 50), route = call.getString("route") ?? "home"
-        Task { @MainActor in
-            if let a = find(id) { await a.update(content); call.resolve(["on": true]); return }
-            guard ActivityAuthorizationInfo().areActivitiesEnabled, UIApplication.shared.applicationState != .background else { call.resolve(["on": false]); return }
+        guard !LiveLine.stuck else { call.resolve(["on": false]); return }
+        front { front in
+            if let a = self.find(id) { Task { await a.update(content); call.resolve(["on": true]) }; return }
+            guard front, ActivityAuthorizationInfo().areActivitiesEnabled else { call.resolve(["on": false]); return }
             do { _ = try Activity.request(attributes: LiveAttributes(id: id, route: route), content: content, pushType: nil); call.resolve(["on": true]) } catch { call.resolve(["on": false, "why": error.localizedDescription]) }
         }
     }
@@ -57,8 +67,9 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func end(_ call: CAPPluginCall) {
         guard #available(iOS 16.2, *), let id = call.getString("id") else { call.resolve(); return }
         let last = call.getString("title") == nil ? nil : ActivityContent(state: state(call), staleDate: nil), stay = call.getDouble("seconds") ?? 0
-        Task { @MainActor in
-            for a in Activity<LiveAttributes>.activities where a.attributes.id == id { await a.end(last, dismissalPolicy: last == nil || stay <= 0 ? .immediate : .after(Date().addingTimeInterval(stay))) }
+        guard !LiveLine.stuck else { call.resolve(); return }
+        Task {
+            for a in await LiveLine.all() where a.attributes.id == id { await a.end(last, dismissalPolicy: last == nil || stay <= 0 ? .immediate : .after(Date().addingTimeInterval(stay))) }
             call.resolve()
         }
     }
@@ -70,16 +81,17 @@ public class LivePlugin: CAPPlugin, CAPBridgedPlugin {
     /// The meter's reading, as a computer gives it.
     @objc func resets(_ call: CAPPluginCall) {
         let read = call.getBool("read") ?? false, again = call.getBool("again") ?? false
-        Task { let a = await LiveResets.answer(read: read, again: again); if #available(iOS 16.2, *) { await LiveResets.show(LiveResets.book) }; await MainActor.run { call.resolve(["json": (try? JSONSerialization.data(withJSONObject: a)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"]) } }
+        Task { let a = await LiveResets.answer(read: read, again: again); call.resolve(["json": (try? JSONSerialization.data(withJSONObject: a)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"]); if #available(iOS 16.2, *), !LiveLine.stuck { await LiveResets.show(LiveResets.book) } }
     }
     /// The community's estimate on the lock screen, on or off.
     @objc func estimate(_ call: CAPPluginCall) {
         guard #available(iOS 16.2, *) else { call.resolve(["on": false]); return }
         let on = call.getBool("on") ?? false
-        Task { @MainActor in
-            if !on { for a in Activity<LiveAttributes>.activities where a.attributes.id == "estimate" { await a.end(nil, dismissalPolicy: .immediate) }; call.resolve(["on": false]); return }
-            let b = LiveResets.book; if find("estimate") != nil { await LiveResets.show(b); call.resolve(["on": true]); return }
-            guard ActivityAuthorizationInfo().areActivitiesEnabled, UIApplication.shared.applicationState != .background else { call.resolve(["on": false]); return }
+        guard !LiveLine.stuck else { call.resolve(["on": false]); return }
+        if !on { Task { for a in await LiveLine.all() where a.attributes.id == "estimate" { await a.end(nil, dismissalPolicy: .immediate) }; call.resolve(["on": false]) }; return }
+        front { front in
+            let b = LiveResets.book; if self.find("estimate") != nil { Task { await LiveResets.show(b); call.resolve(["on": true]) }; return }
+            guard front, ActivityAuthorizationInfo().areActivitiesEnabled else { call.resolve(["on": false]); return }
             LiveShelf.store.set(Date(), forKey: "estimate since")
             let c = ActivityContent(state: LiveResets.state(b), staleDate: (b.readAt ?? Date()).addingTimeInterval(900), relevanceScore: 20)
             do { _ = try Activity.request(attributes: LiveAttributes(id: "estimate", route: "resets"), content: c, pushType: nil); call.resolve(["on": true]) } catch { call.resolve(["on": false, "why": error.localizedDescription]) }

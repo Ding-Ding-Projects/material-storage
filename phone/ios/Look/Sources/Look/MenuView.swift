@@ -6,6 +6,13 @@ import SwiftUI
     /// The file that is being held, until its menu arrives.
     @Published var held: Item?
     var picked: (String, String?) -> Void = { _, _ in }
+    var built: (String, String, Bool) -> Void = { _, _, _ in }
+    /// Makes room for the builder. The menu comes back with what was made there.
+    func build(_ text: String, _ regex: Bool) {
+        guard let m = menu else { return }
+        withAnimation(Move.quick) { shown = false }
+        menu = nil; held = nil; built(m.id, text, regex)
+    }
     func close(_ id: String? = nil) {
         let m = menu; withAnimation(Move.quick) { shown = false }
         if let m { picked(m.id, id) }
@@ -37,7 +44,7 @@ struct MenuView: View {
                 .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { if text.isEmpty { pulled = $0.translation.height } }.onEnded { let far = $0.translation.height > 110; withAnimation(Move.quick) { pulled = 0 }; if far { model.close() } })
             }
         }
-        .onChange(of: model.menu?.id) { _ in text = ""; regex = false; open = "" }
+        .onChange(of: model.menu?.id) { _ in text = model.menu?.search.text ?? ""; regex = model.menu?.search.regex ?? false; open = "" }
         .accessibilityAddTraits(.isModal).accessibilityAction(.escape) { model.close() }
     }
 
@@ -53,9 +60,9 @@ struct MenuView: View {
     }
 
     private func choices(_ m: Menu, room: CGFloat) -> some View {
-        let found = Sift.find(m.items, text, regex), most = room - (m.head ?? model.held == nil ? 150 : room > 620 && (model.held ?? m.head)?.thumb != nil && text.isEmpty ? min(210, room * 0.25) + 222 : 240)
+        let found = Sift.find(m.items, text, regex, m.search.flags ?? "i"), most = room - (m.head ?? model.held == nil ? 150 : room > 620 && (model.held ?? m.head)?.thumb != nil && text.isEmpty ? min(210, room * 0.25) + 222 : 240)
         return VStack(spacing: 4) {
-            SearchField(search: Search(hint: m.search.hint, text: nil, regex: nil, regexLabel: m.search.regexLabel, wrong: found.wrong ? m.search.wrong : nil), raised: "s3", typed: { text = $0; regex = $1 }).padding([.horizontal, .top], 8)
+            SearchField(search: Search(hint: m.search.hint, text: text, regex: regex, regexLabel: m.search.regexLabel, wrong: found.wrong ? m.search.wrong : nil, build: m.search.build), raised: "s3", typed: { text = $0; regex = $1 }, build: { model.build(text, regex) }).padding([.horizontal, .top], 8)
             ScrollView {
                 VStack(spacing: 0) {
                     if found.items.isEmpty { Text(verbatim: m.none).font(tones.font(15)).foregroundStyle(tones["on2"]).padding(20) }

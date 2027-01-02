@@ -37,7 +37,8 @@ export const stampNow = (): number => stamp;
 const watchers = new Set<() => void>();
 /** Told whenever the account, the lock or the files may have changed. */
 export const watch = (f: () => void): void => { watchers.add(f); };
-const both = () => { for (const f of watchers) f(); redraw(); redrawModals(); };
+/** One that fails must not keep the others, or the page itself, from hearing of it. */
+const both = () => { for (const f of watchers) try { f(); } catch (e) { console.error(e); } redraw(); redrawModals(); };
 
 // ---- Folders and lists: the last answer stays on screen until the newer one is there ----
 /** Names belong to the person, so they are never said in other words. */

@@ -156,7 +156,7 @@ enum LiveResets {
     }
     @available(iOS 16.2, *)
     static func show(_ b: Book) async {
-        for a in Activity<LiveAttributes>.activities where a.attributes.id == "estimate" {
+        for a in await LiveLine.all() where a.attributes.id == "estimate" {
             await a.update(.init(state: state(b, since: LiveShelf.store.object(forKey: "estimate since") as? Date), staleDate: (b.readAt ?? Date()).addingTimeInterval(900)))
         }
     }

@@ -15,7 +15,7 @@ export interface Line {
 }
 export type Style = 'files' | 'grid' | 'folders' | 'photos' | 'lines' | 'tiles' | 'chips' | 'cards' | 'note' | 'empty' | 'colours' | 'buttons';
 export interface Part { id: string; style: Style; title?: string; more?: string; onMore?: () => unknown; items: (Line | false | undefined | null)[] }
-export interface Field { hint: string; text?: string; regex?: boolean; regexLabel: string; wrong?: string; leads?: boolean; more?: string; onLead?: () => unknown; onMore?: () => unknown; onType?: (text: string, regex: boolean) => void }
+export interface Field { hint: string; text?: string; regex?: boolean; regexLabel: string; wrong?: string; leads?: boolean; more?: string; /** The name of the button that opens the builder for patterns. */ build?: string; onBuild?: () => unknown; onLead?: () => unknown; onMore?: () => unknown; onType?: (text: string, regex: boolean) => void }
 export interface Picking { title: string; all?: string; done: string; more?: string; bar: Line[]; onAll?: () => unknown; onDone?: () => unknown; onMore?: () => unknown }
 export interface Page {
   theirs?: boolean; id: string; title: string; sub?: string; up?: string; tools?: Line[]; search?: Field; picking?: Picking; words?: Record<string, string>; parts: (Part | false | undefined | null)[];
@@ -35,7 +35,7 @@ export function pack(p: Page): { json: string; does: Map<string, () => unknown> 
     for (const b of l.buttons ?? []) note(part, l.id, b.id, b.run);
     return { ...bare(l), lead: l.lead && bare(l.lead), trail: l.trail?.map(bare), buttons: l.buttons?.map(bare) };
   };
-  if (p.search) { note('', '@search', '', p.search.onLead); note('', '@tune', '', p.search.onMore); }
+  if (p.search) { note('', '@search', '', p.search.onLead); note('', '@tune', '', p.search.onMore); note('', '@build', '', p.search.onBuild); }
   if (p.picking) { const k = p.picking; note('@tools', '@all', '', k.onAll); note('@tools', '@done', '', k.onDone); note('@bar', '@more', '', k.onMore); for (const b of k.bar) note('@bar', b.id, '', b.run); }
   for (const s of p.parts) if (s && s.onMore) note('', `@more ${s.id}`, '', s.onMore);
   const json = JSON.stringify(inOwnWords({

@@ -8,6 +8,7 @@
 
 import { byFinger } from './fingers';
 import { onTop } from './layers';
+import { skin } from './skin';
 export interface SelectOption { value: string; label: string; hint?: string; disabled?: boolean }
 
 const CSS = `
@@ -73,11 +74,11 @@ const words = (en: string, zh: string) => (yue() ? zh : en);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 /** Matches options against the search text. Returns the list and, for a broken pattern, the reason. */
-export function filterOptions(options: SelectOption[], query: string, regex: boolean): { list: SelectOption[]; error?: string; re?: RegExp } {
+export function filterOptions(options: SelectOption[], query: string, regex: boolean, flags = 'i'): { list: SelectOption[]; error?: string; re?: RegExp } {
   if (!query) return { list: options };
   let re: RegExp;
   try {
-    re = regex ? new RegExp(query, 'i') : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    re = regex ? new RegExp(query, flags) : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   } catch (e) {
     return { list: options, error: e instanceof Error ? e.message : String(e) };
   }
@@ -110,7 +111,7 @@ export class MrSelect extends HTMLElement {
   private root: ShadowRoot;
   private pop?: HTMLDivElement;
   private query = '';
-  private regex = false;
+  private regex = false; private flags = 'i';
   private active = 0;
   private shown: SelectOption[] = [];
   private uidKey = `mrs${++uid}`;
@@ -153,17 +154,17 @@ export class MrSelect extends HTMLElement {
     b.addEventListener('keydown', (e) => { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); this.open(); } });
   }
 
-  open() {
+  open(query = '') {
     if (this.hasAttribute('disabled') || this.pop) return;
     this.setAttribute('open', '');
     this.root.querySelector('button')?.setAttribute('aria-expanded', 'true');
-    this.query = '';
+    this.query = query;
     const pop = document.createElement('div');
     pop.attachShadow({ mode: 'open' });
     const plain = document.documentElement.dataset.look === 'plain' || this.hasAttribute('plain');
     pop.shadowRoot!.innerHTML = `<style>${CSS}</style><div class="pop" part="popup">
       <div class="bar"><input type="search" aria-label="${esc(`${this.text.search} ${this.naming}`.trim())}" placeholder="${esc(this.text.search)}" aria-controls="${this.uidKey}-list" autocomplete="off" spellcheck="false">
-        <button class="rx" type="button" aria-pressed="${this.regex}" title="${words('Regex', '規則表達式')} (Alt+R)" aria-label="${esc(this.text.regex)}">.*</button></div>
+        <button class="rx" type="button" aria-pressed="${this.regex}" title="${words('Regex', '規則表達式')} (Alt+R)" aria-label="${esc(this.text.regex)}">.*</button>${skin()?.patterns ? `<button class="rx build" type="button" aria-label="${esc(words('Regex builder', '正規表示式工具'))}"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="m22.7 19-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg></button>` : ''}</div>
       <div class="msg" aria-live="polite"></div>
       <ul role="listbox" id="${this.uidKey}-list" aria-label="${esc(this.naming || words('Options', '選項'))}" tabindex="-1"></ul></div>`;
     pop.toggleAttribute('plain', plain);
@@ -179,6 +180,8 @@ export class MrSelect extends HTMLElement {
     this.pop = pop;
     const input = pop.shadowRoot!.querySelector('input')!;
     const rx = pop.shadowRoot!.querySelector('.rx') as HTMLButtonElement;
+    input.value = query;
+    pop.shadowRoot!.querySelector('.build')?.addEventListener('click', () => { const s = { text: this.query, regex: this.regex, flags: this.flags, builderOpen: false, sample: '' }; this.close(false); skin()?.patterns?.(s, () => {}, () => { this.regex = s.regex; this.flags = s.flags; this.open(s.text); }); });
     input.addEventListener('input', () => { this.query = input.value; this.active = 0; this.list(); });
     input.addEventListener('keydown', (e) => this.onKey(e));
     rx.addEventListener('click', () => { this.regex = !this.regex; rx.setAttribute('aria-pressed', String(this.regex)); this.list(); if (!byFinger()) input.focus(); });
@@ -225,7 +228,7 @@ export class MrSelect extends HTMLElement {
   private list() {
     if (!this.pop) return;
     const sr = this.pop.shadowRoot!;
-    const { list, error, re } = filterOptions(this._options, this.query, this.regex);
+    const { list, error, re } = filterOptions(this._options, this.query, this.regex, this.flags.replace('g', ''));
     this.shown = list;
     if (this.active >= list.length) this.active = Math.max(0, list.length - 1);
     const msg = sr.querySelector('.msg')!;

@@ -93,9 +93,9 @@ const local = new Map<string, SearchState>();
 export const searchOf = (key: string): SearchState => { let s = local.get(key); if (!s) local.set(key, (s = newSearch())); return s; };
 /** A search bar of the page itself: letters, a pattern, and the help for patterns. */
 export function field(s: SearchState, hint: string, change: () => void, wrong?: string): Field {
-  return { hint, text: s.text, regex: s.regex || undefined, regexLabel: t('regex.switch'), wrong, more: s.regex ? tp('Help with patterns', 'regex 幫手') : t('palette.placeholder'), onMore: () => (s.regex ? regexHelp(s, change) : openPalette()), onType: (text, regex) => { s.text = text; s.regex = regex; change(); } };
+  return { hint, text: s.text, regex: s.regex || undefined, regexLabel: t('regex.switch'), wrong, more: t('palette.placeholder'), onMore: () => openPalette(), build: t('regex.builder'), onBuild: () => regexHelp(s, change), onType: (text, regex) => { s.text = text; s.regex = regex; change(); } };
 }
-export const toSearch = (): Field => ({ hint: tp('Search your files', '搵你啲檔案'), leads: true, regex: find.regex || undefined, regexLabel: t('regex.switch'), more: t('palette.placeholder'), onLead: go('#/search'), onMore: () => openPalette(), onType: (_t, regex) => { find.regex = regex; location.hash = '#/search'; } });
+export const toSearch = (): Field => ({ hint: tp('Search your files', '搵你啲檔案'), leads: true, regex: find.regex || undefined, regexLabel: t('regex.switch'), more: t('palette.placeholder'), build: t('regex.builder'), onBuild: () => regexHelp(find, redraw, () => { if (find.text) location.hash = '#/search'; }), onLead: go('#/search'), onMore: () => openPalette(), onType: (_t, regex) => { find.regex = regex; location.hash = '#/search'; } });
 
 // ---- Filters ----
 const TIMES = (): [string, string][] => [['', tp('Any time', '任何時間')], ['1', tp('Last day', '呢一日')], ['7', tp('Last 7 days', '呢 7 日')], ['30', tp('Last 30 days', '呢 30 日')], ['365', tp('Last year', '呢一年')]];

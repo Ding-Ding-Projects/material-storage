@@ -221,6 +221,11 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     }
 
     @objc func guardOpen(_ call: CAPPluginCall) {
+        // Not in the line of the page: what the system is slow to answer would hold up everything else.
+        queue.async { self.openGuard(call) }
+    }
+
+    private func openGuard(_ call: CAPPluginCall) {
         guard LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return call.resolve(["yes": false, "why": "none"]) }
         // A copy of the app with another signature does not see the key. Then nobody is asked in vain.
         guard let box = Data(base64Encoded: call.getString("box") ?? ""), guardFind(Self.guardTag) != nil else { return call.resolve(["yes": false, "why": "gone"]) }
@@ -386,6 +391,10 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     }
 
     @objc func keepRead(_ call: CAPPluginCall) {
+        #if DEBUG
+        // For a try: one answer that never comes holds up the whole line of the page.
+        if UserDefaults.standard.bool(forKey: "phoneSilent") { Thread.sleep(forTimeInterval: 3600) }
+        #endif
         away(call) {
             let from = try self.spot(call)
             guard FileManager.default.fileExists(atPath: from.path) else { call.resolve(["missing": true]); return }

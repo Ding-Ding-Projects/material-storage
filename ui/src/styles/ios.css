@@ -12,6 +12,8 @@
 [data-shell="ios"] .dock-page { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
 :root[data-shell="ios"] .dock-page > div { padding: calc(var(--top) + 8px) 16px calc(var(--foot) + 24px) !important; animation: none; }
 [data-shell="ios"] :is(.f-page, .f-page > .f-sheet) { padding: 0 !important; min-height: 0; } [data-shell="ios"] .dock-page > .f-page { padding: calc(var(--top) + 8px) 16px calc(var(--foot) + 24px) !important; }
+/* A page of files is as tall as what is in it. With the height of the screen, the room at its foot would lie in the middle, and its last buttons under the bar. */
+:root[data-shell="ios"][data-style] .dock-page > div:has(> .f-page) { height: auto !important; min-height: 100%; box-sizing: border-box; } :root[data-shell="ios"] .dock-page > div > .f-page { flex: 1 0 auto; }
 /* The title stands in the bar above the page. What is beside it stays. */
 [data-shell="ios"] :is(.page-header, .f-head) :is(h1, h1.md-typescale-headline-large) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [data-shell="ios"] .page-header .t-back { display: none; } [data-shell="ios"] .f-me h1 { position: static !important; width: auto !important; height: auto !important; clip-path: none !important; font-size: 1.1rem !important; overflow-wrap: anywhere; }
@@ -28,6 +30,7 @@
 :root[data-shell="ios"] :is(md-filled-button, md-filled-tonal-button, md-outlined-button, md-text-button) { --md-filled-button-container-height: 48px; --md-filled-tonal-button-container-height: 48px; --md-outlined-button-container-height: 48px; --md-text-button-container-height: 46px; min-height: 46px; }
 [data-shell="ios"] :is(.h-pill, .pill, .panel-btn, .plain-btn, .btn) { min-height: 46px; } [data-shell="ios"] :is(.seg, .f-seg) button { min-height: 44px; }
 [data-shell="ios"] .search-row { gap: 6px; flex-wrap: nowrap; } [data-shell="ios"] .search-row :is(md-outlined-text-field) { flex: 1; min-width: 0; --md-outlined-text-field-container-shape: 26px; --md-outlined-text-field-outline-color: transparent; --md-outlined-text-field-hover-outline-color: transparent; background: var(--s2) !important; border-radius: 26px !important; }
+[data-shell="ios"] .search-row > md-icon-button { flex: none; } [data-shell="ios"] .build-sheet .search-row { margin: 12px 0 0; } [data-shell="ios"] .build-done { --under: calc(env(safe-area-inset-bottom, 0px) + 18px); position: sticky; bottom: calc(-1 * var(--under)); display: grid; margin: 0 -18px calc(-1 * var(--under)); padding: 14px 18px var(--under); background: var(--s1); } [data-shell="ios"] .build-sheet textarea { width: 100%; box-sizing: border-box; }
 [data-shell="ios"] .search-row :is(input[type="search"]) { border-radius: 26px; min-height: 48px; }
 
 /* Sheets come from the foot and follow the finger; ui/src/ios/over.ts moves them */

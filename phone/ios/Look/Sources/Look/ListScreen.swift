@@ -132,7 +132,7 @@ import UIKit
         if id == "@search", let q = screen?.search {
             let focus = focusSearch; focusSearch = false
             c.contentConfiguration = UIHostingConfiguration {
-                SearchField(search: q, raised: inSheet ? "s3" : "s2", focus: focus, typed: { [weak self] t, r in guard let self else { return }; self.tell("search", ["screen": self.route, "text": t, "regex": r]) }, lead: { [weak self] in guard let self else { return }; self.press("@search", "", waits: false) }, more: { [weak self] in self?.press("@tune", "", waits: false) })
+                SearchField(search: q, raised: inSheet ? "s3" : "s2", focus: focus, typed: { [weak self] t, r in guard let self else { return }; self.tell("search", ["screen": self.route, "text": t, "regex": r]) }, lead: { [weak self] in guard let self else { return }; self.press("@search", "", waits: false) }, more: { [weak self] in self?.press("@tune", "", waits: false) }, build: { [weak self] in self?.press("@build", "", waits: false) })
             }.margins(.all, 0)
             return
         }

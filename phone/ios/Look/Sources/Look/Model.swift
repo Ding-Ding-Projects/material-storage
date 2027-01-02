@@ -38,6 +38,9 @@ public struct Search: Codable, Equatable {
     /// A bar that only leads to the page for searching does not open a keyboard here.
     public var leads: Bool?
     public var more: String?
+    /// The button that opens the builder for patterns, and the flags of a pattern that came from there.
+    public var build: String?
+    public var flags: String?
 }
 
 /// While something is being picked: how many, and what can be done with them.

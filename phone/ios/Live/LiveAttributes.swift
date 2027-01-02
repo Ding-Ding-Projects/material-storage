@@ -50,3 +50,24 @@ struct LivePress: LiveActivityIntent {
         return .result()
     }
 }
+
+/// The one line in which the system is asked about live activities. An answer that never comes holds up this line and nothing else.
+@available(iOS 16.2, *)
+enum LiveLine {
+    private static let line = DispatchQueue(label: "material-storage.live"), lock = NSLock()
+    private static var since: Date?
+    /// The last question has had no answer for a while. Nothing more is asked then.
+    static var stuck: Bool { lock.withLock { since.map { Date().timeIntervalSince($0) > 5 } ?? false } }
+    static func ask(_ f: @escaping () -> Void) {
+        line.async {
+            lock.withLock { since = Date() }
+            #if DEBUG
+            // For a try: the system never answers.
+            if UserDefaults.standard.bool(forKey: "liveSilent") { Thread.sleep(forTimeInterval: 3600) }
+            #endif
+            f()
+            lock.withLock { since = nil }
+        }
+    }
+    static func all() async -> [Activity<LiveAttributes>] { await withCheckedContinuation { c in ask { c.resume(returning: Activity<LiveAttributes>.activities) } } }
+}
