@@ -30,6 +30,8 @@ struct MenuView: View {
                         if let m = model.menu { choices(m, room: g.size.height).transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity)) }
                     }
                     .padding(.horizontal, 16).padding(.bottom, 12).frame(maxWidth: 520).frame(maxWidth: .infinity)
+                    // Anywhere beside the two cards closes them, also in the narrow strip above.
+                    .background { Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { model.close() }.accessibilityHidden(true) }
                 }
                 .offset(y: max(0, pulled)).transition(.move(edge: .bottom).combined(with: .opacity))
                 .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { if text.isEmpty { pulled = $0.translation.height } }.onEnded { let far = $0.translation.height > 110; withAnimation(Move.quick) { pulled = 0 }; if far { model.close() } })
