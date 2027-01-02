@@ -111,6 +111,8 @@ export class Grid {
   private body: Layer; private top: Layer; private left: Layer; private corner: Layer;
   private version = 0; /** Grows with every change of the workbook. */ revision = 0; private frame = 0; private drag?: Drag; private press?: { x: number; y: number; id: number; chart?: number };
   private seen = new Map<number, { active: At; from: At; to: At; x: number; y: number }>();
+  /** The column where a row that is filled in with Tab began: Enter goes back under it. */
+  private line?: number;
   private moving = false; private composing = false; private waiting?: () => void; private plainPaste = false; private used: At = { r: 0, c: 0 };
   private stop: () => void; private sizes?: ResizeObserver;
 
@@ -162,7 +164,7 @@ export class Grid {
   private get aim(): Range { return this.whole.rows || this.whole.cols ? this.filled : this.range; }
   select(from: At, to: At = from, active: At = from, show = true): void {
     const far = this.active.r !== active.r || this.active.c !== active.c;
-    this.from = from; this.to = to; this.active = active; this.on = this.whole.rows ? 'rows' : this.whole.cols ? 'cols' : 'cells';
+    this.line = undefined; this.from = from; this.to = to; this.active = active; this.on = this.whole.rows ? 'rows' : this.whole.cols ? 'cols' : 'cells';
     if (this.cards.chosen !== undefined) this.cards.choose(undefined);
     this.measure();
     if (show) this.reveal(far ? active : to);
@@ -495,7 +497,7 @@ export class Grid {
   /** Enter and Tab: to the next cell, or round inside what is chosen. */
   step(dr: number, dc: number): void {
     const g = this.range, { rows, cols } = this.place, one = g.r1 === g.r2 && g.c1 === g.c2 || !!joined(this.sheet, g.r1, g.c1) && rangeName(joined(this.sheet, g.r1, g.c1)!) === rangeName(g), w = this.whole;
-    if (one || w.rows || w.cols) { const j = joined(this.sheet, this.active.r, this.active.c), at = { r: dr > 0 && j ? j.r2 : this.active.r, c: dc > 0 && j ? j.c2 : this.active.c }; return this.select({ r: dr ? next(rows, at.r, dr) : at.r, c: dc ? next(cols, at.c, dc) : at.c }); }
+    if (one || w.rows || w.cols) { const j = joined(this.sheet, this.active.r, this.active.c), at = { r: dr > 0 && j ? j.r2 : this.active.r, c: dc > 0 && j ? j.c2 : this.active.c }, began = this.line ?? this.active.c; this.select({ r: dr ? next(rows, at.r, dr) : at.r, c: dc ? next(cols, at.c, dc) : dr > 0 ? began : at.c }); if (dc) this.line = began; return; }
     let { r, c } = this.active;
     const turn = () => { r += dr; c += dc; if (r > g.r2) { r = g.r1; c++; } else if (r < g.r1) { r = g.r2; c--; } if (c > g.c2) { c = g.c1; if (dc) r++; } else if (c < g.c1) { c = g.c2; if (dc) r--; } if (r > g.r2) r = g.r1; else if (r < g.r1) r = g.r2; };
     for (let n = 0; n < 10_000; n++) { turn(); if (rows.size(r) && cols.size(c)) break; }

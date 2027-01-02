@@ -42,6 +42,14 @@ describe('the grid', () => {
     expect(s.cell('A1')).toBe('<img src=x onerror=alert(1)>');
     expect(s.host.querySelector('img')).toBeNull();
   });
+  it('goes back under the first column after a row that was filled in with Tab', () => {
+    const s = sheet(); s.go('B1');
+    for (const row of [['Month', 'Cakes', 'Price'], ['January', '12', '4']]) { s.type(row[0]); s.key('Tab'); s.type(row[1]); s.key('Tab'); s.type(row[2]); s.key('Enter'); }
+    expect([s.cell('B2'), s.cell('C2'), s.cell('D2'), s.at()]).toEqual(['January', '12', '4', 'B3']);
+    // Back with Shift and Tab is still the same row; an arrow or another cell begins a new one.
+    s.key('Tab'); s.key('Tab', { shiftKey: true }); s.key('Tab'); s.key('Enter'); expect(s.at()).toBe('B4');
+    s.key('Tab'); s.key('ArrowRight'); s.key('Enter'); expect(s.at()).toBe('D5');
+  });
   it('changes nothing when it is only looked at', () => {
     const s = sheet(garden(), 'n.xlsx', true);
     s.go('B2'); s.type('5'); s.key('Enter'); s.key('Delete'); s.clip('paste', { 'text/plain': 'x' });
