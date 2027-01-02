@@ -51,7 +51,7 @@ struct MenuView: View {
     }
 
     private func choices(_ m: Menu, room: CGFloat) -> some View {
-        let found = Sift.find(m.items, text, regex), most = room - (m.head ?? model.held == nil ? 120 : room > 620 && (model.held ?? m.head)?.thumb != nil && text.isEmpty ? min(210, room * 0.25) + 190 : 210)
+        let found = Sift.find(m.items, text, regex), most = room - (m.head ?? model.held == nil ? 150 : room > 620 && (model.held ?? m.head)?.thumb != nil && text.isEmpty ? min(210, room * 0.25) + 222 : 240)
         return VStack(spacing: 4) {
             SearchField(search: Search(hint: m.search.hint, text: nil, regex: nil, regexLabel: m.search.regexLabel, wrong: found.wrong ? m.search.wrong : nil), raised: "s3", typed: { text = $0; regex = $1 }).padding([.horizontal, .top], 8)
             ScrollView {

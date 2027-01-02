@@ -34,16 +34,15 @@ export function person(): void {
     const l = workCards(6), on = copyPlaces(), unread = notifications.unread();
     return { id: 'person', title: me().email ?? '', sub: tp(`${bytes(me().here?.bytes ?? 0)} on this iPhone`, `呢部 iPhone 有 ${bytes(me().here?.bytes ?? 0)}`), ...sifted('person', s, tp('Search here', '喺呢度搵'), [
       l.length > 0 && { id: 'work', style: 'cards', title: tp('Going on now', '而家做緊'), more: t('nav.activity'), onMore: go('#/activity'), items: l },
+      { id: 'quick', style: 'tiles', items: [{ id: 'settings', title: t('nav.settings'), icon: 'settings', tone: 'p', run: go('#/settings') }, { id: 'look', title: tp('Colours', '顏色'), icon: 'palette', tone: 'tc', run: () => void import('./settings').then((m) => m.colours()) }, { id: 'account', title: t('nav.account'), icon: 'account_circle', tone: 'sc', run: go('#/account') }] },
       drivesPart(),
       { id: 'ways', style: 'lines', items: [
         { id: 'places', title: t('nav.places'), sub: places().length ? (on.length ? on.map(placeName).join(', ') : tp('Nothing copies right now', '而家冇嘢抄緊')) : tp('Only on this iPhone so far', '暫時淨係喺呢部 iPhone'), icon: 'cloud', after: 'next', run: go('#/places') },
         { id: 'sync', title: tp('Look for changes now', '即刻睇下有冇改動'), icon: 'sync', run: () => void act('sync') },
         { id: 'notices', title: t('nav.notifications'), sub: tf('notices.unreadCount', { count: unread }), icon: 'notifications', after: 'next', run: go('#/notifications') },
-        { id: 'account', title: t('nav.account'), sub: tp('Password, devices, lock and sign out', '密碼、裝置、上鎖同登出'), icon: 'account_circle', after: 'next', run: go('#/account') },
       ] },
       { id: 'app', style: 'lines', items: [
         { id: 'find', title: t('palette.placeholder'), icon: 'tune', after: 'next', run: openPalette }, { id: 'access', title: t('a11y.button'), icon: 'accessibility_new', after: 'next', run: openAccess },
-        { id: 'look', title: tp('Colours and rainbow', '顏色同彩虹'), icon: 'palette', after: 'next', run: () => void import('./settings').then((m) => m.colours()) }, { id: 'settings', title: t('nav.settings'), icon: 'settings', after: 'next', run: go('#/settings') },
       ] },
     ]) };
   });
