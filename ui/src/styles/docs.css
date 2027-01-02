@@ -78,6 +78,8 @@
 .dx-steps li { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 12px; border-radius: 12px; background: var(--md-sys-color-surface-container-high); }
 .dx-steps li.on { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
 /* On a phone the page takes the window and the tools sit under it. */
+/* A phone has no room to give away: the page goes from edge to edge. */
+.dock-page > div:has(> .dx-host > .dx.phone) { padding: 0; }
 .dx.phone .dx-head { flex-wrap: nowrap; gap: 2px; padding: 2px 4px; }
 .dx.phone .dx-name { flex: 1; } .dx.phone .dx-gap { display: none; } .dx.phone .dx-head > * { flex-shrink: 0; } .dx.phone .dx-head > .dx-name { flex-shrink: 1; }
 .dx.phone .dx-i { min-width: 48px; height: 48px; }
@@ -86,7 +88,7 @@
 .dx.phone .dx-page { border-radius: 0; box-shadow: none; padding: 24px 20px 40px; min-height: 100%; }
 .dx.phone .dx-page .doc-text { min-height: 300px; }
 .dx.phone .dx-side { width: auto; max-height: 55%; border-radius: 28px 28px 0 0; }
-.dx.phone .dx-foot { display: none; }
+.dx.phone .dx-foot { min-height: 32px; padding: 4px 16px; gap: 2px 16px; }
 .dx-dock { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 8px calc(8px + var(--dx-keyboard, 0px)); border-radius: 24px 24px 0 0; background: var(--md-sys-color-surface-container); }
 .dx.phone .dx-dock { flex-wrap: wrap; }
 /* Two languages make a long name: it stands under its picture and wraps, and never lies over the button before it. */
@@ -147,21 +149,19 @@
 .dx:not(.phone) .dx-head > * { flex-shrink: 0; } .dx:not(.phone) .dx-head > .dx-name { flex-shrink: 1; }
 /* In a narrow panel the name has the first row with the buttons, and what is said about saving has the next one with the
    tasks. All of it can be read, and nothing lies over anything else. */
-@container (max-width: 880px) {
-  .dx:not(.phone) .dx-head { flex-wrap: wrap; gap: 0 4px; }
-  .dx:not(.phone) .dx-head::after { content: ''; order: 1; flex: 0 0 100%; }
-  .dx:not(.phone) .dx-name { display: contents; }
-  :root .dx:not(.phone) .dx-name h1 { flex: 1 1 40px; min-width: 0; max-width: none; }
-  .dx:not(.phone) .dx-gap { display: none; }
-  .dx:not(.phone) .dx-foot .dx-gap { display: block; }
-  .dx:not(.phone) .dx-under { order: 2; flex: 1 1 0; padding-inline-start: 12px; }
-  .dx:not(.phone) .dx-head .dx-tasks { order: 3; margin: 0; }
-  .dx:not(.phone) .dx-folder { flex: 0 1 auto; }
-  .dx:not(.phone) .dx-save { flex: 1 1 0; min-width: 0; line-height: 1.25; }
-}
+.dx[data-tight]:not(.phone) .dx-head { flex-wrap: wrap; gap: 0 4px; }
+.dx[data-tight]:not(.phone) .dx-head::after { content: ''; order: 1; flex: 0 0 100%; }
+.dx[data-tight]:not(.phone) .dx-name { display: contents; }
+:root .dx[data-tight]:not(.phone) .dx-name h1 { flex: 1 1 40px; min-width: 0; max-width: none; }
+.dx[data-tight]:not(.phone) .dx-gap { display: none; }
+.dx[data-tight]:not(.phone) .dx-foot .dx-gap { display: block; }
+.dx[data-tight]:not(.phone) .dx-under { order: 2; flex: 1 1 0; padding-inline-start: 12px; }
+.dx[data-tight]:not(.phone) .dx-head .dx-tasks { order: 3; margin: 0; }
+.dx[data-tight]:not(.phone) .dx-folder { flex: 0 1 auto; }
+.dx[data-tight]:not(.phone) .dx-save { flex: 1 1 0; min-width: 0; line-height: 1.25; }
 /* A window of middling width or height keeps its height for the page: the tasks start the tool row, and a
    note that is no warning is one line. */
-.dx-tool .dx-tasks { flex: none; margin: 0; border-radius: 16px; }
+.dx-tool .dx-tasks { flex: none; flex-wrap: wrap; max-width: 100%; margin: 0; border-radius: 16px; }
 @media (max-height: 820px) {
   .dx:not(.phone) .dx-head { min-height: 48px; padding-block: 0; }
   .dx:not(.phone) .dx-tool { padding-bottom: 4px; }

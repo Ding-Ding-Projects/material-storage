@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { sanitize, scheduledOverrides, defaults } from '../src/settings';
 import { validateVocabulary, saveVocabulary, applyVocabulary, clearVocabulary } from '../src/vocab';
 import { say } from '../src/words';
@@ -35,6 +35,15 @@ describe('personal wording', () => {
     expect(applyVocabulary('Repository and repositorys')).toBe('Vault and vaults');
     clearVocabulary();
     expect(applyVocabulary('Repository')).toBe('Repository');
+  });
+  it('does not read the settings for every label when there are no words to put in, and follows school mode when there are', () => {
+    const key = 'material-storage.settings.v1', ask = vi.spyOn(Object.getPrototypeOf(localStorage) as Storage, 'getItem');
+    for (let i = 0; i < 20; i++) applyVocabulary('Repository');
+    expect(ask).not.toHaveBeenCalled(); ask.mockRestore();
+    saveVocabulary(JSON.stringify({ entries: { repository: 'vault' } }));
+    localStorage.setItem(key, '{"schoolMode":true}'); expect(applyVocabulary('Repository')).toBe('Repository');
+    localStorage.setItem(key, '{"schoolMode":false}'); expect(applyVocabulary('Repository')).toBe('Vault');
+    localStorage.removeItem(key); clearVocabulary();
   });
 });
 

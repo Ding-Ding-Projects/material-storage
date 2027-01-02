@@ -14,7 +14,7 @@ struct SourcePack {
 };
 }
 
-size_t Vault::combineSmall(const Stop* stop, const std::function<bool()>& quiet) {
+size_t Vault::combineSmall(const Stop* stop, const std::function<bool()>& quiet, const std::function<bool()>& claim) {
   std::lock_guard one(talk_);
   std::vector<SourcePack> selected;
   std::vector<PlacePtr> stores, targets;
@@ -33,6 +33,7 @@ size_t Vault::combineSmall(const Stop* stop, const std::function<bool()>& quiet)
     auto packs = tree_.packs();
     std::sort(packs.begin(), packs.end());
     std::set<std::string> owners;
+    const auto need = tree_.needed();
     for (const auto& name : packs) {
       if (tree_.idle(name) || !sizes_.count(name) || sizes_.at(name) > 8 * MiB + 1024) continue;
       bool tagged = false;
@@ -40,7 +41,8 @@ size_t Vault::combineSmall(const Stop* stop, const std::function<bool()>& quiet)
       if (!tagged) continue;
       const auto& pieces = tree_.inside(name);
       uint64_t bytes = 0;
-      bool eligible = !pieces.empty();
+      // One that nobody needs goes by itself, and would only make the new one larger.
+      bool eligible = std::any_of(pieces.begin(), pieces.end(), [&](auto& x) { return need.count(x.first) > 0; });
       for (auto& [id, part] : pieces) {
         // Skip duplicate locations, including a replacement still in its grace period.
         if (tree_.where(id).size() != 1 || !part.length || part.length > maxBody - bytes) { eligible = false; break; }
@@ -64,6 +66,8 @@ size_t Vault::combineSmall(const Stop* stop, const std::function<bool()>& quiet)
     std::lock_guard lock(m_);
     return stamp == tree_.stamp() && copies == copies_ && stores == places_ && !pack_ && ops_.empty();
   };
+  // Reserve the account only when there is an eligible batch.
+  if (claim && !claim()) return 0;
   Bytes body;
   body.reserve(total);
   json pieces = json::array();

@@ -1,7 +1,7 @@
 // The glass lets colour through, so the words are measured against what they can really lie on: a pane
 // over the bare page and over each light at its brightest, for every shipped colour, by day and night.
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { SEEDS } from '../src/roles';
 import { coloursFor, glassFor, middle } from '../src/glass';
@@ -64,9 +64,25 @@ describe('a little glass', () => {
     expect(lit.filter((x) => !MAY.includes(x))).toEqual([]);
   });
   it('leaves no blur of the earlier look behind', () => {
-    const off = rules(css('google.css')).filter((r) => r.blur === 'none').map((r) => r.sel).join(' ');
+    // Off for good, or the blur of this look, which goes off with the glass and under a dialog.
+    const off = rules(css('google.css')).filter((r) => r.blur === 'none' || r.blur === 'var(--float-blur)').map((r) => r.sel).join(' ');
     expect(css('google.css')).toMatch(/--blur: none/);
     for (const r of rules(css('glass.css')).filter((r) => r.blur!.includes('blur('))) for (const x of names(r.sel)) expect(off, x).toContain(x);
+  });
+  it('has no rule that makes the browser look at every box of the page at each letter', () => {
+    // A rule such as ":root:has(.scrim) .moment > div" is about any div, so a div put in anywhere has the browser
+    // work out the look of all of them again. With 300 slides in the list that took 45 ms a letter.
+    const wide = (sel: string) => {
+      const at = sel.indexOf(':has('); if (at < 0) return false;
+      let end = at + 4, open = 0;
+      do { if (sel[end] === '(') open++; else if (sel[end] === ')') open--; end++; } while (open && end < sel.length);
+      return /[\s>+~](?:div|span)(?![\w-])[\s)]*(?:,|$)/.test(sel.slice(end));
+    };
+    expect(wide(':root:has(.scrim) :is(.a, .b > div)')).toBe(true); expect(wide('.a:has(.b) li > div')).toBe(true);
+    expect(wide('.a:has(> div)')).toBe(false); expect(wide('.a:has(.b) .c')).toBe(false);
+    const all = readdirSync(resolve(__dirname, '../src/styles')).filter((f) => f.endsWith('.css')).flatMap((f) => [...css(f).matchAll(/([^{}]+)\{/g)].map(([, sel]) => `${f}: ${sel.trim()}`));
+    expect(all.length).toBeGreaterThan(1000);
+    expect(all.filter(wide)).toEqual([]);
   });
   it('can be read over anything that may lie under it', () => {
     for (const { hex: seed } of SEEDS) for (const dark of [false, true]) {

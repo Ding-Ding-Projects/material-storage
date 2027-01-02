@@ -1,0 +1,57 @@
+// Made-up presentations for the slide engine's tests, built part by part.
+import { writeZip, type Entries } from '../src/tools/convert/archive';
+
+export const b = (s: string) => new TextEncoder().encode(s);
+export const t = (x: Uint8Array) => new TextDecoder().decode(x);
+export const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+
+const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
+const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const CT = 'application/vnd.openxmlformats-officedocument.';
+const rels = (...list: [string, string, string, boolean?][]) => b(`${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([id, type, target, out]) => `<Relationship Id="${id}" Type="${REL}/${type}" Target="${target}"${out ? ' TargetMode="External"' : ''}/>`).join('')}</Relationships>`);
+const xfrm = (x: number, y: number, w: number, h: number) => `<a:xfrm><a:off x="${x * 12700}" y="${y * 12700}"/><a:ext cx="${w * 12700}" cy="${h * 12700}"/></a:xfrm>`;
+const shapes = (inner: string) => `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${inner}</p:spTree></p:cSld>`;
+const sp = (id: number, ph: string, spPr: string, body: string) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Box ${id}"/><p:cNvSpPr/><p:nvPr>${ph}</p:nvPr></p:nvSpPr><p:spPr>${spPr}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>${body}</p:txBody></p:sp>`;
+
+const THEME = `${HEAD}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="t"><a:themeElements><a:clrScheme name="c"><a:dk1><a:sysClr val="windowText" lastClr="111111"/></a:dk1><a:lt1><a:srgbClr val="FEFEFE"/></a:lt1><a:dk2><a:srgbClr val="222222"/></a:dk2><a:lt2><a:srgbClr val="EEEEEE"/></a:lt2><a:accent1><a:srgbClr val="336699"/></a:accent1><a:accent2><a:srgbClr val="993366"/></a:accent2></a:clrScheme><a:fontScheme name="f"><a:majorFont><a:latin typeface="Head Face"/><a:ea typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Body Face"/><a:ea typeface=""/></a:minorFont></a:fontScheme></a:themeElements></a:theme>`;
+
+export function pptxParts(): Entries {
+  const master = `${HEAD}<p:sldMaster ${NS}><p:cSld><p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${sp(2, '<p:ph type="title"/>', `${xfrm(40, 20, 640, 80)}`, '<a:p/>')}${sp(3, '<p:ph type="body" idx="1"/>', `${xfrm(40, 120, 640, 320)}`, '<a:p/>')}<p:sp><p:nvSpPr><p:cNvPr id="9" name="Stripe"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(0, 520, 720, 20)}<a:prstGeom prst="rect"/><a:solidFill><a:schemeClr val="accent2"/></a:solidFill></p:spPr></p:sp></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4000"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr marL="228600" indent="-228600"><a:buChar char="•"/><a:defRPr sz="2400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:lvl1pPr></p:bodyStyle><p:otherStyle/></p:txStyles></p:sldMaster>`;
+  const layout = `${HEAD}<p:sldLayout ${NS} type="obj">${shapes(`${sp(2, '<p:ph type="title"/>', '', '<a:p/>')}${sp(3, '<p:ph idx="1"/>', xfrm(60, 140, 600, 300), '<a:p/>')}`).replace('<p:cSld>', '<p:cSld name="Title and Content">')}</p:sldLayout>`;
+  const slide1 = `${HEAD}<p:sld ${NS}>${shapes(`${sp(2, '<p:ph type="title"/>', '', '<a:p><a:r><a:rPr lang="en-GB" dirty="0"/><a:t>Hello </a:t></a:r><a:r><a:rPr lang="en-GB" b="1"/><a:t>World</a:t></a:r></a:p>')}${sp(3, '<p:ph idx="1"/>', '', '<a:p><a:r><a:t>First</a:t></a:r></a:p><a:p><a:r><a:t>Second &amp; last</a:t></a:r></a:p>')}<p:pic><p:nvPicPr><p:cNvPr id="4" name="Dot"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr>${xfrm(500, 400, 100, 50)}</p:spPr></p:pic><p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="5" name="Sales"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId3"/></a:graphicData></a:graphic></p:graphicFrame><p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="6" name="Grid"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="127000" y="127000"/><a:ext cx="2540000" cy="508000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblGrid><a:gridCol w="1270000"/><a:gridCol w="1270000"/></a:tblGrid><a:tr h="508000"><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>A1</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc><a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`)}<p:transition spd="slow"><p:fade/></p:transition></p:sld>`;
+  const slide2 = `${HEAD}<p:sld ${NS}>${shapes(sp(2, '<p:ph type="title"/>', '', '<a:p><a:r><a:t>Untouched</a:t></a:r></a:p>'))}<p:extLst><p:ext uri="x"><unknown:thing xmlns:unknown="urn:x" keep = 'me' /></p:ext></p:extLst></p:sld>`;
+  return {
+    '[Content_Types].xml': b(`${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="${CT}presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="${CT}presentationml.slide+xml"/><Override PartName="/ppt/slides/slide2.xml" ContentType="${CT}presentationml.slide+xml"/><Override PartName="/ppt/charts/chart1.xml" ContentType="${CT}drawingml.chart+xml"/></Types>`),
+    '_rels/.rels': rels(['rId1', 'officeDocument', 'ppt/presentation.xml']),
+    'ppt/presentation.xml': b(`${HEAD}<p:presentation ${NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`),
+    'ppt/_rels/presentation.xml.rels': rels(['rId1', 'slideMaster', 'slideMasters/slideMaster1.xml'], ['rId2', 'slide', 'slides/slide1.xml'], ['rId3', 'slide', 'slides/slide2.xml']),
+    'ppt/theme/theme1.xml': b(THEME),
+    'ppt/slideMasters/slideMaster1.xml': b(master),
+    'ppt/slideMasters/_rels/slideMaster1.xml.rels': rels(['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml'], ['rId2', 'theme', '../theme/theme1.xml']),
+    'ppt/slideLayouts/slideLayout1.xml': b(layout),
+    'ppt/slideLayouts/_rels/slideLayout1.xml.rels': rels(['rId1', 'slideMaster', '../slideMasters/slideMaster1.xml']),
+    'ppt/slides/slide1.xml': b(slide1),
+    'ppt/slides/_rels/slide1.xml.rels': rels(['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml'], ['rId2', 'image', '../media/image1.png'], ['rId3', 'chart', '../charts/chart1.xml'], ['rId9', 'image', 'http://example.invalid/far.png', true]),
+    'ppt/slides/slide2.xml': b(slide2),
+    'ppt/slides/_rels/slide2.xml.rels': rels(['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']),
+    'ppt/charts/chart1.xml': b(`${HEAD}<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/>`),
+    'ppt/media/image1.png': PNG,
+    'ppt/vbaProject.bin': new Uint8Array([1, 2, 3]),
+  };
+}
+export const pptx = (change: (p: Entries) => void = () => {}) => { const p = pptxParts(); change(p); return writeZip(p); };
+
+const ODF = ['office', 'style', 'text', 'table', 'drawing:draw', 'presentation'].map((n) => { const [file, p = file] = n.split(':'); return `xmlns:${p}="urn:oasis:names:tc:opendocument:xmlns:${file}:1.0"`; }).join(' ')
+  + ' xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink"';
+
+export function odpParts(): Entries {
+  return {
+    mimetype: b('application/vnd.oasis.opendocument.presentation'),
+    'META-INF/manifest.xml': b('<?xml version="1.0"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>'),
+    'styles.xml': b(`<?xml version="1.0"?><office:document-styles ${ODF}><office:styles><style:style style:name="Default-title" style:family="presentation"><style:text-properties fo:font-size="36pt" fo:color="#336699"/></style:style></office:styles><office:automatic-styles><style:page-layout style:name="PM"><style:page-layout-properties fo:page-width="28cm" fo:page-height="21cm"/></style:page-layout><style:style style:name="Mdp" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#eeeeee"/></style:style></office:automatic-styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="PM" draw:style-name="Mdp"><draw:frame presentation:class="title" svg:x="2cm" svg:y="1cm" svg:width="24cm" svg:height="3cm"><draw:text-box/></draw:frame><draw:rect svg:x="0cm" svg:y="20cm" svg:width="28cm" svg:height="1cm"/></style:master-page></office:master-styles></office:document-styles>`),
+    'content.xml': b(`<?xml version="1.0"?><office:document-content ${ODF}><office:automatic-styles><style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style></office:automatic-styles><office:body><office:presentation><draw:page draw:name="one" draw:master-page-name="Default"><draw:frame presentation:class="title" presentation:style-name="Default-title"><draw:text-box><text:p>Hello <text:span text:style-name="T1">World</text:span></text:p></draw:text-box></draw:frame><draw:custom-shape svg:x="1cm" svg:y="5cm" svg:width="4cm" svg:height="2cm"><text:p/><draw:enhanced-geometry draw:type="ellipse"/></draw:custom-shape><draw:frame svg:x="8cm" svg:y="8cm" svg:width="4cm" svg:height="4cm"><draw:image xlink:href="Pictures/a.png"/></draw:frame><presentation:notes><draw:frame presentation:class="notes" svg:x="2cm" svg:y="14cm" svg:width="17cm" svg:height="12cm"><draw:text-box><text:p>Say<text:s text:c="2"/>hi</text:p></draw:text-box></draw:frame></presentation:notes></draw:page><draw:page draw:name="two"   draw:master-page-name="Default"><draw:frame draw:id="keep" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><draw:text-box><text:p>Untouched</text:p></draw:text-box></draw:frame></draw:page></office:presentation></office:body></office:document-content>`),
+    'Pictures/a.png': PNG,
+  };
+}
+export const odp = (change: (p: Entries) => void = () => {}) => { const p = odpParts(); change(p); return writeZip(p); };

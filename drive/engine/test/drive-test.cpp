@@ -121,6 +121,13 @@ static void manyDrives(const fs::path& base, const json& config, const json& hos
   OK(get(a, house, "stay.txt") == "stays"); OK(ids(a).size() == 2); if (host["kind"] != "device") until("the other computer hears it", [&] { b.d->lookAll(0); b.d->at("")->call("sync", {}); return !b.d->at(work); }, 30);
   // Set aside it is open nowhere, and comes back whole. Signing out leaves every folder.
   until("all of the house is up", [&] { return a.d->at(house)->quiet() || a.d->call("drives", {})[1]["waiting"] == 0; }); a.d->call("drives.aside", {{"id", house}}); OK(!a.d->at(house)); a.d->call("drives.aside", {{"id", house}, {"on", false}}); until("back from aside", [&] { auto p = a.d->at(house); return p && a.disks[house]->look("stay.txt"); }); OK(get(a, house, "deed.txt") == "changed while it ran again");
+  // The account moves right after the other computer made a drive. That one and its key move along, and a slip in the password moves nothing.
+  if (host["kind"] == "own") {
+    b.d->call("drives.add", {{"name", "Garden"}, {"show", false}}); json to{{"email", "pat@example.com"}, {"password", "another one by mistake"}, {"host", host}, {"invite", ""}}; no = false; try { a.d->call("rehost", to); } catch (const Fault& f) { no = f.code == "wrong"; } OK(no);
+    to["password"] = pw; a.d->call("rehost", to); auto l = ids(a); OK(std::count(l.begin(), l.end(), "Garden") == 1); OK(a.d->at("")->data()["past"].get<int64_t>() > 0); until("the house is there after the move", [&] { auto p = a.d->at(house); return p && a.disks[house]->look("deed.txt"); });
+  }
+  // The copy of another account at a place stays as it is.
+  { auto there = base / "theirs"; json x{{"v", 1}, {"vault", "somebody else"}, {"rev", 3}}; put(there / "record.json", x.dump()); a.d->call("place.folder", {{"in", "first"}, {"dir", textOf(there)}}); a.d->at("")->call("sync", {}); std::this_thread::sleep_for(std::chrono::milliseconds(700)); OK(json::parse(str(view(readFile(there / "record.json")))) == x); }
   a.d->call("lock", {}); OK(a.d->all().size() == 1); a.d->call("unlock", {{"password", pw}}); until("unlocked, with every drive", [&] { auto p = a.d->at(house); return p && a.disks[house]->look("deed.txt"); }); a.d->call("signOut", {}); OK(a.d->all().size() == 1);
   a.d.reset(); b.d.reset(); std::error_code e; fs::remove_all(base, e); std::cout << "many drives: good" << std::endl; std::_Exit(0);
 }

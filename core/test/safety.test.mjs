@@ -173,6 +173,10 @@ test('after a start nobody knows what a resting place holds, so it is only said 
 /** An app with two folders as places. `second(no)` lets the second one take one part in each round and then fail with `no()`. */
 async function twoPlaces(files = 6) {
   const a = await begin(), one = tmp(), two = tmp(); await a.call('place.folder', { dir: one }); await a.call('place.folder', { dir: two }); await a.call('sync'); // The rounds begin only once the app has looked at its new places by itself.
+  // This scenario needs six separate writes on successive retries.
+  // Consolidated uploads have their own coverage in fuller.test.mjs.
+  const sync = a.vault.sync.bind(a.vault);
+  a.vault.sync = options => sync({ ...options, together: false });
   const q = a.vault.places[1], put = q.put; let left = 0, no = null;
   q.put = async (n, b, o) => { if (no && left-- <= 0) throw no(); return put(n, b, o); }; for (let i = 0; i < files; i++) await a.vault.add(ROOT, `${i}.bin`, src(random(3 * MB)));
   return Object.assign(a, { first: a.vault.places[0].id, second: q.id, round: async (error) => { no = error; left = 1; await a.call('sync'); await wait(80); return a.call('state'); } });

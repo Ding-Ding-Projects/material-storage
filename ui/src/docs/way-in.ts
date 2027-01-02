@@ -4,6 +4,7 @@ import { TemplateResult } from 'lit';
 import { html } from '../words';
 import { tp } from '../i18n';
 import { redraw } from '../load';
+import { settings } from '../settings';
 import { confirm, toast } from '../ui';
 import { beforeLeaving, call, inApp } from '../files/client';
 import { act, me, open, stampNow, watch } from '../files/state';
@@ -111,15 +112,21 @@ export function docPage(id: string): TemplateResult {
   return html`${view.el}`;
 }
 
+/** A file has one name, also where two languages are shown. */
+const untitled = (end: string) => `${settings.effective().language === 'yue' ? '未命名' : 'Untitled'}.${end}`;
 /** A new, empty document in a folder, opened at once. */
-export async function newDocument(parent: string): Promise<void> {
-  const typed = await askName(tp('New document', '新文件'), tp('Untitled.docx', '未命名.docx'), true);
+export const newDocument = (parent: string): Promise<void> => makeFile(parent, 'docx', tp('New document', '新文件'), untitled('docx'), async () => (await import('./empty')).emptyDocument());
+/** A new, empty workbook with one sheet. */
+export const newSheet = (parent: string): Promise<void> => makeFile(parent, 'xlsx', tp('New sheet', '新試算表'), untitled('xlsx'), async () => (await import('./sheet-engine')).emptyWorkbook());
+/** A new presentation with one empty title slide. */
+export const newSlides = (parent: string): Promise<void> => makeFile(parent, 'pptx', tp('New slides', '新簡報'), untitled('pptx'), async () => (await import('./deck/empty')).emptySlides());
+async function makeFile(parent: string, kind: string, title: string, first: string, empty: () => Promise<Uint8Array>): Promise<void> {
+  const typed = await askName(title, first, true);
   if (!typed) return;
-  const name = /\.docx$/i.test(typed) ? typed : `${typed}.docx`;
-  const { emptyDocument } = await import('./empty');
+  const name = new RegExp(`\\.${kind}$`, 'i').test(typed) ? typed : `${typed}.${kind}`;
   const taken = await act<string[]>('clashes', { parent, names: [name] });
   if (taken?.length) { toast(tp('There is already a file with that name here.', '呢度已經有個同名嘅檔案。'), { tone: 'error' }); return; }
-  const r = await act<{ id: string }>('write', { parent, name, bytes: emptyDocument() });
+  const r = await act<{ id: string }>('write', { parent, name, bytes: await empty() });
   if (r?.id) { if (isIn(parent)) note([{ id: r.id, in: NOOK } as any]); location.hash = `#/doc/${r.id}`; }
 }
 
@@ -218,7 +225,7 @@ export function startDocuments(): void {
   addEventListener('beforeunload', (e) => { for (const v of all()) v.session.settle(); const unsaved = all().filter((v) => v.session.dirty); for (const v of unsaved) void v.session.keep(); if (unsaved.length && !inApp()) { e.preventDefault(); e.returnValue = ''; } });
   addEventListener('resize', () => { for (const v of views.values()) v.redraw(); });
   // The keys of the editor also work when the focus is on the app around it.
-  addEventListener('keydown', (e) => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && !e.defaultPrevented && !view.el.contains(e.target as Node) && !(e.target as Element).closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.scrim, .context-menu, .f-viewer') && mine(view) && open()) view.keys(e); });
+  addEventListener('keydown', (e) => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && !e.defaultPrevented && !view.el.contains(e.target as Node) && !(e.target as Element).closest?.('input, textarea, select, [contenteditable]') && !document.querySelector('.scrim, .context-menu, .f-viewer, .deck-show') && mine(view) && open()) view.keys(e); });
   // The browser's own print command prints the document in front, not the app around it.
   addEventListener('beforeprint', () => { const id = /^#\/doc\/([^/]+)/.exec(location.hash)?.[1], view = id ? views.get(decodeURIComponent(id)) : undefined; if (view && mine(view) && open()) view.preparePrint(); });
   // A keyboard on a phone covers the foot of the window: the tools stay above it.

@@ -1,4 +1,5 @@
 #include "drive.h"
+#include "joining.h"
 #include <algorithm>
 #include <fstream>
 
@@ -33,8 +34,10 @@ bool Drive::open() const { L l(m_); return me_ && !hold_ && s_; } std::string Dr
 int64_t Drive::copyTo(const PlacePtr& p, const Stop* stop) {
   if (first_) return first_->copyTo(p, stop); json rec; Bytes vk; auto take = [&] { L l(m_); if (!me_ || hold_) throw Fault("signed-out", "Sign in first."); rec = me_->record; vk = me_->vk; }; take();
   json there; try { there = p->readRecord(stop); } catch (const Fault& f) { if (f.code != "damaged") throw; } auto rev = [](const json& r) { return r.is_object() && r.contains("rev") && r["rev"].is_number_integer() ? r["rev"].get<int64_t>() : int64_t(0); };
-  if (rev(there) > rev(rec)) { renew(1); take(); }  // another device was quicker
-  p->writeRecord(publicCopy(rec, view(vk)), stop); return rev(rec);
+  // That of another account is the only way back in for its owner, so it is never written over.
+  if (there.is_object() && there.contains("vault") && there["vault"] != rec.at("vault")) return rev(rec);
+  json copy = publicCopy(rec, view(vk)); if (rev(there) > rev(copy)) { renew(1); take(); copy = publicCopy(rec, view(vk)); }  // another device was quicker
+  p->writeRecord(copy, stop); return rev(rec);
 }
 /// Another drive has its key only in the record of the account. So before a part of it goes to a place, the record that lies there has to have that key, or nobody could open the part again.
 void Drive::keyed(const PlacePtr& p, const std::string& id, const Stop* stop) {
@@ -93,7 +96,7 @@ PlacePtr Drive::raw(const json& p, std::string& at_) {
   }
   else if (k == "quay") r = dockerPlace(http_, s("user"), s("repo"), s("token"), quayAt(pc_.config));
   else if (k == "huggingface") r = hfPlace(http_, p, pc_.config);
-  else if (k == "dockerhub") { DockerAt a; json d = pc_.config.value("docker", json()); if (d.is_object()) { a.registry = d.value("registry", a.registry); a.hub = d.value("hub", a.hub); a.gap = d.value("gap", a.gap); } r = dockerPlace(http_, s("user"), p.value("repo", "material-storage-files"), s("token"), a); }
+  else if (k == "dockerhub") { DockerAt a = dockerAt(pc_.config); a.older = [this] { L l(m_); json o = json::array(); if (me_) for (auto& x : me_->data.value("devices", json::array())) if (x.is_object() && !x.contains("repos") && x.value("id", "") != device_.value("id", "")) o.push_back(x.value("name", "")); return o; }; r = dockerPlace(http_, s("user"), p.value("repo", "material-storage-files"), s("token"), a); }
   else if (k == "host") { bool mine = me_ && me_->session.is_object() && me_->host->facts().value("kind", "") == "own" && (me_->host->facts().value("base", "") == s("base") || (!hostId_.empty() && s("host") == hostId_)); std::string base = mine ? me_->host->facts().value("base", "") : s("base"), token = s("token"); at_ = base; r = hostPlace(http_, base, [this, mine, token] { if (!mine) return token; L l(m_); return me_ ? me_->session.value("token", std::string()) : std::string(); }, id); }
   else if (k == "folder" && s("device") == device_.at("id")) r = folderPlace(ms::pathOf(s("dir")), id); else if (k == "radicle") { r = radiclePlace(http_, s("rid")); r->extra = true; } if (!r) return r; r->id = id;
   if (k == "host") return r; if (auto had = pooled_[mark].lock()) return had; r = inTurns(r); pooled_[mark] = r; return r;
@@ -115,15 +118,15 @@ void Drive::change(const std::function<json(json)>& f) { std::lock_guard w(writi
 void Drive::begin(Account a) {
   close(); { L l(m_); me_ = std::move(a); hold_ = false; hostId_.clear(); trouble_.clear(); copied_.clear(); known_ = false; } json h = me_->host->facts();
   if (h.value("kind", "") == "own") { try { json x = me_->host->about(); if (x.is_object()) hostId_ = x.value("id", ""); } catch (const std::exception&) {} std::string base = h["base"]; bool has = false; for (auto& p : me_->data.value("places", json::array())) has = has || (p.value("kind", "") == "host" && (p.value("base", "") == base || (!hostId_.empty() && p.value("host", "") == hostId_))); if (!has) try { change([&](json d) { auto l = d.value("places", json::array()); l.push_back({{"id", "host " + base}, {"kind", "host"}, {"base", base}, {"host", hostId_}, {"added", nowMs()}}); d["places"] = l; return d; }); } catch (const std::exception&) {} }
-  openIt(); remember(); try { change([&](json d) { json l = json::array(); for (auto& x : d.value("devices", json::array())) if (x.value("id", "") != device_["id"]) l.push_back(x); json me = device_; me["seen"] = nowMs(); me["drives"] = 1; l.push_back(me); d["devices"] = l; return d; }); } catch (const std::exception&) {} poke();
+  openIt(); remember(); try { change([&](json d) { json l = json::array(); for (auto& x : d.value("devices", json::array())) if (x.value("id", "") != device_["id"]) l.push_back(x); json me = device_; me["seen"] = nowMs(); me["drives"] = me["repos"] = 1; l.push_back(me); d["devices"] = l; return d; }); } catch (const std::exception&) {} poke();
 }
-/// An app from before this one does not know that a place may hold more than one drive, so the screens can name the devices that have it.
+/// An app from before this one does not know that a place may hold more than one drive, or more than one repository (`repos`), so the screens can name the devices that have it.
 void Drive::knows() {
-  auto mine = [&](const json& d) { for (auto& x : d.value("devices", json::array())) if (x.value("id", "") == device_["id"]) return x.contains("drives"); return false; }; { L l(m_); if (std::exchange(known_, true) || !me_ || mine(me_->data)) return; }
-  try { change([&](json d) { if (mine(d)) return d; json l = json::array(), me = device_; me["seen"] = nowMs(); for (auto& x : d.value("devices", json::array())) if (x.value("id", "") == device_["id"]) me.update(x); else l.push_back(x); me["drives"] = 1; l.push_back(me); d["devices"] = l; return d; }); } catch (const std::exception&) { L l(m_); known_ = false; }
+  auto mine = [&](const json& d) { for (auto& x : d.value("devices", json::array())) if (x.value("id", "") == device_["id"]) return x.contains("drives") && x.contains("repos"); return false; }; { L l(m_); if (std::exchange(known_, true) || !me_ || mine(me_->data)) return; }
+  try { change([&](json d) { if (mine(d)) return d; json l = json::array(), me = device_; me["seen"] = nowMs(); for (auto& x : d.value("devices", json::array())) if (x.value("id", "") == device_["id"]) me.update(x); else l.push_back(x); me["drives"] = me["repos"] = 1; l.push_back(me); d["devices"] = l; return d; }); } catch (const std::exception&) { L l(m_); known_ = false; }
 }
 void Drive::openIt() {
-  auto s = std::make_shared<Session>(); auto base = pc_.dir / ms::pathOf(me_->vault); fs::create_directories(base); s->v = std::make_unique<Vault>(me_->vk, device_["id"].get<std::string>(), folderPlace(base / "parts", "here"), nowMs, names_ ? std::function<std::string(char)>([n = names_](char k) { return n->make(k); }) : newName); s->v->load(); { L l(m_); s_ = s; } usePlaces(); Bytes key = hash(32, view(me_->vk), view("material storage drive notebook")); s->n = std::make_unique<Notebook>(base / "drive.db", key);
+  auto s = std::make_shared<Session>(); s->combineAfter = nowMs() + pc_.config.value("joinAfter", int64_t(10 * 60000)); auto base = pc_.dir / ms::pathOf(me_->vault); fs::create_directories(base); s->v = std::make_unique<Vault>(me_->vk, device_["id"].get<std::string>(), folderPlace(base / "parts", "here"), nowMs, names_ ? std::function<std::string(char)>([n = names_](char k) { return n->make(k); }) : newName); s->v->load(); { L l(m_); s_ = s; } usePlaces(); Bytes key = hash(32, view(me_->vk), view("material storage drive notebook")); s->n = std::make_unique<Notebook>(base / "drive.db", key);
   std::string r = settings_.value("root", "");
   // Another drive has its folder beside the first one: Windows allows none inside of another. It keeps that place when the drive gets a new name.
   if (r.empty() && !pc_.key.empty() && pc_.disk) { auto base = pc_.known("home") / ms::pathOf("Material Storage - " + Mirror::legal(pc_.title)); auto p = base; std::error_code e; for (int n = 2; fs::exists(p, e) && !fs::is_empty(p, e); n++) { p = base; p += " " + std::to_string(n); } r = textOf(p); { L l(m_); settings_["root"] = r; } saveSettings(); }
@@ -137,7 +140,10 @@ void Drive::units(const S& s) {
   std::vector<std::shared_ptr<Unit>> l; Bytes key = hash(32, view(me_->vk), view("material storage drive notebook")); json b; { L g(m_); b = settings_["backup"]; }
   for (auto& x : b) { if (!x.value("on", true)) continue; std::string name = x.at("name"), p = x.value("path", ""); std::shared_ptr<Unit> u; for (auto& o : s->units) if (o->name == name && textOf(o->path) == p) u = o; if (!u) { u = std::make_shared<Unit>(); u->name = name; u->path = ms::pathOf(p); u->d = std::make_unique<PlainDisk>(u->path); u->n = std::make_unique<Notebook>(pc_.dir / ms::pathOf(me_->vault) / ("backup-" + hex(view(hash(16, view(key), view(p)))) + ".db"), key); u->out = std::make_unique<Sending>(*s->v, *u->d, *u->n, nowMs, s->out.get()); } l.push_back(u); } L g(m_); s->units = l;
 }
-void Drive::close() { S s; { L l(m_); s = s_; } if (!s) return; if (!first_) vpn_.use(json::object(), nullptr); s->stop.on = true; stop_.on = true; for (int i = 0; i < 600; i++) { { std::lock_guard l(q_); if (!passing_ && !talking_ && !bringing2_ && !backing_) break; } std::this_thread::sleep_for(std::chrono::milliseconds(50)); } L l(m_); s_.reset(); questions_ = json::array(); issues_.clear(); lately_.clear(); safe_ = nullptr; bringing_ = nullptr; stop_.on = false; }
+void Drive::close() { S s; { L l(m_); s = s_; } if (!s) return; if (!first_) vpn_.use(json::object(), nullptr); s->stop.on = true; stop_.on = true; for (int i = 0; i < 600; i++) { { std::lock_guard l(q_); if (!passing_ && !talking_ && !bringing2_ && !backing_) break; } std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+  // A look over the folder that was cut short did not write down what is to wait.
+  try { if (s->out) s->out->save(); for (auto& u : s->units) u->out->save(); } catch (const std::exception&) {}
+  L l(m_); s_.reset(); questions_ = json::array(); issues_.clear(); lately_.clear(); safe_ = nullptr; bringing_ = nullptr; stop_.on = false; }
 Drive::S Drive::have() const { L l(m_); return s_; }
 Drive::S Drive::need() const { L l(m_); if (!me_ || !s_ || hold_) throw Fault("signed-out", "Sign in first."); return s_; }
 fs::path Drive::root() const { auto s = have(); return s ? s->root : fs::path(); }
@@ -205,9 +211,10 @@ void Drive::talk(const S& s) {
     // Large files go in pieces, so little of them is on the disk twice.
     bool ok = true; std::vector<Sending*> outs; if (s->out) outs.push_back(s->out.get()); std::vector<std::shared_ptr<Unit>> us; { L l(m_); us = s->units; } for (auto& u : us) outs.push_back(u->out.get()); bool any = false; for (auto* o : outs) while (ok && o->step(&s->stop)) { any = true; ok = send(); s->v->makeRoom(0); say("files"); if (!pausedWhy().empty()) break; }
     if (!any || ok) ok = send(); bool whole = s->out && s->out->whole(), backs = false; for (auto& u : us) backs = backs || u->out->whole();
-    { L l(m_); auto acc = trouble_.find("account"); json keep = acc == trouble_.end() || fresh ? json() : acc->second; trouble_.clear(); json e = json::array(); for (auto& [p, w] : r.errors) { auto c = r.codes.find(p); json t{{"message", w}}; if (c != r.codes.end()) { t["code"] = c->second; if (c->second == "sign-in") t["signIn"] = true; } trouble_.emplace(p, t); t["place"] = p; e.push_back(t); } sync_["errors"] = e; sync_["holes"] = r.holes; sync_["at"] = nowMs(); sync_["state"] = e.empty() ? "idle" : "trouble"; looked_ = nowMs(); }
+    { L l(m_); auto acc = trouble_.find("account"); json keep = acc == trouble_.end() || fresh ? json() : acc->second; trouble_.clear(); json e = json::array(); for (auto& [p, w] : r.errors) { auto c = r.codes.find(p); json t{{"message", w}}; if (c != r.codes.end()) { t["code"] = c->second; if (c->second == "sign-in") t["signIn"] = true; } if (auto x = r.repos.find(p); x != r.repos.end()) { t["repo"] = x->second.first; t["n"] = x->second.second; } trouble_.emplace(p, t); t["place"] = p; e.push_back(t); } sync_["errors"] = e; sync_["holes"] = r.holes; sync_["at"] = nowMs(); sync_["state"] = e.empty() ? "idle" : "trouble"; looked_ = nowMs(); }
     // Every place also gets the copy that opens with the recovery key, and only the newest one.
     std::vector<std::pair<json, PlacePtr>> ps; int64_t rev; { L l(m_); ps = places_; rev = first_ ? me_->session.value("rev", int64_t(0)) : me_->record.at("rev").get<int64_t>(); } if (newest) for (auto& [i, p] : ps) if (p && p->kind != "host" && !p->reads && !trouble_.count(p->id) && i.value("kind", "") != "host" && copied_[p->id] != rev) try { auto got = copyTo(p, &s->stop); copied_[p->id] = first_ ? rev : got; } catch (const Stopped&) { throw; } catch (const std::exception&) {}
+    for (auto& p : s->v->places()) if (!r.codes.count(p->id)) try { p->look(&s->stop); p->home(&s->stop); } catch (const Stopped&) { throw; } catch (const std::exception&) {}
     if (r.errors.empty()) {
       auto shareFree = [&] {
         L l(m_);
@@ -217,7 +224,7 @@ void Drive::talk(const S& s) {
       catch (const Stopped&) { throw; } catch (const std::exception&) {}
       // Maintenance starts only after ten quiet minutes. Yield between
       // objects to a new scan, a paused connection or queued user work.
-      constexpr int64_t delay = 10 * 60000;
+      const int64_t delay = pc_.config.value("joinAfter", int64_t(10 * 60000));
       auto quiet = [&] {
         if (s->scanning || s->stop.on || !pausedWhy().empty() || !shareFree()) return false;
         for (auto* out : outs) if (out->limit().on || !out->list().empty()) return false;
@@ -230,18 +237,38 @@ void Drive::talk(const S& s) {
         std::lock_guard l(q_);
         return !passing_ && !backing_ && !bringing2_ && !full_ && dirs_.empty() && tasks_.empty();
       };
-      if (!newest || any || fresh || r.sent || r.changed || r.holes || !r.safe || s->v->pendingCopies())
+      const bool step = std::exchange(s->combined, false);  // what was sent just now is the list of the last step
+      if (!newest || any || fresh || (r.sent && !step) || r.changed || r.holes || !r.safe || s->v->pendingCopies())
         s->combineAfter = nowMs() + delay;
       else if (nowMs() >= s->combineAfter && quiet()) {
         s->combineAfter = nowMs() + delay;
         s->combining = true;
         emit_("drive", json::object());
         try {
-          if (s->v->combineSmall(&s->stop, quiet)) poke(0);
+          std::string device;
+          { L l(m_); device = device_.at("id"); }
+          int64_t until = 0;
+          auto reserve = [&] {
+            auto current = data();
+            if (busyJoining(current, device, nowMs())) return false;
+            if (joiningUntil(current, device) < nowMs() + JOIN_TURN / 4) {
+              // Without the host of the account nobody can know whose turn it is, so it waits.
+              try { change([&](json d) {
+                if (!busyJoining(d, device, nowMs()) && d.value("shares", json::array()).empty())
+                  d["joining"] = {{"dev", device}, {"until", nowMs() + JOIN_TURN}};
+                return d;
+              }); } catch (const Stopped&) { throw; } catch (const std::exception&) { return false; }
+              current = data();
+            }
+            until = joiningUntil(current, device);
+            return until > nowMs();
+          };
+          auto stillQuiet = [&] { return nowMs() < until && quiet(); };
+          if (s->v->combineSmall(&s->stop, stillQuiet, reserve)) { s->combined = true; s->combineAfter = nowMs() + std::min<int64_t>(20000, delay); poke(0); }
         } catch (...) { s->combining = false; throw; }
         s->combining = false;
       }
-    } else s->combineAfter = nowMs() + 10 * 60000;
+    } else s->combineAfter = nowMs() + pc_.config.value("joinAfter", int64_t(10 * 60000));
     s->v->makeRoom(0);
     { std::lock_guard l(q_); if (whole) full_ = true; passAt_ = std::min(passAt_, nowMs() + (r.changed || whole ? 0 : 50)); if (backs) backAt_ = nowMs(); } go_.notify_all(); goBack_.notify_all();
   } catch (const Stopped&) { L l(m_); sync_["state"] = "idle"; } catch (const std::exception& e) { L l(m_); sync_["state"] = "trouble"; sync_["errors"] = json::array({plain(e)}); }

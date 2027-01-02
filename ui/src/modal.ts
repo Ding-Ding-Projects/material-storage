@@ -3,13 +3,13 @@
 import { Aside, onTop } from './layers';
 import { growFrom, opener, shrinkTo } from './motion/grow';
 import { focusBack } from './focus-back';
+import { stopsIn } from './focusable';
 import { moving } from './motion/list';
 import { nothing, render, TemplateResult } from 'lit';
 import { html } from './words';
 
 export interface Modal { redraw(): void; close(): void }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), md-filled-button, md-filled-tonal-button, md-outlined-button, md-text-button, md-icon-button, md-outlined-text-field, md-outlined-select, mr-select, iframe, md-switch, md-filter-chip';
 let openCount = 0;
 const shown = new Set<Modal>();
 /** Draws every open dialog again, for something that has just been loaded. */
@@ -54,7 +54,7 @@ export function openModal(view: (m: Modal) => TemplateResult, o: { label: string
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); void leave(); return; }
     if (e.key !== 'Tab') return;
-    const list = [...host.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const list = stopsIn(host);
     if (!list.length) return;
     const i = list.indexOf(document.activeElement as HTMLElement);
     if (e.shiftKey && i <= 0) { e.preventDefault(); list[list.length - 1].focus(); }

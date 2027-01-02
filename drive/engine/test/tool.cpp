@@ -2,12 +2,14 @@
 // the other apps, in interop.test.mjs) can work on the same storage as this engine.
 #include "drives.h"
 #include "telegram.h"
+#include "joining.h"
 #include "vault.h"
 #include "vpn.h"
 #include "wording.h"
 #include <iostream>
 
 using namespace ms;
+static int64_t ahead = 0;  // how far the clock of this device is set, for what happens after two weeks
 int main() {
   startCrypto(); Http http; Account account; std::unique_ptr<Vault> v; std::vector<PlacePtr> places; std::shared_ptr<HiddenNames> names; std::string line, token; Kdf cheap{2, 64ull << 20, ""};
   auto run = [&](const json& o) -> json {
@@ -27,7 +29,7 @@ int main() {
     if (op == "fetch") { Request q; q.url = s("url"); q.seconds = 8; q.open = o.value("open", false); auto go = [&]() -> json { try { auto a = http.send(q); return {{"status", a.status}, {"text", str(view(a.body))}}; } catch (const Unreached& e) { return {{"unreached", e.what()}}; } }; if (!o.value("home", false) && !o.contains("lane")) return go(); Lane l; l.home = o.value("home", false); l.proxy = o.value("lane", ""); InLane in(l); return go(); }
     if (op == "wording") { Wording w(o.at("entries")); json a = json::array(); for (auto& t : o.at("texts")) a.push_back(w(t.get<std::string>())); return a; }
     if (op == "weak") return weakness(s("password"), s("email"));
-    if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here"), nowMs, names ? std::function<std::string(char)>([n = names](char k) { return n->make(k); }) : newName); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
+    if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here"), [] { return nowMs() + ahead; }, names ? std::function<std::string(char)>([n = names](char k) { return n->make(k); }) : newName); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
     if (op == "botTransfer") {
       json config{{"telegramBot", {{"base", s("base")}, {"gap", 0}}}};
       auto p = o.at("place");
@@ -44,7 +46,7 @@ int main() {
       PlacePtr p; std::string k = s("kind");
       if (k == "folder") p = folderPlace(pathOf(s("dir")), s("dir")); else if (k == "host") p = hostPlace(http, s("base"), [&] { return account.session.contains("token") ? account.session["token"].get<std::string>() : token; }, "host " + s("base"));
       else if (k == "github") { GithubAt a{s("api"), s("api"), s("api"), 0, o.value("perRelease", size_t(990))}; json i = prepareGithub(http, s("token"), true, a); p = githubPlace(http, i["owner"], i["repo"], i["token"], a); }
-      else if (k == "docker") { DockerAt a{s("base"), s("base"), 0}; checkDocker(http, s("user"), s("token"), a); p = dockerPlace(http, s("user"), "material-storage-files", s("token"), a); }
+      else if (k == "docker") { DockerAt a{s("base"), s("base"), 0}; a.limit = o.value("limit", a.limit); a.older = [l = o.value("older", json::array())] { return l; }; if (!s("token").empty()) checkDocker(http, s("user"), s("token"), a); p = dockerPlace(http, s("user"), "material-storage-files", s("token"), a); }
       else if (k == "quay" || k == "huggingface") {
         auto details = providerDetails(k, o);
         if (k == "quay") {
@@ -55,10 +57,14 @@ int main() {
       }
       if (names) p = hiddenPlace(p, names); places.push_back(p); v->setPlaces(places, o.value("copies", 1)); return p->id;
     }
+    if (op == "repos") return places.at(0)->repos(); if (op == "finish") { v->clearPlace(places.at(0), {}); return {}; } if (op == "without") { places.at(0)->without(o.at("n"), nullptr); return {}; } if (op == "home") { places.at(0)->home(nullptr); return {}; } if (op == "look") { places.at(0)->look(nullptr); return {}; } if (op == "forget") { v->forget({s("id")}); return {}; }
     if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }
+    if (op == "ahead") { ahead = o.at("ms"); return {}; } if (op == "packs") return v->look([&](auto& t) { json a = json::object(); for (auto& p : t.packs()) a[p] = t.idle(p) ? json(*t.idle(p)) : json(); return a; });
     if (op == "combine") {
       int remaining = o.value("checks", 1000);
-      return v->combineSmall(nullptr, [&] { return remaining-- > 0; });
+      return v->combineSmall(nullptr, [&] { return remaining-- > 0; }, [&] {
+        return !busyJoining(o, "writer", nowMs());
+      });
     }
     if (op == "pendingCopies") return v->pendingCopies();
     if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage(o.value("own", false));

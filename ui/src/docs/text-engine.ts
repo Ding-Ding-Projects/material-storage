@@ -49,6 +49,7 @@ export const textEngine: Engine = {
     const editor = mount(host, model, { readOnly: o.readOnly, onChange: () => o.onChange(), onLook: () => o.onLook?.(), check: tooLarge, say: (m) => o.ask.say(m) });
     const page = host.querySelector<HTMLElement>('.doc-text')!;
     page.setAttribute('aria-label', tp(`Text of ${name}`, `${name} 嘅內文`));
+    page.dataset.userText = '';
     if (!o.readOnly) { page.setAttribute('role', 'textbox'); page.setAttribute('aria-multiline', 'true'); }
     // Words counted before, so that a key in a long document counts one paragraph and not all of them.
     const counted = new Map<string, number>();
@@ -122,6 +123,7 @@ export const textEngine: Engine = {
           [tp('Paragraphs with words', '有字嘅段落'), all.filter((t) => t.trim()).length],
         ];
       },
+      near: (x, y) => { if (!o.readOnly) editor.near(x, y); },
       printable: () => {
         const copy = page.cloneNode(true) as HTMLElement;
         for (const name of ['contenteditable', 'role', 'aria-multiline']) copy.removeAttribute(name);

@@ -296,6 +296,16 @@ describe('what goes on while the app is away', () => {
     const p = await connecting('dockerhub', { state: { face: 'bound' } }); const f = document.querySelector<any>('[role=dialog] md-outlined-text-field, [role=dialog] input')!; f.value = 'sam'; f.dispatchEvent(new Event('input', { bubbles: true })); await p.leave(20_000); await p.press('Open with Face ID'); await settle(150);
     expect(p.count('lock')).toBe(1); expect(p.state.locked).toBe(false); [...document.querySelectorAll<HTMLElement>('[role=dialog] .actions > *')].at(-1)!.click(); await settle(); expect(p.asked.find(([x]: [string]) => x === 'place.docker')?.[1].user).toBe('sam');
   });
+  it('Docker signs in on its own page, with the code of its own program', async () => {
+    const P = { code: 'WDJB-MJHT', page: 'https://login.docker.com/activate?user_code=WDJB-MJHT', minutes: 15, at: 'dockerhub' }, press = async (x: string) => { [...document.querySelectorAll<HTMLElement>('[role=dialog] button, [role=dialog] .actions > *, [role=dialog] md-filled-button')].filter((b) => b.textContent!.includes(x)).at(-1)!.click(); await settle(); }, went = vi.spyOn(window, 'open').mockReturnValue(null);
+    const p = await connecting('dockerhub', { state: { can: { dockerCli: true } } }); expect(dialog()).toContain('never sees your password'); expect(dialog()).not.toContain('Generate'); await press('Connect'); expect(p.count('place.dockerCode')).toBe(1); expect(p.count('place.docker')).toBe(0);
+    p.tell({ code: { ...P, code: '', step: 'fetch' } }); await settle(); expect(dialog()).toContain('54 MB'); p.tell({ code: P }); await settle(); expect(dialog()).toContain('WDJB-MJHT'); await press('Open Docker’s page'); expect(went.mock.calls[0][0]).toBe(P.page);
+    p.tell({ code: undefined, places: [{ id: 'docker sam/x', kind: 'dockerhub', user: 'sam', repo: 'x' }] }); await settle(); expect(document.querySelector('[role=dialog]')).toBeNull();
+  });
+  it('a code of Docker is never shown as one of GitHub, and a token still works', async () => {
+    const p = await connecting('github', { state: { ready: { github: true }, code: { ...CODE, at: 'dockerhub' } } }); expect(dialog()).not.toContain('WDJB-MJHT'); void p;
+    const q = await connecting('dockerhub', { state: { can: { dockerCli: true } } }); [...document.querySelectorAll<HTMLElement>('[role=dialog] .actions > *')].find((b) => b.textContent!.includes('Use a token'))!.click(); await settle(); expect(dialog()).toContain('Read, Write, Delete'); void q;
+  });
   it('brings nothing back after signing out', async () => {
     const p = await connecting('github', { state: { face: 'bound', ready: { github: true }, code: CODE }, says: NO }); await p.leave(20_000); p.tell({ signedIn: false, locked: false }); await settle(); p.tell({ signedIn: true, face: undefined }); await settle(); expect(document.querySelector('[role=dialog]')).toBeNull();
   });

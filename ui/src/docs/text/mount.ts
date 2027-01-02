@@ -57,6 +57,8 @@ export interface Editor {
   where(): DOMRect | undefined;
   /** Gives the page the focus with the caret behind a place found, or where the person has gone since it was shown. */
   enter(at?: Place): void;
+  /** Puts the caret in the line nearest to a point beside or below the words. */
+  near(x: number, y: number): void;
   destroy(): void;
 }
 export interface Found { id: number; text: string }
@@ -987,6 +989,24 @@ export function mount(host: HTMLElement, model: DocModel, options: Options = {})
       const p = at && !pressedSince && whereNow() === shownAt && paragraphsOf(model).get(at.id);
       if (p) return place(p.id, stretch(p, at.from, at.to)[1]);
       enter();
+    },
+    near: (x, y) => {
+      const s = getSelection();
+      // A selection pulled out into the margin is the person's own.
+      if (composing || (s?.rangeCount && !s.isCollapsed && page.contains(s.anchorNode))) return;
+      settle();
+      const gap = (from: number, to: number, at: number) => Math.max(from - at, at - to, 0);
+      let best: HTMLElement | undefined, least = Infinity;
+      for (const box of shown()) { const r = box.getBoundingClientRect(), far = gap(r.top, r.bottom, y) * 10_000 + gap(r.left, r.right, x); if (far <= least) { best = box; least = far; } }
+      if (!best) return;
+      const r = best.getBoundingClientRect(), size = parseFloat(getComputedStyle(best).fontSize) || 16, para = paragraphAt(Number(best.dataset.id)), end = total(para);
+      // Under the last line is the end of the words.
+      if (y > r.bottom) return place(para.id, end);
+      const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
+      const px = Math.max(r.left + 1, Math.min(r.right - 1, x)), py = Math.max(r.top + Math.min(size / 2, r.height / 2), Math.min(r.bottom - Math.min(size / 2, r.height / 2), y));
+      const found = doc.caretPositionFromPoint?.(px, py), range = found ? null : doc.caretRangeFromPoint?.(px, py), on = found?.offsetNode ?? range?.startContainer;
+      const at = on && best.contains(on) ? point(on, found ? found.offset : range!.startOffset) : null;
+      place(para.id, at?.id === para.id ? at.offset : x < r.left ? 0 : end);
     },
     // Removing the page takes the focus from it, and nothing is to be read by then.
     destroy: () => { composing = false; waits = []; unmark(); document.removeEventListener('selectionchange', watch); page.remove(); past = future = []; },

@@ -48,7 +48,7 @@ class Drive {
   struct Session {
     std::atomic<uint64_t> scanned{0};
     std::atomic<bool> scanning{false}, combining{false};
-    int64_t combineAfter = nowMs() + 10 * 60000;
+    int64_t combineAfter = 0; bool combined = false;
     BotPairing botPair; std::mutex botLock; std::unique_ptr<Vault> v; std::unique_ptr<Notebook> n; std::unique_ptr<Disk> d; std::unique_ptr<Mirror> m; std::unique_ptr<Sending> out; std::vector<std::shared_ptr<Unit>> units; std::filesystem::path root; Stop stop; };
   using S = std::shared_ptr<Session>;
   // drive.cpp

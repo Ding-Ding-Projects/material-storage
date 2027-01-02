@@ -139,6 +139,7 @@ const sayings = new Map<string, string>(), said = new Set<string>();
 
 /** Replaces whole words and their simple plurals with the person's words. */
 export function applyVocabulary(text: string): string {
+  // Asked for every label of every page, so the settings are read only when there are words to put in.
   const v = loadVocabulary();
   if (!v || !/[\p{L}]/u.test(text) || isSchoolMode()) return text;
   if (!compiled) {

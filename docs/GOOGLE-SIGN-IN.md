@@ -2,7 +2,7 @@
 
 **Partly built.** The engine for Windows and Linux is there and passes its tests against stand-ins of Google, Drive and
 Firebase: a new account, a second device, joining an account with a password, the lock, and a key file that was deleted.
-Missing: the buttons, the extra file password, phones and the web, the names from Google, and a try with a real account.
+The screens are there too. Missing: the extra file password, phones and the web, the client from Google, and a try with a real account.
 The app shows nothing of it until a build is given `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 
 One thing to know: Firebase takes the password off an address that was never confirmed as soon as Google vouches for it.
@@ -72,9 +72,27 @@ sent again, would end that. The recovery key keeps working.
 
 ## What the owner sets up, once
 
-In the same Firebase project: **Authentication**, turn on **Google**. In its Google Cloud project: turn on the **Drive
-API**, fill in **Branding**, add the permission `drive.file`, make one client each for desktop, iPhone, Android and web,
-and set the audience to *In production*. The client IDs become repository variables.
+Everything is free and happens at Google, in the project that Firebase made already. About 15 minutes, a phone is enough.
+
+1. **Turn Google on in Firebase.** [Firebase console](https://console.firebase.google.com), the project, **Authentication**,
+   **Sign-in method**, **Add new provider**, **Google**, switch it on, choose a support email, **Save**.
+2. **Turn on the Drive API.** [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com), check
+   that the same project is chosen at the top, **Enable**.
+3. **Say what people see.** [Google Auth Platform](https://console.cloud.google.com/auth/branding): the name
+   `Material Storage`, a support email and a contact email, **Save**.
+4. **Ask for the one permission.** [Data access](https://console.cloud.google.com/auth/scopes), **Add or remove scopes**,
+   tick `.../auth/drive.file`, **Update**, **Save**. Google lists it as not sensitive.
+5. **Let everybody in.** [Audience](https://console.cloud.google.com/auth/audience), **External**, **Publish app**. Without
+   this step only testers get in, and each sign-in ends after 7 days.
+6. **Make the client for Windows and Linux.** [Clients](https://console.cloud.google.com/auth/clients), **Create client**,
+   the kind **Desktop app**, the name `Material Storage desktop`, **Create**. Google shows an ID and a secret.
+7. **Give both to the builds.** In this repository **Settings**, **Secrets and variables**, **Actions**, **Variables**:
+   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+For a desktop app Google says itself that this secret is not treated as one: it travels inside every copy of the app, and
+it opens nobody's account. So it is a variable here and not a secret of the repository.
+
+The next release then shows **Continue with Google**. The iPhone, Android and the web need a client each, later.
 
 ## Still to be tried before anyone relies on it
 

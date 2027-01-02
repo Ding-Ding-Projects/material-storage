@@ -29,9 +29,13 @@ test('files that were added one by one go out as a few full parts and one list, 
 });
 
 test('each place has a line of its own: a slow one does not hold up the other, and what is held in memory stays small', async () => {
-  let held = 0, most = 0, both = 0, now = 0; const slow = (id, ms) => { const p = memoryPlace(id), put = p.put.bind(p); p.put = async (n, b) => { held += b.length; now++; most = Math.max(most, held); both = Math.max(both, now); await new Promise((ok) => setTimeout(ok, ms)); await put(n, b); held -= b.length; now--; }; return p; };
+  // Hold the first slow write until the fast destination has made two writes.
+  // A serialized sender must time out instead of passing on a fast machine.
+  let release, writes = 0;
+  const fastProgress = new Promise(resolve => { release = resolve; });
+  let held = 0, most = 0, both = 0, now = 0; const slow = (id, ms) => { const p = memoryPlace(id), put = p.put.bind(p); p.put = async (n, b) => { held += b.length; now++; most = Math.max(most, held); both = Math.max(both, now); if (id === 'q' && !p.m.size) await fastProgress; await new Promise((ok) => setTimeout(ok, ms)); await put(n, b); if (id === 'p' && ++writes === 2) release(); held -= b.length; now--; }; return p; };
   const p = slow('p', 5), q = slow('q', 40), a = await make({ places: [p, q] }); for (let i = 0; i < 6; i++) await a.add(ROOT, `big${i}`, bytesSource(random(17_000_000))); const done = []; await a.sync({ onPart: (x) => { if (x.sent) done.push(x.sent.place); } });
-  assert.equal(both, 2); assert.ok(most <= 80 * 1024 * KB, `${most}`); assert.ok(done.lastIndexOf('p') < done.length - 2, done.join()); assert.deepEqual([...p.m.keys()].sort(), [...q.m.keys()].sort());
+  assert.equal(both, 2); assert.ok(most <= 80 * 1024 * KB, `${most}`); assert.ok(done.indexOf('q') >= 2 && done.slice(0, 2).every(x => x === 'p'), done.join()); assert.deepEqual([...p.m.keys()].sort(), [...q.m.keys()].sort());
 });
 
 test('a round that is stopped in the middle ends both lines, and the next one goes on', async () => {
