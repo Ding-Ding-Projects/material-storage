@@ -49,6 +49,11 @@ test('the first account owns the host, others need an invitation', async (t) => 
   const s = await start(t), host = ownHost({ base: s.base }), a = await one(host), api = (m, p, body, tok = a.session.token) => fetch(`${s.base}/api/v1/${p}`, { method: m, headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
   await assert.rejects(one(host, 'robin@example.com'), { code: 'closed' }); await assert.rejects(one(host, 'robin@example.com', { invite: 'nope' }), { code: 'invite' });
   const { code } = await (await api('POST', 'host/invite')).json(), b = await one(host, 'robin@example.com', { invite: code });
+  assert.equal((await api('PUT', 'host', { title: 'Not allowed' }, b.session.token)).status, 403);
+  assert.equal((await api('PUT', 'host', { title: '  Harbour  ' })).status, 200);
+  assert.equal((await host.about()).title, 'Harbour');
+  await s.again();
+  assert.equal((await host.look(a.session)).title, 'Harbour');
   await assert.rejects(one(host, 'kim@example.com', { invite: code }), { code: 'invite' });
   assert.equal((await api('GET', 'host', undefined, b.session.token)).status, 403);
   const all = await (await api('GET', 'host')).json(); assert.equal(all.accounts.length, 2);

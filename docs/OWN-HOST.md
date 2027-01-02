@@ -54,3 +54,7 @@ On Windows, run `host.bat --help` for the choices or double-click to use the arr
 Use `--name` to keep setups separate, `--port` to choose an unprivileged port and `--bind` for a private address. Remote operation additionally requires `--where user@computer`, an existing SSH key and a verified host key. A new network deployment needs FIRST_CODE_HASH as described in [the host setup guide](HOST-SETUP.md#implemented-host-controls). Never put the code in a command or a URL. No public binding is supported. Retain the same name, address and port when reopening a host. The launcher refuses to replace an unknown service or reuse a detached data volume.
 
 Use `--status` for the project state, `--logs` to start and view recent output (F to follow or pause, S to cycle services and Q to leave), and `--stop` to stop the managed service without deleting data. The launcher does not install Docker or migrate an old setup.
+
+## Public host title
+
+The owner can rename a compatible host on its management page. The title is visible before sign-in and limited to 40 characters. Leave it empty to use the address. Never use personal identifiers or sensitive data in this field. The invitation field also accepts a protected host's first account code.

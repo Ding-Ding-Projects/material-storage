@@ -35,3 +35,7 @@ Existing slides can switch to another layout in the same PowerPoint or OpenDocum
 ## Document reading
 
 The editor can read selected text or the document using installed speech voices. The spelling toggle uses device suggestions. All 1,028 tests in the focused document suites and the shared type check passed. Actual voice availability and dictionary behavior depend on the device.
+
+## Host identity and phone release
+
+Only a host owner can change the public title. The host tests cover authorisation and restart persistence. The iPhone simulator passed on e1edc0f and TestFlight run 53268120547 started from 4829e0a. Check its upload result and Apple processing separately. The installed Windows drive was verified at 0.1.222. See issues 4 and 5 for native verification.

@@ -89,7 +89,7 @@ export function gate(): TemplateResult {
       <details class="f-where" ?open=${w === 'own' && !served}><summary>${tp('Where the account lives', '戶口擺喺邊')}: <b>${w === 'own' ? tp('your own host', '你自己部機') : w === 'device' ? tp('this device', '呢部機') : tp('our shared host', '我哋部共用機')}</b></summary>
         ${select(tp('Account host', '戶口主機'), w, [...(s.ready.firebase ? [['firebase', tp('Our shared host, at Firebase. Free.', '我哋嘅共用機，喺 Firebase，免費')] as [string, string]] : []), ['own', tp('A host I run myself', '我自己開嘅機')], ['device', tp('Only this device, for now', '暫時淨係呢部機')]], (v) => { f.host = v as typeof f.host; redraw(); })}
         <p class="muted">${w === 'device' ? tp('Nothing is stored anywhere else. You can move the account to a host later and get it on your other devices.', '唔會擺去第二度。之後可以搬去主機，其他機就用得到。') : tp('It keeps one small locked record: which places you use and your settings. It cannot open it.', '佢淨係留一份細細份、上咗鎖嘅紀錄：你用邊啲地方同埋設定。佢開唔到。')}</p>
-        ${(f.way === 'new' || place) && w === 'own' ? input('gate-invite', tp('Invitation, if the host asks for one', '如果部機要邀請碼'), f.invite, (v) => { f.invite = v; }) : nothing}</details>
+        ${(f.way === 'new' || place) && w === 'own' ? input('gate-invite', tp('Invitation or first account code', '邀請碼或者首次開戶碼'), f.invite, (v) => { f.invite = v; }, { type: 'password', auto: 'off' }) : nothing}</details>
       <p class="f-foot">${btn(tp('Open a link someone sent', '打開人哋送嘅連結'), () => askLink(), { kind: 'text', icon: 'link' })}</p></form></div></div>`;
 }
 
