@@ -38,6 +38,13 @@ export interface SettingItem {
   /** i18n keys, used both for the control and for search. */
   label: string;
   help?: string;
+  /** A name that depends on the device, in place of the label, and more words that find it. */
+  named?: () => string;
+  words?: string;
+  /** The explanation in place of the one of `x.<id>`, when it depends on the device. */
+  explain?: () => string | undefined;
+  /** Only for some devices. */
+  when?: () => boolean;
   /** The stored values this setting owns, for reset. `adhd.x` names one focus aid. */
   keys?: string[];
   /** What else has to happen after the stored value changes, also when it is undone. */
@@ -52,6 +59,9 @@ export interface SettingItem {
   flip?: { get: (s: Settings) => boolean; set: (on: boolean) => void };
   control: (s: Settings, update: () => void) => TemplateResult;
 }
+
+export const shownHere = (i: SettingItem): boolean => !i.when || i.when();
+export const labelOf = (i: SettingItem): string => i.named?.() ?? t(i.label);
 
 export const set = (patch: Partial<Settings>, what: string) => {
   settings.set(patch);

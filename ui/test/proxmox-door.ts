@@ -14,6 +14,7 @@ import { startStandIn } from '../../core/test/proxmox/stand-in.mjs';
 import { useDoor } from '../src/files/client';
 import { setRerender } from '../src/load';
 import { reset } from '../src/views/tools/proxmox/client';
+import { forgetAll } from '../src/views/tools/ssh/client';
 import { view } from '../src/views/tools/proxmox';
 import { pace } from '../src/views/tools/proxmox/work';
 
@@ -26,6 +27,8 @@ export async function open(o: { rights?: string; /** More that the app can be as
   reset(); pace.ms = 15; const s = await startStandIn({ schema, listing, slow: 15 }); let data: any = {}; const ears = new Set<(v: unknown) => void>(), named = new Map<string, Set<(v: unknown) => void>>(); o.say?.((n, v) => { for (const f of named.get(n) ?? []) f(v); });
   const p = proxmoxOps({ platform: { pinned: pinnedNode() }, now: () => Date.now(), need: () => ({ data }), change: async (f: any) => { data = f(data); }, emit: (_n: string, v: unknown) => { for (const f of ears) f(v); }, vault: () => ({}) });
   useDoor({ async call(op, x) { try { return { value: await (o.more?.[op] ?? p.ops[op])?.(x ?? {}) }; } catch (e) { const x2 = e as Error & { code?: string }; return { failed: { message: x2.message, code: x2.code } }; } }, on: (n, f) => { if (n !== 'pve') { named.set(n, (named.get(n) ?? new Set()).add(f as never)); return () => {}; } ears.add(f); return () => ears.delete(f); } });
+  // Something the test before left behind may have listened at no door while this one was being made.
+  reset(); forgetAll();
   let id = ''; if (o.rights) { const c = await p.ops['pve.look']({ address: `127.0.0.1:${s.port}` }), to = { host: c.host, port: c.port, pin: c.pin }, { session } = await p.ops['pve.sign']({ ...to, user: 'root@pam', password: 'correct horse' }); id = (await p.ops['pve.add']({ session, name: 'Home', rights: o.rights })).id; }
   const box = document.createElement('div'); document.body.append(box); const draw = () => { const l = location.hash.replace(/^#\/tools\/proxmox\/?/, '').split('/').filter(Boolean).map(decodeURIComponent); render(view(l), box); }; setRerender(draw); window.addEventListener('hashchange', draw);
   const go = async (...l: (string | number)[]) => { location.hash = `#/tools/proxmox${l.map((x) => `/${encodeURIComponent(String(x))}`).join('')}`; draw(); await wait(5); };

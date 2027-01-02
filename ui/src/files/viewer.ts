@@ -8,6 +8,7 @@ import { zh } from '../cantonese';
 import { confirm, contextMenu, toast } from '../ui';
 import { bytes } from '../kit/format';
 import { onTop } from '../layers';
+import { veil } from './veil';
 import { call, Item } from './client';
 import { blobOf } from './thumb';
 import { canEdit } from '../docs/engine';
@@ -50,7 +51,8 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   const free = () => { if (shown?.url?.startsWith('blob:')) URL.revokeObjectURL(shown.url); };
   const close = async () => { if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; end(); };
   const end = () => { clearInterval(timer); turn++; free(); down(); box.remove(); host = null; now = undefined; if (!covered()) app?.removeAttribute('inert'); removeEventListener('keydown', key, true); if (before?.isConnected) before.focus(); };
-  const down = onTop(box, () => void close());
+  // The files are about to be locked: nobody can be asked, so what was typed is kept as a new version first.
+  const down = onTop(box, () => void close(), () => { const id = x.id; if (dirty()) save(true); const job = saving.get(id); end(); return job; });
   const say = (e: unknown) => zh((e as Error).message) ?? String((e as Error).message ?? e);
   async function open(how: Shows): Promise<Shown> {
     if (how === 'picture' || how === 'video' || how === 'audio' || how === 'pdf') {
@@ -95,20 +97,20 @@ export function view(first: Item, others?: Item[], writing = false, version?: st
   const step = async (by: number) => { const i = list.findIndex((y) => y.id === x.id), n = list[(i + by + list.length) % list.length]; if (!n || n.id === x.id) return; if (dirty() && !(await confirm(tp('Leave without saving?', '唔儲存就走？'), tp('What you changed in this file is lost.', '你改過嘅嘢會冇咗。'), tp('Leave', '走')))) return; edit = false; x = list.find((y) => y.id === n.id) ?? n; void load(); };
   // The text and the file are taken when Save is pressed. A save that ends after the person went elsewhere
   // touches neither what is on screen nor what is typed there.
-  const save = () => {
+  const save = (unasked = false) => {
     if (draft === null || !writable() || shown?.preview?.as !== 'text' || (!dirty() && !saving.has(x.id))) return;
     const id = x.id, name = x.name, at = turn, sent = draft, bom = !!shown.preview.bom, text = keepEndings(shown.text!, sent), seen = x;
     const job = (saving.get(id) ?? Promise.resolve()).then(async () => {
       try {
         // The version this was typed over: the one read, or the one the save before this made.
         const base = (list.find((y) => y.id === id) ?? seen).version;
-        if ((await told(id)).version !== base && !(await confirm(tp('Changed somewhere else', '喺第二度改過'), tp(`“${name}” was changed after it was opened here. Save your text as the newest version? The other one is kept.`, `“${name}” 喺呢度打開之後俾人改過。將你嘅文字儲存做最新版本？另一個照留。`), tp('Save', '儲存')))) return;
+        if (!unasked && (await told(id)).version !== base && !(await confirm(tp('Changed somewhere else', '喺第二度改過'), tp(`“${name}” was changed after it was opened here. Save your text as the newest version? The other one is kept.`, `“${name}” 喺呢度打開之後俾人改過。將你嘅文字儲存做最新版本？另一個照留。`), tp('Save', '儲存')))) return;
         await call('write', { id, text: bom ? `\ufeff${text}` : text });
         const now = await told(id).catch(() => null); if (now) know(now);
         toast(tp('Saved as a new version', '儲存做新版本'));
         if (at !== turn || !box.isConnected) return;
         shown = { text, preview: { as: 'text', text, editable: true, bom } }; if (draft === sent) draft = null; draw();
-      } catch (e) { toast(`${seen.in ? '' : `${name}: `}${say(e)}`, { tone: 'error' }); }
+      } catch (e) { toast(veil.on ? say(e) : `${seen.in ? '' : `${name}: `}${say(e)}`, { tone: 'error' }); }
     }).finally(() => { if (saving.get(id) === job) saving.delete(id); });
     saving.set(id, job);
   };

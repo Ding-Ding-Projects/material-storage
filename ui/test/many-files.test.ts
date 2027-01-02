@@ -30,6 +30,8 @@ describe('the picker', () => {
 });
 
 describe('after a pick', () => {
+  // What is picked waits for open files, so somebody is signed in here.
+  beforeEach(async () => { useDoor({ call: async (op: string) => ({ value: op === 'state' ? { signedIn: true, locked: false, places: [], ready: {}, can: {}, settings: {} } : [] }), on: () => () => {} } as never); state.start(); await vi.waitFor(() => expect(state.open()).toBe(true)); });
   const said = () => document.querySelector('.toast-host')?.textContent ?? '';
   const door = (answers: Record<string, (o: any) => unknown>) => { const asked: [string, any][] = []; useDoor({ call: async (op: string, o: any) => { asked.push([op, o]); const f = answers[op]; try { return { value: f ? await f(o) : {} }; } catch (e) { return { failed: { message: (e as Error).message } }; } }, on: () => () => {} } as never); return asked; };
   it('every file is handed on, with its size, and it says that they come', async () => {

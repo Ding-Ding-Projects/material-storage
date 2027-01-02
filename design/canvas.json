@@ -251,6 +251,74 @@
    "name": "Phone: signed in"
   },
   {
+   "id": "PhoneFace",
+   "name": "Phone: use Face ID"
+  },
+  {
+   "id": "PhoneFaceFinger",
+   "name": "Phone: use a fingerprint"
+  },
+  {
+   "id": "PhoneFaceYue",
+   "name": "Phone: use Face ID, in Cantonese"
+  },
+  {
+   "id": "PhoneFaceNo",
+   "name": "Phone: not turned on"
+  },
+  {
+   "id": "PhoneLockAsk",
+   "name": "Phone: locked, asking"
+  },
+  {
+   "id": "PhoneSignedOut",
+   "name": "Phone: signed out, still here"
+  },
+  {
+   "id": "PhoneSignedOutChanged",
+   "name": "Phone: the password is another one"
+  },
+  {
+   "id": "PhoneSignOut",
+   "name": "Phone: what stays"
+  },
+  {
+   "id": "PhoneLock",
+   "name": "Phone: locked, it said no"
+  },
+  {
+   "id": "PhoneLockGone",
+   "name": "Phone: the key is gone"
+  },
+  {
+   "id": "PhoneLockMany",
+   "name": "Phone: too many tries"
+  },
+  {
+   "id": "PhoneLockWork",
+   "name": "Phone: locked, still working"
+  },
+  {
+   "id": "PhoneLockPlain",
+   "name": "Phone: locked, plain and small"
+  },
+  {
+   "id": "PhoneCover",
+   "name": "Phone: covered"
+  },
+  {
+   "id": "PhoneFaceSet",
+   "name": "Phone: Face ID in Settings"
+  },
+  {
+   "id": "PhoneFaceScreen",
+   "name": "Phone: guards the screen only"
+  },
+  {
+   "id": "PhoneFaceCannot",
+   "name": "Phone: cannot be turned on"
+  },
+  {
    "id": "PhoneOrderPacked",
    "name": "Phone: packed order"
   },
@@ -259,8 +327,60 @@
    "name": "Phone: a link you got"
   },
   {
+   "id": "PhoneUp",
+   "name": "Phone: sending"
+  },
+  {
+   "id": "PhoneUpHere",
+   "name": "Phone: only here"
+  },
+  {
+   "id": "PhoneUpWait",
+   "name": "Phone: no internet"
+  },
+  {
+   "id": "PhoneUpTrouble",
+   "name": "Phone: needs you"
+  },
+  {
+   "id": "PhoneUpSafe",
+   "name": "Phone: all safe"
+  },
+  {
+   "id": "PhoneUpSheet",
+   "name": "Phone: every file"
+  },
+  {
+   "id": "PhoneUpFailed",
+   "name": "Phone: not sent"
+  },
+  {
+   "id": "PhoneUpInfo",
+   "name": "Phone: one file"
+  },
+  {
+   "id": "PhoneUpYue",
+   "name": "Phone: in Cantonese"
+  },
+  {
+   "id": "PhoneUpStates",
+   "name": "Phone: every state"
+  },
+  {
+   "id": "UpDesk",
+   "name": "Files: sending"
+  },
+  {
    "id": "PhoneLasting",
    "name": "Phone: on the way"
+  },
+  {
+   "id": "PhoneMoreInfo",
+   "name": "Phone: more info"
+  },
+  {
+   "id": "PhoneLeave",
+   "name": "Phone: can I delete the app?"
   }
  ],
  "boards": {
@@ -864,6 +984,176 @@
    "is_interactive": true,
    "radius": 36
   },
+  "PhoneFace.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: use Face ID",
+   "page": "PhoneFace",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneFaceFinger.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: use a fingerprint",
+   "page": "PhoneFaceFinger",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneFaceYue.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: use Face ID, in Cantonese",
+   "page": "PhoneFaceYue",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneFaceNo.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: not turned on",
+   "page": "PhoneFaceNo",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneLockAsk.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: locked, asking",
+   "page": "PhoneLockAsk",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignedOut.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: signed out, still here",
+   "page": "PhoneSignedOut",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignedOutChanged.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: the password is another one",
+   "page": "PhoneSignedOutChanged",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneSignOut.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: what stays",
+   "page": "PhoneSignOut",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneLock.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: locked, it said no",
+   "page": "PhoneLock",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneLockGone.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: the key is gone",
+   "page": "PhoneLockGone",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneLockMany.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: too many tries",
+   "page": "PhoneLockMany",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneLockWork.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: locked, still working",
+   "page": "PhoneLockWork",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneLockPlain.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 640,
+   "title": "Phone: locked, plain and small",
+   "page": "PhoneLockPlain",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneCover.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: covered",
+   "page": "PhoneCover",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneFaceSet.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: Face ID in Settings",
+   "page": "PhoneFaceSet",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneFaceScreen.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: guards the screen only",
+   "page": "PhoneFaceScreen",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneFaceCannot.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: cannot be turned on",
+   "page": "PhoneFaceCannot",
+   "is_interactive": true,
+   "radius": 36
+  },
   "PhoneOrderPacked.dc.html": {
    "x": 0,
    "y": 0,
@@ -884,6 +1174,116 @@
    "is_interactive": true,
    "radius": 36
   },
+  "PhoneUp.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: sending",
+   "page": "PhoneUp",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpHere.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: only here",
+   "page": "PhoneUpHere",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpWait.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: no internet",
+   "page": "PhoneUpWait",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpTrouble.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: needs you",
+   "page": "PhoneUpTrouble",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpSafe.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: all safe",
+   "page": "PhoneUpSafe",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpSheet.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: every file",
+   "page": "PhoneUpSheet",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpFailed.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: not sent",
+   "page": "PhoneUpFailed",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpInfo.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: one file",
+   "page": "PhoneUpInfo",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpYue.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: in Cantonese",
+   "page": "PhoneUpYue",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneUpStates.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 1680,
+   "title": "Phone: every state",
+   "page": "PhoneUpStates",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "UpDesk.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Files: sending",
+   "page": "UpDesk",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "PhoneLasting.dc.html": {
    "x": 0,
    "y": 0,
@@ -891,6 +1291,26 @@
    "h": 844,
    "title": "Phone: on the way",
    "page": "PhoneLasting",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneMoreInfo.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 1240,
+   "title": "Phone: more info",
+   "page": "PhoneMoreInfo",
+   "is_interactive": true,
+   "radius": 36
+  },
+  "PhoneLeave.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 1500,
+   "title": "Phone: can I delete the app?",
+   "page": "PhoneLeave",
    "is_interactive": true,
    "radius": 36
   }
@@ -956,9 +1376,39 @@
   "PhoneSignOffline.dc.html",
   "PhoneSignForgot.dc.html",
   "PhoneSignedIn.dc.html",
+  "PhoneFace.dc.html",
+  "PhoneFaceFinger.dc.html",
+  "PhoneFaceYue.dc.html",
+  "PhoneFaceNo.dc.html",
+  "PhoneLockAsk.dc.html",
+  "PhoneSignedOut.dc.html",
+  "PhoneSignedOutChanged.dc.html",
+  "PhoneSignOut.dc.html",
+  "PhoneLock.dc.html",
+  "PhoneLockGone.dc.html",
+  "PhoneLockMany.dc.html",
+  "PhoneLockWork.dc.html",
+  "PhoneLockPlain.dc.html",
+  "PhoneCover.dc.html",
+  "PhoneFaceSet.dc.html",
+  "PhoneFaceScreen.dc.html",
+  "PhoneFaceCannot.dc.html",
   "PhoneOrderPacked.dc.html",
   "PhoneVisit.dc.html",
-  "PhoneLasting.dc.html"
+  "PhoneUp.dc.html",
+  "PhoneUpHere.dc.html",
+  "PhoneUpWait.dc.html",
+  "PhoneUpTrouble.dc.html",
+  "PhoneUpSafe.dc.html",
+  "PhoneUpSheet.dc.html",
+  "PhoneUpFailed.dc.html",
+  "PhoneUpInfo.dc.html",
+  "PhoneUpYue.dc.html",
+  "PhoneUpStates.dc.html",
+  "UpDesk.dc.html",
+  "PhoneLasting.dc.html",
+  "PhoneMoreInfo.dc.html",
+  "PhoneLeave.dc.html"
  ],
  "notes": {
   "n-Main": {
@@ -1501,6 +1951,159 @@
    "fill": "blue",
    "size": "m"
   },
+  "n-PhoneFace": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Says that it asks only after signing out, and that it is no lock while signed in. Comes once, after a new account or a sign-in, and once for people who were here before. Yes asks for the face first. Not now never asks again.",
+   "page": "PhoneFace",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneFaceFinger": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Android. The words follow what the device has: fingerprint, face, both, or only the screen lock.",
+   "page": "PhoneFaceFinger",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneFaceYue": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The same screen in Hong Kong Cantonese, to see that the words fit.",
+   "page": "PhoneFaceYue",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneFaceNo": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The face was not known or the person stopped it. Nothing changed, and the files are open.",
+   "page": "PhoneFaceNo",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneLockAsk": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "After a press. A screen that the person locked never asks by itself. The small window belongs to the phone.",
+   "page": "PhoneLockAsk",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignedOut": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Asks once by itself after signing out, and at a later start while still signed out. After a no only a press asks. The password always works, and other accounts stay possible.",
+   "page": "PhoneSignedOut",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignedOutChanged": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "No button that would ask in vain. Each reason is said in words: a changed password, a removed account, new faces, or a key that is gone.",
+   "page": "PhoneSignedOutChanged",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneSignOut": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Said before signing out. Forgetting the phone is a choice of its own and warns about what was not sent.",
+   "page": "PhoneSignOut",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneLock": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Only a press asks again. Stopping it says nothing in red, only the button comes back.",
+   "page": "PhoneLock",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneLockGone": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "After a newly signed copy or a removed code. The password makes a new key, and nobody is locked out.",
+   "page": "PhoneLockGone",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneLockMany": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Android rests the finger after five misses. An iPhone asks for its code by itself.",
+   "page": "PhoneLockMany",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneLockWork": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Work on the device is not cut off. It says how far it is, never the names of files. Sending can take hours, so it never keeps the files open: it stops with the lock and goes on afterwards.",
+   "page": "PhoneLockWork",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneLockPlain": {
+   "x": 440,
+   "y": 0,
+   "w": 360,
+   "text": "360 wide, plain look, a device with a code and no face or finger.",
+   "page": "PhoneLockPlain",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneCover": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "What the list of open apps shows where that is on in Settings. At first it is on with Android 13 and newer and off on other phones. It locks nothing.",
+   "page": "PhoneCover",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneFaceSet": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Found with face, finger, lock or code. The Account page has the same switch. The card says honestly how strong it is.",
+   "page": "PhoneFaceSet",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneFaceScreen": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Older Android, or a face that Android does not trust with keys. It says so instead of promising more.",
+   "page": "PhoneFaceScreen",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneFaceCannot": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Two states on one board: no code on the device, and Face ID not allowed for the app. Each says what helps.",
+   "page": "PhoneFaceCannot",
+   "fill": "blue",
+   "size": "m"
+  },
   "n-PhoneOrderPacked": {
    "x": 470,
    "y": 0,
@@ -1519,12 +2122,129 @@
    "fill": "blue",
    "size": "m"
   },
+  "n-PhoneUp": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "One line under the title of every files page: what is sent, how far it is and what is left. Every file says where it stands.",
+   "page": "PhoneUp",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpHere": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "No place is connected, so nothing is called safe. One button connects a place.",
+   "page": "PhoneUpHere",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpWait": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "It waits, says why, and goes on by itself.",
+   "page": "PhoneUpWait",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpTrouble": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "What is wrong, how many files wait and the one button that helps.",
+   "page": "PhoneUpTrouble",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpSafe": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Safe is said with the names of the places and the time, and only after the parts and the file list have arrived. A short notice tells it once.",
+   "page": "PhoneUpSafe",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpSheet": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Press the line: sending, waiting and finished files. On an iPhone it says that sending stops when the app is left.",
+   "page": "PhoneUpSheet",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpFailed": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Each file with its reason and Try again. A place that needs a person comes first.",
+   "page": "PhoneUpFailed",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpInfo": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "Where one file is, place by place.",
+   "page": "PhoneUpInfo",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpYue": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "The same page in Cantonese, at night, with every kind of row.",
+   "page": "PhoneUpYue",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneUpStates": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "All the lines, in the order in which they are looked at.",
+   "page": "PhoneUpStates",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-UpDesk": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "On a computer the same line stands above the filters, and the list has a column for the copies.",
+   "page": "UpDesk",
+   "fill": "blue",
+   "size": "m"
+  },
   "n-PhoneLasting": {
    "x": 470,
    "y": 0,
    "w": 360,
    "text": "Seen for a moment. The key stays in the part of the link that no website gets.",
    "page": "PhoneLasting",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneMoreInfo": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "One press in the menu of any file. The large circle is the share that the storage place has accepted, with the percent and the amounts. Then one plain answer: is this file safe? The same dots stand beside every file and folder: a check, a filling circle with a turning arrow, a hollow ring and a triangle, so nobody has to tell the colours apart.",
+   "page": "PhoneMoreInfo",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-PhoneLeave": {
+   "x": 470,
+   "y": 0,
+   "w": 360,
+   "text": "One answer for the whole app, with No above and Yes below. No says exactly what is missing, each with its own button. Yes only when every file, its list and a copy of the account are at a place that answers, and the person can get in again. The recovery key is asked for, and can be checked by typing it. It is never stored.",
+   "page": "PhoneLeave",
    "fill": "blue",
    "size": "m"
   }

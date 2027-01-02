@@ -12,6 +12,7 @@ import { isName, open as openObject } from '../src/object.js';
 import { openWithRecovery, readData } from '../src/record.js';
 import { random } from '../src/sodium.js';
 import { createHost } from '../../host/src/server.js';
+import { registryStandIn } from './registry-stand-in.mjs';
 
 const cost = { ops: 2, mem: 64 << 20 }, PW = 'purple otters dance 41', PIN = '482915', tmp = (n) => mkdtempSync(join(tmpdir(), `ms-${n}-`));
 const secret = { put: async (t) => Buffer.from(t).toString('base64'), get: async (t) => Buffer.from(t, 'base64').toString() };
@@ -71,7 +72,7 @@ test('the key of the account opens none of it, and a place cannot tell its parts
   // The copy of the record at the place, opened with the recovery key of the account: there is no way in for a PIN, and the other one does not fit.
   const copy = JSON.parse(readFileSync(join(disk, 'record.json'), 'utf8')), { vk, data } = openWithRecovery(copy, sheet); assert.ok(data.nook); assert.deepEqual(Object.keys(data.nook.shut.slots), ['recovery']); assert.equal(data.nook.shut.kdf, undefined); assert.throws(() => readData(data.nook.shut, vk)); assert.throws(() => openWithRecovery(data.nook.shut, sheet)); assert.ok(openWithRecovery(data.nook.shut, own).vk);
   // A check of every part finds no fault in parts that it does not know.
-  const w = await a.ended((await a.call('check')).work); assert.equal(w.state, 'done', w.error); assert.deepEqual(a.events.filter(([n]) => n === 'checked').at(-1)[1], { bad: 0 });
+  const w = await a.ended((await a.call('check')).work); assert.equal(w.state, 'done', w.error); assert.deepEqual(a.events.filter(([n]) => n === 'checked').at(-1)[1], { bad: 0, lost: 0, unread: 0 });
 });
 
 test('a PIN has ten tries on a device, with waits, and then only the recovery code opens it', async () => {
@@ -175,4 +176,30 @@ test('files going in are never written down by name outside of it, and a cut is 
   const b = await app(a.dir, { look }); assert.equal((await door(b)).cut, undefined); assert.equal((await b.call('state')).cut, undefined); await b.call('nook.open', { code: PIN }); assert.equal((await door(b)).cut, 5); await b.call('nook.set', { seen: true }); assert.equal((await door(b)).cut, undefined);
   const c = await app(undefined, { look }); await c.call('create', local()); await make(c); await c.call('bring', { parent: NOOK, from: { paths: ['x'] } }); await until(async () => (await c.call('list', { id: NOOK })).items.length === 2, 'two are in');
   await c.call('lock'); assert.equal((await c.call('state')).locked, true); await c.call('unlock', { password: PW }); await c.call('nook.open', { code: PIN }); assert.equal((await door(c)).cut, 5); // a photo that never loads does not hold the lock open
+});
+
+test('can the app go? What of it is only here counts, also while it is closed, and a hidden one is not named', async () => {
+  const d = await registryStandIn(); open.push(d); const a = await app(tmp('app'), { config: { docker: { registry: d.base, hub: d.base, gap: 0 } } }); await a.call('create', local()); await a.call('key.have', { yes: true }); await a.call('place.docker', { user: 'sam', token: 'a token' }); await a.call('write', { name: 'plain.txt', text: 'x' });
+  await make(a); await a.call('nook.hide', { on: true, word: 'open sesame' }); await a.call('sync'); const first = await a.call('leave'); assert.deepEqual([first.yes, first.gone.pin], [true, true], JSON.stringify(first.why));
+  const place = a.vault.places[0], put = place.put; let go; const held = new Promise((ok) => { go = ok; }); place.put = async (...x) => { await held; return put.apply(place, x); };
+  const { id } = await a.call('write', { parent: NOOK, name: 'Zanzibar.txt', text: 'only here so far' }); assert.ok((await a.call('state')).standing.stamp > first.stamp, 'an open answer knows that it is from before');
+  await shut(a); await a.call('nook.knock', { away: true }); const no = await a.call('leave', { fresh: false }); assert.deepEqual(no.why.map((w) => w.code), ['own']); assert.ok(!/zanzibar|nook|vault|"pin"/i.test(JSON.stringify(no)), JSON.stringify(no)); go(); place.put = put; assert.equal((await a.call('leave')).yes, true);
+  // The place loses all of it. This device has it and sends it again, without the key.
+  const mine = await a.vault.strangers(place); assert.ok(mine.length > 1); for (const n of mine) await place.remove(n); assert.equal((await a.call('leave')).yes, true); const there = new Map(await place.list()); for (const n of mine) assert.ok(there.has(n), n);
+  // Words that are not saved count as well, and have no name while it is closed.
+  await a.call('nook.open', { code: PIN }); await a.call('draft.keep', { key: 'd1', id, name: 'Zanzibar.txt', base: null, bytes: new Uint8Array([1]) }); assert.deepEqual((await a.call('leave')).why, [{ code: 'draft', n: 1, drafts: [{ id, name: 'Zanzibar.txt' }] }]);
+  await shut(a); const closed = await a.call('leave'); assert.deepEqual([closed.why.map((w) => [w.code, w.n]), /zanzibar/i.test(JSON.stringify(closed))], [[['draft', 1]], false]);
+});
+
+test('files in it have the same dots, and folders and many picked ones count them', async () => {
+  const a = await app(); await a.call('create', local()); await make(a); const dir = (await a.call('folder', { parent: NOOK, name: 'Trip' })).id, { id } = await a.call('write', { parent: dir, name: 'a.txt', text: 'abc' });
+  assert.equal((await a.call('item', { id })).stand.dot, 'not'); await a.call('place.folder', { dir: tmp('disk') }); await until(async () => (await a.call('item', { id })).stand.dot === 'up', 'its dot is green'); const all = await a.call('about', { ids: [dir] }), at = Object.values((await a.call('item', { id })).where.each);
+  assert.deepEqual([all.files, all.folders, all.size, all.stand.dot, all.in], [1, 1, 3, 'up', [{ id: NOOK, name: '' }]]); assert.deepEqual([at.length, at[0].safe], [1, true]); assert.equal((await a.call('list', { id: NOOK })).items[0].stand.dot, 'up'); assert.equal((await a.call('state')).standing.files, 0, 'the numbers of the account do not tell of it');
+  await until(() => a.events.some(([n, v]) => n === 'dots' && v.items?.some(([x, s]) => x === id && s.dot === 'up')), 'the screens hear of its dot');
+});
+
+test('signed out behind a face it stays as it is, and goes when that account is taken off this device', async () => {
+  const guard = { on: async () => ({ yes: true, bound: false }), ask: async () => ({ yes: true }), drop: async () => {} }, a = await app(tmp('app'), { guard }); await a.call('create', local({ host: await host() })); await make(a); const { id } = await a.call('write', { parent: NOOK, name: 'a.txt', text: 'still here' }); await a.call('face.on'); const before = files(a.dir).filter((f) => isName(f.split(/[\\/]/).at(-1))).length; assert.ok(before > 1);
+  await a.call('signOut'); const [{ vault }] = (await a.call('state')).kept; assert.equal((await a.call('kept.open', { vault })).yes, true); await a.call('nook.open', { code: PIN }); assert.equal(await text(a, id), 'still here');
+  await a.call('signOut'); await a.call('kept.forget', { vault }); assert.deepEqual(files(a.dir).filter((f) => isName(f.split(/[\\/]/).at(-1)) || /nook/.test(f)), []);
 });

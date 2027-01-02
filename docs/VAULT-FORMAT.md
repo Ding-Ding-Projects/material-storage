@@ -64,8 +64,11 @@ that lie only in a file in the person's own Google Drive ([Google sign-in](GOOGL
       "data": b64 }
 
 `data` is `nonce || aead(K_rec, nonce, ad = "ms1 record " || vault || " " || rev, JSON)`. The JSON holds
-storage places with their sign-ins, settings and device names. `rev` goes up by one with each change,
-and a host refuses a change that is not based on the newest one.
+storage places with their sign-ins, settings and device names. It may also hold `key`: the day on which the person
+typed the recovery key or said that it is at hand, with a hash of the slot it belongs to, and never the key. `rev` goes up by one with each change,
+and a host refuses a change that is not based on the newest one. An account that moves to another host, or that is made again from a
+storage place, counts from 1 again. `past` is then how far it had come, and the copy at a storage place carries `rev + past`. So the
+copy with the highest number is always the newest one, also where nobody may take away an older one.
 
 **Where it is kept.** The full record is at the account host and on the person's devices. A storage
 place holds a copy *with the recovery slot only and without sign-ins*. So a public copy cannot be used
@@ -159,6 +162,40 @@ could still fetch and open those files later. They could have saved the files th
 
 A computer that serves a share holds the pieces and the name of the list. It never has the key, so it sees how many
 pieces there are and which are fetched, and no name, no type and no content. The zip is made in the visitor's browser.
+
+### What a phone keeps to open by itself
+
+This is no part of the format and never leaves the phone. While somebody is signed in, one box holds the sign-in and the vault
+key, locked with a key that the phone keeps for this app and gives to it without a question. That is so with and without a face:
+the app opens without asking, and whoever can use the unlocked phone can open it.
+
+With a face, a finger or the code of the phone turned on, there is a second box. It holds the vault key. Its lock is a key pair
+in the Secure Enclave of an iPhone or iPad, or in the keystore of Android 11 and later. The public half closes the box without a
+question. The private half opens it only after the phone has seen the face, the finger or the code.
+
+Two things take the vault key out of the first box, so that only the second one and the password are left:
+
+- A lock that the person chose, by hand or after a time. The first box then holds the sign-in at the account host, and the
+  sign-ins of storage places locked with a key made from the vault key. It does not open a file.
+- Signing out. The first box is erased. The phone keeps the account record, which the password and the recovery key open, the
+  second box, the files that were there, and what waits to be sent. The sign-in at the host and those of storage places are
+  locked with a key made from the vault key. The host is not told, so sending goes on after the files are open again.
+
+"Sign out and forget this phone" erases all of that, and the key pair with it.
+
+The code of the phone opens the second box too, so whoever knows that code can open the files on that phone. A face or finger that
+was added or removed ends it: the phone is not asked, and the password opens the files once and makes a new key. The app cannot
+see that a code was changed to another code. When the code is removed, or after a copy of the app with another signature, the key
+is gone, and the password makes a new one. Before files open with a face, the account host is asked when it can be reached. If it does
+not accept the phone any more, or shows another password than the one the phone knows, or does not have the account any more, the face
+opens nothing until the password was typed. That password is checked at the host. While the host is away, the password that the phone
+knows opens what is on the phone, except when the host showed that it is another one now. The recovery key always opens it. Without a
+connection none of this can be known, and the face opens what is on the phone.
+
+On Android 8 to 10, and on phones whose face unlock Android calls weak, the key cannot be tied to the answer. The vault key then
+stays in the first box, also after signing out. The phone is asked before the files open, and the app says that the key is not
+tied. While files are open, their key is in the memory of the app. A sign-in at a storage place that was begun before the lock, and
+files that were picked while the app was away, wait in that memory until the files are open again.
 
 ### Links that last
 

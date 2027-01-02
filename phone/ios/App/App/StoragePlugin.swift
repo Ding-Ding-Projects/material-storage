@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate, URLSessionTaskDelegate {
     public let identifier = "StoragePlugin"
     public let jsName = "Storage"
-    public let pluginMethods: [CAPPluginMethod] = ["about", "seal", "open", "ask", "append", "drop", "request", "shared", "share", "save", "keepAppend", "keepMove", "keepRead", "keepList", "keepDrop"].map {
+    public let pluginMethods: [CAPPluginMethod] = ["about", "seal", "open", "ask", "guardOn", "guardSeal", "guardOpen", "guardDrop", "cover", "uncovered", "settings", "append", "drop", "request", "shared", "share", "save", "keepAppend", "keepMove", "keepRead", "keepList", "keepDrop"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
@@ -40,6 +40,10 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
         clearHalves()
         NotificationCenter.default.addObserver(self, selector: #selector(opened(_:)), name: .capacitorOpenURL, object: nil)
         if let url = ApplicationDelegateProxy.shared.lastURL { take(url) }
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(active), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
     /// A folder of this app alone. It is emptied at every start.
@@ -67,7 +71,20 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
 
     @objc func about(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            call.resolve(["name": UIDevice.current.name, "biometric": LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)])
+            let context = LAContext()
+            var error: NSError?
+            // The kind is only known after this question.
+            let can = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+            let face = context.biometryType == .faceID, finger = context.biometryType == .touchID
+            // Too many tries is no reason to call it by another name: the code sets that right.
+            let there = can || error?.code == LAError.biometryLockout.rawValue
+            call.resolve([
+                "name": UIDevice.current.name,
+                "biometric": LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil),
+                "way": there && face ? "face-id" : there && finger ? "touch-id" : "code",
+                "denied": face && !can && error?.code == LAError.biometryNotAvailable.rawValue,
+                "pad": UIDevice.current.userInterfaceIdiom == .pad,
+            ])
         }
     }
 
@@ -111,11 +128,185 @@ public class StoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
         }
     }
 
-    /// The device itself makes sure that its owner is there.
-    @objc func ask(_ call: CAPPluginCall) {
-        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: call.getString("why") ?? "Material Storage") { yes, _ in
-            call.resolve(["yes": yes])
+    // MARK: A face, a finger or the code of the device
+
+    /// The device itself makes sure that its owner is there. The answer stays in the context, so a key can use it too.
+    private func owner(_ call: CAPPluginCall, _ then: @escaping (LAContext) -> Void) {
+        DispatchQueue.main.async {
+            let context = LAContext()
+            self.asking = true
+            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: call.getString("why") ?? "Material Storage") { yes, error in
+                DispatchQueue.main.async { self.asking = false }
+                if yes { return then(context) }
+                let why: String
+                switch (error as? LAError)?.code {
+                case .userCancel, .appCancel, .systemCancel: why = "cancel"
+                case .passcodeNotSet: why = "none"
+                default: why = "no"
+                }
+                // The number only helps to read a log.
+                call.resolve(["yes": false, "why": why, "code": (error as NSError?)?.code ?? 0])
+            }
         }
+    }
+
+    @objc func ask(_ call: CAPPluginCall) {
+        owner(call) { _ in call.resolve(["yes": true]) }
+    }
+
+    /// A key that never leaves the Secure Enclave. Anything can be locked with its public half. Its private half works
+    /// only after the owner of the device said yes, and the code always works. A device without a code loses it.
+    private static let guardTag = Data("material-storage.guard".utf8), trialTag = Data("material-storage.guard.trial".utf8)
+    private static let guardWay = SecKeyAlgorithm.eciesEncryptionCofactorVariableIVX963SHA256AESGCM
+
+    private func guardQuery(_ tag: Data) -> [String: Any] {
+        [kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag, kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom]
+    }
+
+    private func guardFind(_ tag: Data, _ context: LAContext? = nil) -> SecKey? {
+        var query = guardQuery(tag), found: CFTypeRef?
+        query[kSecReturnRef as String] = true
+        if let context { query[kSecUseAuthenticationContext as String] = context }
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let found, CFGetTypeID(found) == SecKeyGetTypeID() else { return nil }
+        return (found as! SecKey)
+    }
+
+    private func guardMake(_ tag: Data) throws -> SecKey {
+        SecItemDelete(guardQuery(tag) as CFDictionary)
+        guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, .userPresence], nil) else { throw Trouble("This device cannot keep such a key.") }
+        let attributes: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits as String: 256, kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
+            kSecPrivateKeyAttrs as String: [kSecAttrIsPermanent as String: true, kSecAttrApplicationTag as String: tag, kSecAttrAccessControl as String: access] as [String: Any],
+        ]
+        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, nil) else { throw Trouble("This device cannot keep such a key.") }
+        return key
+    }
+
+    /// Changes with every new or removed face or finger. Nothing where none is set up or the app may not use it.
+    private static let facesKey = "material-storage.guard.faces"
+    private func faces() -> Data? {
+        let context = LAContext()
+        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.evaluatedPolicyDomainState : nil
+    }
+
+    private func guardLock(_ key: SecKey, _ data: Data) throws -> Data {
+        guard let open = SecKeyCopyPublicKey(key), let box = SecKeyCreateEncryptedData(open, Self.guardWay, data as CFData, nil) else { throw Trouble("This device cannot keep such a key.") }
+        return box as Data
+    }
+
+    /// Asks once, then tries a key of its own with that same yes. Where that fails, only the screen can be guarded.
+    @objc func guardOn(_ call: CAPPluginCall) {
+        owner(call) { context in
+            self.queue.async {
+                var bound = false
+                let test = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+                if let made = try? self.guardMake(Self.trialTag), let box = try? self.guardLock(made, test), let key = self.guardFind(Self.trialTag, context) {
+                    bound = SecKeyCreateDecryptedData(key, Self.guardWay, box as CFData, nil) as Data? == test
+                }
+                SecItemDelete(self.guardQuery(Self.trialTag) as CFDictionary)
+                call.resolve(["yes": true, "bound": bound])
+            }
+        }
+    }
+
+    /// Never asks: this happens while the files are open.
+    @objc func guardSeal(_ call: CAPPluginCall) {
+        away(call) {
+            let old = call.getBool("fresh") == true ? nil : self.guardFind(Self.guardTag)
+            let key = try old ?? self.guardMake(Self.guardTag)
+            // Only a new key takes the faces of today: whoever adds one while the files are open does not get in with it later.
+            if old == nil { UserDefaults.standard.set(self.faces(), forKey: Self.facesKey) }
+            call.resolve(["box": try self.guardLock(key, Data((call.getString("text") ?? "").utf8)).base64EncodedString()])
+        }
+    }
+
+    @objc func guardOpen(_ call: CAPPluginCall) {
+        guard LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return call.resolve(["yes": false, "why": "none"]) }
+        // A copy of the app with another signature does not see the key. Then nobody is asked in vain.
+        guard let box = Data(base64Encoded: call.getString("box") ?? ""), guardFind(Self.guardTag) != nil else { return call.resolve(["yes": false, "why": "gone"]) }
+        if let then = UserDefaults.standard.data(forKey: Self.facesKey), let now = faces(), then != now { return call.resolve(["yes": false, "why": "new"]) }
+        owner(call) { context in
+            self.queue.async {
+                guard let key = self.guardFind(Self.guardTag, context), let text = SecKeyCreateDecryptedData(key, Self.guardWay, box as CFData, nil) as Data? else { return call.resolve(["yes": false, "why": "gone"]) }
+                call.resolve(["yes": true, "text": String(decoding: text, as: UTF8.self)])
+            }
+        }
+    }
+
+    @objc func guardDrop(_ call: CAPPluginCall) {
+        away(call) {
+            SecItemDelete(self.guardQuery(Self.guardTag) as CFDictionary)
+            UserDefaults.standard.removeObject(forKey: Self.facesKey)
+            call.resolve()
+        }
+    }
+
+    @objc func settings(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            call.resolve()
+        }
+    }
+
+    // MARK: The list of open apps shows a picture of the app. Where the person chose it, this lies over the files before it is taken.
+
+    private static let coverKey = "material-storage.cover"
+    private var asking = false, wentAway = false
+    private var covering: UIView?
+
+    @objc func cover(_ call: CAPPluginCall) {
+        UserDefaults.standard.set(call.getBool("on") == true, forKey: Self.coverKey)
+        call.resolve()
+    }
+
+    /// The page says that its lock screen stands, or that the files may be seen.
+    @objc func uncovered(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if UIApplication.shared.applicationState != .background { self.uncover() }
+            call.resolve()
+        }
+    }
+
+    /// The window that asks for a face makes the app inactive as well. Nobody left then.
+    @objc private func leaving() { if !asking { putCover() } }
+    @objc private func left() { wentAway = true; putCover() }
+    @objc private func active() {
+        guard wentAway else { return uncover() }
+        wentAway = false
+        let now = covering
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if let now, now === self.covering { self.uncover() } }
+    }
+
+    private func uncover() { covering?.removeFromSuperview(); covering = nil }
+
+    private func putCover() {
+        guard covering == nil, UserDefaults.standard.bool(forKey: Self.coverKey), let window = bridge?.viewController?.view.window else { return }
+        let view = UIView(frame: window.bounds), logo = UIImageView(image: Self.logo)
+        view.backgroundColor = .systemBackground
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        logo.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(logo)
+        NSLayoutConstraint.activate([logo.centerXAnchor.constraint(equalTo: view.centerXAnchor), logo.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+        window.addSubview(view)
+        covering = view
+    }
+
+    /// The same shapes as `ui/public/icon.svg`, twice as large.
+    private static let logo = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 96)).image { drawing in
+        let c = drawing.cgContext
+        c.scaleBy(x: 2, y: 2)
+        UIBezierPath(roundedRect: CGRect(x: 3, y: 6, width: 42, height: 36), cornerRadius: 11).addClip()
+        let colours = [UIColor(red: 0.23, green: 0.45, blue: 0.92, alpha: 1).cgColor, UIColor(red: 0.10, green: 0.29, blue: 0.74, alpha: 1).cgColor]
+        if let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colours as CFArray, locations: nil) { c.drawLinearGradient(fade, start: CGPoint(x: 3, y: 6), end: CGPoint(x: 45, y: 42), options: []) }
+        UIColor.white.withAlphaComponent(0.2).setFill()
+        c.fill(CGRect(x: 3, y: 6, width: 42, height: 13))
+        UIColor.white.setFill()
+        c.fillEllipse(in: CGRect(x: 18.5, y: 20.5, width: 11, height: 11))
+        let foot = UIBezierPath()
+        foot.move(to: CGPoint(x: 21.5, y: 28.5))
+        for (x, y) in [(26.5, 28.5), (28, 37), (20, 37)] { foot.addLine(to: CGPoint(x: x, y: y)) }
+        foot.close()
+        foot.fill()
     }
 
     // MARK: Bytes between the page and a file

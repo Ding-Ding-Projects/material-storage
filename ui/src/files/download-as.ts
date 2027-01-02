@@ -133,7 +133,7 @@ export function downloadAs(picked: Item[]): Modal {
   const m = openModal((mm) => html`<div class="sheet-head"><h2>${title}</h2><button class="plain-btn sheet-close" aria-label=${tp('Close', '閂')} @click=${() => mm.close()}>×</button></div>
     ${phase === 'looking' ? html`<p class="muted" role="status">${files.length ? tp('Looking at what it is', '睇緊係乜嘢') : tp('A folder has no other kind to become. Pick files.', '資料夾冇第二種格式可以轉。請揀檔案。')}</p>`
       : phase === 'choose' ? choosing(mm) : phase === 'working' ? working() : finished(mm)}`,
-  { label: title, className: 'sheet f-mid dl-as', onClose: () => { closed = true; stop(); } });
+  { label: title, className: 'sheet f-mid dl-as', stays: () => phase === 'choose', onClose: () => { closed = true; stop(); } });
 
   async function look(): Promise<void> {
     await askComputer().catch(() => {});

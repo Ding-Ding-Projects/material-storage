@@ -6,9 +6,11 @@ import { bytes } from '../kit/format';
 import { formatTime } from '../ui';
 import { filterBy, newSearch, SearchState } from '../regex/search-box';
 import type { Item } from '../files/client';
-import { copyPlaces, copyState, everything, folder, list, me, places } from '../files/state';
+import { everything, folder, list, me, places } from '../files/state';
+import { Dot, dotFor, latest, NAMES } from '../files/dot';
+import { line as safetyNow, openCopies } from '../files/safety';
 import { GROUPS, Group, groupOf, iconFor, shows, toneFor } from '../files/kinds';
-import { arrange, clearFilters, filter, look, Look, placeName, setLook, sieve, Sort } from '../files/view';
+import { arrange, clearFilters, filter, look, Look, setLook, sieve, Sort } from '../files/view';
 import { find, withPaths } from '../files/pages';
 import { canThumb } from '../files/thumb';
 import { openTwins } from '../files/twins';
@@ -35,13 +37,11 @@ export function when(ms: number): string {
   if (day(ms, whole) === day(now - 86_400_000, whole)) return tp('yesterday', '尋日');
   return day(ms, { day: 'numeric', month: 'long', ...(day(ms, { year: 'numeric' }) === day(now, { year: 'numeric' }) ? {} : { year: 'numeric' }) });
 }
-/** Where a file is, for the small sign beside its size. Nothing counts as copied before a place has said so. */
-export function dotOf(x: Item): Pick<Line, 'dot' | 'dotLabel'> {
-  if (x.kind !== 'file') return {};
-  if (!copyPlaces().length) return { dot: 'here', dotLabel: tp('Only on this iPhone', '淨係喺呢部 iPhone') };
-  if (x.safe === undefined) return {};
-  if (x.safe > 0) return { dot: 'done', dotLabel: tp(x.safe === 1 ? 'At one storage place' : `At ${x.safe} storage places`, `喺 ${x.safe} 個儲存地方`) };
-  return me().sync?.state === 'trouble' ? { dot: 'bad', dotLabel: tp('Did not go up yet', '仲未送到') } : { dot: 'wait', dotLabel: tp('Waiting to go up', '等緊送上去') };
+/** The same four states as everywhere, as the phone draws them: uploaded, on its way, not yet, or needs you. */
+const DRAWN: Record<Dot, string> = { up: 'done', go: 'go', not: 'here', bad: 'bad', check: 'wait' };
+export function dotOf(x: Item): Pick<Line, 'dot' | 'dotLabel' | 'share'> {
+  const d = dotFor(x); if (!d) return {}; const v = latest(x.id, x.stand)?.share, share = d === 'go' && v !== undefined ? Math.min(0.99, Math.max(0, v)) : undefined;
+  return { dot: DRAWN[d], dotLabel: share === undefined ? NAMES[d]() : `${NAMES[d]()}, ${Math.floor(share * 100)}%`, share };
 }
 const count = (n: number) => tp(n === 1 ? '1 item' : `${n} items`, `${n} 樣`);
 export function lineOf(x: Item, where: 'files' | 'bin' | 'list', list_: Item[]): Line {
@@ -103,13 +103,13 @@ const SORTS = (): [string, string][] => [['name', tp('Name, A to Z', '名，A �
 export function chips(all: Item[], sorts = true): Part {
   const has = new Set(all.map((x) => (x.kind === 'folder' ? 'folder' : groupOf(x.name)))), set = (p: Partial<typeof filter>) => { Object.assign(filter, p); redraw(); };
   const types: [string, string][] = [['', tp('Any type', '任何類型')], ['folder', tp('Folders', '資料夾')], ...Object.entries(GROUPS).filter(([g]) => has.has(g as Group) || filter.type === g).map(([g, s]) => [g, tp(s.en, s.yue)] as [string, string])];
-  const where_: [string, string][] = [['', tp('Any place', '任何地方')], ['here', tp('Only on this device', '淨係呢部機')], ['away', tp('At a storage place', '喺儲存地方')]];
+  const states: [string, string][] = [['', tp('Any state', '任何狀態')], ...(['up', 'go', 'not', 'bad'] as const).map((d) => [d, NAMES[d]()] as [string, string])];
   const sort = `${look.sort}${look.down ? ' down' : ''}`, of = (l: [string, string][], v: string) => l.find(([x]) => x === v)?.[1] ?? '';
   const chip = (id: string, title: string, icon: string, l: [string, string][], v: string, to: (v: string) => void, always = false): Line => ({ id, title: v && !always ? of(l, v) : title, icon, picked: (!!v && !always) || undefined, after: 'more', run: () => chooseFrom(title, icon, l, v, to) });
   return { id: 'filters', style: 'chips', items: [
-    (filter.type || filter.when || filter.place) ? { id: 'clear', title: tp('Clear', '清除'), icon: 'filter_alt_off', run: () => { clearFilters(); redraw(); } } : undefined,
+    (filter.type || filter.when || filter.state) ? { id: 'clear', title: tp('Clear', '清除'), icon: 'filter_alt_off', run: () => { clearFilters(); redraw(); } } : undefined,
     chip('type', tp('Type', '類型'), 'category', types, filter.type, (v) => set({ type: v as typeof filter.type })), chip('when', tp('Changed', '改過'), 'schedule', TIMES(), filter.when, (v) => set({ when: v })),
-    places().length ? chip('place', tp('Place', '地方'), 'cloud', where_, filter.place, (v) => set({ place: v })) : undefined,
+    places().length ? chip('state', tp('Upload', '上載'), 'cloud', states, filter.state, (v) => set({ state: v as typeof filter.state })) : undefined,
     sorts ? chip('sort', of(SORTS(), sort) || tp('Sort by', '排序'), 'swap_vert', SORTS(), sort, (v) => { const [s, d] = v.split(' '); setLook({ sort: s as Sort, down: !!d } as Partial<Look>); }, true) : undefined,
   ] };
 }
@@ -124,14 +124,13 @@ export function workCards(few = 1): Line[] {
   return l.slice(0, few).map(card);
 }
 export function home(): Page {
-  const s = me(), recent = list('recent').value as Item[] | undefined, all = everything().value?.items, files = all?.filter((x) => x.kind === 'file') ?? [], total = files.reduce((n, x) => n + x.size, 0), l = (recent ?? []).slice(0, 8), on = copyPlaces(), c = copyState(), hour = new Date().getHours();
+  const s = me(), recent = list('recent').value as Item[] | undefined, all = everything().value?.items, files = all?.filter((x) => x.kind === 'file') ?? [], total = files.reduce((n, x) => n + x.size, 0), l = (recent ?? []).slice(0, 8), up = safetyNow(), hour = new Date().getHours();
   const hello = hour < 5 ? tp('Still up?', '仲未瞓？') : hour < 12 ? tp('Good morning', '早晨') : hour < 18 ? tp('Good afternoon', '午安') : tp('Good evening', '晚安');
-  const how = c === 'none' ? tp('Only on this device', '淨係喺呢部機') : c === 'trouble' ? tp('A place needs a look', '有個地方要睇下') : c === 'check' ? tp('Checking your places', '睇緊啲地方') : c === 'open' ? tp('Not everything is copied yet', '仲未抄晒') : tp('Everything is copied', '全部都抄好');
   const work = workCards();
   return {
     id: 'home', title: hello, sub: files.length ? tp(`${files.length} ${files.length === 1 ? 'file' : 'files'}, ${bytes(total)}, locked with your key`, `${files.length} 個檔案，${bytes(total)}，用你條鎖匙鎖住`) : tp('Locked with your key', '用你條鎖匙鎖住'), tools: topTools(), search: toSearch(), ...picking('list'), ...again,
     parts: [
-      { id: 'work', style: 'cards', items: work.length && !pick.count() ? work : [{ id: 'copies', title: how, sub: on.length ? on.map(placeName).join(', ') : tp('Connect a free place, so a lost device loses nothing', '接駁個免費地方，冇咗部機都唔怕'), icon: { none: 'cloud_off', busy: 'cloud_sync', trouble: 'sync_problem', check: 'cloud', open: 'cloud_upload', done: 'cloud_done' }[c], tone: c === 'trouble' ? 'ec' : c === 'done' ? 'green' : 'sc', after: 'next', run: go('#/places') }] },
+      { id: 'work', style: 'cards', items: work.length && !pick.count() ? work : [{ id: 'copies', title: tp(...up.head), sub: tp(...up.text), share: up.share ?? undefined, icon: up.icon, tone: up.tone === 'no' ? 'ec' : up.tone === 'ok' ? 'green' : 'sc', after: 'next', run: up.button && up.button.do !== 'sheet' && up.button.do !== 'again' ? go('#/places') : openCopies }] },
       ...(l.length ? filesOf(l, { where: 'list', key: 'home', sorted: true, title: tp('Lately', '最近'), more: tp('All', '全部'), onMore: go('#/recent') }) : [recent ? none('upload_file', tp('Your storage is empty', '你個儲存係空嘅'), tp('What you add is locked on this iPhone before anything leaves it.', '你加嘅嘢會喺呢部 iPhone 鎖好先會送出去。'), [{ id: 'add', title: tp('Add files', '加檔案'), icon: 'add', run: () => a.choose('root', 'files') }]) : wait()]),
       { id: 'ways', style: 'tiles', items: [
         { id: 'photos', title: tp('Photos', '相片'), sub: tp('Every picture, by month', '所有相，按月份'), icon: 'photo_library', tone: 'tc', big: true, run: go('#/photos') },

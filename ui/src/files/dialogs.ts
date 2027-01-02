@@ -77,7 +77,7 @@ export function askColor(l: Item[]): void {
 export function askNote(x: Item): void {
   let note = x.note, tags = x.tags.join(', ');
   openModal((m) => html`${head(m, x.name)}<div class="f-form">${textField(tp('Tags', '標籤'), tags, (v) => { tags = v; }, { supporting: tp('Words with a comma between them. Search finds them.', '用逗號分開，搵嘢都搵到。') })}${textField(tp('Note', '備註'), note, (v) => { note = v; }, { multiline: true, rows: 4 })}
-    <div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(tp('Save', '儲存'), async () => { const l = [...new Set(tags.split(/[,，]/).map((s) => s.trim()).filter(Boolean))].slice(0, 30); await act('mark', { ids: [x.id], field: 'tags', value: l }); await act('mark', { ids: [x.id], field: 'note', value: note.slice(0, 4000) }); m.close(); })}</div></div>`, { label: tp('Tags and note', '標籤同備註'), className: 'sheet f-small' });
+    <div class="actions row">${btn(tp('Cancel', '取消'), () => m.close(), { kind: 'text' })}${btn(tp('Save', '儲存'), async () => { const l = [...new Set(tags.split(/[,，]/).map((s) => s.trim()).filter(Boolean))].slice(0, 30); if (await act('mark', { ids: [x.id], field: 'tags', value: l }) && await act('mark', { ids: [x.id], field: 'note', value: note.slice(0, 4000) })) m.close(); })}</div></div>`, { label: tp('Tags and note', '標籤同備註'), className: 'sheet f-small' });
 }
 
 // ---- Export ----

@@ -1,6 +1,7 @@
 package dev.dingding.materialstorage;
 
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
 import androidx.activity.EdgeToEdge;
@@ -16,8 +17,22 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(VaultPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
-        // The list of open apps shows a blank card instead of the files.
-        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
+        show(!getPreferences(MODE_PRIVATE).getBoolean("cover", COVERED));
+    }
+
+    /** Until the person chose, the files stay out of the list of open apps where that costs nothing: on Android 13 and newer. An older Android can only do it by making no pictures of the screen at all. */
+    static final boolean COVERED = Build.VERSION.SDK_INT >= 33;
+
+    /** What the person chose: a blank card in the list of open apps, or a picture of the files. */
+    void cover(boolean on) {
+        getPreferences(MODE_PRIVATE).edit().putBoolean("cover", on).apply();
+        show(!on);
+    }
+
+    private void show(boolean files) {
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(files);
+        else if (files) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
 
     @Override

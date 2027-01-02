@@ -85,7 +85,7 @@ test('nothing is called copied before a place has said so, and the marks follow 
   await a.call('place.folder', { dir }); let s = await a.call('state'); assert.equal(s.sync.told, false); assert.equal(s.sync.open, 1); assert.equal((await a.call('list')).items[0].safe, undefined);
   await a.call('sync'); s = await a.call('state'); assert.equal(s.sync.told, true); assert.equal(s.sync.open, 0); assert.equal((await a.call('list')).items[0].safe, 1);
   // A new file is open until it was sent, and the screens hear of it once it was.
-  await a.call('write', { parent: 'root', name: 'y.txt', bytes: new Uint8Array([3, 4]) }); assert.equal((await a.call('state')).sync.open, 1); news.length = 0; await a.call('sync'); await until(() => news.includes('files')); assert.equal((await a.call('list')).items.find((x) => x.name === 'y.txt').safe, 1);
+  await a.call('write', { parent: 'root', name: 'y.txt', bytes: new Uint8Array([3, 4]) }); assert.equal((await a.call('state')).sync.open, 1); news.length = 0; await a.call('sync'); await until(() => news.includes('dots')); assert.equal((await a.call('list')).items.find((x) => x.name === 'y.txt').safe, 1);
 });
 
 test('photos picked on a phone come one by one, two are made ready ahead, and one that fails is only named', async () => {

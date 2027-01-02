@@ -52,6 +52,7 @@ import { hostPage } from './files/host-page';
 import { accountPage } from './files/account';
 import { cover } from './files/auth';
 import { copyPlaces, me, open as inside, places, ready } from './files/state';
+import { line } from './files/safety';
 import { choose, newFolder, newText } from './files/actions';
 import { docPage, newDocument } from './docs/way-in';
 import { placeIcon, placeName } from './files/details';
@@ -142,9 +143,9 @@ const moreButton = (shown: string[]) => html`<button class="more-btn ${shown.som
 
 /** What is connected, how much is there, and whether everything has its copies. */
 function placesCard(): TemplateResult {
-  const l = places().filter((p) => !p.off), n = copyPlaces().length, copies = Math.min(me().copies ?? 2, n), y = me().sync;
+  const l = places().filter((p) => !p.off), n = copyPlaces().length, copies = Math.min(me().copies ?? 2, n), now = line();
   return html`<div class="f-side-card"><a href="#/places"><strong>${t('nav.places')}</strong>${plain() ? nothing : icon('chevron_right')}</a>${l.length ? l.slice(0, 4).map((p) => html`<div class=${p.trouble ? 'bad' : ''}>${plain() ? nothing : icon(p.trouble ? 'error' : placeIcon(p.kind))}<span>${placeName(p)}</span><small>${p.trouble ? tp('look', '睇下') : p.away ? tp('another device', '另一部機') : bytes(p.bytes)}</small></div>`) : nothing}
-    <small class="muted">${!n ? tp('Only on this device so far. Connect a free one.', '暫時淨係喺呢部機。接駁個免費嘅。') : y?.state === 'working' && y.total ? tp(`Sending ${y.done} of ${y.total}`, `送緊 ${y.done} / ${y.total}`) : n === 1 && (me().copies ?? 2) > 1 ? tp('One copy. Add another place for two.', '得一份。加多個地方就有兩份。') : tp(`Every file goes to ${copies} ${copies === 1 ? 'place' : 'places'}.`, `每個檔案擺 ${copies} 個地方。`)}</small></div>`;
+    <small class="muted">${!n ? tp('Only on this device so far. Connect a free one.', '暫時淨係喺呢部機。接駁個免費嘅。') : now.kind === 'send' ? tp(...now.head) : n === 1 && (me().copies ?? 2) > 1 ? tp('One copy. Add another place for two.', '得一份。加多個地方就有兩份。') : tp(`Every file goes to ${copies} ${copies === 1 ? 'place' : 'places'}.`, `每個檔案擺 ${copies} 個地方。`)}</small></div>`;
 }
 const SHOWN = () => RAIL.filter((id) => byId(id)).filter((id) => id !== 'drives' || me().can.drive || me().drives);
 function rail(): TemplateResult {
@@ -225,7 +226,8 @@ function drawNow(): void {
   const s = settings.effective();
   const phone = skin(), narrow = !!phone || !!narrowQuery?.matches;
   document.documentElement.dataset.page = current.name;
-  document.documentElement.lang = s.language === 'yue' && !s.schoolMode ? 'zh-HK' : 'en';
+  // Written only when it is another one: the browser works out every style of the page again, also for the same language.
+  const speaks = s.language === 'yue' && !s.schoolMode ? 'zh-HK' : 'en'; if (document.documentElement.lang !== speaks) document.documentElement.lang = speaks;
   const over = ready() ? cover() : html`<div class="f-gate" aria-busy="true"></div>`; document.documentElement.toggleAttribute('data-gate', !!over);
   if (over) { render(html`<div class="app f-covered">${titleBar()}<main id="content" tabindex="-1">${over}</main></div>`, root); drawBusyOnly(); phone?.drawn(current, true); return; }
   render(html`<div class="app ${s.adhd.focus ? 'focus-mode' : ''}">
