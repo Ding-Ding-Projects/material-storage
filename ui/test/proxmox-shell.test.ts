@@ -74,7 +74,7 @@ describe('the jobs of the shell', () => {
     for (const id of ['zpool-destroy', 'zfs-destroy', 'disk-wipe', 'vg-remove', 'lv-remove', 'fs-make', 'zfs-rollback', 'esp-format', 'c-expected', 'c-leave', 'user-drop', 'ce-zap']) { const j = JOBS.find((x) => x.id === id)!, a = typeof j.ask === 'function' ? j.ask(ways(j)[0]) : j.ask; expect(a?.type, id).toBeTruthy(); }
   });
   it('send a nested command whole', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ms-nest-')), log = join(dir, 'log'); for (const n of ['ssh', 'zfs']) { writeFileSync(join(dir, n), n === 'ssh' ? '#!/bin/sh\nfor a; do l=$a; done\nexec sh -c "$l"\n' : `#!/bin/sh\nl=$(printf '[%s]' "$@"); echo "$l" >> ./log\n` /* both ends of the pipe write at once, so each in one piece */); chmodSync(join(dir, n), 0o755); }
+    const dir = mkdtempSync(join(tmpdir(), 'ms-nest-')); for (const n of ['ssh', 'zfs']) { writeFileSync(join(dir, n), n === 'ssh' ? '#!/bin/sh\nfor a; do l=$a; done\nexec sh -c "$l"\n' : `#!/bin/sh\ncase "$1" in send|receive) ;; *) exit 1;; esac\nfor a; do printf '[%s]' "$a"; done > "./$1.log"\n`); chmodSync(join(dir, n), 0o755); }
     const j = JOBS.find((x) => x.id === 'zfs-send')!;
     // Set the path inside the shell so the test doubles win on both Windows and Unix.
     const command = j.cmd({ snap: "tank/it's $(touch x)@a", host: 'root@h', to: 'b/c', deep: '1' }, 'pve1');
@@ -82,7 +82,9 @@ describe('the jobs of the shell', () => {
       '[[ "$(command -v ssh)" == "$PWD/ssh" && "$(command -v zfs)" == "$PWD/zfs" ]] || exit 1\n' + command],
       { cwd: dir, encoding: 'utf8' });
     expect(result.status, result.error?.message ?? result.stderr).toBe(0);
-    const got = readFileSync(log, 'utf8'); expect(got).toContain("[tank/it's $(touch x)@a]"); expect(got).toContain('[receive][-u][b/c]'); expect(existsSync(join(dir, 'x'))).toBe(false);
+    // Both ends of the pipe run concurrently, so never interleave their arguments.
+    expect(readFileSync(join(dir, 'send.log'), 'utf8')).toContain("[tank/it's $(touch x)@a]");
+    expect(readFileSync(join(dir, 'receive.log'), 'utf8')).toContain('[receive][-u][b/c]'); expect(existsSync(join(dir, 'x'))).toBe(false);
   });
 });
 
