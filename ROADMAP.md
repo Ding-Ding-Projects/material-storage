@@ -34,7 +34,7 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [ ] An extra copy at Telegram: built, waits for the registration
 - [ ] One line on every page with files that says what is being sent, what waits or that all is safe at named places, with every file behind it. Built and tested with a folder and with places in memory; not tried on a phone or with a screen reader yet
 - [ ] Sending that goes on when the iPhone app is left, and a screen that stays on while it sends
-- [ ] Docker Hub with Docker's own sign-in page instead of a token
+- [x] Docker Hub with Docker's own sign-in page instead of a token, on Windows and Linux. Docker's real program gave its code and page here; the yes was only tried with a stand-in. Not in the Windows drive app yet
 - [ ] Radicle from Windows, through a node that runs elsewhere, such as a Material Radicle host
 - [ ] GitHub for real from the screens of the app, Docker Hub and Radicle for real
 

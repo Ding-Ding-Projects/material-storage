@@ -5,7 +5,7 @@
 A storage place keeps locked blocks with random names. It sees how many there are, their rounded sizes and when they came, and nothing else.
 
 - **GitHub:** the main place for most people. The app makes one public repository in your account.
-- **Docker Hub:** a good second copy.
+- **Docker Hub:** a good second copy. On Windows and Linux you sign in on Docker's own page with a code, and the app never sees your password. A token made by hand works everywhere.
 - **Quay.io:** like Docker Hub, run by Red Hat. Free for public repositories. You make the repository there yourself, and choose Public.
 - **Hugging Face:** an extra copy, private, up to 100 GB for free. It is made for AI work, so your files could be taken away there.
 - **Telegram:** an extra copy, in a private group that only you are in. It comes when this app is registered at Telegram.

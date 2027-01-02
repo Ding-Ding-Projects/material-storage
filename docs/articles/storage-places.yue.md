@@ -5,7 +5,7 @@
 儲存地方淨係收住鎖好、名係亂嘅方塊。佢見到有幾多個、大約幾大、幾時嚟，其他乜都見唔到。
 
 - **GitHub：**大部分人嘅主要地方。程式會喺你個戶口開一個公開 repository。
-- **Docker Hub：**好好嘅第二份。
+- **Docker Hub：**好好嘅第二份。喺 Windows 同 Linux，用個碼喺 Docker 自己個頁面登入，程式睇唔到你密碼。自己整 token 就邊部機都用得。
 - **Quay.io：**似 Docker Hub，由 Red Hat 開。公開倉庫免費。倉庫要你自己喺嗰度開，揀 Public。
 - **Hugging Face：**額外一份，私人，免費 100 GB。佢係為 AI 而設，所以嗰度可能會攞走你啲檔案。
 - **Telegram：**額外一份，放喺得你一個人嘅私人群組。等呢個程式喺 Telegram 登記咗先有。

@@ -139,7 +139,10 @@ void Drive::units(const S& s) {
   std::vector<std::shared_ptr<Unit>> l; Bytes key = hash(32, view(me_->vk), view("material storage drive notebook")); json b; { L g(m_); b = settings_["backup"]; }
   for (auto& x : b) { if (!x.value("on", true)) continue; std::string name = x.at("name"), p = x.value("path", ""); std::shared_ptr<Unit> u; for (auto& o : s->units) if (o->name == name && textOf(o->path) == p) u = o; if (!u) { u = std::make_shared<Unit>(); u->name = name; u->path = ms::pathOf(p); u->d = std::make_unique<PlainDisk>(u->path); u->n = std::make_unique<Notebook>(pc_.dir / ms::pathOf(me_->vault) / ("backup-" + hex(view(hash(16, view(key), view(p)))) + ".db"), key); u->out = std::make_unique<Sending>(*s->v, *u->d, *u->n, nowMs, s->out.get()); } l.push_back(u); } L g(m_); s->units = l;
 }
-void Drive::close() { S s; { L l(m_); s = s_; } if (!s) return; if (!first_) vpn_.use(json::object(), nullptr); s->stop.on = true; stop_.on = true; for (int i = 0; i < 600; i++) { { std::lock_guard l(q_); if (!passing_ && !talking_ && !bringing2_ && !backing_) break; } std::this_thread::sleep_for(std::chrono::milliseconds(50)); } L l(m_); s_.reset(); questions_ = json::array(); issues_.clear(); lately_.clear(); safe_ = nullptr; bringing_ = nullptr; stop_.on = false; }
+void Drive::close() { S s; { L l(m_); s = s_; } if (!s) return; if (!first_) vpn_.use(json::object(), nullptr); s->stop.on = true; stop_.on = true; for (int i = 0; i < 600; i++) { { std::lock_guard l(q_); if (!passing_ && !talking_ && !bringing2_ && !backing_) break; } std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+  // A look over the folder that was cut short did not write down what is to wait.
+  try { if (s->out) s->out->save(); for (auto& u : s->units) u->out->save(); } catch (const std::exception&) {}
+  L l(m_); s_.reset(); questions_ = json::array(); issues_.clear(); lately_.clear(); safe_ = nullptr; bringing_ = nullptr; stop_.on = false; }
 Drive::S Drive::have() const { L l(m_); return s_; }
 Drive::S Drive::need() const { L l(m_); if (!me_ || !s_ || hold_) throw Fault("signed-out", "Sign in first."); return s_; }
 fs::path Drive::root() const { auto s = have(); return s ? s->root : fs::path(); }

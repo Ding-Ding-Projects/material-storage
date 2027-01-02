@@ -203,6 +203,10 @@
    "name": "Telegram: scan the code"
   },
   {
+   "id": "ConnectDocker",
+   "name": "Connect Docker Hub"
+  },
+  {
    "id": "LastingSignIn",
    "name": "Lasting link: sign in"
   },
@@ -880,6 +884,16 @@
    "is_interactive": true,
    "expand": "fill"
   },
+  "ConnectDocker.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Connect Docker Hub",
+   "page": "ConnectDocker",
+   "is_interactive": true,
+   "expand": "fill"
+  },
   "LastingSignIn.dc.html": {
    "x": 0,
    "y": 0,
@@ -1420,6 +1434,7 @@
   "ConnectHugging.dc.html",
   "ConnectTelegram.dc.html",
   "ScanTelegram.dc.html",
+  "ConnectDocker.dc.html",
   "LastingSignIn.dc.html",
   "LastingSetup.dc.html",
   "LastingLinks.dc.html",
@@ -1900,6 +1915,15 @@
    "w": 360,
    "text": "Nothing to type. A phone number works as well.",
    "page": "ScanTelegram",
+   "fill": "blue",
+   "size": "m"
+  },
+  "n-ConnectDocker": {
+   "x": 1520,
+   "y": 0,
+   "w": 360,
+   "text": "Docker's own program does the sign-in in the background and gives the code. Nobody has to make a token, and a token still works.",
+   "page": "ConnectDocker",
    "fill": "blue",
    "size": "m"
   },

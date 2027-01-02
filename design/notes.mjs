@@ -92,6 +92,7 @@ export const NOTES = {
   LastingClosed: ["Visitor: the shop is closed", "Never a dead link: the page says so and looks again by itself."],
   PhoneLasting: ["Phone: on the way", "Seen for a moment. The key stays in the part of the link that no website gets."],
   LastingSignIn: ["Lasting link: sign in", "GitHub's own command line program does the sign-in. The app fetches it, shows the code and notices the yes."],
+  ConnectDocker: ["Connect Docker Hub", "Docker's own program does the sign-in in the background and gives the code. Nobody has to make a token, and a token still works."],
   ConnectQuay: ["Connect Quay.io", "Like Docker Hub, run by Red Hat. The person makes the public repository, because a push would make a private one that costs money."],
   ConnectHugging: ["An extra copy: Hugging Face", "The warning comes first. It is never counted as one of the copies."],
   ConnectTelegram: ["An extra copy: Telegram", "What a sign-in there means is said before anything starts. Only the app's own private group is used."],

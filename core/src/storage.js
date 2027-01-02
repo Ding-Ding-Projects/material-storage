@@ -320,7 +320,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
       signedIn: true, locked: false, face: me.face, ways: ways(), email: me.email, host: inner ? undefined : hostFacts(me.host), device, devices: devices(), copies: me.data.copies ?? 2, vpn: vpnState(), settings: me.data.settings ?? null, key: inner ? null : keyNote(me),
       can: platform.can ?? {}, ready: { firebase: !!config.firebase, github: !!config.githubClient, google, telegram: !!config.telegram },
       places: places.map((p) => ({ ...show(p.info), away: !!p.away, off: off.includes(p.id), web: p.web, pausedUntil: p.pausedUntil?.() || undefined, trouble: trouble.get(p.id), safeAt: safeAt[p.id], bytes: u.places[p.id]?.bytes ?? 0, parts: u.places[p.id]?.parts ?? 0, repos: p.repos?.() })),
-      nook: door, here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5), told: vault.told(), open: vault.alone() }, ...(cut.length ? { cut } : {}), standing: copiesNow(), code: code && { code: code.code, page: code.page, minutes: code.minutes },
+      nook: door, here: u.here, sync: { ...sync, errors: sync.errors.slice(0, 5), told: vault.told(), open: vault.alone() }, ...(cut.length ? { cut } : {}), standing: copiesNow(), code: code && { code: code.code, page: code.page, minutes: code.minutes, ...(code.at ? { at: code.at, step: code.step } : {}) },
     };
   }
 
@@ -813,6 +813,18 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     'place.stop': () => { code?.stop.abort(); code = null; tellState(); return {}; },
     'place.github': async ({ token, repo, signed }) => { const who = need(); if (signed && !(token = me.data.github?.token)) throw new PlaceError('Sign in at GitHub first.', { code: 'sign' }); return addPlace(await prepareGithub({ token: String(token).trim(), ...githubRepo(repo), fetch: carried, ...(config.github ?? {}) }), who); },
     'place.docker': async ({ user, token, repo }) => { const who = need(); const p = { kind: 'dockerhub', ...dockerSignIn(user, token, repo) }; await dockerPlace({ ...p, fetch: carried, ...(config.docker ?? {}) }).check(); return addPlace(p, who); },
+    /** The same, signed in through Docker's own program: it shows a code and Docker's page, and makes the token itself. */
+    'place.dockerCode': async ({ repo }) => {
+      const who = need(), cli = platform.dockerCli; if (!cli) throw new PlaceError('Docker’s program runs on Windows and Linux. Connect it there once, and this device has it too.', { code: 'setup' });
+      dockerSignIn('sam', '', repo); code?.stop.abort(); const stopIt = new AbortController(), { signal } = stopIt; code = { at: 'dockerhub', code: '', page: '', minutes: 15, stop: stopIt }; tellState();
+      const mine = () => code?.stop === stopIt, put = (o) => { if (mine()) { code = { ...code, ...o }; tellState(); } };
+      const end = async () => {
+        let p, wrong; try { const got = await cli.sign({ signal, tell: ({ step, code: c, page }) => put({ step, ...(c ? { code: c, page } : {}) }) }); p = { kind: 'dockerhub', ...dockerSignIn(got.user, got.token, repo) }; await dockerPlace({ ...p, fetch: (u, o) => patient(u, { ...o, signal: o?.signal ?? signal }), ...(config.docker ?? {}) }).check(); } catch (e) { wrong = e; }
+        await opened(who); signal.throwIfAborted(); if (wrong) throw wrong; return addPlace(p, who);
+      };
+      void end().then((r) => emit('place', { ok: true, id: r.id }), (e) => { if (!signal.aborted) emit('place', { ok: false, error: plainError(e) }); }).finally(() => { if (mine()) code = null; tellState(); });
+      return {};
+    },
     'place.quay': async ({ user, token, repo }) => { const who = need(); const p = { kind: 'quay', ...quaySignIn(user, token, repo) }; await quayPlace({ ...p, fetch: carried, ...(config.quay ?? {}) }).check(); return addPlace(p, who); },
     /** Never the only copy: Hugging Face is made for other things and may take files away. */
     'place.huggingface': async ({ user, key, token, repo }) => { const who = need(); extraOnly(); const p = { kind: 'huggingface', ...hfSignIn(user, key, token, repo) }; await hfPlace({ user: p.user, bucket: p.repo, keyId: p.key, secret: p.token, fetch: carried, ...(config.huggingface ?? {}) }).check(); return addPlace(p, who); },
