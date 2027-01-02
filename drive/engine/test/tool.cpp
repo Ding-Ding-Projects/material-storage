@@ -2,6 +2,7 @@
 // the other apps, in interop.test.mjs) can work on the same storage as this engine.
 #include "drives.h"
 #include "telegram.h"
+#include "joining.h"
 #include "vault.h"
 #include "vpn.h"
 #include "wording.h"
@@ -58,7 +59,9 @@ int main() {
     if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }
     if (op == "combine") {
       int remaining = o.value("checks", 1000);
-      return v->combineSmall(nullptr, [&] { return remaining-- > 0; });
+      return v->combineSmall(nullptr, [&] { return remaining-- > 0; }, [&] {
+        return !busyJoining(o, "writer", nowMs());
+      });
     }
     if (op == "pendingCopies") return v->pendingCopies();
     if (op == "tidy") return v->tidy(o.value("grace", int64_t(14ll * 86400000)), o.value("force", false)); if (op == "makeRoom") return v->makeRoom(); if (op == "usage") return v->usage(o.value("own", false));

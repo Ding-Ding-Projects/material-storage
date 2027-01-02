@@ -1,4 +1,5 @@
 #include "drive.h"
+#include "joining.h"
 #include <algorithm>
 #include <fstream>
 
@@ -237,7 +238,25 @@ void Drive::talk(const S& s) {
         s->combining = true;
         emit_("drive", json::object());
         try {
-          if (s->v->combineSmall(&s->stop, quiet)) poke(0);
+          std::string device;
+          { L l(m_); device = device_.at("id"); }
+          int64_t until = 0;
+          auto reserve = [&] {
+            auto current = data();
+            if (busyJoining(current, device, nowMs())) return false;
+            if (joiningUntil(current, device) < nowMs() + JOIN_TURN / 4) {
+              change([&](json d) {
+                if (!busyJoining(d, device, nowMs()) && d.value("shares", json::array()).empty())
+                  d["joining"] = {{"dev", device}, {"until", nowMs() + JOIN_TURN}};
+                return d;
+              });
+              current = data();
+            }
+            until = joiningUntil(current, device);
+            return until > nowMs();
+          };
+          auto stillQuiet = [&] { return nowMs() < until && quiet(); };
+          if (s->v->combineSmall(&s->stop, stillQuiet, reserve)) poke(0);
         } catch (...) { s->combining = false; throw; }
         s->combining = false;
       }

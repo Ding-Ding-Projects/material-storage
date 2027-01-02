@@ -14,7 +14,7 @@ struct SourcePack {
 };
 }
 
-size_t Vault::combineSmall(const Stop* stop, const std::function<bool()>& quiet) {
+size_t Vault::combineSmall(const Stop* stop, const std::function<bool()>& quiet, const std::function<bool()>& claim) {
   std::lock_guard one(talk_);
   std::vector<SourcePack> selected;
   std::vector<PlacePtr> stores, targets;
@@ -64,6 +64,8 @@ size_t Vault::combineSmall(const Stop* stop, const std::function<bool()>& quiet)
     std::lock_guard lock(m_);
     return stamp == tree_.stamp() && copies == copies_ && stores == places_ && !pack_ && ops_.empty();
   };
+  // Reserve the account only when there is an eligible batch.
+  if (claim && !claim()) return 0;
   Bytes body;
   body.reserve(total);
   json pieces = json::array();

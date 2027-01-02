@@ -106,3 +106,7 @@ Windows Drive automatically combines existing and newly uploaded small packs on 
 The replacement uses the same encrypted storage format. Drive authenticates the inputs, reads the replacement back from its destinations and publishes the changed locations. Original packs stay available for at least 14 days. The native drive rechecks replacement coverage and integrity before retiring redundant originals. The visible tag count can grow during that period. Registry caching, deletion permissions and the provider's own retention rules affect when tags disappear. There is no fixed final count. Do not manually delete tags to accelerate it.
 
 See [bulk import and consolidation verification](https://github.com/Ding-Ding-Projects/material-storage/issues/4).
+
+## Cross-device coordination
+
+The Windows drive and the JavaScript clients use the same short-lived `joining` reservation in the account. A device that sees another current reservation defers consolidation. A reservation lasts 20 minutes and expires automatically after an interruption. Devices that cannot reach the account should not start consolidation. Keep regular copies available throughout recovery.

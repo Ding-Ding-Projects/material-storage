@@ -7,3 +7,7 @@ The native drive uses a dedicated bot, a private Start challenge and a pinned en
 
 ## Bulk import and storage maintenance
 See [issue 4](https://github.com/Ding-Ding-Projects/material-storage/issues/4) and the [drive guide](drive/README.md#bulk-uploads-and-tag-counts). The native scan change and tray were merged in 2dda1aa. The later consolidation change requires a subsequent build. Test with an idle, dedicated registry and verify recovery before and after expiry. Do not remove original objects by hand. Registry deletion can be refused even when uploads work.
+
+## Cross-device follow-up
+
+The C++ drive now participates in the same account reservation as the JavaScript clients from 1e89dc7. Verify the native build that includes this change before testing simultaneous compaction. Never infer that a running scan has replicated its files from the count of local placeholders.

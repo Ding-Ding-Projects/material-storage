@@ -198,6 +198,8 @@ test('registry consolidation keeps originals until verified replacement copies s
   assert.equal(await e('pendingCopies'), 0);
   const originals = tags();
   assert.equal(originals.length, 6);
+  assert.equal(await e('combine', { joining: { dev: 'other', until: Date.now() + 600000 } }), 0);
+  assert.deepEqual(tags(), originals);
   // Stop after one destination accepts the replacement.
   assert.equal(await e('combine', { checks: 7 }), 0);
   assert.deepEqual(tags(), originals);
@@ -206,7 +208,7 @@ test('registry consolidation keeps originals until verified replacement copies s
   await assert.rejects(e('combine'));
   assert.deepEqual(tags(), originals);
   damaged[512] ^= 1;
-  assert.equal(await e('combine'), 6);
+  assert.equal(await e('combine', { joining: { dev: 'other', until: Date.now() - 1000 } }), 6);
   assert.equal(tags().length, 7);
   assert.equal(await e('combine'), 0);
   assert.deepEqual((await e('sync')).errors, []);
