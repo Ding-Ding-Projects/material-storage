@@ -63,7 +63,8 @@ class Vault {
   /// Versions of others that came after a newer one was written here without knowing of them: { file, version }.
   struct Clash { std::string id, version, dev; }; std::vector<Clash> clashes() { std::lock_guard l(m_); return std::exchange(clash_, {}); }
   SyncResult sync(const Told& told = {}, const Stop* stop = nullptr);
-  bool tidy(int64_t grace = 14ll * 86400000, bool force = false);
+  size_t combineSmall(const Stop* stop = nullptr, const std::function<bool()>& quiet = {});
+  bool tidy(int64_t grace = 14ll * 86400000, bool force = false, const Stop* stop = nullptr);
   /// Lets go of contents on this computer that are safe elsewhere. Gives the bytes freed.
   uint64_t makeRoom(uint64_t keep = 0);
   /// Parts at a place that no list of ours names. They belong to a part of the account that is locked on its own

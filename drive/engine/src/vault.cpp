@@ -183,10 +183,51 @@ SyncResult Vault::sync(const Told& told, const Stop* stop) {
   }
   if (told) told(total, total); Lock l(m_); r.holes = holes(); return r;
 }
-bool Vault::tidy(int64_t grace, bool force) {
+bool Vault::tidy(int64_t grace, bool force, const Stop* stop) {
   std::lock_guard one(talk_); std::vector<std::string> drop, old; std::vector<PlacePtr> all; std::string snap; Bytes box;
-  { Lock l(m_); commit(); if (holes() || !missing_.empty()) return false; for (auto& p : tree_.packs()) if (!places_.empty() && !anywhere(p)) return false; auto need = tree_.needed(); std::vector<std::string> free; all = places_;
-    for (auto& p : tree_.packs()) { bool used = false; for (auto& [c, x] : tree_.inside(p)) if (need.count(c)) { bool other = false; for (auto& w : tree_.where(c)) other = other || (w.pack != p && !tree_.idle(w.pack)); used = used || !other; } if (!used) free.push_back(p); }
+  { std::unique_lock l(m_); commit(); if (holes() || !missing_.empty()) return false; for (auto& p : tree_.packs()) if (!places_.empty() && !anywhere(p)) return false; auto need = tree_.needed(); std::vector<std::string> free; all = places_;
+    // Retain every live chunk until a non-retiring replacement is present
+    // at the required destinations. Never retire both sides of a duplicate.
+    std::set<std::string> retiring;
+    std::map<std::string, std::vector<PlacePtr>> verify;
+    auto coveredBy = [&](const std::string& old, const std::string& next) {
+      if (old == next || tree_.idle(next) || retiring.count(next)) return false;
+      int count = 0;
+      for (const auto& place : all) {
+        if (place->reads) continue;
+        if (has(place->id, old) && !has(place->id, next)) return false;
+        if (!place->extra && has(place->id, next)) ++count;
+      }
+      if (count < std::max(1, copies_)) return false;
+      if (auto at = tree_.idle(old); at && now_() - *at >= grace && !verify.count(next))
+        for (auto& place : all) if (!place->reads && has(place->id, next)) verify[next].push_back(place);
+      return true;
+    };
+    for (auto& p : tree_.packs()) {
+      bool used = false;
+      for (const auto& entry : tree_.inside(p)) if (need.count(entry.first)) {
+        auto where = tree_.where(entry.first);
+        if (std::none_of(where.begin(), where.end(), [&](auto& w) { return coveredBy(p, w.pack); })) {
+          used = true;
+          break;
+        }
+      }
+      if (!used) { free.push_back(p); retiring.insert(p); }
+    }
+    // Reauthenticate the replacement at retirement, not just when it was
+    // created. Keep every original if any destination changed in the meantime.
+    if (!verify.empty()) {
+      const auto before = tree_.stamp();
+      const auto wanted = copies_;
+      l.unlock();
+      for (const auto& [name, providers] : verify) for (const auto& provider : providers) {
+        if (stop) stop->check();
+        auto data = provider->get(name, 0, UINT64_MAX, stop);
+        openObject(view(keys_.obj), name, view(data));
+      }
+      l.lock();
+      if (tree_.stamp() != before || wanted != copies_ || places_ != all || pendingCopies()) return false;
+    }
     // First a part is only marked. It goes after two weeks, so a device that was away can still say it needs it.
     for (auto& p : free) if (!tree_.idle(p)) op({{"o", "idle"}, {"p", p}, {"t", tree_.tick().toJson()}}); for (auto& p : free) if (now_() - *tree_.idle(p) >= grace) drop.push_back(p); for (auto& p : drop) op({{"o", "drop"}, {"p", p}, {"t", tree_.tick().toJson()}}); commit();
     if (force || lists_ > SNAP_AFTER) { json s = json::object(); for (auto& [d, n] : lastOf_) s[d] = n; auto t = json{{"v", 1}, {"snap", s}, {"ops", tree_.dump()}}.dump(-1, ' ', false, json::error_handler_t::replace); Bytes body = deflate(view(t)); if (body.size() <= MOST) { old.assign(seen_.begin(), seen_.end()); snap = make_('l'); box = seal(view(keys_.obj), snap, view(body)); store(snap, box); seen_.insert(snap); snap_ = lastOf_; } } }
