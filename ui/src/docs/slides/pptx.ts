@@ -364,6 +364,19 @@ export class Pptx implements Format {
 
   apply(command: Command): Result {
     switch (command.type) {
+      case 'layout': {
+        if (!this.layoutParts().includes(command.layout)) throw fail('There is no such layout.', '冇呢個版面配置。');
+        const part = this.ref(command.slide).part, name = relsOf(part);
+        const links = this.pkg.has(name) ? children(this.pkg.edit(name).root, 'Relationship')
+          .filter(r => attrOf(r, 'Type')?.endsWith('/slideLayout')) : [];
+        if (!links.length) addRel(this.pkg, part, 'slideLayout', command.layout);
+        for (const link of links) {
+          setAttr(link, 'TargetMode', undefined);
+          setAttr(link, 'Target', relative(part, command.layout));
+        }
+        this.tally();
+        return {};
+      }
       case 'addSlide': return { slide: this.addSlide(command.at, command.layout) };
       case 'copySlide': return { slide: this.copySlide(command.slide) };
       case 'moveSlide': return { slide: this.moveSlide(command.slide, command.to) };
@@ -393,6 +406,19 @@ export class Pptx implements Format {
       if (moved) retime(doc.root, command.id, moved);
     } else if (!top) {
       throw fail('A box inside a group is moved and sized with its group.', '群組入面嘅框，要成個群組一齊移動同改大細。');
+    } else if (command.type === 'crop') {
+      const fill = child(node, 'p:blipFill'), image = child(fill, 'a:blip');
+      if (node.tag !== 'p:pic' || !fill || !image) throw fail('Select a picture first.', '請先揀圖片。');
+      const edges = command.edges.map(x => Math.round(x * 100000));
+      if (edges.length !== 4 || edges.some(x => !Number.isFinite(x) || x < 0 || x > 95000) || edges[0] + edges[2] >= 100000 || edges[1] + edges[3] >= 100000)
+        throw fail('Keep part of the picture visible. Use 0 to 95 percent per edge.', '每邊可以裁剪 0 至 95%，要保留部分圖片。');
+      const old = child(fill, 'a:srcRect');
+      if (old) remove(fill, old);
+      if (edges.some(Boolean)) {
+        const rect = el('<a:srcRect/>');
+        ['l', 't', 'r', 'b'].forEach((side, i) => setAttr(rect, side, String(edges[i])));
+        fill.kids.splice(fill.kids.indexOf(image) + 1, 0, rect);
+      }
     } else if (command.type === 'describe') {
       setAttr(find(node, (e) => e.tag === 'p:cNvPr')!, 'descr', command.text.slice(0, 2000) || undefined);
     } else if (command.type === 'look') {

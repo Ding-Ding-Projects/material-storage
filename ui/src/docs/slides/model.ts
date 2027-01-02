@@ -84,6 +84,8 @@ export type Command =
   | (At & { type: 'list'; list: ListKind; range?: [number, number]; cell?: [number, number] })
   /** A colour for the inside or the edge; `null` takes it away. */
   | (At & { type: 'look'; fill?: string | null; line?: { color: string; width: number } | null })
+  | (At & { type: 'crop'; edges: [number, number, number, number] })
+  | { type: 'layout'; slide: number; layout: string }
   | (At & { type: 'describe'; text: string })
   | (At & { type: 'table'; cell: [number, number]; change: TableChange })
   | (At & { type: 'ungroup' })

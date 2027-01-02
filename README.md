@@ -204,3 +204,7 @@ The server accepts an optional one-time owner code through the invitation field,
 ## Phone startup
 
 If the phone stays on Opening your files, wait 12 seconds for the recovery controls. Copy the diagnostic summary or try again. The summary names the stalled step and elapsed time, without file names. Keep the app installed so local files that have not finished uploading remain available.
+
+## Slide layout and picture framing
+
+In Slides, open Properties and choose Slide to apply one of the presentation's existing layouts to the selected slides. Existing content stays on each slide. In a PowerPoint presentation, select a picture and open Chosen thing to crop each edge by percentage or reset the crop. The original picture remains in the file. Use Undo to restore the previous framing. OpenDocument picture cropping is not available.

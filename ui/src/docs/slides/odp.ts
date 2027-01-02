@@ -412,6 +412,12 @@ export class Odp implements Format {
     const doc = this.pkg.edit(CONTENT);
     declare(doc, 'draw', 'svg', 'text', 'presentation', 'style', 'fo', 'xlink', 'office', 'table');
     switch (command.type) {
+      case 'layout': {
+        if (!this.layouts().some(l => l.id === command.layout)) throw fail('There is no such layout.', '冇呢個版面配置。');
+        setAttr(this.page(command.slide), 'draw:master-page-name', command.layout);
+        return {};
+      }
+      case 'crop': throw fail('Cropping is available for PowerPoint pictures only.', '只可以裁剪 PowerPoint 圖片。');
       case 'addSlide': return { slide: this.addSlide(command.at, command.layout) };
       case 'copySlide': return { slide: this.copySlide(command.slide) };
       case 'moveSlide': return { slide: this.moveSlide(command.slide, command.to) };

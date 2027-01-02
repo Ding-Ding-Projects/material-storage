@@ -232,3 +232,40 @@ describe('what is refused', () => {
     expect(readZip(save(deck))['Pictures/a.png']).toEqual(PNG);
   });
 });
+
+describe('existing slide layouts and picture crops', () => {
+  it('changes the existing layout relationship without losing slide contents', () => {
+    const deck = open(pptx(p => {
+      const path = 'ppt/slideMasters/_rels/slideMaster1.xml.rels';
+      p[path] = b(t(p[path]).replace('</Relationships>', '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/other.xml"/></Relationships>'));
+      p['ppt/slideLayouts/other.xml'] = p['ppt/slideLayouts/slideLayout1.xml'];
+    }), 'a.pptx');
+    const before = deck.slide(0), layout = 'ppt/slideLayouts/other.xml';
+    deck.run({ type: 'layout', slide: 0, layout });
+    expect(deck.slide(0).layout).toBe(layout);
+    expect(deck.slide(0).items.map(i => i.id)).toEqual(before.items.map(i => i.id));
+    deck.undo(); expect(deck.slide(0).layout).toBe(before.layout);
+    deck.redo(); expect(again(deck).slide(0).layout).toBe(layout);
+    expect(() => deck.run({ type: 'layout', slide: 0, layout: 'missing' })).toThrow();
+  });
+  it('switches OpenDocument master pages and saves the choice', () => {
+    const deck = open(odp(p => {
+      p['styles.xml'] = b(t(p['styles.xml']).replace('</office:master-styles>', '<style:master-page style:name="Other" style:page-layout-name="PM"/></office:master-styles>'));
+    }), 'a.odp');
+    deck.run({ type: 'layout', slide: 0, layout: 'Other' });
+    expect(again(deck).slide(0).layout).toBe('Other');
+    deck.undo(); expect(deck.slide(0).layout).toBe('Default');
+  });
+  it('crops the picture nondestructively and rejects an empty crop', () => {
+    const deck = open(pptx(), 'a.pptx'), pic = deck.slide(0).items.find(i => i.kind === 'picture')!;
+    const crop = (edges: [number, number, number, number]) => deck.run({ type: 'crop', slide: 0, id: pic.id, edges });
+    crop([0.1, 0.2, 0.3, 0.4]);
+    expect(() => crop([0.5, 0, 0.5, 0])).toThrow();
+    const saved = again(deck);
+    expect(item(saved, pic.id).crop).toEqual([0.1, 0.2, 0.3, 0.4]);
+    expect(saved.picture(pic.picture!)).toEqual(deck.picture(pic.picture!));
+    crop([0, 0, 0, 0]);
+    expect(item(again(deck), pic.id).crop).toBeUndefined();
+    deck.undo(); expect(item(deck, pic.id).crop?.[0]).toBe(0.1);
+  });
+});

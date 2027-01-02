@@ -27,3 +27,7 @@ This change integrates the startup portion of 90e22e2, keeps native Live Activit
 ## Host launcher
 
 The Windows host launcher includes a keyboard menu, detached and log modes and explicit SSH selection. Check host/test/setup.ps1 for simulated lifecycle verification. Local preflight correctly stops on an unresponsive local Docker Desktop engine. The original loopback test against a remote context was removed, including its empty volume and network. Recheck the corrected launcher on a responsive local engine and dedicated LAN target. The full portable host wizard and migration workflow remain open.
+
+## Slides
+
+Existing slides can switch to another layout in the same PowerPoint or OpenDocument file. PowerPoint pictures support a reversible crop. All 319 slide tests and the interface type check passed. Verify on installed clients and in external presentation editors. Do not infer that other planned editing tools are complete.
