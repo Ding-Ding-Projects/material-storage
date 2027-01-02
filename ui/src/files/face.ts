@@ -6,7 +6,7 @@ import { closeLayers, layersBack, layersEnd } from '../layers';
 import { tp } from '../i18n';
 import { toast } from '../ui';
 import { call, Kept, on } from './client';
-import { act, jobsNow, me, open, sayKept } from './state';
+import { act, jobsKnown, jobsNow, me, open, sayKept } from './state';
 import { look as lookIdle, touched } from './idle';
 import { veil } from './veil';
 
@@ -104,7 +104,7 @@ let offered = false;
 /** Open files, a phone that can, and no answer yet. It never lies over a dialog and never comes while work runs. */
 export function offering(): boolean {
   if (!phone?.ready || !open() || faceOn() || read(KEY)) return (offered = false);
-  if (!offered && (jobsNow().some((w) => !w.ended) || document.querySelector('[role=dialog], [role=alertdialog], dialog[open], md-dialog[open], .f-viewer'))) return false;
+  if (!offered && (!jobsKnown() || jobsNow().some((w) => !w.ended) || document.querySelector('[role=dialog], [role=alertdialog], dialog[open], md-dialog[open], .f-viewer'))) return false;
   return (offered = true);
 }
 

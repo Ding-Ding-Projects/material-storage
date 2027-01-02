@@ -200,3 +200,7 @@ Under Cells, choose a font and point size for the selected cells. Fit the row he
 ## Host setup
 
 The server accepts an optional one-time owner code through the invitation field, a host title and configurable Compose bindings. See [host setup](docs/HOST-SETUP.md#implemented-host-controls) before publishing a new host on your network.
+
+## Phone startup
+
+If the phone stays on Opening your files, wait 12 seconds for the recovery controls. Copy the diagnostic summary or try again. The summary names the stalled step and elapsed time, without file names. Keep the app installed so local files that have not finished uploading remain available.

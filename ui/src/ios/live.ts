@@ -5,7 +5,7 @@
 import { tp } from '../i18n';
 import { redraw } from '../load';
 import { bytes } from '../kit/format';
-import { act, copyPlaces, copyState, jobsNow, me, open, shares, watch } from '../files/state';
+import { act, copyPlaces, copyState, jobsNow, me, open, ready, shares, watch } from '../files/state';
 import type { Job, State } from '../files/client';
 import { call } from '../files/client';
 import { allWork } from '../workbar';
@@ -135,7 +135,13 @@ export async function start(): Promise<void> {
   readsWith(async (o) => JSON.parse((await ask('resets', o)).json ?? '{}') as Reading);
   cap()!.addListener('Live', 'pressed', (o) => pressed(o.id, o.press));
   cap()!.addListener('Live', 'go', (o) => { location.hash = `#/${o.route}`; });
-  const c = await ask('can'); can = c; for (const id of c.there ?? []) up.add(id);
+  // The files come first. Nothing about the lock screen is asked before they have answered.
+  while (!ready()) await new Promise((ok) => setTimeout(ok, 250));
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<{ can: boolean; why: string; there?: string[] }>(resolve => {
+    timeout = setTimeout(() => resolve({ can: false, why: 'silent' }), 5000);
+  });
+  const c = await Promise.race([ask('can'), silent]).finally(() => clearTimeout(timeout)); can = c; for (const id of c.there ?? []) up.add(id);
   watch(later); setInterval(() => { if (allWork().length || up.size) later(); }, 2_000); setInterval(later, 60_000);
   addEventListener('online', later); addEventListener('offline', later);
   document.addEventListener('visibilitychange', () => { if (document.hidden) void tell(true); else void ask('can').then((x) => { can = x; later(); }); });
@@ -149,7 +155,7 @@ export async function choices(): Promise<void> {
   sheet('lock screen', (s) => {
     const now = choice(), one = (id: keyof Choice, title: string, sub: string, icon: string) => { const flip = () => { choose({ [id]: !choice()[id] }); drawSheets(); }; return { id, title, sub, icon, after: now[id] ? 'on' : 'off', run: flip, also: flip }; };
     return { id: 'lock screen', title: tp('On the lock screen', '喺鎖機畫面'), sub: tp('Only numbers, never what your files are called', '淨係數字，唔會有檔名'), ...sifted('lock screen', s, tp('Search here', '喺呢度搵'), [
-      can.can === false && { id: 'off', style: 'note', items: [{ id: 'off', title: can.why === 'old' ? tp('This needs iOS 16.2. The widget works all the same.', '呢樣要 iOS 16.2。小工具照用得。') : tp('The iPhone does not allow it right now. Allow Live Activities for Material Storage where the iPhone keeps its own settings.', '部 iPhone 而家唔俾。去 iPhone 嘅「設定」，開返 Material Storage 嘅「即時動態」。'), icon: 'info' }] },
+      can.can === false && { id: 'off', style: 'note', items: [{ id: 'off', title: can.why === 'silent' ? tp('The iPhone does not answer about live activities right now. Switching it off and on helps. Everything else works.', '部 iPhone 而家冇應實時動態。熄咗再開就得。其他嘢照用得。') : can.why === 'old' ? tp('This needs iOS 16.2. The widget works all the same.', '呢樣要 iOS 16.2。小工具照用得。') : tp('The iPhone does not allow it right now. Allow Live Activities for Material Storage where the iPhone keeps its own settings.', '部 iPhone 而家唔俾。去 iPhone 嘅「設定」，開返 Material Storage 嘅「即時動態」。'), icon: 'info' }] },
       { id: 'what', style: 'lines', items: [one('files', tp('Files going in and out', '檔案出出入入'), tp('Adding, copying and saving', '加入、抄寫同儲存'), 'swap_vert'), one('shares', tp('Links that are open', '開緊嘅連結'), tp('With the time they have left', '仲有幾耐先完'), 'link'), one('codex', tp('Codex reset, estimate', 'Codex 重設，估計'), tp('Your own time, or the estimate from codex-reset.com', '你自己寫嘅時間，或者 codex-reset.com 嘅估計'), 'timelapse')] },
       { id: 'names', style: 'lines', items: [one('names', tp('Show file names there', '喺度顯示檔名'), tp('Anyone who sees the iPhone could read them', '邊個見到部 iPhone 都睇到'), 'visibility')] },
       { id: 'widgets', style: 'note', items: [{ id: 'widgets', title: tp('There is a widget too. Hold the Home Screen or the lock screen, add a widget, and choose Material Storage. A reset that is days away fits there best, because the system ends a live activity after eight hours.', '仲有個小工具。撳住主畫面或者鎖機畫面，加小工具，揀 Material Storage。仲有幾日先到嘅重設放喺嗰度最啱，因為系統八個鐘之後就會收起即時動態。'), icon: 'widgets' }] },

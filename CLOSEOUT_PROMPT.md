@@ -19,3 +19,7 @@ Cell fonts now use the style model, grid, format brush, printing and XLSX and OD
 ## Account host setup
 
 The server supports a one-time first code, host title, startup port log and offline usage facts. All 11 account-host tests and Compose validation passed. Packaging, deployment automation, hardware and live access checks remain separate. Preserve the data volume on upgrades.
+
+## iPhone startup recovery
+
+This change integrates the startup portion of 90e22e2, keeps native Live Activities work off the storage request queue, bounds optional capability reads, and shows progress without waiting for the job list. The biometric offer still waits for known jobs. The shared TypeScript and iOS target checks passed, along with 132 focused tests. Confirm a signed TestFlight upload and physical phone startup under #5. The exact cause on the reporting phone is unknown.

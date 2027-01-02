@@ -144,3 +144,7 @@ Uploading to a real public place, creating accounts and accepting terms are deci
 ## Sheets data tools
 
 - [ ] Verify duplicate removal, split text and numeric filter selection in packaged clients. Local editing tests pass, including undo and XLSX and ODS literal text round trips. Numeric filters select the current value set and must be reapplied after changes.
+
+## iPhone startup recovery
+
+- [ ] Verify a cold start on a physical iPhone with a delayed Live Activities response. The startup views, optional capability timeouts and independent jobs list passed the local tests. Confirm signed TestFlight delivery separately.

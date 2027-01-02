@@ -10,7 +10,7 @@ import { keepNames } from '../vocab';
 import { sound, toast } from '../ui';
 import { veil } from './veil';
 import { forgetDots, hear, onDots } from './dot';
-import { About, call, Copies, Full, inApp, Item, Job, on, speakTo, State, Place } from './client';
+import { About, call, Copies, Full, Item, Job, on, speakTo, State, Place } from './client';
 import { driveColour } from '../theme';
 
 const nobody: State = { signedIn: false, device: { id: '', name: '', kind: '' }, can: {}, ready: {} };
@@ -18,6 +18,8 @@ let now: State = nobody, known = false, work: Job[] = [], stamp = 0;
 export const me = (): State => now;
 export const ready = (): boolean => known;
 export const open = (): boolean => known && now.signedIn && !now.locked && !now.opening;
+let workKnown = false;
+export const jobsKnown = () => workKnown;
 export const jobsNow = (): Job[] => work;
 // Keep the native kind for reconnects. Shared views use Telegram's existing name and icon.
 export type DisplayPlace = Place & { storedKind?: 'telegramBot' };
@@ -37,7 +39,8 @@ export const stampNow = (): number => stamp;
 const watchers = new Set<() => void>();
 /** Told whenever the account, the lock or the files may have changed. */
 export const watch = (f: () => void): void => { watchers.add(f); };
-const both = () => { for (const f of watchers) f(); redraw(); redrawModals(); };
+/** One that fails must not keep the others, or the page itself, from hearing of it. */
+const both = () => { for (const f of watchers) try { f(); } catch (e) { console.error(e); } redraw(); redrawModals(); };
 
 // ---- Folders and lists: the last answer stays on screen until the newer one is there ----
 /** Names belong to the person, so they are never said in other words. */
@@ -165,6 +168,7 @@ export function start(): void {
   on('settings', takeSettings);
   on('work', (l) => {
     workRevision++;
+    workKnown = true;
     for (const w of l) ended(w, work.find((x) => x.id === w.id));
     work = l; workChanged(); if (veil.on) redraw();
   });
@@ -218,8 +222,8 @@ export function requestState(): void {
     receivedState();
     try { takeSettings(s.settings); }
     catch (e) { toast(String((e as Error).message), { tone: 'error' }); }
-    // On phones the biometric offer must first know whether any jobs are active.
-    if (inApp()) both();
+    // Only the biometric offer needs the jobs list. The workspace can open immediately.
+    both();
   }).catch(() => {
     if (id !== request) return;
     clearTimeout(deadline);
@@ -233,6 +237,7 @@ function loadWork(): void {
   void call<Job[]>('work').then((l) => {
     if (revision === workRevision && Array.isArray(l)) {
       work = l;
+      workKnown = true;
       workChanged();
     }
   }).catch((e) => toast(String(e.message), { tone: 'error' })).finally(both);

@@ -7,6 +7,7 @@ import { cover } from './auth';
 import { askFolder } from './dialogs';
 import { bringFiles } from './actions';
 import { typeOf } from './save';
+import { asking } from './starting';
 
 const cap = (): any => (globalThis as any).Capacitor;
 const ask = (what: string, o: object = {}): Promise<any> => cap().nativePromise('Storage', what, o);
@@ -22,7 +23,9 @@ const bytesOf = async (path: string, size: number): Promise<Blob> => (size ? (aw
 
 /** The private vault has a part of its own on the phone: a key that only a face or a finger opens, and a cover over the list of open apps. */
 export const vaultAsk = (what: 'about' | 'keep' | 'open' | 'drop' | 'cover' | 'seen', o: object = {}): Promise<any> => cap().nativePromise('Vault', what, o);
-export async function about(): Promise<{ kind: string; name: string; biometric: boolean; vault: string }> { const kind = cap().getPlatform(), r = await ask('about').catch(() => ({})), v = await vaultAsk('about').catch(() => ({})); return { kind, name: r.name ?? (kind === 'ios' ? 'iPhone' : 'Android'), biometric: !!r.biometric, vault: String(v.way ?? '') }; }
+/** The files can open without knowing this, so an answer that does not come is not waited for. */
+const inTime = async (what: string, p: Promise<any>): Promise<any> => { const done = asking(what); let t: ReturnType<typeof setTimeout>; const late = new Promise((ok) => { t = setTimeout(() => ok({}), 4000); }); try { return await Promise.race([p.catch(() => ({})), late]); } finally { clearTimeout(t!); done(); } };
+export async function about(): Promise<{ kind: string; name: string; biometric: boolean; vault: string }> { const kind = cap().getPlatform(), [r, v] = await Promise.all([inTime('about', ask('about')), inTime('vault about', vaultAsk('about'))]); return { kind, name: r.name ?? (kind === 'ios' ? 'iPhone' : 'Android'), biometric: !!r.biometric, vault: String(v.way ?? '') }; }
 const unbase64 = (s: string): Uint8Array => { const t = atob(s), b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i); return b; };
 /** Files of the app itself: written beside their name first, so a phone that switches off never leaves half of one. */
 async function keep(op: string, o: any): Promise<unknown> {
@@ -59,6 +62,7 @@ export async function pickHere(what: 'files' | 'folder' | 'photo' | 'photos' | '
 type Answer = [{ value?: unknown; failed?: string }, Transferable[]];
 /** What the worker needs from the phone. */
 export async function answer(_n: number, op: string, o: any): Promise<Answer> {
+  const done = asking(op);
   try {
     if (op === 'seal') return [{ value: (await ask('seal', o)).box }, []];
     if (op === 'open') return [{ value: (await ask('open', o)).text }, []];
@@ -74,6 +78,7 @@ export async function answer(_n: number, op: string, o: any): Promise<Answer> {
     try { r = await ask('request', { url: o.url, method: o.method, headers: o.headers, body }); } finally { if (body) void ask('drop', { id: body }).catch(() => {}); }
     try { const b = await (await bytesOf(r.path, r.size)).arrayBuffer(); return [{ value: { status: r.status, headers: r.headers, body: b } }, [b]]; } finally { void ask('drop', { id: r.id }).catch(() => {}); }
   } catch (e) { return [{ failed: (e as Error).message || 'The phone could not do that.' }, []]; }
+  finally { done(); }
 }
 /** A finished file: to another app, or to a place on the phone that the person picks. False when called off. */
 export async function hand(name: string, blob: Blob, share: boolean): Promise<boolean> { const id = await put(blob), r = await ask(share ? 'share' : 'save', { id, name, type: typeOf(name) }); return (share ? r?.shared : r?.saved) !== false; } // Android cannot tell whether a share was called off, so it says nothing

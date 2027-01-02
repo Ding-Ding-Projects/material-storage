@@ -75,3 +75,39 @@ it('does not let a pending account read replace a newer sign-out', async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(state.me().signedIn).toBe(false);
 });
+
+it('shows progress immediately on iOS and offers recovery when storage stays silent', async () => {
+  vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'ios' });
+  const { render } = await import('lit');
+  const { startPage, LONG } = await import('../src/files/starting');
+  vi.useFakeTimers();
+  const root = document.createElement('div');
+  render(startPage(), root);
+  expect(root.querySelector('[role=status]')?.textContent).toContain('Opening your files');
+  render(startPage(Date.now() + LONG), root);
+  expect(root.textContent).toContain('Try again');
+  expect(root.textContent).toContain('Do not delete');
+});
+
+it('does not block opening files on missing optional phone capabilities', async () => {
+  vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'ios', nativePromise: () => new Promise(() => {}) });
+  const { about } = await import('../src/files/phone');
+  vi.useFakeTimers();
+  const result = about();
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(await result).toMatchObject({ kind: 'ios', biometric: false, vault: '' });
+});
+
+it('renders the phone lock without the initial jobs reply and honours a later work event', async () => {
+  const { state, replies, events, draw } = await boot();
+  vi.stubGlobal('materialStorage', undefined);
+  vi.stubGlobal('Capacitor', { isNativePlatform: () => true, getPlatform: () => 'ios' });
+  draw.mockClear();
+  replies[0]({ value: locked });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(draw).toHaveBeenCalled();
+  expect(state.open()).toBe(false);
+  expect(state.jobsKnown()).toBe(false);
+  events.get('work')!([]);
+  expect(state.jobsKnown()).toBe(true);
+});
