@@ -97,6 +97,7 @@ export function createTree(dev, now = Date.now) {
     where: (c) => (chunks.get(c) ?? []).filter(([p]) => !gone.has(p)),
     /** Since when nobody needs a part, or undefined. New files are not put onto such a part. */
     idle: (p) => idle.get(p)?.[0],
+    knows: (p) => packs.has(p),
     packs: () => [...packs.keys()].filter((p) => !gone.has(p)),
     packChunks: (p) => packs.get(p) ?? [],
     /** Chunks that some file still needs. */

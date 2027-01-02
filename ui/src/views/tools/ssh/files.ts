@@ -3,6 +3,7 @@
 import { nothing, TemplateResult } from 'lit';
 // @ts-expect-error The shared engine is plain JavaScript.
 import { quote } from '../../../../../core/src/ssh/quote.js';
+import { onGone } from '../gone';
 import { html } from '../../../words';
 import { btn, icon, iconBtn, plain, textField, toggle } from '../../../c';
 import { redraw } from '../../../load';
@@ -25,6 +26,7 @@ export interface Entry { name: string; size: number; changed: number; mode: numb
 interface Side { host: string; path: string; list?: Entry[]; error?: Error; busy: boolean; as: boolean; hidden: boolean; front?: Entry; picked: Set<string>; text?: { path: string; was: string; now: string; changed: number; busy: boolean; keep: boolean }; room?: { free: number; all: number } }
 let w: Side | undefined; const mine: { id?: string; name: string; list?: Item[]; path: { id: string; name: string }[]; busy: boolean } = { name: '', path: [], busy: false }, st = newSearch(), last = new Map<string, string>();
 export const forgetFiles = (): void => { w = undefined; Object.assign(mine, { id: undefined, name: '', list: undefined, path: [], busy: false }); last.clear(); st.text = ''; };
+onGone(forgetFiles);
 export const join = (a: string, b: string): string => `${a.replace(/\/+$/, '')}/${b}`, up = (p: string): string => p.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/';
 const ask = <T = any>(s: Side, what: string, o: object = {}): Promise<T> => tell<T>('files', { host: s.host, job: `files ${s.host}`, what, ...(s.as ? { as: 'root' } : {}), ...o }), isDir = (e: Entry): boolean => e.kind === 'folder' || e.leads === 'folder';
 const run = async (s: Side, c: string): Promise<Ran> => { const h = hostOf(s.host), r = await tell<Ran>('run', { host: s.host, command: s.as && h?.user !== 'root' ? `sudo -n -- sh -c ${q(c)}` : c }); if (r.code) throw new Error(r.err.trim().split('\n').pop() || tp(`It ended with ${r.code}.`, `以 ${r.code} 結束。`)); return r; };

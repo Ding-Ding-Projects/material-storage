@@ -200,12 +200,12 @@ let told = '', words = '';
 function said(l: Line, head: string): string { const k = `${l.kind} ${document.documentElement.lang}`; if (k !== told) { told = k; words = head; } return words; }
 
 // ---- News ----
-let ended: number | undefined, cause = '';
+let ended: number | undefined, cause = '', about: string | undefined;
 /** Says once that a batch is done, and once for each cause that files were not sent. Only the engine decides what is done.
  *  Locked files say nothing here, so what ended just before the lock is told once they are open again. */
 export function news(s: State): void {
   if (!s.signedIn) { ended = undefined; cause = ''; return; } const c = s.standing, see = { action: tp('See', '睇吓'), onAction: openCopies, timeout: 6000 }; if (!c || s.locked) return;
-  const f = c.finished;
+  const f = c.finished; if (about !== s.drive) { about = s.drive; ended = undefined; cause = ''; } // each drive counts for itself
   if (ended === undefined) ended = f?.no ?? 0;
   else if (f && f.no !== ended) {
     ended = f.no; const at = named(f.places, s.places ?? []), one = f.files === 1 && f.name;

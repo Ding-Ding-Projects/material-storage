@@ -10,7 +10,8 @@ import { keepNames } from '../vocab';
 import { sound, toast } from '../ui';
 import { veil } from './veil';
 import { forgetDots, hear, onDots } from './dot';
-import { About, call, Copies, Full, Item, Job, on, State, Place } from './client';
+import { About, call, Copies, Full, Item, Job, on, speakTo, State, Place } from './client';
+import { driveColour } from '../theme';
 
 const nobody: State = { signedIn: false, device: { id: '', name: '', kind: '' }, can: {}, ready: {} };
 let now: State = nobody, known = false, work: Job[] = [], stamp = 0;
@@ -53,7 +54,8 @@ export function keep<T>(key: string, ask: () => Promise<T>): Slot<T> {
   }
   return slot;
 }
-export const folder = (id: string) => keep(`folder ${id}`, () => call<{ folder: Item; path: { id: string; name: string }[]; items: Item[] }>('list', { id }));
+/** A tab may still show a folder of another drive. Going there opens that drive. */
+export const folder = (id: string) => keep(`folder ${id}`, () => call<{ folder: Item; path: { id: string; name: string }[]; items: Item[]; drive?: string }>('list', { id }).then((r) => { if (r.drive && now.drive && r.drive !== now.drive) void call('drives.show', { id: r.drive }); return r; }));
 export const list = (what: 'recent' | 'starred' | 'bin' | 'twins') => keep(what, () => call<any[]>(what));
 export const full = (id: string) => keep(`item ${id}`, () => call<Full | null>('item', { id }));
 export const everything = () => keep('everything', () => call<{ items: Item[] }>('everything'));
@@ -149,8 +151,15 @@ function cutShort(): void {
   tell({ bad: now.cut[0].title, say: () => toast(tp(`The app was closed while ${files} files were being added. At least ${done} are in. Pick the same ones again: what is here already is left out.`, `加緊 ${files} 個檔案嗰陣程式閂咗，最少 ${done} 個已經入咗。再揀過同一批就得，已經喺度嗰啲會跳過。`), { timeout: 30_000 }) });
 }
 
+const SEED: Record<string, string> = { blue: '#2155cd', teal: '#006a67', green: '#00682e', amber: '#795900', orange: '#9a4600', red: '#b3261e', pink: '#a33a72', purple: '#6b43b5' };
+/** Another drive is open: nothing of the last one stays on the screen, and the app takes the colour of this one. */
+function atDrive(was?: string): void {
+  speakTo((now.drives?.length ?? 0) > 1 ? now.drive ?? '' : ''); if (was !== undefined && was !== now.drive) { slots.clear(); forgetDots(); stamp++; }
+  driveColour(open() ? SEED[now.drives?.find((d) => d.id === now.drive)?.color ?? ''] ?? '' : '');
+}
 export function start(): void {
-  on('state', (s) => { keepNames([...(s.devices ?? []), s.device].map((d) => d?.name)); const was = now; now = s; known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); forgetDots(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); cutShort(); workChanged(); const k = still(s); if (k === looks && s.sync?.state === 'working') progress(); else { looks = k; both(); } });
+  on('drives', (l) => { keepNames(l.map((d) => d.name)); now = { ...now, drives: l }; atDrive(); workChanged(); both(); });
+  on('state', (s) => { keepNames([...(s.devices ?? []), s.device].map((d) => d?.name)); const was = now; now = { ...s, drives: s.signedIn && !s.locked ? s.drives ?? was.drives : undefined }; atDrive(was.drive); known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); forgetDots(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); cutShort(); workChanged(); const k = still(now); if (k === looks && s.sync?.state === 'working') progress(); else { looks = k; both(); } });
   on('dots', (m) => { if (hear(m)) again(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);
@@ -170,5 +179,5 @@ export function start(): void {
   });
   on('trouble', (e) => toast(zh(e.message) ?? e.message, { tone: 'error', timeout: 12_000 }));
   settings.subscribe(sendSettings);
-  void call<State>('state').then((s) => { now = s; known = true; takeSettings(s.settings); return call<Job[]>('work'); }).then((l) => { work = l; workChanged(); both(); }).catch((e) => { known = true; toast(String(e.message), { tone: 'error' }); both(); });
+  void call<State>('state').then((s) => { now = s; atDrive(); known = true; takeSettings(s.settings); return call<Job[]>('work'); }).then((l) => { work = l; workChanged(); both(); }).catch((e) => { known = true; toast(String(e.message), { tone: 'error' }); both(); });
 }

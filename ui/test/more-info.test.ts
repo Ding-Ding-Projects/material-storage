@@ -107,6 +107,13 @@ describe('the check of every part', () => {
 
 describe('Can I delete the app?', () => {
   const sheet = async () => { openLeave(); await settle(); await settle(); return document.querySelector<HTMLElement>('.leave-sheet')!; }, text = (e: Element) => e.textContent!.replace(/\s+/g, ' ');
+  it('says in which drive something is missing, and leads to that drive', async () => {
+    const d = (id: string, name: string, places: any[]) => ({ id, name, color: '', icon: '', open: true, waiting: 0, places });
+    now = state({ drive: 'one', drives: [d('one', '', [{ ...G, shared: false }]), d('two', 'Photos <1>', [{ ...D, shared: false }])] }); ears.get('state')!(now); leave = { ...NO, why: [{ code: 'waiting', n: 3, drive: 'two' }, { code: 'answer', places: ['d'], drive: 'two' }, { code: 'waiting', n: 1, drive: 'one' }, { code: 'key', drive: 'one' }] };
+    const el = await sheet(), l = [...el.querySelectorAll('.leave-list')][0].querySelectorAll('li'), names = [...l].map((x) => [...x.querySelectorAll('[data-user-text]')].map((y) => y.textContent));
+    expect(names).toEqual([['Photos <1>'], ['Photos <1>'], ['My drive'], []]); expect(text(l[1])).toContain('Docker Hub did not answer'); expect(text(l[2])).toContain('See them'); expect(text(l[2])).not.toContain('Open this drive');
+    asked = []; press(l[0], 'Open this drive'); await settle(); expect(asked).toContainEqual(['drives.show', { id: 'two' }]); expect(location.hash).toBe('#/places'); expect(document.querySelector('.leave-sheet')).toBeNull();
+  });
   it('says No with exactly what is missing, and the key can be checked by typing it', async () => {
     const s = await sheet(); let t = text(s); const no = t; for (const x of ['No, not yet', '2 things are missing.', '3 files are not uploaded yet', 'Your recovery key', 'Do you still have your recovery key?', 'It is not stored or sent.']) expect(t, x).toContain(x); expect(t).not.toContain('Yes, you can');
     const i = s.querySelector<HTMLInputElement>('#leave-key')!; i.value = 'wrong'; i.dispatchEvent(new Event('input')); press(s, 'Check it'); await settle(); expect(s.querySelector('[role=alert]')).not.toBeNull(); i.value = 'right'; i.dispatchEvent(new Event('input')); press(s, 'Check it'); await settle(); ears.get('state')!(now); await settle();

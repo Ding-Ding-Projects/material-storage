@@ -16,9 +16,10 @@ import { start as startSafety } from './safety';
 import { isOpen as vaultOpen, start as startNook } from './nook';
 import { startDocuments } from '../docs/way-in';
 import { everything, jobsNow, me, open, start as startState } from './state';
+import { drivesNow, nameOf } from './my-drives';
 
-const ICON: Record<string, string> = { nook: 'encrypted', in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin', share: 'link', web: 'download' };
-const WAY: Record<string, [string, string]> = { nook: ['Locking again', '重新上鎖緊'], in: ['Locking', '上緊鎖'], out: ['Taking out', '攞緊出嚟'], check: ['Checking', '檢查緊'], keep: ['Fetching', '攞緊'], share: ['Sharing', '分享緊'], web: ['Downloading', '下載緊'] };
+const ICON: Record<string, string> = { nook: 'encrypted', in: 'lock', out: 'ios_share', check: 'verified', keep: 'offline_pin', share: 'link', web: 'download', clear: 'delete_forever', move: 'move_up' };
+const WAY: Record<string, [string, string]> = { nook: ['Locking again', '重新上鎖緊'], in: ['Locking', '上緊鎖'], out: ['Taking out', '攞緊出嚟'], check: ['Checking', '檢查緊'], keep: ['Fetching', '攞緊'], share: ['Sharing', '分享緊'], web: ['Downloading', '下載緊'], clear: ['Removing', '移除緊'], move: ['Moving', '搬緊'] };
 /** The engine counts in English; a name of a file stays as it is. */
 const titleOf = (s = ''): string => { const m = /^(\d+) files$/.exec(s); return m ? tp(s, `${m[1]} 個檔案`) : s === 'Files' ? tp('Files', '檔案') : s === 'Private vault' ? tp('Private vault', '私人夾萬') : s; };
 export function start(): void {
@@ -27,6 +28,8 @@ export function start(): void {
     detail: [w.detail === 'look' ? tp('Looking at what you picked', '睇緊你揀咗啲乜') : tp(...(WAY[w.kind] ?? ['Working', '做緊'])), w.items?.total && w.items.total > 1 ? tp(`${w.items.done} of ${w.items.total}`, `${w.items.done} / ${w.items.total}`) : '', w.unit === 'bytes' && w.total ? `${bytes(w.done)} / ${bytes(w.total)}` : '', w.speed ? tp(`${bytes(w.speed)} a second`, `每秒 ${bytes(w.speed)}`) : ''].filter(Boolean).join(', '),
     pause: w.state === 'paused' ? undefined : () => void call('work.pause', { id: w.id }), resume: w.state === 'paused' ? () => void call('work.resume', { id: w.id }) : undefined, stop: () => void call('work.stop', { id: w.id }),
   })));
+  // Another drive goes on sending while this one is open.
+  provide('drives', () => drivesNow().filter((d) => d.sending && d.id !== me().drive).map((d) => ({ id: `f:sync ${d.id}`, icon: 'cloud_upload', title: nameOf(d), share: d.sending![0] / d.sending![1], href: `#/drives/${d.id}`, detail: tp(`Part ${Math.min(d.sending![0] + 1, d.sending![1])} of ${d.sending![1]}`, `第 ${Math.min(d.sending![0] + 1, d.sending![1])} 份，總共 ${d.sending![1]}`) })));
   nameFolders((id) => everything().value?.items.find((x) => x.id === id)?.name);
   startSafety(); startState(); startFace(); startHold(); startNook(); startIdle(); startDocuments(); if ((globalThis as any).Capacitor?.isNativePlatform?.()) void import('./phone').then((p) => p.start());
   // What the desktop app says: where a pressed message leads, and a program it is fetching for itself.

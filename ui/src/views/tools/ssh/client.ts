@@ -1,6 +1,7 @@
 // The page's side of SSH. The part that keeps the files keeps the keys and passwords too and talks to the servers; here
 // is what is known about them, and what a server asks the person on the way in.
 import { call, on, Refused } from '../../../files/client';
+import { deafGone, hearGone, onGone } from '../gone';
 import { redraw } from '../../../load';
 import { redrawModals } from '../../../modal';
 import { keepNames } from '../../../vocab';
@@ -28,7 +29,8 @@ export const tell = async <T = any>(op: string, o?: unknown): Promise<T> => {
     return tell<T>(op, o);
   }
 };
-export async function fresh(): Promise<All | undefined> { ssh.busy = true; try { ssh.all = await tell<All>('list'); ssh.error = undefined; keepNames(ssh.all.hosts.flatMap((h) => [h.name, h.host, h.user, h.group ?? '']).concat(ssh.all.keys.map((k) => k.name), ssh.all.snippets.map((x) => x.name)).filter(Boolean)); } catch (e) { ssh.error = e as Error; } ssh.busy = false; ssh.at = Date.now(); drawn(); return ssh.all; }
+let turn = 0;
+export async function fresh(): Promise<All | undefined> { const mine = turn; ssh.busy = true; try { const all = await tell<All>('list'); /* Somebody signed out meanwhile. */ if (mine !== turn) return undefined; ssh.all = all; ssh.error = undefined; keepNames(ssh.all.hosts.flatMap((h) => [h.name, h.host, h.user, h.group ?? '']).concat(ssh.all.keys.map((k) => k.name), ssh.all.snippets.map((x) => x.name)).filter(Boolean)); } catch (e) { if (mine !== turn) return undefined; ssh.error = e as Error; } ssh.busy = false; ssh.at = Date.now(); drawn(); return ssh.all; }
 /** Asks for the list once, and hands out what is known. */
 export function known(): All | undefined { if (!ssh.at && !ssh.busy) { ssh.busy = true; void Promise.resolve().then(fresh); } return ssh.all; }
 /** A phone puts an app to sleep once it is left, and its lines with it. */
@@ -46,10 +48,13 @@ const quick = (q: Question): unknown => { const p = q.job ? ready.get(q.job) : u
 export const onQuestion = (f: (q: Question) => Promise<unknown>): void => { asker = f; };
 export const hear = (f: Ear): (() => void) => { listen(); ears.add(f); return () => ears.delete(f); };
 function listen(): void {
-  if (heard) return; heard = true; if (!woken) { woken = true; document.addEventListener('visibilitychange', () => { if (!document.hidden && heard && ssh.all?.up.length) void call('ssh.awake').catch(() => {}); }); }
+  hearGone(); if (heard) return; heard = true; if (!woken) { woken = true; document.addEventListener('visibilitychange', () => { if (!document.hidden && heard && ssh.all?.up.length) void call('ssh.awake').catch(() => {}); }); }
   on('ssh' as never, (v: any) => {
     if (v.ask) { line = line.then(async () => { const value = quick(v as Question) ?? await asker?.(v as Question); await call('ssh.answer', { ask: v.ask, value }); }).catch(() => {}); return; }
     for (const f of [...ears]) f(v); if (v.up || v.gone || v.door) { clearTimeout(later); later = setTimeout(() => void fresh(), 80); }
   });
 }
-export const forgetAll = (): void => { heard = false; ears.clear(); Object.assign(ssh, { all: undefined, error: undefined, busy: false, at: 0 }); line = Promise.resolve(); };
+const clear = (): void => { clearTimeout(later); turn++; ready.clear(); Object.assign(ssh, { all: undefined, error: undefined, busy: false, at: 0 }); line = Promise.resolve(); };
+onGone(clear);
+/** For tests. */
+export const forgetAll = (): void => { clear(); deafGone(); heard = false; ears.clear(); };

@@ -43,6 +43,8 @@ change. Releases from before this held one system each.
 
 - **Feels like a drive in the cloud:** folders, search, previews, versions, a bin and stars.
 - **Locks first:** names, sizes and contents are locked before anything is sent. Nobody else has the key.
+- **Has a private vault:** a second lock for a few files, with its own PIN or password, and a face or finger on a phone. It can
+  hide itself. [What it hides, and what not](docs/PRIVATE-VAULT.md)
 - **One name and one password:** they bring your files, places and settings back on any device.
 - **Is a real drive:** a drive letter on Windows, a folder on Linux.
 - **Exports:** zip, 7z, tar and more. Zip and 7z can have a password.
@@ -121,6 +123,12 @@ Yes, in the iPhone, iPad and Android apps. Turn on Open with Face ID, or whateve
 <details><summary>Can I use it like a normal disk?</summary>
 
 Yes, on Windows and Linux. Turn on the drive and every program can open and save your files. Windows opens files of up to 50 MB there until you raise one setting, and up to 4 GB after that. Inside the app there is no such limit.
+
+</details>
+
+<details><summary>How many drives can I have?</summary>
+
+As many as you like, in one account with one sign-in. Each has its own files, storage places and key, and its own colour. What you had before is the first one. A new drive can sit at the storage places you use already, where nobody sees how many there are, or get a repository of its own. You can change that later. The limits of the places stay: drives that share one also share its pace. Windows has 23 letters for disks, and a drive without one opens in the app.
 
 </details>
 

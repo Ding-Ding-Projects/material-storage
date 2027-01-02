@@ -38,6 +38,10 @@ Yes, in the iPhone, iPad and Android apps. Turn on Open with Face ID, or whateve
 Yes, on Windows and Linux. Turn on the drive and every program can open and save your files. Windows opens files of up to 50 MB there until you raise one setting, and up to 4 GB after that. Inside the app there is no such limit.
 [Open Drives](#/drives)
 
+## How many drives can I have? {#many-drives}
+As many as you like, in one account with one sign-in. Each has its own files, storage places and key, and its own colour. What you had before is the first one. A new drive can sit at the storage places you use already, where nobody sees how many there are, or get a repository of its own. You can change that later. The limits of the places stay: drives that share one also share its pace. Windows has 23 letters for disks, and a drive without one opens in the app.
+[See your drives](#/drives)
+
 ## Can I take everything out again? {#export}
 Always. Pick files or folders and press Export: as they are, or as Zip, 7z, Tar with several kinds of squeezing, or Gzip. Zip and 7z can have a password of their own.
 [Open your files](#/files)

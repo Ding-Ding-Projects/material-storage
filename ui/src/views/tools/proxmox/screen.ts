@@ -1,5 +1,6 @@
 // The screen and the text console of a machine or a server, inside the app. Every byte goes over the connection whose
 // certificate was checked. Loaded only when somebody looks at one.
+import { onGone } from '../gone';
 import { nothing, TemplateResult } from 'lit';
 import { html } from '../../../words';
 import { btn, icon, plain } from '../../../c';
@@ -77,6 +78,7 @@ const pick = { kind: new Map<string, 'picture' | 'text'>(), keys: false };
 /** A ready file for the program that shows screens outside the app. */
 async function outside(s: string, base: string, name: string): Promise<void> { try { const r = await ask<Row>(s, { method: 'POST', path: `${base}/spiceproxy`, params: { proxy: serverOf(s)?.host } }), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`[virt-viewer]\n${Object.entries(r).map(([k, v]) => `${k}=${v}`).join('\n')}\n`], { type: 'application/x-virt-viewer' })); a.download = `${name}.vv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast(tp('Open the file within half a minute. It works one time.', '半分鐘內打開個檔案，淨係用得一次。')); } catch (e) { say(e); } }
 const held = new Map<string, PvScreen>();
+onGone(() => { for (const x of held.values()) { x.end(); x.server = ''; } held.clear(); });
 export function consoleView(s: string, base: string, name: string, kinds: ('picture' | 'text')[], o: { order?: Row; spice?: boolean; note?: unknown } = {}): TemplateResult {
   const id = `${s} ${base}`, kind = pick.kind.get(id) ?? kinds[0], e = held.get('one') ?? (() => { const x = document.createElement('pv-screen') as PvScreen; held.set('one', x); return x; })(), st = e.state; e.show(s, base, kind, o.order); const sv = serverOf(s);
   return html`<section class="pv-console"><div class="row wrap">${kinds.length > 1 ? seg(tp('Kind of screen', '畫面種類'), kind, [['picture', tp('Picture', '畫面')], ['text', tp('Text', '文字')]], (v) => { pick.kind.set(id, v as 'picture' | 'text'); redraw(); }) : nothing}<span class="f1"></span>

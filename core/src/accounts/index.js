@@ -40,7 +40,7 @@ export async function signIn(host, { email, password, cost }) {
 /** Changes what the record holds. `change` gets the newest data, and runs again when another device was first. */
 export async function saveData(host, session, vk, change, record) {
   for (let i = 0; ; i++) {
-    const r = i === 0 && record ? record : await host.load(session), n = nextRecord(r, vk, { data: change(readData(r, vk)) });
+    const r = i === 0 && record ? record : await host.load(session), n = nextRecord(r, vk, { data: await change(readData(r, vk)) });
     try { await host.save(session, n); return n; } catch (e) { if (e.code !== 'behind' || i > 4) throw e; }
   }
 }

@@ -10,6 +10,7 @@ import { contextMenu, formatTime } from '../ui';
 import { bytes } from '../kit/format';
 import type { FolderStand, Item, Crumb } from './client';
 import { folder } from './state';
+import { hereName, hereNamed } from './my-drives';
 import { Group, GROUPS, groupOf, iconFor, toneFor } from './kinds';
 import * as pick from './pick';
 import * as a from './actions';
@@ -54,7 +55,7 @@ function tile(x: Item, where: Where): TemplateResult {
     <header><span class="f-ic" data-tone=${toneFor(x)}>${icon(iconFor(x))}</span><span class="f-name" data-user-text title=${x.name}>${x.name}</span>${dot(x)}${marks(x)}${dots(x, where)}</header>${x.kind === 'file' ? html`<f-thumb .file=${x}></f-thumb>` : nothing}${standMark(x)}</div>`;
 }
 const HEADS: [Sort, () => string][] = [['name', () => tp('Name', '名')], ['mtime', () => tp('Changed', '改過')], ['size', () => tp('Size', '大細')]];
-const folderOf = (x: Item) => html`<a href=${inVault(x) ? hrefOf(x.path?.at(-1)?.id ?? 'nook') : x.path?.length ? `#/files/${x.path.at(-1)!.id}` : '#/files'} data-user-text>${x.path?.length ? x.path.map((c) => c.name).join(' / ') : inVault(x) ? tp('Private vault', '私人夾萬') : tp('My files', '我的檔案')}</a>`;
+const folderOf = (x: Item) => html`<a href=${inVault(x) ? hrefOf(x.path?.at(-1)?.id ?? 'nook') : x.path?.length ? `#/files/${x.path.at(-1)!.id}` : '#/files'} data-user-text>${x.path?.length ? x.path.map((c) => c.name).join(' / ') : inVault(x) ? tp('Private vault', '私人夾萬') : hereName()}</a>`;
 const weight = (x: Item) => (x.kind === 'folder' ? (x.count === undefined ? '' : tp(x.count === 1 ? '1 item' : `${x.count} items`, `${x.count} 樣`)) : bytes(x.size));
 function rows(l: Item[], where: Where): TemplateResult {
   return html`<table class="f-table" role="grid" aria-multiselectable="true"><thead><tr>${HEADS.map(([s, name]) => html`<th scope="col" class="f-by-${s}" aria-sort=${look.sort === s ? (look.down ? 'descending' : 'ascending') : 'none'}><button @click=${() => setLook(look.sort === s ? { down: !look.down } : { sort: s, down: s !== 'name' })}>${name()}${look.sort === s ? (plain() ? (look.down ? ' v' : ' ^') : icon(look.down ? 'arrow_downward' : 'arrow_upward')) : nothing}</button></th>${s === 'name' ? html`<th scope="col" class="f-copies">${tp('Copies', '副本')}</th>` : nothing}`)}${where === 'list' || where === 'bin' ? html`<th scope="col" class="f-in">${tp('In', '喺')}</th>` : nothing}<th><span class="sr-only">${tp('More', '更多')}</span></th></tr></thead>
@@ -107,7 +108,7 @@ function pickedBar(where: Where): TemplateResult {
   const l = pick.items(), all = a.menuFor(l, where), want = where === 'bin' ? ['restore_from_trash', 'delete_forever'] : ['info', 'link', 'download', 'ios_share', 'folder_zip', 'drive_file_move', 'star', 'delete'];
   return html`<div class="f-picked" role="toolbar" aria-label=${tp('With what is picked', '對揀咗嘅嘢')}>${iconBtn('close', tp('Pick nothing', '唔揀'), pick.done)}<strong>${l.length ? tp(`${l.length} picked`, `揀咗 ${l.length} 樣`) : tp('Press what you want', '撳你想要嘅')}</strong>${l.length < pick.around().length ? iconBtn('select_all', tp('Select all', '全部揀晒'), pick.all) : nothing}${!l.length ? nothing : all.filter((m) => want.includes(m.icon ?? '')).map((m) => iconBtn(m.icon!, m.label, m.run))}${!l.length ? nothing : iconBtn('more_vert', tp('More', '更多'), (e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); contextMenu(r.left, r.bottom, all, '', menuHead(l)); })}</div>`;
 }
-const crumbs = (path: Crumb[]) => html`<nav class="f-path" aria-label=${tp('Folder', '資料夾')}>${[{ id: 'root', name: tp('My files', '我的檔案') }, ...path].map((c, i, l) => { const drop = onto({ id: c.id, kind: 'folder' } as Item); return html`${i ? (plain() ? ' / ' : icon('chevron_right')) : nothing}${i === l.length - 1 ? html`<h1 ?data-user-text=${c.id !== 'root'}>${c.name}</h1>` : html`<a class=${over === c.id ? 'over' : ''} href=${c.id === 'root' ? '#/files' : `#/files/${c.id}`} ?data-user-text=${c.id !== 'root'} @dragover=${drop.enter ?? nothing} @dragleave=${drop.leave ?? nothing} @drop=${drop.drop ?? nothing}>${c.name}</a>`}`; })}</nav>`;
+const crumbs = (path: Crumb[]) => html`<nav class="f-path" aria-label=${tp('Folder', '資料夾')}>${[{ id: 'root', name: hereName() }, ...path].map((c, i, l) => { const drop = onto({ id: c.id, kind: 'folder' } as Item); return html`${i ? (plain() ? ' / ' : icon('chevron_right')) : nothing}${i === l.length - 1 ? html`<h1 ?data-user-text=${c.id !== 'root' || hereNamed()}>${c.name}</h1>` : html`<a class=${over === c.id ? 'over' : ''} href=${c.id === 'root' ? '#/files' : `#/files/${c.id}`} ?data-user-text=${c.id !== 'root' || hereNamed()} @dragover=${drop.enter ?? nothing} @dragleave=${drop.leave ?? nothing} @drop=${drop.drop ?? nothing}>${c.name}</a>`}`; })}</nav>`;
 
 let above = false;
 export function folderPage(id = 'root'): TemplateResult {

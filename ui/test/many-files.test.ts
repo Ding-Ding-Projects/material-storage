@@ -79,3 +79,12 @@ describe('how the copies stand', () => {
     expect(as({}, [])).toBe('none'); expect(as({ told: false, open: 1 })).toBe('check'); expect(as({ told: true, open: 2 })).toBe('open'); expect(as({ told: true, open: 2, state: 'working', total: 3 })).toBe('busy'); expect(as({ told: true, open: 0 })).toBe('done'); expect(as({ told: true, open: 0, state: 'trouble' })).toBe('trouble');
   });
 });
+
+describe("the iPhone's own picker", () => {
+  it('hands on what was picked at once, before any of it was read', async () => {
+    const asked: [string, any][] = [], native: [string, any][] = []; useDoor({ call: async (op: string, o: any) => { asked.push([op, o]); return { value: op === 'clashes' ? [] : { work: 'w' } }; }, on: () => () => {} } as never);
+    let items: unknown[] = [{ id: '1', name: 'IMG_1.HEIC', path: [] }, { id: '2', name: 'IMG_1.HEIC', path: [] }]; vi.stubGlobal('Capacitor', { getPlatform: () => 'ios', isPluginAvailable: () => true, nativePromise: async (p: string, what: string, o: any) => { native.push([`${p}.${what}`, o]); return { items }; } });
+    choose('root', 'files'); await vi.waitFor(() => expect(asked.map(([op]) => op)).toEqual(['bring'])); expect(native[0][0]).toBe('Pick.pick'); expect(native[0][1].what).toBe('ask'); expect(asked[0][1]).toEqual({ parent: 'root', clash: 'apart', from: { picked: items } }); expect(boxes()).toHaveLength(0);
+    items = [{ id: '3', name: 'a.txt', path: [], size: 4 }]; asked.length = 0; choose('root', 'files'); await vi.waitFor(() => expect(asked.map(([op]) => op)).toEqual(['clashes', 'bring'])); expect(asked[0][1]).toEqual({ parent: 'root', names: ['a.txt'], sizes: [4] }); vi.unstubAllGlobals();
+  });
+});

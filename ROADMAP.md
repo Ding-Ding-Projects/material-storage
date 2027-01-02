@@ -15,7 +15,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] Firebase, for real ([the steps](docs/SHARED-HOST.md)): one throwaway account from two clean devices, the rules, and deleting it again, with the storage engine
 - [x] The sign-in forms of the released app at the real Firebase, on Windows and Linux: new account, restart, second clean device, wrong password, no connection, new password, signing out, and deleting it again (`scripts/firebase-forms.mjs`). The mail for a forgotten password needs a real mailbox and was not tried
 - [ ] Google sign-in, with the key in the person's own Drive ([the plan](docs/GOOGLE-SIGN-IN.md)). The engine is built and tried against stand-ins of Google, Drive and Firebase; its buttons, the names from Google and a real try are missing
-- [ ] Several accounts inside one sign-in ([the plan](docs/INNER-ACCOUNTS.md)), each with its own storage places, files, key and drive letter, so that none sees another's
+- [x] As many drives as you want in one account ([how](docs/DRIVES.md)), each with its own storage places, files, key and drive letter, so that none sees another's
+- [ ] Every drive in the Windows Explorer drive, not only the first one
 - [ ] "Delete my account" inside the app. The App Store asks for it
 - [ ] The iPhone app in the App Store: signing and sending from GitHub Actions, and Sign in with Apple beside Google, once there is an Apple Developer membership
 - [x] Recovery key, at both kinds of host
@@ -65,6 +66,8 @@ A tick means it is on `main` and passed its checks. Anything not tried for real 
 - [x] iPhone, with sharing: tried on a pretend iPhone before each release (account, files in, a restart, the sheet for sending on). The file is not signed, so an iPhone installs it only after someone signs it with their own Apple account. The try does what a signing tool such as AltStore does: it gives the app a name of its own, signs it, and later puts a newly signed copy over it; the account and the files are still there
 - [ ] iPhone and Android: open with a face, a finger or the code of the phone. It is built, with tests of the engine and of every screen. Before a release, the pretend phones turn it on and open with it, which only warns when it fails. Left: a real iPhone and a real Android, see below
 - [ ] iPhone in TestFlight ([the steps](docs/TESTFLIGHT.md)): the newest release is put together for Apple by GitHub, unsigned, and that part works. Signed with the key of the owner and sent on 2026-12-31 (0.1.113). Apple took the upload; the app has not been opened on a real iPhone from there yet
+- [x] Android: files go on being added while another app is open, and with the screen off in the deepest sleep. Tried on a pretend phone: 3,351 made-up files went in while the app was away
+- [ ] iPhone: the same, through the longer time that iOS 26 gives to work a person began, and half a minute before that. A pretend iPhone does not offer the longer time, so only a real one can show it
 - [ ] Before April 2027: build the iPhone app with Xcode 27 (iOS 27 SDK). Apple accepted 0.1.113, built with the iOS 26.5 SDK, and says uploads need the newer one from April 2027 (ITMS-90725). Both `testflight.yml` and `phone-release.yml` use `macos-latest`, so check which Xcode that machine has and choose 27 by name if it is not the default.
 - [ ] iPhone: a place of its own in the Files app ([the plan](docs/FILES-APP-PLAN.md)), in the version for the paid account. First looking, opening and downloading, then saving back, then an entry for each drive. The unsigned file for free accounts stays without it. Built so far: the reader, the second Xcode project and a trial with made-up files that is sent only on request. Next: the owner tells Apple about the group, then the trial on a real iPhone
 - [ ] iPhone and Android: offer Face ID or the fingerprint when an account is made, and ask for it only after signing out, never when the app starts, is renewed or comes back. Signing out keeps the account on the phone, locked behind it, or forgets the phone. Has a switch in Settings (built and tried on pretend phones, not yet on a real one)
@@ -108,7 +111,7 @@ For whoever goes on from here, on a computer of their own. Each of these has onl
 - Sharing large files that already lie at GitHub or Docker Hub without a second copy, from a container: tried against stand-ins, not with the real places
 - Saving very large shares in Safari on a real iPhone. A zip of 5.8 GB came out whole in the engines of Chrome, Firefox and Safari on computers (`share/test/large.mjs`)
 - Very large collections: the largest try had some 30 MB
-- A real Proxmox VE server, and the jobs for ZFS, LVM and disks on real disks
+- A real Proxmox VE server. The jobs for ZFS, LVM, BTRFS and disks ran on disks made of files
 - The phone apps on a real phone, and an iPhone renewing its signature there. Deleting the app deletes what is only on that phone, as with every app
 
 Uploading to a real public place, creating accounts and accepting terms are decisions of the owner of the account.

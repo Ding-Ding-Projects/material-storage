@@ -27,6 +27,7 @@ const YOUNG = 60_000;
 export const KEPT = 3_600_000;
 
 /** `why` holds what is missing, the most urgent first, and is empty when the answer is yes. */
+/** `part`: only for the files of one more drive, and the way back in is asked of the account. `more`: the account has other drives too. */
 export async function canLeave(o, fresh) {
   const asked = o.now(), vault = o.vault(), before = vault.rounds, firm = () => vault.places.filter((p) => !p.extra);
   const told = (p) => { const h = vault.heard(p.id); return !!h && (h.round > before || (!fresh && h.at <= asked && h.at >= asked - YOUNG && !vault.silent(p.id))) && !o.trouble.has(p.id); };
@@ -37,7 +38,7 @@ export async function canLeave(o, fresh) {
   if (ask) { await within(async () => { await o.going()?.catch(() => {}); await o.sync(); }, o.patience); o.need(); }
 
   // Getting in again: an account at a host that answers, or the recovery key and a copy of the account beside the files.
-  const who = o.me(), key = keyNote(who), remote = who.host.kind === 'firebase' || (who.host.kind === 'own' && elsewhere(who.host.base)), doorsNow = firm().filter((p) => outside(p) && counts(p, open0) && OPENS.includes(p.kind));
+  const who = o.me(), key = o.part ? null : keyNote(who), remote = !o.part && (who.host.kind === 'firebase' || (who.host.kind === 'own' && elsewhere(who.host.base))), doorsNow = o.part ? [] : firm().filter((p) => outside(p) && counts(p, open0) && OPENS.includes(p.kind));
   const [host, ...records] = await Promise.all([remote ? within(async () => !!(await who.host.load(who.session)), o.patience) : false, ...doorsNow.map((p) => within(() => o.recordAt(p), o.patience))]); o.need();
   const withRecord = (r) => doorsNow.filter((_, i) => records[i] === r).map((p) => p.id), copies = withRecord(true), taken = withRecord('taken');
   const own = await o.own(firm().filter((p) => outside(p) && counts(p, open0)).map((p) => p.id)), others = await o.others(), chats = await o.chats(), downloads = await o.downloads(), drafts = await o.drafts(); o.need();
@@ -46,7 +47,9 @@ export async function canLeave(o, fresh) {
   const v = o.look(true), why = [], out = firm().filter(outside), good = out.filter((p) => counts(p, v.undone.length)), mute = out.filter((p) => !good.includes(p)), ids = (l) => l.map((p) => p.id), jobs = o.work.list().filter((w) => ['in', 'web'].includes(w.kind) && !w.ended).length;
   // Without a round of its own nobody asked a place anything yet, unless it is a place that already keeps an earlier one waiting.
   const no = (l) => (l.some((p) => o.trouble.has(p.id) || vault.silent(p.id)) || vault.rounds > before ? { code: 'answer', places: ids(l) } : { code: 'checking' });
-  if (!out.length) why.push({ code: firm().length ? 'inside' : o.places().some((p) => !p.away && !p.extra) ? 'resting' : 'place' });
+  // A drive without any file needs no place, as long as something else leads back to the account.
+  const bare = !out.length && !v.files && !jobs && !vault.without([]).parts && (o.part || (o.more && remote));
+  if (bare) { /* nothing of it can be lost */ } else if (!out.length) why.push({ code: firm().length ? 'inside' : o.places().some((p) => !p.away && !p.extra) ? 'resting' : 'place' });
   else {
     if (v.failed) why.push({ code: 'failed', n: v.failed });
     const waits = v.undone.length - v.failed; if (waits > 0) why.push({ code: 'waiting', n: waits, bytes: v.undone.reduce((n, it) => { const s = v.by.get(it.id); return s.s === 'fail' ? n : n + (s.size - s.sent); }, 0) });
@@ -58,14 +61,14 @@ export async function canLeave(o, fresh) {
       else { const d = vault.damaged(ids(out)); if (d.parts) why.push({ code: 'damaged', n: d.parts, places: d.places }); } }
   }
   // The private vault is not named: it may be hidden, and nobody here asked for it.
-  if (good.length && own.parts) why.push({ code: 'own' });
+  if ((good.length || bare) && own.parts) why.push({ code: 'own' });
   if (drafts.length) why.push({ code: 'draft', n: drafts.length, drafts: drafts.map(({ id, name }) => ({ id, name })) });
   const doors = good.filter((p) => OPENS.includes(p.kind)), open = doors.filter((p) => copies.includes(p.id) && o.copied(p)), byKey = !!key && open.length > 0;
-  if (!host && !byKey) {
+  if (!o.part && !host && !byKey) {
     if (remote) why.push({ code: 'host' }); else { if (!good.length) { /* said above */ } else if (!doors.length) why.push({ code: 'door' }); else if (!open.length) { const free = doors.filter((p) => !taken.includes(p.id)); why.push(free.length ? { code: 'record', places: ids(free) } : { code: 'taken', places: ids(doors) }); } if (!key) why.push({ code: 'key' }); }
   }
   // This account could go. Signed out after this, that is remembered of it for a while, counted from when the first of its places answered.
-  o.safe(why.length ? undefined : { at: Math.min(...good.map((p) => vault.heard(p.id).at)), good: ids(good), out: ids(out) });
+  o.safe(why.length || !good.length ? undefined : { at: Math.min(...good.map((p) => vault.heard(p.id).at)), good: ids(good), out: ids(out) });
   // Everything of the other accounts here goes with the app too, and nobody can look into those while they are locked.
   const left = others.filter((x) => !(x.safe > o.now() - KEPT)); if (left.length) why.push({ code: 'kept', n: left.length, accounts: left.map((x) => x.email) });
   const whole = vault.without(ids(good)).whole, first = host ? [] : whole.filter((id) => open.some((p) => p.id === id)).slice(0, 1);

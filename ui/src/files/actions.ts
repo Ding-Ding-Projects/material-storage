@@ -1,5 +1,6 @@
 // Everything that can be done with files, in one list: the menus, the bar over a selection, the keys and
 // the details panel all take their actions from here, so none of them can do less than another.
+import { zh } from '../cantonese';
 import { askFiles } from './picker';
 import { tp } from '../i18n';
 import { toast, copy as toClipboard, MenuItem, superConfirm, sound } from '../ui';
@@ -55,8 +56,20 @@ const topNames = (l: File[]) => [...new Set(l.map((f) => ((f as any).webkitRelat
 async function clashFor(parent: string, list: string[], sizes?: (number | undefined)[]): Promise<'version' | 'both' | 'skip' | null> { const same = await act<string[]>('clashes', { parent, names: list, sizes }); return same?.length ? askClash(same) : 'version'; }
 /** Choosing may hide the app for so long that it locks. What was picked waits until the files are open again. */
 export async function bringFiles(parent: string, files: File[]): Promise<void> { if (!files.length || !(await whenOpen())) return; const top = topNames(files), size = new Map(files.map((f) => [(f as any).webkitRelativePath || f.name, f.size])), clash = await clashFor(parent, top, top.map((n) => size.get(n))); if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; } if (!(await whenOpen())) return; const paths = (globalThis as any).materialStorage?.storage?.paths?.(files) as string[] | undefined; if (files.length > 1) toast(tp(`Adding ${files.length} files.`, `加緊 ${files.length} 個檔案。`)); const r = await act<{ work?: string }>('bring', { parent, clash, from: paths?.length ? { paths } : { files: files.map((f) => ({ file: f, path: (f as any).webkitRelativePath || f.name })) } }); if (r && !r.work) toast(tp('There was nothing in it to add.', '入面冇嘢可以加。')); }
-export function choose(parent: string, what: 'files' | 'folder' | 'photo' | 'photos'): void {
-  void nook.outside(() => askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : what === 'photos' ? { many: true, accept: 'image/*,video/*' } : { many: true, folder: what === 'folder' })).then((l) => { if (l.length) return bringFiles(parent, l); return undefined; });
+/** `photos` only from a menu that names its own ways. */
+type What = 'files' | 'folder' | 'photo' | 'photos';
+const inPage = (what: What) => askFiles(what === 'photo' ? { camera: true, accept: 'image/*' } : what === 'photos' ? { many: true, accept: 'image/*,video/*' } : { many: true, folder: what === 'folder' });
+async function fromPhone(parent: string, what: What): Promise<void> {
+  try {
+    const { pickHere } = await import('./phone'), l = await nook.outside(() => pickHere(what)); if (!l) return bringFiles(parent, await nook.outside(() => inPage(what))); if (!l.length) return;
+    // Photos of two cameras can have one name, so those are kept apart. A file is asked about, as everywhere.
+    const top = [...new Map(l.map((p) => [p.path[0] ?? p.name, p.path.length ? undefined : p.size])).entries()], files = l.some((p) => p.size !== undefined), clash = files ? await clashFor(parent, top.map(([n]) => n), top.map(([, s]) => s)) : 'apart'; if (!clash) { toast(tp('Nothing was added.', '冇加到嘢。')); return; }
+    toast(l.length === 1 ? tp(`Adding ${l[0].name}.`, `加緊 ${l[0].name}。`) : tp(`Adding ${l.length} files.`, `加緊 ${l.length} 個檔案。`)); await act('bring', { parent, clash, from: { picked: l } });
+  } catch (e) { toast(zh((e as Error).message) || tp('The picker did not open.', '打唔開揀檔案嘅畫面。'), { tone: 'error' }); }
+}
+export function choose(parent: string, what: What): void {
+  if ((globalThis as any).Capacitor?.getPlatform?.() === 'ios') { void fromPhone(parent, what); return; }
+  void nook.outside(() => inPage(what)).then((l) => { if (l.length) return bringFiles(parent, l); return undefined; });
 }
 /** Something dropped on the page: files and whole folders. */
 export async function dropped(parent: string, data: DataTransfer): Promise<void> {
