@@ -54,6 +54,21 @@ final class Touches: XCTestCase {
         print("TOUCH DONE \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
     }
 
+    /// Photos and files come in through the iPhone's own pickers, which open over whatever the phone draws.
+    func testAdding() {
+        app.launchArguments = ["-newLook", "YES", "-lookTalks", "YES"]; app.launch()
+        if !any("Lake at dawn.jpg").waitForExistence(timeout: 420) { picture("60-nothing"); XCTFail("The files never came."); return }
+        rest(6); let size = app.frame.size
+        step("adding photos"); app.buttons["add"].tap(); rest(1.4); at(size.width / 2, size.height * 0.38).tap(); rest(4); picture("61-photos")
+        let shots = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,' OR label BEGINSWITH 'Screenshot,' OR identifier == 'PXGGridLayout-Info'"))
+        if shots.firstMatch.waitForExistence(timeout: 12) { shots.element(boundBy: 0).tap(); rest(0.6); if shots.count > 1 { shots.element(boundBy: 1).tap(); rest(0.6) } } else { at(size.width * 0.16, size.height * 0.42).tap(); rest(0.6); at(size.width * 0.5, size.height * 0.42).tap(); rest(0.6) }
+        picture("62-photos-picked"); let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done'")).firstMatch; if add.waitForExistence(timeout: 5) { add.tap() } else { wrong.append("the photo picker has no button to add") }
+        rest(6); tap("tab-files"); rest(2); picture("63-photos-in"); if !any("IMG_").waitForExistence(timeout: 20) { wrong.append("the photos did not come in") }
+        step("the picker for files"); app.buttons["add"].tap(); rest(1.4); at(size.width * 0.82, size.height * 0.38).tap(); rest(5); picture("64-files")
+        let off = app.buttons["Cancel"].exists ? app.buttons["Cancel"] : app.navigationBars.buttons.firstMatch; if off.exists { off.tap(); rest(1.5) } else { wrong.append("the picker for files did not open") }; picture("65-files-closed"); if !any("tab-files").isHittable { wrong.append("the picker for files did not close") }
+        for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE adding, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
+    }
+
     /// Colours with a finger, the sheet about a file, the bin and the way out of it, squares instead of lines, and the dark look.
     func testMore() {
         app.launchArguments = ["-newLook", "YES", "-lookTalks", "YES"]; app.launch(); if !any("tab-files").waitForExistence(timeout: 420) { picture("40-nothing"); XCTFail("The app did not open."); return }; rest(8)
