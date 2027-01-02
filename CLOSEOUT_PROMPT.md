@@ -5,3 +5,7 @@ The iOS archive for 0.1.211 was submitted successfully in TestFlight run 5324257
 ## Windows drive startup
 
 Continue from 913d290 and the bounded status read change in this revision. The startup and lock tests passed with simulated native replies. Verify the packaged Windows drive under a slow startup, check retry and confirm that uploads continue. Keep existing user data intact. Issue #4 tracks the installed check. The original cause is unconfirmed.
+
+## Release verification follow-up
+
+The Linux package checks on 913d290 caught a missing retry button in the expected inventory and a non-array response for shared storage places. The picker now discards malformed rows and obsolete responses. All 61 tests in the modern interface, file information and drive picker suites passed locally. Check the new desktop workflow before installing. The startup and status read changes are on main at aeb7c81. Keep the original native stall open for verification under #4.

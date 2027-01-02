@@ -154,7 +154,15 @@ let known: Known[] | undefined, asked = '';
 /** On the page of storage places: what other drives use already, for this one as well, with one press. */
 export function fromOthers(): TemplateResult | typeof nothing {
   const d = openDrive(), key = drivesNow().map((x) => x.places.map((p) => p.id)).join(); if (!d || drivesNow().length < 2) return nothing;
-  if (asked !== key) { asked = key; void call<Known[]>('drives.places').then((l) => { known = l; redraw(); }, () => {}); }
+  if (asked !== key) {
+    asked = key;
+    known = undefined;
+    void call<Known[]>('drives.places').then((rows) => {
+      if (asked !== key) return;
+      known = Array.isArray(rows) ? rows.filter(row => row && Array.isArray(row.drives)) : [];
+      redraw();
+    }, () => {});
+  }
   const l = (known ?? []).filter((p) => !p.drives.includes(d.id)); if (!l.length) return nothing;
   return html`<h2>${tp('Use one that you have already', '用你已經有嘅')}</h2><ul class="f-adds">${l.slice(0, 12).map((p) => html`<li><button @click=${async () => { if (await act('drives.use', { id: d.id, place: p.id })) { sound('tada'); toast(tp('Connected. Your files are on their way.', '接駁好，啲檔案送緊去。')); } }}><span class="f-mk" data-kind=${p.kind}>${plain() ? nothing : icon(placeIcon(p.kind))}</span><span><strong>${placeName(p)}</strong><small data-user-text>${p.repo ? `${p.owner ?? p.user?.split('+')[0]} / ${p.repo}` : p.dir ?? ''}</small><small>${tp(`Used by ${p.drives.map((x) => nameOf(drivesNow().find((y) => y.id === x))).slice(0, 3).join(', ')}`, `${p.drives.map((x) => nameOf(drivesNow().find((y) => y.id === x))).slice(0, 3).join('、')} 用緊`)}</small></span>${plain() ? nothing : icon('add')}</button></li>`)}</ul>`;
 }
