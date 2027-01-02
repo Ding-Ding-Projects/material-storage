@@ -10,7 +10,7 @@ import { keepNames } from '../vocab';
 import { sound, toast } from '../ui';
 import { veil } from './veil';
 import { forgetDots, hear, onDots } from './dot';
-import { About, call, Copies, Full, Item, Job, on, speakTo, State, Place } from './client';
+import { About, call, Copies, Full, inApp, Item, Job, on, speakTo, State, Place } from './client';
 import { driveColour } from '../theme';
 
 const nobody: State = { signedIn: false, device: { id: '', name: '', kind: '' }, can: {}, ready: {} };
@@ -160,11 +160,12 @@ function atDrive(was?: string): void {
 }
 export function start(): void {
   on('drives', (l) => { keepNames(l.map((d) => d.name)); now = { ...now, drives: l }; atDrive(); workChanged(); both(); });
-  on('state', (s) => { keepNames([...(s.devices ?? []), s.device].map((d) => d?.name)); const was = now; now = { ...s, drives: s.signedIn && !s.locked ? s.drives ?? was.drives : undefined }; atDrive(was.drive); known = true; if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); forgetDots(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); cutShort(); workChanged(); const k = still(now); if (k === looks && s.sync?.state === 'working') progress(); else { looks = k; both(); } });
+  on('state', (s) => { keepNames([...(s.devices ?? []), s.device].map((d) => d?.name)); const was = now; now = { ...s, drives: s.signedIn && !s.locked ? s.drives ?? was.drives : undefined }; atDrive(was.drive); receivedState(); if (open() && !(was.signedIn && !was.locked && !was.opening)) { slots.clear(); forgetDots(); takeSettings(s.settings); sendSettings(); } if (!s.signedIn) { slots.clear(); kept = []; } moved(s); news(s); cutShort(); workChanged(); const k = still(now); if (k === looks && s.sync?.state === 'working') progress(); else { looks = k; both(); } });
   on('dots', (m) => { if (hear(m)) again(); });
   on('files', () => { stamp++; both(); });
   on('settings', takeSettings);
   on('work', (l) => {
+    workRevision++;
     for (const w of l) ended(w, work.find((x) => x.id === w.id));
     work = l; workChanged(); if (veil.on) redraw();
   });
@@ -180,5 +181,60 @@ export function start(): void {
   });
   on('trouble', (e) => toast(zh(e.message) ?? e.message, { tone: 'error', timeout: 12_000 }));
   settings.subscribe(sendSettings);
-  void call<State>('state').then((s) => { now = s; atDrive(); known = true; takeSettings(s.settings); return call<Job[]>('work'); }).then((l) => { work = l; workChanged(); both(); }).catch((e) => { known = true; toast(String(e.message), { tone: 'error' }); both(); });
+  requestState();
+}
+
+let request = 0, workRevision = 0;
+let phase: 'loading' | 'slow' | 'failed' = 'loading';
+let deadline: ReturnType<typeof setTimeout> | undefined;
+export const startupPhase = () => phase;
+
+// A notification may arrive before the initial reply. Never replace a newer
+// lock or sign-out with an old snapshot, including after a manual retry.
+function receivedState(): void {
+  clearTimeout(deadline);
+  const first = !known;
+  known = true;
+  request++;
+  if (first) loadWork();
+}
+
+export function requestState(): void {
+  if (known || (deadline && phase === 'loading')) return;
+  const id = ++request;
+  const retry = phase !== 'loading';
+  phase = 'loading';
+  clearTimeout(deadline);
+  deadline = setTimeout(() => {
+    if (id !== request) return;
+    phase = 'slow';
+    redraw();
+  }, 15_000);
+  if (retry) redraw();
+  void call<State>('state').then((s) => {
+    if (id !== request) return;
+    if (typeof s?.signedIn !== 'boolean') throw new Error('Invalid account state');
+    now = s;
+    atDrive();
+    receivedState();
+    try { takeSettings(s.settings); }
+    catch (e) { toast(String((e as Error).message), { tone: 'error' }); }
+    // On phones the biometric offer must first know whether any jobs are active.
+    if (inApp()) both();
+  }).catch(() => {
+    if (id !== request) return;
+    clearTimeout(deadline);
+    phase = 'failed';
+    redraw();
+  });
+}
+
+function loadWork(): void {
+  const revision = workRevision;
+  void call<Job[]>('work').then((l) => {
+    if (revision === workRevision && Array.isArray(l)) {
+      work = l;
+      workChanged();
+    }
+  }).catch((e) => toast(String(e.message), { tone: 'error' })).finally(both);
 }

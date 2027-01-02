@@ -188,3 +188,5 @@ The Windows drive [storage connection guide](drive/README.md#quayio-and-hugging-
 Windows Drive can also [pair a dedicated Telegram bot for an extra encrypted copy](drive/README.md#telegram-bot-on-windows).
 
 [Follow bulk uploads and understand automatic tag consolidation](drive/README.md#bulk-uploads-and-tag-counts) in Windows Drive.
+
+If the Windows drive opens with only the title bar, see [how to retry startup safely](drive/README.md#if-the-drive-window-stays-blank).

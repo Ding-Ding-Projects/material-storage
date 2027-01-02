@@ -98,3 +98,51 @@ test('active uploads and files waiting to start have different headings', () => 
   assert.match(pages.standing(queue('going')).head, /going up/);
   assert.match(pages.standing(queue('waiting')).head, /upload queue/);
 });
+
+test('a failed drive read does not trigger an immediate redraw and retry loop', async () => {
+  let reads = 0;
+  const bridge = load('data', {
+    on: noop, setInterval: noop, setTimeout: noop,
+    storage: async () => ++reads === 1 ? { failed: { message: 'busy' } } : { value: idle },
+  }, 'look, drive, watch, driveUnavailable');
+  const view = load('pages', { ...ui, ...bridge, location: { hash: "#/drive" }, redraw: noop, btn: label => label }, 'driveWait');
+  bridge.watch(() => bridge.drive());
+  assert.match(view.driveWait(), /Loading drive details/);
+  await bridge.look();
+  assert.equal(reads, 1);
+  assert.match(view.driveWait(), /Could not read drive status[\s\S]*Try again/);
+  await bridge.look();
+  assert.equal(bridge.drive(), idle);
+  assert.equal(bridge.driveUnavailable(), false);
+});
+
+test('native status timeouts release refreshes, ignore late replies and never expire writes', async () => {
+  const pending = new Map(), messages = [];
+  let receive;
+  const webview = {
+    addEventListener: (_, listener) => { receive = listener; },
+    postMessage: m => messages.push(m),
+  };
+  const bridge = load('door', {
+    chrome: { webview },
+    setTimeout: (f, delay) => { pending.set(delay, f); return delay; },
+    clearTimeout: id => pending.delete(id),
+  }, 'storage, waiting');
+  const reply = (i, value) => receive({ data: { id: messages[i].id, call: true, value } });
+  const read = bridge.storage('drive.now'), write = bridge.storage('drive.set', { start: true });
+  assert.equal(pending.size, 1);
+  pending.get(20000)();
+  assert.equal((await read).failed.code, 'busy');
+  const retry = bridge.storage('drive.now');
+  reply(0, { stale: true });
+  reply(2, idle);
+  assert.equal((await retry).value, idle);
+  const account = bridge.storage('state');
+  pending.get(60000)();
+  assert.equal((await account).failed.code, 'busy');
+  assert.equal(bridge.waiting.size, 1);
+  reply(1, 'saved');
+  assert.equal((await write).value, 'saved');
+  assert.equal(bridge.waiting.size, 0);
+  assert.equal(pending.size, 0);
+});

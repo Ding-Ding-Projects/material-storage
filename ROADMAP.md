@@ -136,3 +136,7 @@ Uploading to a real public place, creating accounts and accepting terms are deci
 - [x] Exercise a bulk scan through publication and reopen the imported folder. Verify tray states with a simulated bridge.
 - [x] Test bounded consolidation, interrupted uploads, missing copies and recovery before and after simulated expiry.
 - [ ] Check the installed tray on a real large import and confirm tag retirement after 14 days. See [#4](https://github.com/Ding-Ding-Projects/material-storage/issues/4).
+
+## Windows drive startup
+
+- [ ] Verify recovery after a stalled account or drive status read in the installed native client. The simulated bridge tests pass. The original stall still needs a native reproduction.

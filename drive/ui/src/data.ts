@@ -19,9 +19,30 @@ export interface Now {
   backups?: { name: string; path: string; on: boolean; at?: number; waiting?: number; trouble?: string; files?: number }[]; safety?: { files: number; safe: number; bytes: number; onlyHere: number; onlyHereBytes: number; only: { path: string; size: number; state: string; got?: number; backup?: boolean; id?: string }[]; online: boolean; account: 'device' | 'host' };
 }
 let now: Now | undefined, asking = false, again = false, listeners: (() => void)[] = [];
-export const drive = (): Now | undefined => { if (!now) void look(); return now; };
+let unavailable = false;
+export const driveUnavailable = () => unavailable;
+export const drive = (): Now | undefined => {
+  if (!now && !asking && !unavailable) void look();
+  return now;
+};
 export const watch = (f: () => void): void => { listeners.push(f); };
-export async function look(): Promise<void> { if (asking) { again = true; return; } asking = true; try { const r = await storage('drive.now'); if (r?.value) now = r.value; } finally { asking = false; } for (const f of listeners) f(); if (again) { again = false; setTimeout(() => void look(), 250); } }
+export async function look(): Promise<void> {
+  if (asking) { again = true; return; }
+  asking = true;
+  try {
+    const r = await storage('drive.now');
+    now = r?.value;
+    unavailable = !now;
+  } catch {
+    // A redraw must not immediately submit another request after a failed read.
+    now = undefined;
+    unavailable = true;
+  } finally {
+    asking = false;
+  }
+  for (const f of listeners) f();
+  if (again) { again = false; setTimeout(() => void look(), 250); }
+}
 export async function act(op: string, o?: any, done?: string): Promise<any> { const r = await storage(op, o); if (r?.failed) { toast(own(r.failed.message), { tone: 'error' }); return undefined; } if (done) toast(done); void look(); return r?.value ?? {}; }
 let timer: ReturnType<typeof setTimeout> | undefined; const soon = () => { timer ??= setTimeout(() => { timer = undefined; void look(); }, 150); };
 on('drive', soon); on('state', soon); on('files', soon); on('work', soon); setInterval(soon, 15_000);
