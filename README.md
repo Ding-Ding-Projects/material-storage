@@ -222,3 +222,12 @@ In an editable document, use Name version beside a saved revision to label it. C
 ## Keep the screen on during transfers
 
 On iPhone and Android, Settings > Connection includes a switch for keeping the display on during foreground file transfers. It starts off and is stored only on that device. Leaving the app, pausing or finishing releases the display. The app also releases its request if progress updates stop for 35 seconds. This feature does not extend the time the operating system allows in the background.
+
+### Waiting for the phone to respond
+
+If the phone does not answer, the app explains which step is waiting. Try again reloads the interface. Keep the app installed to preserve unsent files.
+
+![English phone startup recovery at 390 pixels](docs/pictures/phone-recovery/fit-retry-en.png)
+![Bilingual phone startup recovery at 320 pixels](docs/pictures/phone-recovery/fit-retry-both.png)
+
+These images show the built interface in a browser with a simulated iOS storage bridge that withheld the first read. The retry test restored the bridge and reached sign-in. They illustrate recovery, not physical device testing.

@@ -216,3 +216,25 @@ html { touch-action: manipulation; }
 .f-dhead { align-items: center; } .f-dhead > div:nth-child(2) { flex: 1; min-width: 200px; } .f-dhead h1 { margin: 0; } .f-hrow { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; } .f-hrow > span { display: flex; gap: 8px; }
 :root[data-look="plain"] :is(.f-dcard, .f-cur, .f-pick, .f-dadd button) { border: 1px solid #999; border-radius: 0; background: none; color: inherit; } :root[data-look="plain"] .f-dgrid { gap: 6px; } :root[data-look="plain"] :is(.f-dcard, .f-pick).on { outline: 2px solid currentColor; } :root[data-look="plain"] .f-em { width: 0; height: 0; } :root[data-look="plain"] :is(.f-sws, .f-ics) button { width: auto; height: auto; padding: 4px 8px; border: 1px solid #999; border-radius: 0; background: none; color: inherit; } :root[data-look="plain"] .f-mk.tiny { width: auto; height: auto; background: none; color: inherit; }
 @media (max-width: 599px) { .f-dbar > * { flex: 1 1 140px; min-width: 0; } .f-dbar > :first-child { flex: 1 1 100%; } .f-cards.three .f-card { padding: 12px; } }
+
+/* Do not let a bilingual action set the minimum width of the whole sign-in sheet. */
+.f-covered > main, .f-covered .f-gate { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.f-covered .f-gate { align-items: safe center; }
+.f-covered .f-once, .f-covered .f-once > *, .f-covered .f-once form > * { min-width: 0; overflow-wrap: anywhere; }
+.f-covered .f-once form { grid-template-columns: minmax(0, 1fr); }
+.f-covered .f-seg.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.f-starting .f-go { margin-block: 16px 8px; }
+.f-starting .f-go > * { max-width: 100%; white-space: normal; }
+.f-starting section > p + p { margin-top: 12px; }
+@media (max-width: 480px) {
+  .f-covered .f-gate { padding: 12px; }
+  .f-covered .f-once { padding: 20px; }
+  .f-covered .f-in-help, .f-covered .f-go { flex-wrap: wrap; }
+  .f-covered .f-in-help > *, .f-covered .f-go > * { max-width: 100%; white-space: normal; }
+  .f-covered .f-seg.wide button { min-width: 0; min-height: 48px; white-space: normal; }
+}
+@media (max-width: 480px) {
+  .f-covered .f-in { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  .f-covered .f-foot > *, .f-covered .f-in-help > :not(small) { min-width: 0; max-width: 100%; height: auto; min-height: 48px; white-space: normal; }
+  .f-covered .f-where summary { flex-wrap: wrap; }
+}

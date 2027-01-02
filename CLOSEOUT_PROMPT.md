@@ -51,3 +51,7 @@ The signed TestFlight upload 222.17 succeeded in run 53268120547 from 4829e0a. V
 ## Phone transfer display
 
 The optional foreground display switch and both native handlers are present. The focused transfer, startup, settings and biometric suites passed 99 tests. Verify built iPhone and Android behavior, including lock, pause and stale progress, on physical devices. Track remaining editor and deployment work under #6.
+
+## Phone recovery and release checks
+
+The production web bundle in the 0.1.227 iOS package recovered after a simulated stalled read. Bilingual controls exceeded the 320 pixel screen. With the sizing fix, both the loading and sign-in screens fit at 320 (both languages), 360 (Cantonese) and 390 (English) by 844 CSS pixels. Screenshots in docs/pictures/phone-recovery were made with the new interface, dark theme, reduced motion, an isolated browser and no account. The two release test failures were fixed by adding version-name translations and selecting a test account by id after restart. Verify the replacement release and TestFlight separately.

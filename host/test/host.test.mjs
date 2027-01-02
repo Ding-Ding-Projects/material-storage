@@ -57,7 +57,10 @@ test('the first account owns the host, others need an invitation', async (t) => 
   await assert.rejects(one(host, 'kim@example.com', { invite: code }), { code: 'invite' });
   assert.equal((await api('GET', 'host', undefined, b.session.token)).status, 403);
   const all = await (await api('GET', 'host')).json(); assert.equal(all.accounts.length, 2);
-  await api('PUT', `host/accounts/${all.accounts[1].id}`, { limit: 1000 });
+  // Directory order after a restart is unrelated to the order of registration.
+  const member = all.accounts.find(x => x.id === b.session.user);
+  assert.equal(member.owner, false);
+  assert.equal((await api('PUT', `host/accounts/${member.id}`, { limit: 1000 })).status, 200);
   const p = hostPlace({ base: s.base, token: b.session.token }); await assert.rejects(p.put(newName('p'), new Uint8Array(2000)), { full: true });
   // One person cannot see or take what belongs to another.
   const q = hostPlace({ base: s.base, token: a.session.token }), n = newName('p'); await q.put(n, new Uint8Array(500)); await assert.rejects(p.get(n), { missing: true }); assert.equal((await p.list()).size, 0); await p.remove(n); assert.equal((await q.get(n)).length, 500);

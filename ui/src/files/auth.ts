@@ -90,7 +90,7 @@ export function gate(): TemplateResult {
         ${select(tp('Account host', '戶口主機'), w, [...(s.ready.firebase ? [['firebase', tp('Our shared host, at Firebase. Free.', '我哋嘅共用機，喺 Firebase，免費')] as [string, string]] : []), ['own', tp('A host I run myself', '我自己開嘅機')], ['device', tp('Only this device, for now', '暫時淨係呢部機')]], (v) => { f.host = v as typeof f.host; redraw(); })}
         <p class="muted">${w === 'device' ? tp('Nothing is stored anywhere else. You can move the account to a host later and get it on your other devices.', '唔會擺去第二度。之後可以搬去主機，其他機就用得到。') : tp('It keeps one small locked record: which places you use and your settings. It cannot open it.', '佢淨係留一份細細份、上咗鎖嘅紀錄：你用邊啲地方同埋設定。佢開唔到。')}</p>
         ${(f.way === 'new' || place) && w === 'own' ? input('gate-invite', tp('Invitation or first account code', '邀請碼或者首次開戶碼'), f.invite, (v) => { f.invite = v; }, { type: 'password', auto: 'off' }) : nothing}</details>
-      <p class="f-foot">${btn(tp('Open a link someone sent', '打開人哋送嘅連結'), () => askLink(), { kind: 'text', icon: 'link' })}</p></form></div></div>`;
+      <p class="f-foot">${btn(tp('Open shared link', '打開分享連結'), () => askLink(), { kind: 'text', icon: 'link' })}</p></form></div></div>`;
 }
 
 const sheetFile = (sheet: string) => `Material Storage recovery key\n\n${sheet}\n\nAccount: ${me().email ?? ''}\nMade: ${new Date().toISOString().slice(0, 10)}\n\nWhoever has this key can open your files. Print it, or keep it away from this device.\nWith it you can set a new password, or open your files from any storage place when the account host is gone.\n`;
