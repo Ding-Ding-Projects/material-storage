@@ -7,13 +7,17 @@ import { githubStandIn } from '../../core/test/github-stand-in.mjs';
 import { createHost } from '../../host/src/server.js';
 
 export const HUB = { user: 'sam', token: `dckr_pat_${randomBytes(15).toString('base64url')}` }, GITHUB = `gho_${randomBytes(18).toString('hex')}`;
-function dockerHub() {
+export function dockerHub() {
   const blobs = new Map(), tags = new Set(), pass = { r: randomBytes(12).toString('hex'), rw: randomBytes(12).toString('hex') };
   return Object.assign(plain(async (req, res) => {
     const c = []; for await (const x of req) c.push(x); const body = Buffer.concat(c), u = new URL(req.url, 'http://x'), p = u.pathname, json = (code, o, h = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...h }); res.end(JSON.stringify(o)); };
     if (p === '/token') { const mine = req.headers.authorization === `Basic ${Buffer.from(`${HUB.user}:${HUB.token}`).toString('base64')}`; return json(200, { token: mine ? pass.rw : pass.r, expires_in: 300 }); }
     const a = (req.headers.authorization ?? '').slice(7), write = !['GET', 'HEAD'].includes(req.method); if (a !== pass.rw && (write || a !== pass.r)) return json(401, {}, { 'www-authenticate': 'Bearer realm="https://auth.docker.io/token",service="registry.docker.io"' });
-    if (p.endsWith('/tags/list')) return json(200, { tags: [...tags] }); if (p.endsWith('/blobs/uploads/')) { res.writeHead(202, { location: `${p}${randomBytes(6).toString('hex')}` }); return res.end(); }
+    // Only the primary repository exists in this fixture. Discovery stops
+    // after three missing siblings, just as it does at the real service.
+    if (p.endsWith('/tags/list')) return p === '/v2/sam/material-storage-files/tags/list'
+      ? json(200, { tags: [...tags] }) : json(404, { errors: [{ code: 'NAME_UNKNOWN' }] });
+    if (p.endsWith('/blobs/uploads/')) { res.writeHead(202, { location: `${p}${randomBytes(6).toString('hex')}` }); return res.end(); }
     if (req.method === 'PUT' && p.includes('/blobs/uploads/')) { const d = createHash('sha256').update(body).digest('hex'); if (u.searchParams.get('digest') !== `sha256:${d}`) return json(400, {}); blobs.set(d, body); res.writeHead(201); return res.end(); }
     if (p.includes('/manifests/')) { tags.add(p.split('/').pop()); res.writeHead(201); return res.end(); }
     const b = blobs.get(p.split('sha256:')[1]); if (!b) return json(404, {}); const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range ?? ''), x = m ? b.subarray(+m[1], +m[2] + 1) : b; res.writeHead(m ? 206 : 200, { 'content-length': x.length }); return res.end(req.method === 'HEAD' ? undefined : x);
