@@ -106,10 +106,10 @@ import UIKit
     private func head(_ c: UICollectionViewListCell, _ p: IndexPath) {
         guard let s = section(p.section) else { return }
         c.backgroundConfiguration = .clear()
-        c.contentConfiguration = UIHostingConfiguration {
+        c.contentConfiguration = UIHostingConfiguration { Worn { tones in
             HStack { Text(verbatim: s.title ?? "").font(tones.font(20, 620, wide: true)).accessibilityAddTraits(.isHeader); Spacer(); if let m = s.more { Button { [weak self] in self?.press("@more \(s.id)", "", waits: false) } label: { Text(verbatim: m).font(Tones.shared.font(15, 600)).padding(8) }.buttonStyle(Press()).foregroundStyle(tones["p"]) } }
                 .foregroundStyle(tones["on"]).padding(.leading, 20).padding(.trailing, 12).frame(minHeight: 40)
-        }.margins(.all, 0)
+        } }.margins(.all, 0)
     }
 
     private func section(_ n: Int) -> Section? {
@@ -120,13 +120,13 @@ import UIKit
     private func fill(_ c: UICollectionViewListCell, _ id: String) {
         c.backgroundConfiguration = .clear(); c.accessories = []
         if id == "@head" {
-            let s = screen
-            c.contentConfiguration = UIHostingConfiguration {
+            let s = screen, inSheet = self.inSheet, whole = inSheet || top.up != nil
+            c.contentConfiguration = UIHostingConfiguration { Worn { tones in
                 VStack(alignment: .leading, spacing: 4) {
-                    if inSheet || top.up != nil { Text(verbatim: s?.title ?? "").font(tones.font(inSheet ? 24 : 32, 640, wide: true)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader) }
+                    if whole { Text(verbatim: s?.title ?? "").font(tones.font(inSheet ? 24 : 32, 640, wide: true)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader) }
                     if let sub = s?.sub { Text(verbatim: sub).font(tones.font(15)).foregroundStyle(tones["on2"]).fixedSize(horizontal: false, vertical: true) }
                 }.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(tones["on"]).padding(.top, inSheet ? 8 : 2)
-            }.margins(.all, 0)
+            } }.margins(.all, 0)
             return
         }
         if id == "@search", let q = screen?.search {
@@ -151,7 +151,7 @@ import UIKit
         case .cards: host { Card(item: x, raised: raised, press: press) }
         case .buttons: host { Wide(item: x) }
         case .empty: host { Nothing(item: x, press: press) }
-        case .note: host { Text(verbatim: x.title).font(Tones.shared.font(14)).foregroundStyle(Tones.shared["on2"]).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).fixedSize(horizontal: false, vertical: true) }
+        case .note: host { Worn { tones in Text(verbatim: x.title).font(tones.font(14)).foregroundStyle(tones["on2"]).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).fixedSize(horizontal: false, vertical: true) } }
         case .colours: host { Dye(item: x) }
         }
         c.accessibilityIdentifier = "item-\(x.id)"
@@ -322,6 +322,14 @@ import UIKit
     var wanted: CGFloat { view.layoutIfNeeded(); list.layoutIfNeeded(); return list.collectionViewLayout.collectionViewContentSize.height + list.contentInset.top + list.contentInset.bottom }
     override var preferredStatusBarStyle: UIStatusBarStyle { tones.dark ? .lightContent : .darkContent }
     override func viewWillTransition(to size: CGSize, with c: UIViewControllerTransitionCoordinator) { super.viewWillTransition(to: size, with: c); c.animate { _ in self.list.collectionViewLayout.invalidateLayout() } }
+}
+
+/// A few words that are drawn anew when the colours change.
+struct Worn<V: View>: View {
+    @ObservedObject private var tones = Tones.shared
+    private let make: (Tones) -> V
+    init(@ViewBuilder _ make: @escaping (Tones) -> V) { self.make = make }
+    var body: some View { make(tones) }
 }
 
 extension UIHostingController {
