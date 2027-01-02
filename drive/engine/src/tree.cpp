@@ -19,7 +19,7 @@ void Tree::apply(const json& op) {
   if (o == "set") { std::string f = text(op, "f"); if (!FIELDS.count(f) || !timed || n == ROOT || n.empty()) return; auto& at = nodes_[n].f; auto old = at.find(f); if (old == at.end() || later(t, old->second.t) > 0) at[f] = {op.value("x", json()), t}; }
   else if (o == "ver") { if (!timed || !op.contains("c") || !op["c"].is_array() || n.empty()) return; Version v; v.id = text(op, "id"); v.size = uint64_t(std::max<int64_t>(0, number(op, "size"))); v.mtime = number(op, "mtime"); v.cs = uint64_t(std::max<int64_t>(0, number(op, "cs"))); v.t = t; for (auto& c : op["c"]) v.c.push_back(c.is_string() ? c.get<std::string>() : ""); nodes_[n].vers[v.id] = std::move(v); }
   else if (o == "pack") { if (packs_.count(p) || !op.contains("c") || !op["c"].is_array()) return; auto& l = packs_[p]; for (auto& c : op["c"]) if (c.is_array() && c.size() >= 5 && c[0].is_string()) { Piece x{p, c[1], c[2], c[3], c[4].is_number() ? c[4].get<int>() != 0 : false}; l.emplace_back(c[0].get<std::string>(), x); chunks_[l.back().first].push_back(x); } }
-  else if (o == "idle") idle_[p] = t; else if (o == "drop") gone_[p] = t; else if (o == "forget") dead_[n] = t; else return;  // from a newer version: not understood here
+  else if (o == "idle") { auto i = idle_.find(p); if (i == idle_.end() || later(t, i->second) > 0) idle_[p] = t; /* the newest one counts, in whatever order they come */ } else if (o == "drop") gone_[p] = t; else if (o == "forget") dead_[n] = t; else return;  // from a newer version: not understood here
   stamp_++;
   // Content and version changes do not affect the directory layout.
   if (o == "forget" || (o == "set" && (op["f"] == "kind" || op["f"] == "parent" || op["f"] == "name" || op["f"] == "trash")))

@@ -9,6 +9,7 @@
 #include <iostream>
 
 using namespace ms;
+static int64_t ahead = 0;  // how far the clock of this device is set, for what happens after two weeks
 int main() {
   startCrypto(); Http http; Account account; std::unique_ptr<Vault> v; std::vector<PlacePtr> places; std::shared_ptr<HiddenNames> names; std::string line, token; Kdf cheap{2, 64ull << 20, ""};
   auto run = [&](const json& o) -> json {
@@ -28,7 +29,7 @@ int main() {
     if (op == "fetch") { Request q; q.url = s("url"); q.seconds = 8; q.open = o.value("open", false); auto go = [&]() -> json { try { auto a = http.send(q); return {{"status", a.status}, {"text", str(view(a.body))}}; } catch (const Unreached& e) { return {{"unreached", e.what()}}; } }; if (!o.value("home", false) && !o.contains("lane")) return go(); Lane l; l.home = o.value("home", false); l.proxy = o.value("lane", ""); InLane in(l); return go(); }
     if (op == "wording") { Wording w(o.at("entries")); json a = json::array(); for (auto& t : o.at("texts")) a.push_back(w(t.get<std::string>())); return a; }
     if (op == "weak") return weakness(s("password"), s("email"));
-    if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here"), nowMs, names ? std::function<std::string(char)>([n = names](char k) { return n->make(k); }) : newName); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
+    if (op == "open") { v = std::make_unique<Vault>(o.contains("vk") ? unb64(s("vk")) : account.vk, s("dev"), folderPlace(pathOf(s("dir")), "here"), [] { return nowMs() + ahead; }, names ? std::function<std::string(char)>([n = names](char k) { return n->make(k); }) : newName); v->load(); places.clear(); v->setPlaces({}, o.value("copies", 1)); return {}; }
     if (op == "botTransfer") {
       json config{{"telegramBot", {{"base", s("base")}, {"gap", 0}}}};
       auto p = o.at("place");
@@ -57,6 +58,7 @@ int main() {
       if (names) p = hiddenPlace(p, names); places.push_back(p); v->setPlaces(places, o.value("copies", 1)); return p->id;
     }
     if (op == "sync") { auto r = v->sync(); json e = json::array(); for (auto& [p, m] : r.errors) e.push_back(p + ": " + m); return {{"errors", e}, {"sent", r.sent}, {"safe", r.safe}, {"changed", r.changed}, {"holes", r.holes}}; }
+    if (op == "ahead") { ahead = o.at("ms"); return {}; } if (op == "packs") return v->look([&](auto& t) { json a = json::object(); for (auto& p : t.packs()) a[p] = t.idle(p) ? json(*t.idle(p)) : json(); return a; });
     if (op == "combine") {
       int remaining = o.value("checks", 1000);
       return v->combineSmall(nullptr, [&] { return remaining-- > 0; }, [&] {

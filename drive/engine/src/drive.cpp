@@ -124,7 +124,7 @@ void Drive::knows() {
   try { change([&](json d) { if (mine(d)) return d; json l = json::array(), me = device_; me["seen"] = nowMs(); for (auto& x : d.value("devices", json::array())) if (x.value("id", "") == device_["id"]) me.update(x); else l.push_back(x); me["drives"] = 1; l.push_back(me); d["devices"] = l; return d; }); } catch (const std::exception&) { L l(m_); known_ = false; }
 }
 void Drive::openIt() {
-  auto s = std::make_shared<Session>(); auto base = pc_.dir / ms::pathOf(me_->vault); fs::create_directories(base); s->v = std::make_unique<Vault>(me_->vk, device_["id"].get<std::string>(), folderPlace(base / "parts", "here"), nowMs, names_ ? std::function<std::string(char)>([n = names_](char k) { return n->make(k); }) : newName); s->v->load(); { L l(m_); s_ = s; } usePlaces(); Bytes key = hash(32, view(me_->vk), view("material storage drive notebook")); s->n = std::make_unique<Notebook>(base / "drive.db", key);
+  auto s = std::make_shared<Session>(); s->combineAfter = nowMs() + pc_.config.value("joinAfter", int64_t(10 * 60000)); auto base = pc_.dir / ms::pathOf(me_->vault); fs::create_directories(base); s->v = std::make_unique<Vault>(me_->vk, device_["id"].get<std::string>(), folderPlace(base / "parts", "here"), nowMs, names_ ? std::function<std::string(char)>([n = names_](char k) { return n->make(k); }) : newName); s->v->load(); { L l(m_); s_ = s; } usePlaces(); Bytes key = hash(32, view(me_->vk), view("material storage drive notebook")); s->n = std::make_unique<Notebook>(base / "drive.db", key);
   std::string r = settings_.value("root", "");
   // Another drive has its folder beside the first one: Windows allows none inside of another. It keeps that place when the drive gets a new name.
   if (r.empty() && !pc_.key.empty() && pc_.disk) { auto base = pc_.known("home") / ms::pathOf("Material Storage - " + Mirror::legal(pc_.title)); auto p = base; std::error_code e; for (int n = 2; fs::exists(p, e) && !fs::is_empty(p, e); n++) { p = base; p += " " + std::to_string(n); } r = textOf(p); { L l(m_); settings_["root"] = r; } saveSettings(); }
@@ -218,7 +218,7 @@ void Drive::talk(const S& s) {
       catch (const Stopped&) { throw; } catch (const std::exception&) {}
       // Maintenance starts only after ten quiet minutes. Yield between
       // objects to a new scan, a paused connection or queued user work.
-      constexpr int64_t delay = 10 * 60000;
+      const int64_t delay = pc_.config.value("joinAfter", int64_t(10 * 60000));
       auto quiet = [&] {
         if (s->scanning || s->stop.on || !pausedWhy().empty() || !shareFree()) return false;
         for (auto* out : outs) if (out->limit().on || !out->list().empty()) return false;
@@ -231,7 +231,8 @@ void Drive::talk(const S& s) {
         std::lock_guard l(q_);
         return !passing_ && !backing_ && !bringing2_ && !full_ && dirs_.empty() && tasks_.empty();
       };
-      if (!newest || any || fresh || r.sent || r.changed || r.holes || !r.safe || s->v->pendingCopies())
+      const bool step = std::exchange(s->combined, false);  // what was sent just now is the list of the last step
+      if (!newest || any || fresh || (r.sent && !step) || r.changed || r.holes || !r.safe || s->v->pendingCopies())
         s->combineAfter = nowMs() + delay;
       else if (nowMs() >= s->combineAfter && quiet()) {
         s->combineAfter = nowMs() + delay;
@@ -245,22 +246,23 @@ void Drive::talk(const S& s) {
             auto current = data();
             if (busyJoining(current, device, nowMs())) return false;
             if (joiningUntil(current, device) < nowMs() + JOIN_TURN / 4) {
-              change([&](json d) {
+              // Without the host of the account nobody can know whose turn it is, so it waits.
+              try { change([&](json d) {
                 if (!busyJoining(d, device, nowMs()) && d.value("shares", json::array()).empty())
                   d["joining"] = {{"dev", device}, {"until", nowMs() + JOIN_TURN}};
                 return d;
-              });
+              }); } catch (const Stopped&) { throw; } catch (const std::exception&) { return false; }
               current = data();
             }
             until = joiningUntil(current, device);
             return until > nowMs();
           };
           auto stillQuiet = [&] { return nowMs() < until && quiet(); };
-          if (s->v->combineSmall(&s->stop, stillQuiet, reserve)) poke(0);
+          if (s->v->combineSmall(&s->stop, stillQuiet, reserve)) { s->combined = true; s->combineAfter = nowMs() + std::min<int64_t>(20000, delay); poke(0); }
         } catch (...) { s->combining = false; throw; }
         s->combining = false;
       }
-    } else s->combineAfter = nowMs() + 10 * 60000;
+    } else s->combineAfter = nowMs() + pc_.config.value("joinAfter", int64_t(10 * 60000));
     s->v->makeRoom(0);
     { std::lock_guard l(q_); if (whole) full_ = true; passAt_ = std::min(passAt_, nowMs() + (r.changed || whole ? 0 : 50)); if (backs) backAt_ = nowMs(); } go_.notify_all(); goBack_.notify_all();
   } catch (const Stopped&) { L l(m_); sync_["state"] = "idle"; } catch (const std::exception& e) { L l(m_); sync_["state"] = "trouble"; sync_["errors"] = json::array({plain(e)}); }

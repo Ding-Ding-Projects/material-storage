@@ -184,14 +184,27 @@ SyncResult Vault::sync(const Told& told, const Stop* stop) {
   if (told) told(total, total); Lock l(m_); r.holes = holes(); return r;
 }
 bool Vault::tidy(int64_t grace, bool force, const Stop* stop) {
-  std::lock_guard one(talk_); std::vector<std::string> drop, old; std::vector<PlacePtr> all; std::string snap; Bytes box;
+  std::lock_guard one(talk_); std::vector<std::string> drop, old; std::vector<PlacePtr> all; std::string snap, said; Bytes box;
   { std::unique_lock l(m_); commit(); if (holes() || !missing_.empty()) return false; for (auto& p : tree_.packs()) if (!places_.empty() && !anywhere(p)) return false; auto need = tree_.needed(); std::vector<std::string> free; all = places_;
     // Retain every live chunk until a non-retiring replacement is present
     // at the required destinations. Never retire both sides of a duplicate.
     std::set<std::string> retiring;
     std::map<std::string, std::vector<PlacePtr>> verify;
+    // Of two parts that hold the same, the one stays that holds more of what is needed, then the smaller one. Every app
+    // chooses like this. If each device kept another one, both would be given up.
+    std::map<std::string, uint64_t> live;
+    auto of = [&](const std::string& n) {
+      auto i = live.find(n); if (i != live.end()) return i->second;
+      uint64_t k = 0; for (auto& [c, x] : tree_.inside(n)) if (need.count(c)) k += x.length;
+      return live[n] = k;
+    };
+    auto beats = [&](const std::string& q, const std::string& p) {
+      if (of(q) != of(p)) return of(q) > of(p);
+      auto a = sizes_.find(q), b = sizes_.find(p);
+      return a != sizes_.end() && b != sizes_.end() && a->second != b->second ? a->second < b->second : q < p;
+    };
     auto coveredBy = [&](const std::string& old, const std::string& next) {
-      if (old == next || tree_.idle(next) || retiring.count(next)) return false;
+      if (old == next || tree_.idle(next) || retiring.count(next) || !beats(next, old)) return false;
       int count = 0;
       for (const auto& place : all) {
         if (place->reads) continue;
@@ -229,9 +242,14 @@ bool Vault::tidy(int64_t grace, bool force, const Stop* stop) {
       if (tree_.stamp() != before || wanted != copies_ || places_ != all || pendingCopies()) return false;
     }
     // First a part is only marked. It goes after two weeks, so a device that was away can still say it needs it.
-    for (auto& p : free) if (!tree_.idle(p)) op({{"o", "idle"}, {"p", p}, {"t", tree_.tick().toJson()}}); for (auto& p : free) if (now_() - *tree_.idle(p) >= grace) drop.push_back(p); for (auto& p : drop) op({{"o", "drop"}, {"p", p}, {"t", tree_.tick().toJson()}}); commit();
+    for (auto& p : free) if (!tree_.idle(p)) op({{"o", "idle"}, {"p", p}, {"t", tree_.tick().toJson()}}); for (auto& p : free) if (now_() - *tree_.idle(p) >= grace) drop.push_back(p); for (auto& p : drop) op({{"o", "drop"}, {"p", p}, {"t", tree_.tick().toJson()}}); said = commit();
     if (force || lists_ > SNAP_AFTER) { json s = json::object(); for (auto& [d, n] : lastOf_) s[d] = n; auto t = json{{"v", 1}, {"snap", s}, {"ops", tree_.dump()}}.dump(-1, ' ', false, json::error_handler_t::replace); Bytes body = deflate(view(t)); if (body.size() <= MOST) { old.assign(seen_.begin(), seen_.end()); snap = make_('l'); box = seal(view(keys_.obj), snap, view(body)); store(snap, box); seen_.insert(snap); snap_ = lastOf_; } } }
   if (!snap.empty()) { for (auto& p : all) if (!p->reads) { p->put(snap, box, nullptr); Lock l(m_); at_[p->id][snap] = box.size(); } for (auto& n : old) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); seen_.erase(n); } Lock l(m_); lists_ = seen_.size(); }
+  // The list that says so goes first, so no other device looks for a part that is not there any more.
+  if (!drop.empty() && !said.empty()) {
+    Bytes b; { Lock l(m_); if (seen_.count(said)) b = local_->get(said, 0, UINT64_MAX, nullptr); }
+    if (!b.empty()) for (auto& p : all) { { Lock l(m_); if (p->reads || has(p->id, said)) continue; } try { p->put(said, b, stop); Lock l(m_); at_[p->id][said] = b.size(); } catch (const Stopped&) { throw; } catch (const std::exception&) {} }
+  }
   for (auto& n : drop) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); } return true;
 }
 std::vector<std::string> Vault::carryOn(const PlacePtr& from, const std::function<bool(const std::string&)>& kept, const Stop* stop) {
