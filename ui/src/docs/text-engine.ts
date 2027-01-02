@@ -2,6 +2,7 @@
 import { tp } from '../i18n';
 import type { DocAction, Editing, Engine, Judged, Kept, Spot } from './engine';
 import { Block, DocModel, DocError, LIMITS, Paragraph, mount, open, paragraphsOf, plainText, safeLink, save } from './text';
+import { reading } from './text/reading';
 import { labels } from './text/mount';
 
 let segmenter: Intl.Segmenter | undefined;
@@ -50,6 +51,7 @@ export const textEngine: Engine = {
     const page = host.querySelector<HTMLElement>('.doc-text')!;
     page.setAttribute('aria-label', tp(`Text of ${name}`, `${name} 嘅內文`));
     page.dataset.userText = '';
+    const reader = reading(page, () => editor.texts().map(p => p.text), () => o.onLook?.(), m => o.ask.say(m));
     if (!o.readOnly) { page.setAttribute('role', 'textbox'); page.setAttribute('aria-multiline', 'true'); }
     // Words counted before, so that a key in a long document counts one paragraph and not all of them.
     const counted = new Map<string, number>();
@@ -58,7 +60,7 @@ export const textEngine: Engine = {
     const safe = (f: () => void) => { try { f(); } catch (e) { o.ask.say(e instanceof DocError ? e.message : String((e as Error).message)); } };
 
     function actions(): DocAction[] {
-      if (o.readOnly) return [];
+      if (o.readOnly) return reader.actions(true);
       const now = editor.current(), look = now?.look ?? {}, para = now?.paragraph;
       const a = (id: string, task: string, group: string, icon: string, label: string, run: (v?: string) => void, more: Partial<DocAction> = {}): DocAction => ({ id, task, group, icon, label, run: (v) => safe(() => run(v)), ...more });
       const clip = (id: 'cut' | 'copy', icon: string, label: string, shortcut: string) => a(id, 'write', 'clip', icon, label, () => { if (!document.execCommand?.(id)) o.ask.say(tp(`Press ${shortcut} to do this here.`, `喺呢度請撳 ${shortcut}。`)); }, { shortcut });
@@ -69,7 +71,7 @@ export const textEngine: Engine = {
       // OpenDocument reads a list in a table cell only as a kept part, so the editor makes none there.
       const listed = model.kind === 'odt' && now?.table ? { off: tp('A list cannot be made inside an OpenDocument table here.', '呢度唔可以喺 OpenDocument 表格入面整清單。') } : {};
       const out: DocAction[] = [
-        ...paste, clip('cut', 'content_cut', tp('Cut', '剪下'), 'Ctrl+X'), clip('copy', 'content_copy', tp('Copy', '複製'), 'Ctrl+C'),
+        ...reader.actions(false), ...paste, clip('cut', 'content_cut', tp('Cut', '剪下'), 'Ctrl+X'), clip('copy', 'content_copy', tp('Copy', '複製'), 'Ctrl+C'),
         a('style', 'write', 'style', 'format_paragraph', tp('Paragraph style', '段落樣式'), (v) => editor.paragraph({ heading: Number(v) }), { named: true, value: String(para?.heading ?? 0), choices: [['0', tp('Body text', '內文')], ['1', tp('Title', '大標題')], ['2', tp('Heading 1', '標題 1')], ['3', tp('Heading 2', '標題 2')], ['4', tp('Heading 3', '標題 3')]] }),
         a('font', 'write', 'font', 'font_download', tp('Font', '字型'), (v) => editor.format({ font: v }), { named: true, value: look.font ?? '', choices: [['', tp('The file’s font', '檔案嘅字型')], ...FONTS.map((f): [string, string] => [f, f])] }),
         a('size', 'write', 'font', 'format_size', tp('Text size', '字體大細'), (v) => editor.format({ size: v ? Number(v) : undefined }), { named: true, value: look.size ? String(look.size) : '', choices: [['', tp('Usual', '平時')], ...SIZES.map((s): [string, string] => [String(s), `${s} pt`])] }),
@@ -150,7 +152,7 @@ export const textEngine: Engine = {
       },
       notes: model.notes,
       coloured: coloured(model),
-      destroy: () => editor.destroy(),
+      destroy: () => { reader.destroy(); editor.destroy(); },
     };
   },
 };

@@ -31,3 +31,7 @@ The Windows host launcher includes a keyboard menu, detached and log modes and e
 ## Slides
 
 Existing slides can switch to another layout in the same PowerPoint or OpenDocument file. PowerPoint pictures support a reversible crop. All 319 slide tests and the interface type check passed. Verify on installed clients and in external presentation editors. Do not infer that other planned editing tools are complete.
+
+## Document reading
+
+The editor can read selected text or the document using installed speech voices. The spelling toggle uses device suggestions. All 1,028 tests in the focused document suites and the shared type check passed. Actual voice availability and dictionary behavior depend on the device.

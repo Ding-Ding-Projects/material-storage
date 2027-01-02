@@ -208,3 +208,7 @@ If the phone stays on Opening your files, wait 12 seconds for the recovery contr
 ## Slide layout and picture framing
 
 In Slides, open Properties and choose Slide to apply one of the presentation's existing layouts to the selected slides. Existing content stays on each slide. In a PowerPoint presentation, select a picture and open Chosen thing to crop each edge by percentage or reset the crop. The original picture remains in the file. Use Undo to restore the previous framing. OpenDocument picture cropping is not available.
+
+## Reading documents
+
+In a text document, use View > Read aloud for the selected text or the full document. Choose Stop reading to end it. Reading stops when the window is hidden or the document is closed. This requires a local speech voice. In an editable document, Write > Check spelling toggles the browser spelling service, which follows your device settings. Spelling is off by default.
