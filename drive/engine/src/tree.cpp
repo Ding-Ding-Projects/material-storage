@@ -11,6 +11,11 @@ static bool truth(const json* j) { return j && !(j->is_null() || (j->is_boolean(
 Time Tree::tick() { int64_t n = now_(); clock_ = n > clock_.ms ? Time{n, 0, dev_} : Time{clock_.ms, clock_.n + 1, dev_}; return clock_; }
 const json* Tree::get(const std::string& id, const char* f) const { auto n = nodes_.find(id); if (n == nodes_.end()) return nullptr; auto i = n->second.f.find(f); return i == n->second.f.end() ? nullptr : &i->second.x; }
 
+void Tree::unpack(const std::string& p) {
+  auto i = packs_.find(p); if (i == packs_.end()) return;
+  for (auto& [id, x] : i->second) if (auto c = chunks_.find(id); c != chunks_.end()) { std::erase_if(c->second, [&](auto& y) { return y.pack == p; }); if (c->second.empty()) chunks_.erase(c); }
+  packs_.erase(i); idle_.erase(p); stamp_++;
+}
 void Tree::apply(const json& op) {
   static const std::set<std::string> FIELDS{"parent", "name", "kind", "trash", "star", "color", "note", "tags", "cur"};
   if (!op.is_object()) return; Time t; bool timed = readTime(op, t);
