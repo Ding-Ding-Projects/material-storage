@@ -21,7 +21,7 @@ export function createTree(dev, now = Date.now) {
       case 'set': { if (!FIELDS.has(op.f) || !op.t || op.n === ROOT) return; const n = node(op.n), old = n.f[op.f]; if (!old || later(op.t, old[1]) > 0) { n.f[op.f] = [op.x, op.t]; if (SHAPE.has(op.f)) moved.add(op.n); } break; }
       case 'ver': if (op.t && Array.isArray(op.c)) node(op.n).vers.set(op.id, { id: op.id, size: op.size, mtime: op.mtime, cs: op.cs, c: op.c, t: op.t }); break;
       case 'pack': if (!packs.has(op.p) && Array.isArray(op.c)) { packs.set(op.p, op.c); for (const c of op.c) { const at = chunks.get(c[0]); if (at) at.push([op.p, ...c.slice(1)]); else chunks.set(c[0], [[op.p, ...c.slice(1)]]); } } break;
-      case 'idle': idle.set(op.p, op.t); break;
+      case 'idle': if (!(idle.get(op.p)?.[0] > op.t[0])) idle.set(op.p, op.t); break; // the newest one counts, in whatever order they come
       case 'drop': gone.set(op.p, op.t); break;
       case 'forget': dead.set(op.n, op.t); view = null; break;
       default: return; // from a newer version: kept in the list, not understood here
@@ -98,6 +98,8 @@ export function createTree(dev, now = Date.now) {
     /** Since when nobody needs a part, or undefined. New files are not put onto such a part. */
     idle: (p) => idle.get(p)?.[0],
     knows: (p) => packs.has(p),
+    /** Takes a part out as if it had never been there: only for one that no other device has heard of. */
+    unpack(p) { for (const [c] of packs.get(p) ?? []) { const l = (chunks.get(c) ?? []).filter(([q]) => q !== p); if (l.length) chunks.set(c, l); else chunks.delete(c); } packs.delete(p); idle.delete(p); gone.delete(p); stamp++; },
     packs: () => [...packs.keys()].filter((p) => !gone.has(p)),
     packChunks: (p) => packs.get(p) ?? [],
     /** Chunks that some file still needs. */

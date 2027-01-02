@@ -125,7 +125,7 @@ test('a round that still talks to a place that was taken away says nothing about
 });
 test('what lies in the bin and older versions count for how much is left, so the whole stays the same while it sends', async () => {
   const a = await begin(), big = await a.vault.add(ROOT, 'old.bin', src(random(40 * MB))); await a.vault.trash(big); const two = await a.vault.add(ROOT, 'two.bin', src(random(3 * MB))); await a.vault.write(two, src(random(MB))); const to = tmp(); await a.call('place.folder', { dir: to });
-  const sync = a.vault.sync, seen = []; a.vault.sync = (o) => sync({ ...o, onPart: (x) => { o.onPart(x); seen.push(a.call('state').then((s) => s.standing.batch)); } }); await a.call('sync');
+  const sync = a.vault.sync, seen = []; a.vault.sync = (o) => sync({ ...o, onPart: (x) => { o.onPart(x); if (x.stage !== 'checking') seen.push(a.call('state').then((s) => s.standing.batch)); } }); await a.call('sync');
   const l = (await Promise.all(seen)).filter(Boolean), total = Math.max(...l.map((b) => b.total)); assert.ok(l.length > 3); assert.ok(total > 43 * MB, `${total}`);
   const during = l.filter((b) => b.parts < b.of); assert.ok(during.length > 2); for (const b of during) { assert.equal(b.total, total); assert.equal(b.of, l.at(-1).of); } assert.ok(during[0].bytes / total < 0.5);
 });

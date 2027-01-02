@@ -6,6 +6,8 @@ export async function registryStandIn({ user = 'sam', token = 'a token', stale =
   const server = createServer(async (req, res) => {
     const c = []; for await (const x of req) c.push(x); const body = Buffer.concat(c), u = new URL(req.url, 'http://x'), p = u.pathname, me = `http://127.0.0.1:${server.address().port}`, json = (code, o, h = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...h }); res.end(JSON.stringify(o)); }; got.push({ line: `${req.method} ${req.url}`, headers: JSON.stringify(req.headers), body }); if (is.silent?.test(req.url)) return; // takes the question and never answers it
     if (p === '/token') return json(200, { token: req.headers.authorization === `Basic ${Buffer.from(`${user}:${token}`).toString('base64')}` ? 'rw' : 'r', expires_in: 300 });
+    // The site of Docker Hub, where a tag is taken away by its name.
+    if (req.method === 'DELETE' && /^\/v2\/repositories\/.*\/tags\//.test(p)) { const t = decodeURIComponent(p.split('/tags/')[1].replace(/\/$/, '')), had = tags.delete(t); res.writeHead(had ? 204 : 404); return res.end(); }
     if (p.startsWith('/api/v1/repository/')) return json(200, { is_public: true }); if (p === '/v2/auth/token') return json(200, { access_token: 'site' }); if (p.startsWith('/v2/repositories/')) return json(200, {});
     const a = (req.headers.authorization ?? '').slice(7), write = !['GET', 'HEAD'].includes(req.method); if (a !== 'rw' && (write || a !== 'r')) return json(401, {}, { 'www-authenticate': `Bearer realm="${me}/token",service="registry"` });
     if (is.closed && write) return json(403, {});
