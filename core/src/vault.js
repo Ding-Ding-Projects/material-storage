@@ -483,6 +483,8 @@ export async function openVault({ vk, dev, local, places = [], copies = 2, now =
     standsAt(id) { const it = tree.item(id), pl = plan(it), keys = [...pl.need.flat(), `v ${it.version}`, `k ${it.id}`]; return Object.fromEntries(places.map((p) => { const t = when.get(p.id), { all, place, ...x } = standsAt(p, it, pl); let since; if (x.safe && t) for (const k of keys) for (const n of [k, ...names.get(k) ?? []]) { const y = t.get(n); if (y && (!since || y > since)) since = y; } const fault = [...bad.get(p.id) ?? []].find(([n]) => pl.need.some((l) => l.includes(n)) || keys.some((k) => names.get(k)?.has(n))); return [p.id, { ...x, here: all, since, known: knows(p), error: fault?.[1] ?? out.get(p.id), rest: fault && whyOf(p.id, fault[1], fault[0]).rest }]; })); },
     /** How many parts are at no storage place that counts, as far as the places have said. */
     alone: () => { const firm = places.filter((p) => !p.extra); return tree.packs().filter((n) => !firm.some((p) => at.get(p.id).has(n)) && !(hurt.has(n) && ruined(n))).length; },
+    /** The same for the lists that name them: without its list nobody finds a file again, so until then it still waits. Nothing counts while there is no place. */
+    listsAlone: () => { const firm = places.filter((p) => !p.extra && !p.reads); return firm.length ? [...seen].filter((n) => here.has(n) && !covered(n) && !firm.some((p) => at.get(p.id).has(n))).length : 0; },
     /** Whether any storage place has said what it holds since this was opened. */
     told: () => places.some((p) => asked.get(p.id) === true),
     /** Learns what another window wrote, before something is opened. Nothing to do where no other window shares the store. */
