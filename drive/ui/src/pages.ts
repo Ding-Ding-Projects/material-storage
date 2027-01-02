@@ -53,7 +53,7 @@ export function standing(d: Now): { icon: string; tone: string; head: string; li
   }
   if (d.sync.state === 'trouble') return { icon: 'cloud_off', tone: 'red', busy: false, head: tp('A storage place cannot be reached', '有個儲存地方連唔到'), line: own(d.sync.errors[0]?.message) ?? at };
   if (up.length) return { icon: 'cloud_upload', tone: 'blue', busy: up.some(u => u.state === 'going') || d.sync.state === 'working',
-    head: tp(`${filesEn(up.length)} in the upload queue`, `有 ${filesYue(up.length)}排緊隊上載`), line: tp(`${bytes(left)} to go. You can go on working.`, `仲有 ${bytes(left)}。你可以繼續做嘢。`) };
+    head: up.some(u => u.state === 'going') ? tp(`${filesEn(up.length)} going up`, `${filesYue(up.length)}上緊去`) : tp(`${filesEn(up.length)} in the upload queue`, `有 ${filesYue(up.length)}排緊隊上載`), line: tp(`${bytes(left)} to go. You can go on working.`, `仲有 ${bytes(left)}。你可以繼續做嘢。`) };
   const selected = d.drives?.find(x => x.id === d.drive);
   if (d.sync.state === 'working' || selected?.busy) return active(tp('Syncing changes', '同步緊變更'), remaining);
   if (d.combining) return active(tp('Combining stored parts', '合併緊儲存咗嘅部分'), remaining);

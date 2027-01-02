@@ -91,3 +91,10 @@ test('progress ignores stale totals and deferred uploads', () => {
     { state: 'going', got: 5, size: 10 }, { state: 'paused', got: 0, size: 100 },
   ] }), 0.5);
 });
+
+test('active uploads and files waiting to start have different headings', () => {
+  language = 0;
+  const queue = state => ({ ...idle, uploads: [{ state, path: 'sample', size: 100, got: 0 }] });
+  assert.match(pages.standing(queue('going')).head, /going up/);
+  assert.match(pages.standing(queue('waiting')).head, /upload queue/);
+});
