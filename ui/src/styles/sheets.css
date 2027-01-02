@@ -52,12 +52,12 @@
 .sx-head.on { background: var(--md-sys-color-primary-container, Highlight); color: var(--md-sys-color-on-primary-container, HighlightText); }
 .sx-heads { z-index: 2; }
 .sx-head.all::after { content: ''; border: 5px solid transparent; border-right-color: var(--sx-soft); border-bottom-color: var(--sx-soft); }
-.sx-grip { position: absolute; z-index: 2; touch-action: none; }
+.sx-grip { position: absolute; z-index: 2; } .sx-head.grab > .sx-grip { touch-action: none; }
 .sx-heads .sx-grip { top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; } .sx-head.n .sx-grip { left: 0; right: 0; bottom: -4px; height: 8px; cursor: row-resize; }
 .sx-grip:hover { background: var(--sx-p); opacity: .5; }
-/* A finger needs a wide place to hold, and sees only a thin line of it. */
+/* A finger needs a wide place to hold, and sees only a thin line of it, at the one line whose size it can change. */
 .sx.touch .sx-heads .sx-grip { width: 20px; right: 0; } .sx.touch .sx-head.n .sx-grip { height: 16px; bottom: 0; } .sx.touch .sx-grip:hover { background: none; opacity: 1; }
-.sx.touch .sx-head.on .sx-grip::after { content: ''; position: absolute; border-radius: 2px; background: var(--sx-p); } .sx.touch .sx-heads .sx-head.on .sx-grip::after { right: 3px; top: 25%; bottom: 25%; width: 4px; } .sx.touch .sx-head.n.on .sx-grip::after { bottom: 2px; left: 30%; right: 30%; height: 4px; }
+.sx.touch .sx-head.grab .sx-grip::after { content: ''; position: absolute; border-radius: 2px; background: var(--sx-p); } .sx.touch .sx-heads .sx-head.grab .sx-grip::after { right: 3px; top: 25%; bottom: 25%; width: 4px; } .sx.touch .sx-head.n.grab .sx-grip::after { bottom: 2px; left: 30%; right: 30%; height: 4px; }
 /* What is held is marked by a line: below the rows, and after the columns. */
 .sx-layer.top.held > .sx-row:last-of-type .sx-cell, .sx-layer.corner.held > .sx-row:last-of-type .sx-cell { border-bottom-color: var(--sx-hold); }
 .sx-layer.left.held > .sx-row > .sx-cell:last-child, .sx-layer.corner.held > .sx-row > .sx-cell:last-child { border-right: 2px solid var(--sx-hold); }

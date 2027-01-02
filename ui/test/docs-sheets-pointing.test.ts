@@ -56,8 +56,8 @@ const later = () => new Promise((ok) => setTimeout(ok, 5));
 describe('where a formula wants a place', () => {
   it('behind a sign that needs one, and nowhere else', () => {
     const at = (x: string) => waits(x.replace('|', ''), x.indexOf('|'));
-    for (const x of ['=|', '=1+|', '=SUM(|', '=SUM(|)', '=SUM(C2,|', '=SUM(C2, |)', '=C2:|', '="a"&|', "='My, list'!A1*|", '＝１＋|', '=IF(|,1,2)', '=|-5', '=IF(A1>|']) expect(at(x), x).toBe(true);
-    for (const x of ['|', '|=1+', 'a+|', '=C2|', '=SUM(C2)|', '=5%|', '="Hello, |', '="Hello, |"', "='My, |", '=|C2+1', '=C2|+1', '=1+|5']) expect(at(x), x).toBe(false);
+    for (const x of ['=|', '=1+|', '=SUM(|', '=SUM(|)', '=SUM(C2,|', '=SUM(C2, |)', '=C2:|', '="a"&|', "='My, list'!A1*|", '＝１＋|', '=IF(|,1,2)', '=|-5', '=IF(A1>|', '=|C2+1', '=C2+|C3', '=1+|5', '=|SUM(C2)']) expect(at(x), x).toBe(true);
+    for (const x of ['|', '|=1+', 'a+|', '=C2|', '=SUM(C2)|', '=5%|', '|=C2+1', '=C|2', '=C2|+C3', '="Hello, |', '="Hello, |"', "='My, |", '=C2|+1']) expect(at(x), x).toBe(false);
   });
 });
 
@@ -210,6 +210,88 @@ describe('the keys', () => {
   it('the place just pointed at is shown on the sheet until it is settled', async () => {
     const s = desk(), shown = () => [...s.grid.el.querySelectorAll<HTMLElement>('.sx-area.filling')].some((x) => !x.hidden);
     s.type('='); s.press('C2'); await later(); expect(shown()).toBe(true); s.type('+'); await later(); expect(shown()).toBe(false);
+  });
+});
+
+describe.each(['mouse', 'touch', 'pen'] as By[])('a formula that is opened again, by %s', (by) => {
+  const opened = (text: string, from: number, to = from) => { const s = desk(); s.editor.setInput(s.grid.sheet, 6, 4, text); s.go('E7'); s.key('F2'); s.pen.setSelectionRange(from, to); return s; };
+  it('takes a pressed cell where the caret stands, in front of what is there', async () => {
+    const s = opened('=C2+C3', 1); s.press('C5', by); await later(); expect([s.text(), s.grid.stage, s.now()]).toEqual(['=C5C2+C3', 'pointed', 'E7']);
+    s.press('C4', by); expect(s.text()).toBe('=C4C2+C3'); s.type('+'); s.key('Enter'); expect([s.cell('E7'), s.editor.text(s.grid.sheet, 6, 4), said]).toEqual(['=C4+C2+C3', '12', []]);
+    const t = opened('=SUM(C2,C3)', 8); t.press('C5', by); t.type(','); t.key('Enter'); expect(t.cell('E7')).toBe('=SUM(C2,C5,C3)');
+  });
+  it('is not put in while the new place runs into the one behind it, and says what is missing', () => {
+    const s = opened('=C2+C3', 1); s.press('C5', by); s.key('Enter'); expect([said.join(), s.text(), s.cell('E7')]).toEqual([expect.stringMatching(/sign such as \+ or a comma behind C5/), '=C5C2+C3', '=C2+C3']);
+    s.key('Enter', { ctrlKey: true }); expect([said.length, s.cell('E7')]).toEqual([2, '=C2+C3']); s.key('Escape'); expect(s.cell('E7')).toBe('=C2+C3');
+  });
+  it('gives a marked place away for the pressed one', () => {
+    const s = opened('=C2+C3', 1, 3); s.press('C5', by); s.key('Enter'); expect(s.cell('E7')).toBe('=C5+C3');
+  });
+  it('is put in by a press when all of it is marked or the caret is behind it', () => {
+    for (const [a, b] of [[0, 6], [6, 6], [0, 0]]) { const s = opened('=C2+C3', a, b); s.press('C5', by); expect([s.cell('E7'), s.now()]).toEqual(['=C2+C3', 'C5']); }
+  });
+});
+
+describe('a formula without its last brackets', () => {
+  it.each([['=SUM(C2,C3', '=SUM(C2,C3)'], ['=SUM(C2,MAX(C3,C4', '=SUM(C2,MAX(C3,C4))'], ['=(C2+C3', '=(C2+C3)'], ['=LEN("a(b"', '=LEN("a(b")'], ['＝SUM（C2', '=SUM(C2)'], ['=YEAR(TODAY(', '=YEAR(TODAY())']])('%s is completed by Enter, by Tab and by Ctrl+Enter', (typed, want) => {
+    for (const [k, more] of [['Enter', {}], ['Tab', {}], ['Enter', { ctrlKey: true }]] as const) { const s = desk(); s.type(typed); s.key(k, more); expect([s.cell('E7'), s.grid.stage, said]).toEqual([want, 'nothing', []]); }
+  });
+  it.each(['=SUM(', '=SUM(C2,', '=SUM(C2+', '=SUM(C2:', '=LEN("a', '=SUM(C2))', '=SUM((', '=SUM(C2 C3', '={1,2'])('%s misses more than that and stays open', (typed) => {
+    const s = desk(); s.type(typed); s.key('Enter'); expect([said.length, s.text(), s.cell('E7')]).toEqual([1, typed, '']);
+  });
+  it('as Function, SUM leaves it: cells are pressed, and Enter does the rest', () => {
+    const s = desk(); s.type('=SUM('); s.press('C2'); s.type(','); s.press('C3'); s.key('Enter'); expect([s.cell('E7'), s.editor.text(s.grid.sheet, 6, 4), s.now(), said]).toEqual(['=SUM(C2,C3)', '7', 'E8', []]);
+  });
+});
+
+describe('a finger, pen or mouse on a chart', () => {
+  // In this page the chart stands at F2: 568 from the left and 68 from the top, 440 by 280.
+  const charted = (readOnly = false) => {
+    const wb = book(), made = new Editor(wb).addChart({ sheet: wb.sheets[0].id, title: 'Kilos', alt: '', kind: 'column', labels: true, series: [{ name: 'Kilos', vals: 'Sheet1!C2:C5', kind: 'column' }], at: { r: 1, c: 5, x: 0, y: 0 } });
+    const s = desk(wb, readOnly), on = (q = 'svg') => s.grid.el.querySelector(`.sx-chart ${q}`)!, go = (kind: string, by: By, x: number, y: number, to: EventTarget = window) => s.at(kind, 'A1', by, { clientX: x, clientY: y }, to);
+    return { ...s, made, on, go, chosen: () => s.grid.cards.chosen, place: () => ({ ...wb.charts[0].at }) };
+  };
+  it('a finger that scrolls chooses nothing and ends no typing', () => {
+    const s = charted(); s.type('wor');
+    const down = s.go('pointerdown', 'touch', 700, 300, s.on()); s.go('pointermove', 'touch', 700, 280); expect([down.defaultPrevented, s.chosen()]).toEqual([false, undefined]);
+    s.go('pointercancel', 'touch', 700, 270); s.go('pointerdown', 'touch', 700, 300, s.on()); s.go('pointerup', 'touch', 640, 300);
+    expect([s.chosen(), s.text(), s.grid.stage, s.place()]).toEqual([undefined, 'wor', 'words', { r: 1, c: 5, x: 0, y: 0 }]);
+  });
+  it('a finger that taps chooses it, also where nothing can be changed', () => {
+    for (const only of [false, true]) { const s = charted(only); s.go('pointerdown', 'touch', 700, 300, s.on()); s.go('pointerup', 'touch', 703, 301); expect([s.chosen(), s.grid.on, document.activeElement?.classList.contains('sx-chart')]).toEqual([s.made.id, 'chart', true]); }
+  });
+  it('a tap puts what was typed in first, and what is refused stays open', () => {
+    const s = charted(), tap = () => { s.go('pointerdown', 'touch', 700, 300, s.on()); s.go('pointerup', 'touch', 700, 300); };
+    s.type('=SUM('); tap(); expect([s.chosen(), s.text(), said.length]).toEqual([undefined, '=SUM(', 1]); s.type('C2)'); tap(); expect([s.chosen(), s.cell('E7')]).toEqual([s.made.id, '=SUM(C2)']);
+  });
+  it('the corner of a chosen one still follows the finger', () => {
+    const s = charted(); s.grid.cards.choose(s.made.id); s.go('pointerdown', 'touch', 1000, 340, s.on('.sx-size')); s.go('pointermove', 'touch', 960, 320); s.go('pointerup', 'touch', 960, 320); expect(s.grid.editor.workbook.charts[0].size).toEqual({ w: 400, h: 260 });
+  });
+  it('a pen moves it, and chooses nothing when it turns out to scroll', () => {
+    const s = charted(); s.go('pointerdown', 'pen', 700, 300, s.on()); s.go('pointermove', 'pen', 700, 280); s.go('pointercancel', 'pen', 700, 280); expect([s.chosen(), s.place().r]).toEqual([undefined, 1]);
+    s.go('pointerdown', 'pen', 700, 300, s.on()); s.go('pointermove', 'pen', 700, 334); s.go('pointerup', 'pen', 700, 334); expect([s.chosen(), s.place().r]).toEqual([s.made.id, 2]);
+  });
+  it('a mouse chooses it at once and moves it', () => {
+    const s = charted(); s.go('pointerdown', 'mouse', 700, 300, s.on()); expect(s.chosen()).toBe(s.made.id); s.go('pointermove', 'mouse', 700, 334); s.go('pointerup', 'mouse', 700, 334); expect(s.place().r).toBe(2);
+  });
+  it('the menu is about the chart it is opened on, chosen before or not', () => {
+    const s = charted(); s.on().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 700, clientY: 300 })); expect([s.grid.on, s.chosen()]).toEqual(['chart', s.made.id]);
+  });
+});
+
+describe('a finger on the numbers and letters at the edge', () => {
+  const grip = (s: ReturnType<typeof desk>, what: string) => s.grid.el.querySelector(`[data-${what}] .sx-grip`)!;
+  it('scrolls from every line but the one that ends what is chosen, whose size it changes', () => {
+    const s = desk(), from = (what: string, x: number, y: number, by: By = 'touch') => s.at('pointerdown', 'A1', by, { clientX: x, clientY: y }, grip(s, what)), to = (kind: string, x: number, y: number) => s.at(kind, 'A1', 'touch', { clientX: x, clientY: y }, window), size = () => [...s.grid.sheet.rows].filter(([, l]) => l.size).map(([i]) => i);
+    s.go('B3'); expect(from('row="4"', 20, 200).defaultPrevented).toBe(false); to('pointermove', 20, 150); to('pointerup', 20, 150); expect([size(), s.now()]).toEqual([[], 'B3']);
+    expect(from('row="2"', 20, 135).defaultPrevented).toBe(true); to('pointermove', 20, 165); to('pointerup', 20, 165); expect(size()).toEqual([2]);
+    expect(from('row="4"', 20, 200, 'mouse').defaultPrevented).toBe(true); to('pointerup', 20, 200);
+  });
+  it('a tap there chooses the line, and a whole column marks no row', () => {
+    const s = desk(), marked = () => [...s.grid.el.querySelectorAll<HTMLElement>('.sx-head.grab')].map((h) => h.textContent);
+    s.go('B3'); expect(marked().sort()).toEqual(['3', 'B']);
+    s.at('pointerdown', 'A1', 'touch', { clientX: 250, clientY: 10 }, grip(s, 'col="1"').parentElement!); s.at('pointerup', 'A1', 'touch', { clientX: 250, clientY: 10 }, window); expect(marked()).toEqual(['B']);
+    s.grid.all(); expect(marked()).toEqual([]);
   });
 });
 

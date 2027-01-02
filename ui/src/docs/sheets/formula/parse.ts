@@ -104,12 +104,8 @@ export function parse(formula: string): Node {
   return tree;
 }
 
-/**
- * A formula no program could read: its brackets or quotes are not closed, or something is missing in it. Written into a
- * file it would make other programs call the file damaged. One that only this editor cannot work out is not broken.
- */
-export function broken(formula: string): boolean {
-  try { parse(formula); return false; } catch (e) { if (!(e instanceof Unsupported)) return false; }
+/** What is left open at the end of a formula: a quote, brackets, and its signs without the words in quotes. */
+function ends(formula: string): { wrong?: boolean; quote: string; open: string[]; bare: string } {
   const open: string[] = [], pair: Record<string, string> = { ')': '(', '}': '{', ']': '[' };
   let quote = '', bare = '';
   for (let i = 0; i < formula.length; i++) {
@@ -117,9 +113,26 @@ export function broken(formula: string): boolean {
     if (quote) { if (c === quote) { if (formula[i + 1] === quote) i++; else quote = ''; } continue; }
     if (inside && c === "'") { i++; continue; }
     if ((c === '"' && !inside) || (c === "'" && !inside)) { quote = c; bare += 'q'; continue; }
-    if ('([{'.includes(c)) open.push(c); else if (pair[c] && open.pop() !== pair[c]) return true;
+    if ('([{'.includes(c)) open.push(c); else if (pair[c] && open.pop() !== pair[c]) return { wrong: true, quote, open, bare };
     bare += c;
   }
+  return { quote, open, bare };
+}
+/** How many round brackets are missing at the end of a formula that has all else it needs; 0 when that is not what is wrong. */
+export function unclosed(formula: string): number {
+  const { wrong, quote, open, bare } = ends(formula);
+  if (wrong || quote || !open.every((x) => x === '(')) return 0;
+  // Behind such a sign the place or number itself is missing, but for a function that needs none, as TODAY does.
+  return /[-+*/^&=<>,;:(]\s*$/.test(bare) && !/(?:^|[^\p{L}\p{N}_.])(?:TODAY|NOW|PI|RAND|TRUE|FALSE|NA)\(\s*$/iu.test(bare) ? 0 : open.length;
+}
+
+/**
+ * A formula no program could read: its brackets or quotes are not closed, or something is missing in it. Written into a
+ * file it would make other programs call the file damaged. One that only this editor cannot work out is not broken.
+ */
+export function broken(formula: string): boolean {
+  try { parse(formula); return false; } catch (e) { if (!(e instanceof Unsupported)) return false; }
+  const { wrong, quote, open, bare } = ends(formula);
   // Things this editor does not know stand in such signs; without one, the formula itself is wrong.
-  return !!quote || open.length > 0 || /[-+*/^&=<>,;(]\s*$/.test(bare) || !/[[{#@!:]/.test(bare);
+  return !!wrong || !!quote || open.length > 0 || /[-+*/^&=<>,;(]\s*$/.test(bare) || !/[[{#@!:]/.test(bare);
 }

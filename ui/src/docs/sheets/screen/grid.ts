@@ -3,7 +3,7 @@
 // file is put on the screen as text, never as markup.
 import { tp } from '../../../i18n';
 import { Clip, Editor } from '../commands';
-import { checkFormula, isFormula } from '../typed';
+import { checkFormula, closed, isFormula } from '../typed';
 import { PASTE, editable, lineEnds, parseTsv, tsvCell, words } from '../cell-text';
 import { CellError, MAX_COLS, MAX_ROWS, Range, Sheet, SheetError, Value, colName, extent, keyOf, normal, parseRange, rangeName, refName, styleUnder } from '../model';
 import { inSight, seenLines } from '../lines';
@@ -58,15 +58,17 @@ interface Typing { sheet: Sheet; r: number; c: number; before: string; free: boo
  *            is there                                                                place is settled for good
  *
  * The number of a row and the letters of a column are places as well: a formula takes them as the whole row or column.
- * So whatever is typed behind a place makes the formula wait again, or makes it words. The caret put elsewhere does too.
+ * So whatever is typed behind a place makes the formula wait again, or makes it words. The caret put elsewhere does too:
+ * right behind a sign, such as in front of the first place, the formula waits whatever comes after the caret. Words that
+ * are marked there give way to the place.
  */
 export type Stage = 'nothing' | 'words' | 'waits' | 'pointed';
-/** Whether a formula has room for a place at the caret: behind a sign that needs one, with nothing there yet. */
+/** Whether a formula has room for a place at the caret: behind a sign that needs one, whatever comes after it. */
 export function waits(text: string, at: number): boolean {
   if (!/^[=\uff1d]/.test(text)) return false;
   // What stands in quotes is words, whatever signs are in it.
   const before = text.slice(0, at).replace(/"[^"]*"|\uff02[^\uff02]*\uff02|'[^']*'/g, '.');
-  return !/["\uff02']/.test(before) && /[=(,;+\-*/^&<>:\uff1d\uff08\uff0c\uff1b\uff0b\uff0d\uff0a\uff0f\uff1c\uff1e\uff1a]\s*$/.test(before) && /^\s*(?:$|[),;+\-*/^&<>=%\uff09\uff0c\uff1b\uff0b\uff0d\uff0a\uff0f\uff1c\uff1e\uff1d\uff05])/.test(text.slice(at));
+  return !/["\uff02']/.test(before) && /[=(,;+\-*/^&<>:\uff1d\uff08\uff0c\uff1b\uff0b\uff0d\uff0a\uff0f\uff1c\uff1e\uff1a]\s*$/.test(before);
 }
 type Drag = { kind: 'cells' | 'rows' | 'cols' | 'fill' | 'reach' | 'point'; x: number; y: number; timer?: ReturnType<typeof setInterval>; to?: Range; /** Puts back what was there before the press. */ back?: () => void } | { kind: 'size'; axis: 'rows' | 'cols'; at: number; from: number; size: number; now: number };
 
@@ -107,7 +109,7 @@ export class Grid {
   readonly cards: Cards;
   readonly scroll = el('sx-scroll', 'grid'); private space = el('sx-space'); private over = el('sx-over'); private live = el('sx-live'); private handle = el('sx-handle');
   private body: Layer; private top: Layer; private left: Layer; private corner: Layer;
-  private version = 0; /** Grows with every change of the workbook. */ revision = 0; private frame = 0; private drag?: Drag; private press?: { x: number; y: number; id: number };
+  private version = 0; /** Grows with every change of the workbook. */ revision = 0; private frame = 0; private drag?: Drag; private press?: { x: number; y: number; id: number; chart?: number };
   private seen = new Map<number, { active: At; from: At; to: At; x: number; y: number }>();
   private moving = false; private composing = false; private waiting?: () => void; private plainPaste = false; private used: At = { r: 0, c: 0 };
   private stop: () => void; private sizes?: ResizeObserver;
@@ -243,6 +245,9 @@ export class Grid {
     this.top.el.classList.toggle('held', hold.r > 0); this.left.el.classList.toggle('held', hold.c > 0); this.corner.el.classList.toggle('held', hold.r + hold.c > 0);
     const g = this.range, a = joined(this.sheet, this.active.r, this.active.c) ?? { r1: this.active.r, c1: this.active.c, r2: this.active.r, c2: this.active.c };
     const p = this.typing?.sheet === this.sheet ? this.typing.point : undefined, fill = this.drag?.kind === 'fill' ? this.drag.to : p && normal({ r1: p.a.r, c1: p.a.c, r2: p.b.r, c2: p.b.c }), area = fill ?? g, many = area.r1 !== a.r1 || area.c1 !== a.c1 || area.r2 !== a.r2 || area.c2 !== a.c2;
+    // Where a finger can change a size: the one line that ends what is chosen, so that it scrolls from all the others.
+    const w = this.whole, last = (axis: typeof rows, i: number) => { const n = Math.min(i, axis.count - 1); return axis.size(n) ? n : next(axis, n, -1); }, end = { rows: w.cols ? -1 : last(rows, g.r2), cols: w.rows ? -1 : last(cols, g.c2) };
+    for (const h of this.space.querySelectorAll<HTMLElement>('.sx-head')) h.classList.toggle('grab', Number(h.dataset.row ?? NaN) === end.rows || Number(h.dataset.col ?? NaN) === end.cols);
     for (const l of [this.body, this.top, this.left, this.corner]) {
       const up = l === this.top || l === this.corner, side = l === this.left || l === this.corner;
       const box = (e: HTMLElement, x: Range, on: boolean) => {
@@ -409,14 +414,20 @@ export class Grid {
     if (this.place.touch) this.pen.inputMode = 'none';
     this.draw(); this.tell(false); this.o.looked();
   }
+  /** What was typed, ready for a cell, or the reason why it is not. `finish`: the person says it is complete, so brackets left open at its end are closed. */
+  private ready(finish: boolean): string {
+    const text = this.text, p = this.typing?.point;
+    // A place put in front of another would be read together with it, as a name that nothing has.
+    if (p?.text === text && /^[\p{L}\p{N}_$.#"'({\uff02\uff08]/u.test(text.slice(p.to))) { const at = text.slice(p.from, p.to); throw new Error(tp(`Type a sign such as + or a comma behind ${at}.`, `喺 ${at} 後面打返個符號，例如 + 或者逗號。`)); }
+    return finish ? closed(text) : text;
+  }
   /** Puts what was typed into its cell. False: it was refused, the reason was said, and the typing goes on. */
-  commit(): boolean {
+  commit(finish = false): boolean {
     this.settle();
     const t = this.typing;
     if (!t) return true;
-    const text = this.text;
-    if (text !== t.before) {
-      try { this.typing = undefined; this.editor.setInput(t.sheet, t.r, t.c, text); }
+    if (this.text !== t.before) {
+      try { const text = this.ready(finish); this.typing = undefined; if (text !== t.before) this.editor.setInput(t.sheet, t.r, t.c, text); }
       catch (e) { this.typing = t; this.o.say((e as Error).message); return false; }
     }
     this.end();
@@ -449,17 +460,17 @@ export class Grid {
   get stage(): Stage {
     const t = this.typing, f = this.field(), at = f.selectionStart;
     if (!t) return 'nothing';
-    if (t.sheet !== this.sheet || at !== f.selectionEnd) return 'words';
-    return t.point?.text === f.value && t.point.to === at ? 'pointed' : waits(f.value, at) ? 'waits' : 'words';
+    if (t.sheet !== this.sheet) return 'words';
+    return t.point?.text === f.value && t.point.to === at && at === f.selectionEnd ? 'pointed' : waits(f.value, at) ? 'waits' : 'words';
   }
-  /** Puts the cells from `a` to `b` into the formula: at the caret, or instead of the place that was just pointed at. */
+  /** Puts the cells from `a` to `b` into the formula: at the caret, or instead of what is marked or was just pointed at. */
   private point(a: At, b: At, whole?: 'rows' | 'cols'): void {
     const f = this.field(), was = this.stage === 'pointed' ? this.typing!.point : undefined, from = was?.from ?? f.selectionStart;
     // What a joined cell says stands in its first one.
     const first = (x: At): At => { const m = joined(this.sheet, x.r, x.c); return m ? { r: m.r1, c: m.c1 } : x; };
     const p = whole === 'rows' ? { r: a.r, c: 0 } : whole ? { r: 0, c: a.c } : first(a), q = whole === 'rows' ? { r: b.r, c: MAX_COLS - 1 } : whole ? { r: MAX_ROWS - 1, c: b.c } : first(b), g = normal({ r1: p.r, c1: p.c, r2: q.r, c2: q.c });
     const text = whole === 'rows' ? `${g.r1 + 1}:${g.r2 + 1}` : whole ? `${colName(g.c1)}:${colName(g.c2)}` : rangeName(g);
-    f.setRangeText(text, from, was?.to ?? from, 'end');
+    f.setRangeText(text, from, was?.to ?? f.selectionEnd, 'end');
     this.typed(f, { from, to: from + text.length, a: p, b: q, text: f.value, whole });
   }
   /** Has an input method put down what it is still working on, before a press or a command uses what is typed. */
@@ -499,11 +510,12 @@ export class Grid {
       if (k === 'Escape') { done(); this.cancel(); this.focus(); }
       else if (k === 'Enter' && (e.altKey || (c && e.shiftKey))) { done(); const f = this.field(); f.setRangeText('\n', f.selectionStart, f.selectionEnd, 'end'); this.typed(f); }
       else if (k === 'Enter' && c) { done(); this.everywhere(); }
-      else if (k === 'Enter' || k === 'Tab') { done(); if (this.commit()) { this.focus(); if (k === 'Enter') this.step(e.shiftKey ? -1 : 1, 0); else this.step(0, e.shiftKey ? -1 : 1); } }
+      else if (k === 'Enter' || k === 'Tab') { done(); if (this.commit(true)) { this.focus(); if (k === 'Enter') this.step(e.shiftKey ? -1 : 1, 0); else this.step(0, e.shiftKey ? -1 : 1); } }
       else if (k === 'F2') { done(); t.free = !t.free; }
       else if (k === 'F4') { done(); this.hold4(); }
       else if (arrow && !t.free && !e.altKey) {
-        const stage = this.stage;
+        // With letters marked in a formula, the arrows go on marking them.
+        const f = this.field(), stage = f.selectionStart === f.selectionEnd ? this.stage : 'words';
         if (stage === 'waits' || stage === 'pointed') {
           done();
           const was = stage === 'pointed' ? t.point : undefined, from = was?.b ?? { r: t.r, c: t.c }, b = this.beside(from, ...arrow, c);
@@ -565,13 +577,13 @@ export class Grid {
   all(): void { this.select({ r: 0, c: 0 }, { r: MAX_ROWS - 1, c: MAX_COLS - 1 }, this.active, false); }
   /** Puts what was typed into every chosen cell. */
   private everywhere(): void {
-    const t = this.typing!, text = this.text, g = this.aim, list: At[] = [];
+    const t = this.typing!, g = this.aim, list: At[] = [];
     if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 1_000_000) { this.o.say(tp('That selection is too large for one change.', '揀得太大，一次改唔晒。')); return; }
     // What is out of sight is left as it is, but for the very cell that is typed in.
     const seen = inSight(this.sheet);
     for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) { const m = joined(this.sheet, r, c); if ((!m || (m.r1 === r && m.c1 === c)) && (seen(r, c) || (r === t.r && c === t.c))) list.push({ r, c }); }
-    const was = this.typing; this.typing = undefined;
-    try { checkFormula(text); this.editor.setCells(t.sheet, list.map((x) => ({ ...x, input: text }))); } catch (e) { this.typing = was; this.o.say((e as Error).message); return; }
+    const was = this.typing;
+    try { const text = this.ready(true); this.typing = undefined; checkFormula(text); this.editor.setCells(t.sheet, list.map((x) => ({ ...x, input: text }))); } catch (e) { this.typing = was; this.o.say((e as Error).message); return; }
     this.end(); this.focus();
   }
 
@@ -692,7 +704,9 @@ export class Grid {
   /** Chooses what the press is on. The menu itself is the one of the app: the frame opens it with contextMenu() right after. */
   private beforeMenu(e: MouseEvent): void {
     if (this.typing && e.target === this.pen) { e.stopPropagation(); return; }
-    if ((e.target as Element).closest?.('.sx-chart')) { this.on = 'chart'; return; }
+    // The menu is about the chart under it, which a right press or a finger held down has not chosen yet.
+    const chart = (e.target as Element).closest?.<HTMLElement>('.sx-chart');
+    if (chart) { if (this.cards.take(Number(chart.dataset.chart))) this.on = 'chart'; else e.stopPropagation(); return; }
     // From the keyboard it is about what is chosen already.
     if (e.button !== 2 || e.target === this.pen || (!e.clientX && !e.clientY)) { this.on = this.cards.chosen !== undefined ? 'chart' : this.whole.rows ? 'rows' : this.whole.cols ? 'cols' : 'cells'; return; }
     if (!this.commit()) { e.stopPropagation(); return; }
@@ -708,13 +722,15 @@ export class Grid {
     if (e.button || target.closest('.sx-funnel')) return;
     // The bars that scroll the sheet are no cells.
     if (target === this.scroll) { const o = this.scroll.getBoundingClientRect(), { clientWidth: w, clientHeight: h } = this.scroll; if (w && h && (e.clientX - o.left >= w || e.clientY - o.top >= h)) return; }
-    const finger = e.pointerType === 'touch', grip = target.closest('.sx-grip'), square = target === this.handle;
-    if (target.closest('.sx-chart')) { if (this.commit()) this.cards.down(e); return; }
+    const finger = e.pointerType === 'touch', chart = target.closest<HTMLElement>('.sx-chart'), square = target === this.handle;
+    // Only a mouse, which never scrolls by pulling, can change the size of any line.
+    const grip = target.closest(e.pointerType === 'mouse' ? '.sx-grip' : '.grab > .sx-grip');
+    if (chart && (!finger || target.closest('.sx-size'))) { this.cards.down(e); return; }
     if (grip) { e.preventDefault(); const h = grip.parentElement!, axis = h.dataset.col ? 'cols' : 'rows', at = Number(h.dataset.col ?? h.dataset.row); if (!this.commit()) return; this.start(e, { kind: 'size', axis, at, from: axis === 'cols' ? e.clientX : e.clientY, size: this.place[axis].size(at), now: this.place[axis].size(at) }); return; }
-    // A finger on the cells scrolls them; only when it is lifted in the same place was it a tap.
+    // A finger on the cells or a chart scrolls them; only when it is lifted in the same place was it a tap.
     if (finger && !square) {
-      this.press = { x: e.clientX, y: e.clientY, id: e.pointerId };
-      const end = (x: PointerEvent) => { if (x.pointerId !== e.pointerId) return; off(); if (this.press?.id !== x.pointerId) return; const p = this.press; this.press = undefined; if (x.type === 'pointerup' && p && Math.hypot(x.clientX - p.x, x.clientY - p.y) < 10) this.tap(x); };
+      this.press = { x: e.clientX, y: e.clientY, id: e.pointerId, chart: chart ? Number(chart.dataset.chart) : undefined };
+      const end = (x: PointerEvent) => { if (x.pointerId !== e.pointerId) return; off(); if (this.press?.id !== x.pointerId) return; const p = this.press; this.press = undefined; if (x.type === 'pointerup' && p && Math.hypot(x.clientX - p.x, x.clientY - p.y) < 10) { if (p.chart !== undefined) this.cards.take(p.chart); else this.tap(x); } };
       const off = () => { removeEventListener('pointerup', end); removeEventListener('pointercancel', end); };
       addEventListener('pointerup', end); addEventListener('pointercancel', end);
       return;
@@ -736,10 +752,10 @@ export class Grid {
     if (stage === 'waits' || stage === 'pointed') {
       // The corner, which is every cell there is, is nothing that a formula in one of them could take.
       if (at.edge === 'all') return;
-      const f = this.field(), was = stage === 'pointed' ? this.typing!.point : undefined, { value, selectionStart: caret } = f;
+      const f = this.field(), was = stage === 'pointed' ? this.typing!.point : undefined, { value, selectionStart: a, selectionEnd: b } = f;
       this.point(e.shiftKey && was ? was.a : cell, cell, at.edge);
       // A pen that turns out to scroll the sheet has not pointed at anything.
-      if (pull) this.start(e, { kind: 'point', x: e.clientX, y: e.clientY, back: () => { if (this.stage !== 'pointed') return; f.value = value; f.setSelectionRange(caret, caret); this.typed(f, was); } });
+      if (pull) this.start(e, { kind: 'point', x: e.clientX, y: e.clientY, back: () => { if (this.stage !== 'pointed') return; f.value = value; f.setSelectionRange(a, b); this.typed(f, was); } });
       return;
     }
     if (!this.commit()) return;

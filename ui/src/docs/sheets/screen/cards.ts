@@ -69,16 +69,25 @@ export class Cards {
     if (id !== undefined) this.grid.on = 'chart';
     this.grid.o.chart(id); this.grid.draw();
   }
+  /** Chooses a chart by hand, once what was typed is in its cell. False: that was refused. */
+  take(id: number): boolean {
+    if (!this.grid.commit()) return false;
+    this.choose(id); this.grid.o.looked(); this.cards.get(id)?.el.focus({ preventScroll: true });
+    return true;
+  }
+  /**
+   * A press of a mouse or pen on a chart, or of a finger on its corner. Elsewhere on a chart a finger scrolls the sheet,
+   * and the grid calls `take` when it turns out to be a tap. A pen may scroll too, so it chooses only when it is lifted.
+   */
   down(e: PointerEvent): void {
-    const el = (e.target as Element).closest<HTMLElement>('.sx-chart')!, id = Number(el.dataset.chart);
+    const on = e.target as Element, id = Number(on.closest<HTMLElement>('.sx-chart')!.dataset.chart), size = !!on.closest('.sx-size'), late = e.pointerType === 'pen' && !size;
     e.preventDefault();
-    this.choose(id); this.grid.o.looked(); el.focus({ preventScroll: true });
-    const c = this.chart;
-    // A finger on a chart scrolls the sheet; it is moved by its corner and by the keys.
-    if (!c || c.fixed || this.grid.o.readOnly || (e.pointerType === 'touch' && !(e.target as Element).closest('.sx-size'))) return;
-    this.pull = { chart: c, x: e.clientX, y: e.clientY, dx: 0, dy: 0, size: !!(e.target as Element).closest('.sx-size'), was: this.box(c) };
-    const move = (x: PointerEvent) => { const p = this.pull!; p.dx = x.clientX - p.x; p.dy = x.clientY - p.y; this.grid.draw(); };
-    const up = (x: PointerEvent) => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); const p = this.pull!; this.pull = undefined; if (x.type === 'pointerup' && Math.hypot(p.dx, p.dy) > 3) this.put(p); else { this.show(); this.grid.draw(); } };
+    if (!late && !this.take(id)) return;
+    const c = this.grid.editor.workbook.charts.find((x) => x.id === id), still = !c || c.fixed || this.grid.o.readOnly;
+    if (!c || (still && !late)) return;
+    this.pull = { chart: c, x: e.clientX, y: e.clientY, dx: 0, dy: 0, size, was: this.box(c) };
+    const move = (x: PointerEvent) => { const p = this.pull!; if (still) return; p.dx = x.clientX - p.x; p.dy = x.clientY - p.y; this.grid.draw(); };
+    const up = (x: PointerEvent) => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); const p = this.pull!, done = x.type === 'pointerup'; this.pull = undefined; if (done && (!late || this.take(id)) && Math.hypot(p.dx, p.dy) > 3) this.put(p); else { this.show(); this.grid.draw(); } };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   }
   private put(p: Pull): void {

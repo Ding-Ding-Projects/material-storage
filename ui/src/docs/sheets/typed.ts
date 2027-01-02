@@ -1,6 +1,6 @@
 // What typed text means. Everything a person types, pastes as words or puts in by replacing goes through here.
 import { CellError, LIMITS, SheetError, Value } from './model';
-import { broken } from './formula/parse';
+import { broken, unclosed } from './formula/parse';
 import { formatValue, parseDate } from './format';
 
 /** `bare`: a number without a sign for money or percent, so that its cell may still say what it counts. */
@@ -67,6 +67,11 @@ export const numberlike = (text: string) => text.length <= TYPED && /^[\s($+-]*(
 /** Refuses typed text that is a formula with something missing, so that the typing goes on. */
 export function checkFormula(text: string) {
   if (isFormula(text) && broken(formulaOf(text))) throw new SheetError('This formula is not finished. Look at its brackets and quotes, or begin with \' to write words.', "呢條公式未完整。睇下啲括號同引號，或者開頭加 ' 當文字。");
+}
+/** A formula with the round brackets put in that are missing at its end, as in =SUM(A1,A2. Other text comes back as it is. */
+export function closed(text: string): string {
+  const n = isFormula(text) ? unclosed(formulaOf(text)) : 0, whole = text.trimEnd() + ')'.repeat(n);
+  return n && !broken(formulaOf(whole)) ? whole : text;
 }
 
 /**

@@ -295,7 +295,7 @@ describe('wide letters and percents', () => {
     const wb = open(new Uint8Array(s.d.bytes()), 'n.xlsx');
     expect(editable(wb, wb.sheets[0], 2, 0)).toBe("'＝1");
     s.go('A3'); s.key('F2'); s.key('Enter'); expect(s.cell(2, 0)!.v).toBe('＝1');
-    s.enter('B1', '＝SUM（A1'); expect(said.join()).toMatch(/not finished/);
+    s.enter('B1', '＝SUM（A1＋'); expect(said.join()).toMatch(/not finished/);
   });
   it('a number typed in a cell of percents is so many percent', () => {
     const wb = book([]), sheet = wb.sheets[0], editor = new Editor(wb), put = (input: string) => { editor.setInput(sheet, 0, 0, input); const c = sheet.cells.get(keyOf(0, 0))!; return [c.v, editor.text(sheet, 0, 0), editable(wb, sheet, 0, 0)]; };
