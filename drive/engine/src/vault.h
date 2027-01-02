@@ -3,6 +3,7 @@
 #pragma once
 #include "places.h"
 #include "tree.h"
+#include <atomic>
 #include <future>
 #include <utility>
 #include <shared_mutex>
@@ -21,6 +22,8 @@ class Vault {
   Vault(Bytes vk, std::string dev, PlacePtr local, Tree::Now now = nowMs, std::function<std::string(char)> make = newName);
   void load();
   void setPlaces(std::vector<PlacePtr> p, int copies);
+  /// Each place has a line of its own. With a speed limit they go one after the other, since it is meant for all of them together.
+  void oneLine(bool on) { oneLine_ = on; }
   std::vector<PlacePtr> places() const;
   std::function<void()> changed;
 
@@ -86,11 +89,15 @@ class Vault {
   void piece(Ready& r, const Source& s, const Told& told, const Stop* stop);
   void learn(const std::string& name, const Bytes& stored);
   void store(const std::string& name, const Bytes& b);
+  /// What was written down since the last talk goes out as a few full parts with one list.
+  void gather(const Stop* stop);
+  std::vector<std::string> unsent_;  // our lists that no place was offered yet, in order. Only of this run
+  std::atomic<bool> oneLine_{false};
   std::string commit(); void flush(); void op(json o); void set(const std::string& n, const char* f, json x);
   std::string putChunk(View plain); std::string node(const std::string& parent, const std::string& name, bool folder);
   void version(const std::string& id, const Ready& r, int64_t mtime);
   Bytes readObject(const std::string& name, uint64_t from, uint64_t length, const Stop* stop);
-  Bytes readChunk(const std::string& id, const Stop* stop); bool covered(const std::string& list) const; size_t holes() const; void heal(); Bytes whole(const std::string& name, const std::vector<PlacePtr>& from, const Stop* stop);
+  Bytes readChunk(const std::string& id, const Stop* stop); Bytes readOnce(const std::string& id, const Stop* stop); bool covered(const std::string& list) const; size_t holes() const; void heal(); Bytes whole(const std::string& name, const std::vector<PlacePtr>& from, const Stop* stop);
   void lookFor(const std::string& name, const Stop* stop); std::mutex askM_; std::set<std::string> asked_;
   bool has(const std::string& place, const std::string& name) const { auto i = at_.find(place); return i != at_.end() && i->second.count(name); }
 

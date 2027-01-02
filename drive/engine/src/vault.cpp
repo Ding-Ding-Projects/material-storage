@@ -5,7 +5,7 @@
 #include <thread>
 
 namespace ms {
-static constexpr uint64_t MIB = 1 << 20, CACHE = 256 * MIB; static constexpr size_t SNAP_AFTER = 64;
+static constexpr uint64_t MIB = 1 << 20, CACHE = 256 * MIB, ROOM = 80 * MIB; static constexpr size_t SNAP_AFTER = 64;
 using Lock = std::lock_guard<std::recursive_mutex>;
 Source bytesSource(Bytes b) { auto p = std::make_shared<Bytes>(std::move(b)); return {p->size(), [p](uint64_t a, uint64_t e) { return Bytes(p->begin() + long(a), p->begin() + long(e)); }}; }
 std::string nameTrouble(const std::string& n) { if (trim(n).empty()) return "A name is needed."; if (n == "." || n == "..") return "A name cannot have / or \\ in it."; for (unsigned char c : n) if (c < 32 || c == 127 || c == '/' || c == '\\') return "A name cannot have / or \\ in it."; if (n.size() > 240) return "That name is too long."; return ""; }
@@ -42,7 +42,7 @@ void Vault::meet(const json& ops) {
 std::string Vault::commit() {
   flush(); if (ops_.empty()) return ""; json mine = std::move(ops_); ops_ = json::array(); std::string name = make_('l');
   try { json j{{"v", 1}, {"dev", dev_}, {"seq", seq_ + 1}, {"ops", mine}}; auto t = j.dump(-1, ' ', false, json::error_handler_t::replace); store(name, seal(view(keys_.obj), name, view(deflate(view(t))))); needsOf(name, mine); } catch (...) { ops_ = std::move(mine); throw; }
-  seq_++; seen_.insert(name); madeBy_[name] = {dev_, seq_}; lists_++; lastOf_[dev_] = seq_; got_[dev_].insert(seq_); if (changed) changed(); return name;
+  seq_++; seen_.insert(name); unsent_.push_back(name); madeBy_[name] = {dev_, seq_}; lists_++; lastOf_[dev_] = seq_; got_[dev_].insert(seq_); if (changed) changed(); return name;
 }
 void Vault::done() { Lock l(m_); commit(); }
 void Vault::op(json o) { tree_.apply(o); ops_.push_back(std::move(o)); }
@@ -50,7 +50,7 @@ void Vault::set(const std::string& n, const char* f, json x) { op({{"o", "set"},
 
 // ---- Packs ----
 /// How many of the first parts go into the next object, so that little of it is filled with nothing.
-static size_t portion(const std::vector<Bytes>& parts) { size_t all = 0; for (auto& p : parts) all += p.size(); size_t w = fits(all); if (w <= MIB || w - all <= all / 4) return parts.size(); size_t size = w / 2 - 8, n = 0, k = 0; while (k < parts.size() && n + parts[k].size() <= size) n += parts[k++].size(); return double(n) >= double(size) * 0.75 ? k : parts.size(); }
+size_t portion(const std::vector<Bytes>& parts) { size_t all = 0; for (auto& p : parts) all += p.size(); size_t w = fits(all); if (w <= MIB || w - all <= all / 4) return parts.size(); size_t size = w / 2 - 8, n = 0, k = 0; while (k < parts.size() && n + parts[k].size() <= size) n += parts[k++].size(); return double(n) >= double(size) * 0.75 ? k : parts.size(); }
 void Vault::flush() {
   while (pack_) {
     size_t k = portion(pack_->parts); std::string name = make_('p'); Bytes all; uint64_t used = 0; for (size_t i = 0; i < k; i++) used += pack_->parts[i].size(); all.reserve(used); for (size_t i = 0; i < k; i++) all.insert(all.end(), pack_->parts[i].begin(), pack_->parts[i].end());
@@ -113,6 +113,10 @@ Bytes Vault::readObject(const std::string& name, uint64_t from, uint64_t length,
   if (last) std::rethrow_exception(last); throw nowhere();
 }
 Bytes Vault::readChunk(const std::string& id, const Stop* stop) {
+  // A part may be put together with others while it is being read. Then it is looked up once more.
+  for (bool again = true;; again = false) { uint64_t was = look([](auto& t) { return t.stamp(); }); try { return readOnce(id, stop); } catch (const Stopped&) { throw; } catch (const std::exception&) { if (!again || was == look([](auto& t) { return t.stamp(); })) throw; } }
+}
+Bytes Vault::readOnce(const std::string& id, const Stop* stop) {
   std::vector<Piece> at; { Lock l(m_); if (pack_ && waiting_.count(id)) for (size_t i = 0; i < pack_->list.size(); i++) if (pack_->list[i].first == id) return pack_->list[i].second.squeezed ? inflate(view(pack_->parts[i])) : pack_->parts[i]; at = tree_.where(id); }
   std::exception_ptr last; for (auto& p : at) try { Bytes b = readObject(p.pack, p.at, p.length, stop); if (p.squeezed) b = inflate(view(b), size_t(p.plain) + 1); if (b.size() != p.plain || b64(view(hash(16, view(keys_.id), view(b)))) != id) throw damaged(); return b; } catch (const Stopped&) { throw; } catch (const std::exception&) { last = std::current_exception(); }
   if (last) std::rethrow_exception(last); throw damaged("A part of this file is missing.");
@@ -152,21 +156,36 @@ SyncResult Vault::sync(const Told& told, const Stop* stop) {
   std::map<std::string, std::vector<PlacePtr>> news; { Lock l(m_); for (auto& p : up) for (auto& [n, s] : at_[p->id]) { sizes_.emplace(n, s); if (n[0] == 'l' && !seen_.count(n)) news[n].push_back(p); } }
   for (auto& [n, from] : news) { if (stop) stop->check(); bool ok = false; for (auto& p : from) try { Bytes b = p->get(n, 0, UINT64_MAX, stop); Lock l(m_); learn(n, b); store(n, b); ok = r.changed = true; missing_.erase(n); break; } catch (const Stopped&) { throw; } catch (const std::exception& e) { wrong(p, e); } if (!ok) { Lock l(m_); missing_.insert(n); } }
   if (r.changed && changed) changed();
+  if (std::any_of(up.begin(), up.end(), [](auto& p) { return !p->reads; })) gather(stop);
   // Contents first, then the lists that name them, so no other device ever sees a file without its parts.
   std::vector<std::pair<PlacePtr, std::string>> jobs; std::vector<std::string> packs, known; std::vector<PlacePtr> firm; uint64_t total = 0, sentBytes = 0;
-  { Lock l(m_); heal(); packs = tree_.packs(); known.assign(seen_.begin(), seen_.end()); for (auto& p : up) if (!p->extra) firm.push_back(p); auto order = firm; std::stable_sort(order.begin(), order.end(), [](auto& a, auto& b) { return a->last < b->last; });
+  { Lock l(m_); heal(); if (std::any_of(up.begin(), up.end(), [](auto& p) { return !p->reads; })) unsent_.clear();  // from here on it stays as it is
+    packs = tree_.packs(); known.assign(seen_.begin(), seen_.end()); for (auto& p : up) if (!p->extra) firm.push_back(p); auto order = firm; std::stable_sort(order.begin(), order.end(), [](auto& a, auto& b) { return a->last < b->last; });
     for (auto& n : packs) { int need = std::min<int>(copies_, int(firm.size())); for (auto& p : firm) need -= has(p->id, n); for (auto& p : order) if (need > 0 && !has(p->id, n)) { jobs.emplace_back(p, n); total += sizes_[n]; need--; } } }
-  std::set<std::string> failed; auto send = [&](const PlacePtr& p, const std::string& n) {
-    if (stop) stop->check(); if (failed.count(p->id)) return; bool local; { Lock l(m_); local = here_.count(n); } Bytes b;
+  std::set<std::string> failed; auto bad = [&](const PlacePtr& p) { std::lock_guard l(rm); return failed.count(p->id) > 0; };
+  auto send = [&](const PlacePtr& p, const std::string& n) {
+    if (stop) stop->check(); if (bad(p)) return; bool local; { Lock l(m_); local = here_.count(n); } Bytes b;
     try { b = local ? local_->get(n, 0, UINT64_MAX, stop) : whole(n, up, stop); } catch (const Stopped&) { throw; } catch (const std::exception& e) { wrong(p, e); return; }  // this one part only
-    try { p->put(n, b, stop); Lock l(m_); at_[p->id][n] = b.size(); } catch (const Stopped&) { throw; } catch (const std::exception& e) { wrong(p, e); failed.insert(p->id); }
+    try { p->put(n, b, stop); Lock l(m_); if (n[0] == 'p' && !p->extra && !anywhere(n)) r.fresh += b.size(); at_[p->id][n] = b.size(); } catch (const Stopped&) { throw; } catch (const std::exception& e) { wrong(p, e); std::lock_guard l(rm); failed.insert(p->id); }
   };
-  for (auto& [p, n] : jobs) { if (told) told(sentBytes, total); bool was, is; { Lock l(m_); was = anywhere(n); } send(p, n); { Lock l(m_); sentBytes += sizes_[n]; is = anywhere(n); if (!was && is) r.fresh += sizes_[n]; } r.sent++; }
+  /// A line for each place, so a slow one holds up no other. All of them have come to their end when this is over.
+  auto lines = [&](const std::vector<std::function<void()>>& all) {
+    if (oneLine_ || all.size() < 2) { for (auto& f : all) f(); return; }
+    std::exception_ptr first; std::vector<std::thread> t; for (auto& f : all) t.emplace_back([&, f] { try { f(); } catch (...) { std::lock_guard l(rm); if (!first) first = std::current_exception(); } }); for (auto& x : t) x.join(); if (first) std::rethrow_exception(first);
+  };
+  { // Together they hold only so much in memory.
+    std::mutex hm, tm; std::condition_variable left; uint64_t held = 0; std::vector<std::function<void()>> all;
+    for (auto& p : firm) { std::vector<std::string> mine; for (auto& [q, n] : jobs) if (q == p) mine.push_back(n); if (mine.empty()) continue;
+      all.push_back([&, p, mine] { for (auto& n : mine) { uint64_t size; { Lock l(m_); size = sizes_[n]; }
+        { std::unique_lock l(hm); while (held && held + size > ROOM) { left.wait_for(l, std::chrono::milliseconds(200)); if (stop) stop->check(); } held += size; }
+        auto done = [&] { { std::lock_guard l(hm); held -= size; } left.notify_all(); };
+        try { { std::lock_guard l(tm); if (told) told(sentBytes, total); } send(p, n); } catch (...) { done(); throw; } done(); std::lock_guard l(tm); sentBytes += size; r.sent++; } }); }
+    lines(all); }
   std::vector<std::string> go, own; { Lock l(m_); r.safe = std::all_of(packs.begin(), packs.end(), [&](auto& n) { return anywhere(n); });
     // Our own lists go out in the order they were made, up to the first that still waits for its contents.
     for (auto& n : known) { auto i = madeBy_.find(n); if (i != madeBy_.end() && i->second.first == dev_) own.push_back(n); else if (i != madeBy_.end() || r.safe) go.push_back(n); }
     std::sort(own.begin(), own.end(), [&](auto& a, auto& b) { return madeBy_[a].second < madeBy_[b].second; }); for (auto& n : own) { auto i = needs_.find(n); if (i != needs_.end()) { if (!anywhere(n) && !ready(i->second)) break; needs_.erase(i); } go.push_back(n); } }
-  for (auto& p : firm) if (!failed.count(p->id)) for (auto& n : go) { bool yes; { Lock l(m_); yes = !has(p->id, n) && here_.count(n) && !covered(n); } if (yes) send(p, n); if (failed.count(p->id)) break; }
+  { std::vector<std::function<void()>> all; for (auto& p : firm) all.push_back([&, p] { for (auto& n : go) { if (bad(p)) break; bool yes; { Lock l(m_); yes = !has(p->id, n) && here_.count(n) && !covered(n); } if (yes) send(p, n); } }); lines(all); }
   // Optional destinations follow the ordinary copies and never establish safety.
   if (r.safe) for (auto& p : up) if (p->extra && !p->reads) {
     auto copy = [&](const std::string& n) {
@@ -243,7 +262,7 @@ bool Vault::tidy(int64_t grace, bool force, const Stop* stop) {
     }
     // First a part is only marked. It goes after two weeks, so a device that was away can still say it needs it.
     for (auto& p : free) if (!tree_.idle(p)) op({{"o", "idle"}, {"p", p}, {"t", tree_.tick().toJson()}}); if (!keep) for (auto& p : free) if (now_() - *tree_.idle(p) >= grace) drop.push_back(p); for (auto& p : drop) op({{"o", "drop"}, {"p", p}, {"t", tree_.tick().toJson()}}); said = commit();
-    if (force || lists_ > SNAP_AFTER) { json s = json::object(); for (auto& [d, n] : lastOf_) s[d] = n; auto t = json{{"v", 1}, {"snap", s}, {"ops", tree_.dump()}}.dump(-1, ' ', false, json::error_handler_t::replace); Bytes body = deflate(view(t)); if (body.size() <= MOST) { old.assign(seen_.begin(), seen_.end()); snap = make_('l'); box = seal(view(keys_.obj), snap, view(body)); store(snap, box); seen_.insert(snap); snap_ = lastOf_; } } }
+    if (force || lists_ > SNAP_AFTER) { unsent_.clear(); json s = json::object(); for (auto& [d, n] : lastOf_) s[d] = n; auto t = json{{"v", 1}, {"snap", s}, {"ops", tree_.dump()}}.dump(-1, ' ', false, json::error_handler_t::replace); Bytes body = deflate(view(t)); if (body.size() <= MOST) { old.assign(seen_.begin(), seen_.end()); snap = make_('l'); box = seal(view(keys_.obj), snap, view(body)); store(snap, box); seen_.insert(snap); snap_ = lastOf_; } } }
   if (!snap.empty()) { for (auto& p : all) if (!p->reads) { p->put(snap, box, nullptr); Lock l(m_); at_[p->id][snap] = box.size(); } for (auto& n : old) { for (auto& p : all) { { Lock l(m_); if (!has(p->id, n)) continue; } if (p->remove(n, nullptr)) { Lock l(m_); at_[p->id].erase(n); } } local_->remove(n, nullptr); Lock l(m_); here_.erase(n); seen_.erase(n); } Lock l(m_); lists_ = seen_.size(); }
   // The list that says so goes first, so no other device looks for a part that is not there any more.
   if (!drop.empty() && !said.empty()) {

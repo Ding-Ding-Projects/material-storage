@@ -42,6 +42,8 @@ jobs:
         run: DRIVE_TEST=$PWD/build/drive-test node --test --test-reporter=spec drive/engine/test/many.test.mjs drive/engine/test/keys.test.mjs
       - name: The drive and another app put small parts together at the same time
         run: DRIVE_TEST=$PWD/build/drive-test ENGINE_TOOL=$PWD/build/engine-tool node --test --test-reporter=spec drive/engine/test/join.test.mjs
+      - name: Files that are saved one by one go out together, wherever it breaks off
+        run: ENGINE_TOOL=$PWD/build/engine-tool node --test --test-reporter=spec drive/engine/test/gather.test.mjs
       - name: What is asked for while it is busy
         run: DRIVE_TEST=$PWD/build/drive-test node --test --test-reporter=spec drive/engine/test/wake.test.mjs
       - name: Through a VPN file, with a made-up server that goes away and comes back
