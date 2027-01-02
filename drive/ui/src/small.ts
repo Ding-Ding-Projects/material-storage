@@ -13,7 +13,7 @@ import { on } from './door';
 import { dress, language, menus } from './around';
 import { act, drive, look, watch, type Now } from './data';
 import { speakAsHere } from './own';
-import { bar, pauseMenu, progressOf, standing, STATE, uploadMenu, vpnLane, when } from './pages';
+import { bar, driveWait, pauseMenu, progressOf, standing, STATE, uploadMenu, vpnLane, when } from './pages';
 
 dress(mine); addEventListener('storage', () => location.reload());
 const go = (hash: string) => void act('drive.show', { hash }), name = (p: string) => p.split('/').at(-1)!; let shown = 'now';
@@ -45,7 +45,8 @@ const rows = (u: any) => uploadMenu([u]).filter((m) => !/slider|How much/.test(m
 // With both languages the two names fill the line, so this one is only its picture then.
 const whole = (): void => void go(shown === 'now' ? '#/uploads' : '#/drive');
 function draw(): void {
-  const d = drive(), root = document.getElementById('app')!; if (!d) return;
+  const d = drive(), root = document.getElementById('app')!;
+  if (!d) { render(html`<main class="small">${driveWait()}</main>`, root); return; }
   if (!d.signedIn || d.locked) { render(html`<main class="small"><div class="f-none">${plain() ? nothing : icon('cloud')}<h1>Material Storage</h1><p>${d.locked ? tp('It is locked.', '上咗鎖。') : tp('Sign in, or get your files back on this computer.', '登入，或者喺呢部電腦攞返啲檔案。')}</p>${btn(d.locked ? tp('Unlock', '解鎖') : tp('Begin', '開始'), () => go('#/'), { important: true })}</div></main>`, root); return; }
   const st = standing(d), up = (d.uploads ?? []).slice(0, 5);
   render(html`<main class="small"><header>${plain() ? nothing : html`<span class="d-ic" data-tone=${st.tone}>${icon(st.icon)}</span>`}<div><h1>${st.head}</h1><small>${st.line}</small></div>${iconBtn('settings', tp('Drive settings', '磁碟設定'), () => go('#/drive-settings'))}</header>${st.busy ? bar(d.bringing ? 1 - d.bringing.left / Math.max(1, d.bringing.total) : progressOf(d), st.head) : nothing}

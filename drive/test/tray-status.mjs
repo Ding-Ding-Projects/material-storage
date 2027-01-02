@@ -98,3 +98,20 @@ test('active uploads and files waiting to start have different headings', () => 
   assert.match(pages.standing(queue('going')).head, /going up/);
   assert.match(pages.standing(queue('waiting')).head, /upload queue/);
 });
+
+test('a failed drive read does not trigger an immediate redraw and retry loop', async () => {
+  let reads = 0;
+  const bridge = load('data', {
+    on: noop, setInterval: noop, setTimeout: noop,
+    storage: async () => ++reads === 1 ? { failed: { message: 'busy' } } : { value: idle },
+  }, 'look, drive, watch, driveUnavailable');
+  const view = load('pages', { ...ui, ...bridge, location: { hash: "#/drive" }, redraw: noop, btn: label => label }, 'driveWait');
+  bridge.watch(() => bridge.drive());
+  assert.match(view.driveWait(), /Loading drive details/);
+  await bridge.look();
+  assert.equal(reads, 1);
+  assert.match(view.driveWait(), /Could not read drive status[\s\S]*Try again/);
+  await bridge.look();
+  assert.equal(bridge.drive(), idle);
+  assert.equal(bridge.driveUnavailable(), false);
+});
