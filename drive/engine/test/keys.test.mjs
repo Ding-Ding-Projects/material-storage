@@ -149,3 +149,18 @@ test('a bulk folder scan stays visible through preparation and publication', asy
   await d.say('@again');
   await until('the folder reopens', async () => (await d.say('drive.now')).safety?.files >= 600);
 });
+
+test('the first snapshot showing a deferred file also reports its safety count', async t => {
+  const { d, put } = await begin(t);
+  await d.say('drive.later', { paths: ['later.txt'] });
+  await put(join(d.home, 'Material Storage', 'later.txt'), 'held locally');
+  let first;
+  await until('the deferred file enters the queue', async () => {
+    const snapshot = await d.say('drive.now');
+    if (!snapshot.uploads?.some(x => x.path === 'later.txt' && x.state === 'later')) return false;
+    first = snapshot;
+    return true;
+  });
+  assert.ok(first.safety.onlyHere >= 1);
+  assert.ok(first.safety.only.some(x => x.path === 'later.txt'));
+});

@@ -1,3 +1,3 @@
-# Storage integration and iOS release
+# Release and storage handoff
 
-Continue from the merged feature set through bb4bf29 and 9bb4ade. See HANDOFF.md and issues 3 and 4. Release 0.1.208 uses source 4427401. Verify TestFlight run 53233631172 separately from the public unsigned IPA. Keep imports running and install a verified release only when idle. Verify the later combined build independently. Do not delete a checkout with a merge in progress or activate experimental probe workflows.
+The iOS archive for 0.1.211 was submitted successfully in TestFlight run 53242576473. Check Apple processing separately. The editor integration landed in 1eefb2d. The network privacy fixture was fixed in a494f1b. This revision repairs scan-time safety reporting and save timing. Check the combined workflow for this source, confirm the release manifest and checksums, and apply the upgrade only after pending transfers are complete. Track live verification under issues 1, 3, 4 and 5. Preserve the separate Sheets checkout with its merge in progress and keep experimental test branches out of production.

@@ -157,10 +157,10 @@ json Drive::now() {
   r["scanned"] = s->scanning ? s->scanned.load() : 0;
   r["pendingParts"] = s->v->pendingCopies();
   r["combining"] = s->combining.load();
-  r["root"] = textOf(s->root); json up = json::array(); if (s->out) { for (auto& w : s->out->list()) up.push_back(w); auto l = s->out->limit(); r["limit"] = {{"on", l.on}, {"bytes", l.bytes}, {"used", l.used}, {"then", l.then}, {"since", l.since}}; } json bs = json::array(); { L l(m_); for (auto& b : settings_["backup"]) { json x = b; for (auto& u : s->units) if (u->name == b.at("name")) { x["at"] = u->at; x["waiting"] = u->waiting; x["trouble"] = u->trouble; x["files"] = u->n->count(); for (auto& w : u->out->list()) { json y = w; y["backup"] = u->name; up.push_back(y); } } bs.push_back(x); } } r["uploads"] = up; r["backups"] = bs; if (s->scanning && s->scanned > 0) {
-    L l(m_);
-    if (safe_.is_object()) r["safety"] = safe_;
-  } else r["safety"] = safety(s);
+  r["root"] = textOf(s->root); json up = json::array(); if (s->out) { for (auto& w : s->out->list()) up.push_back(w); auto l = s->out->limit(); r["limit"] = {{"on", l.on}, {"bytes", l.bytes}, {"used", l.used}, {"then", l.then}, {"since", l.since}}; } json bs = json::array(); { L l(m_); for (auto& b : settings_["backup"]) { json x = b; for (auto& u : s->units) if (u->name == b.at("name")) { x["at"] = u->at; x["waiting"] = u->waiting; x["trouble"] = u->trouble; x["files"] = u->n->count(); for (auto& w : u->out->list()) { json y = w; y["backup"] = u->name; up.push_back(y); } } bs.push_back(x); } } r["uploads"] = up; r["backups"] = bs; // A scan can surface a deferred file before the final pass invalidates
+  // the cached safety numbers. Always return a complete safety snapshot.
+  if (!up.empty() && s->scanning) { L l(m_); safe_ = nullptr; }
+  r["safety"] = safety(s);
   if (r["sync"]["state"] == "idle" && r["paused"].is_null() && s->v->owes()) r["sync"]["state"] = "working"; return r;
 }
 

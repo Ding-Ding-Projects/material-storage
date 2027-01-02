@@ -336,9 +336,12 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     joinedAt = now(); return !!(await vault.join({ far })).joined;
   }
   let going = null, again = false, soonest = REST, stop = new AbortController();
-  function soon(ms = FIRST) { clearTimeout(timer); if (!me || me.hold) return; timer = setTimeout(() => void syncNow().catch(() => {}), ms); timer.unref?.(); }
+  function soon(ms = FIRST) { clearTimeout(timer); if (leaving || !me || me.hold) return; timer = setTimeout(() => void syncNow().catch(() => {}), ms); timer.unref?.(); }
   async function syncNow() {
     need(); if (going) { again = true; return going; }
+    // This round covers previously scheduled work. New writes during the
+    // round still arm their own timer and can request a follow-up.
+    clearTimeout(timer);
     stop = new AbortController();
     going = (async () => {
       Object.assign(sync, { state: 'working', stage: 'checking', now: undefined, done: 0, total: 0 }); tellState();
@@ -1031,7 +1034,27 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
     asks: Object.keys(ops),
     call: async (name, o) => { const f = ops[name]; if (!f) throw new Error(`Unknown request: ${name}`); return f(o ?? {}); },
     get vault() { return vault; }, get me() { return me; }, work, takeIn, tree: (ids) => tree(ids), soon,
-    follow, async close() { leaving = true; const closing = nook.drop(); webTurn++; clearInterval(followTimer); lasting.stop(); telegram.stop(); proxmox.stop(); ssh.stop(); vpn.stop(); clearTimeout(timer); work.stopAll(); stop.abort(new Stopped()); await going?.catch(() => {}); let late; await Promise.race([Promise.all([writing, vault?.settled(), bagged]), new Promise((ok) => { late = setTimeout(ok, 5000); })]); clearTimeout(late); await closing; await platform.drive?.unmount().catch(() => {}); }, // what is being saved is finished first, but a host that never answers does not hold it up
+    follow,
+    async close() {
+      leaving = true;
+      const closing = nook.drop();
+      webTurn++; clearInterval(followTimer); clearTimeout(timer);
+      lasting.stop(); telegram.stop(); proxmox.stop(); ssh.stop(); vpn.stop();
+      work.stopAll(); stop.abort(new Stopped());
+      await going?.catch(() => {});
+      // A cancelling import can queue another save while settling. Drain
+      // both generations before another window opens this storage.
+      const saved = () => Promise.all([writing, vault?.settled(), bagged]);
+      let late;
+      try {
+        await Promise.race([
+          Promise.all([saved(), work.settled().then(saved)]),
+          new Promise(ok => { late = setTimeout(ok, 5000); }),
+        ]);
+      } finally { clearTimeout(late); }
+      await closing;
+      await platform.drive?.unmount().catch(() => {});
+    },
   };
 }
 const lend = (of, mine, rewrite) => Object.defineProperties(Object.create(of), { ...Object.fromEntries(Object.entries(mine).map(([k, value]) => [k, { value }])), rewrite: { get: rewrite } });
