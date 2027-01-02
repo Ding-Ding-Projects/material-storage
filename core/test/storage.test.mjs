@@ -172,3 +172,22 @@ test('chats are kept locked on this device, listed newest first, renamed and tak
   await s.close(); for (const f of readdirSync(s.dir, { recursive: true, withFileTypes: true })) if (f.isFile()) { const t = readFileSync(join(f.parentPath ?? f.path, f.name), 'latin1'); for (const w of ['Secret garden', 'Renamed', 'Pea shoots']) assert.ok(!t.includes(w), f.name); }
   const n = await app(s.dir); assert.equal((await n.call('chats')).length, 2); await n.call('chat.remove', { ids: [a.id, 'list'] }); assert.deepEqual((await n.call('chats')).map((x) => x.id), [b.id]); assert.equal(await n.call('chat.open', { id: a.id }), null);
 });
+
+test('version names follow the saved revision across edits, restart and clearing', async () => {
+  const dir = tmp('version-labels'), a = await app(dir);
+  await a.call('create', local());
+  await a.call('write', { name: 'notes.txt', text: 'first' });
+  const id = a.vault.find('notes.txt');
+  const version = (await a.call('item', { id })).version;
+  await a.call('nameVersion', { id, version, label: 'Before review' });
+  await a.call('write', { id, text: 'second' });
+  await assert.rejects(a.call('nameVersion', { id, version: 'missing', label: 'Wrong' }), { code: 'gone' });
+  await assert.rejects(a.call('nameVersion', { id, version, label: 'x'.repeat(121) }), { code: 'refused' });
+  await a.close();
+  const b = await app(dir);
+  const item = await b.call('item', { id });
+  assert.equal(item.history.find(x => x.id === version).label, 'Before review');
+  assert.equal(item.history.find(x => x.now).label, '');
+  await b.call('nameVersion', { id, version, label: '' });
+  assert.equal((await b.call('item', { id })).history.find(x => x.id === version).label, '');
+});

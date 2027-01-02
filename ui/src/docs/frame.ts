@@ -5,7 +5,7 @@ import { nothing, render, TemplateResult } from 'lit';
 import { html } from '../words';
 import { btn, icon, iconBtn, plain, toggle } from '../c';
 import { tp } from '../i18n';
-import { contextMenu, dialog, formatTime, MenuItem, confirm, toast } from '../ui';
+import { contextMenu, dialog, formatTime, MenuItem, confirm, promptText, toast } from '../ui';
 import { openModal, Modal } from '../modal';
 import { regexBuilder } from '../regex/search-box';
 import { patternError } from '../regex/engine';
@@ -472,7 +472,16 @@ export class View {
       }
     }
     return html`<aside class="dx-side" aria-label=${tp('Version history', '版本紀錄')}>${head(tp('Version history', '版本紀錄'))}
-      <ul class="dx-list">${(this.versions ?? []).map((v) => html`<li class=${s.peek?.version.id === v.id ? 'on' : ''}><button type="button" aria-current=${s.peek?.version.id === v.id ? 'true' : nothing} @click=${() => void (v.now ? s.back() : s.show(v).catch((e) => toast((e as Error).message, { tone: 'error' })))}><strong>${v.now ? tp('Now', '而家') : formatTime(v.at)}</strong><small>${v.now ? `${formatTime(v.at)}, ` : ''}${size(v.size)}${v.device ? `, ${v.device}` : ''}</small></button></li>`)}</ul>
+      <ul class="dx-list">${(this.versions ?? []).map((v) => html`<li class=${s.peek?.version.id === v.id ? 'on' : ''}><button type="button" data-open-version aria-current=${s.peek?.version.id === v.id ? 'true' : nothing} @click=${() => void (v.now ? s.back() : s.show(v).catch((e) => toast((e as Error).message, { tone: 'error' })))}><strong>${v.now ? tp('Now', '而家') : formatTime(v.at)}</strong>${v.label ? html`<span data-user-text>${v.label}</span>` : nothing}<small>${v.now ? `${formatTime(v.at)}, ` : ''}${size(v.size)}${v.device ? `, ${v.device}` : ''}</small></button>
+        ${typeof v.label === 'string' && !s.readOnly ? btn(tp('Name version', '為版本改名'), async () => {
+          const label = await promptText(tp('Version name (clear to remove)', '版本名（清空就移除）'), v.label);
+          if (label === null || label.trim() === v.label || v.file !== s.id) return;
+          try {
+            await call('nameVersion', { id: v.file, version: v.id, label: label.trim() });
+            this.versions = await s.versions();
+            this.draw();
+          } catch (e) { toast((e as Error).message, { tone: 'error' }); }
+        }, { kind: 'text' }) : nothing}</li>`)}</ul>
       ${compare?.()}
       ${s.peek ? btn(tp('Save it as a copy', '另存一份'), async () => { const v = s.peek!.version, dot = s.name.lastIndexOf('.'), name = await askName(tp('Save it as a copy', '另存一份'), `${s.name.slice(0, dot)} (${tp('earlier', '舊版')})${s.name.slice(dot)}`, true); if (!name) return; try { await s.copyVersion(v, name.toLowerCase().endsWith(s.name.slice(dot).toLowerCase()) ? name : name + s.name.slice(dot)); toast(tp('Copied', '複製咗')); } catch (e) { toast((e as Error).message, { tone: 'error' }); } }, { kind: 'tonal', icon: 'file_copy' }) : nothing}
       <p class="muted">${tp('Every save keeps the one before.', '每次儲存都留低之前嗰個。')}</p></aside>`;

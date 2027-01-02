@@ -148,3 +148,8 @@ Uploading to a real public place, creating accounts and accepting terms are deci
 ## iPhone startup recovery
 
 - [ ] Verify a cold start on a physical iPhone with a delayed Live Activities response. The startup views, optional capability timeouts and independent jobs list passed the local tests. Confirm signed TestFlight delivery separately.
+
+## Editor and release checks
+
+- [ ] Verify version names in the packaged desktop and phone editors, including restart, clearing and older files. The JavaScript storage and editor tests passed. The native test is part of the drive workflow.
+- [ ] Check local read-aloud voices, spelling suggestions, paragraph comparisons, cell fonts, slide layouts and PowerPoint picture cropping on installed clients. Preserve the full original editor backlog above.

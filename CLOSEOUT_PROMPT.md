@@ -43,3 +43,7 @@ Only a host owner can change the public title. The host tests cover authorisatio
 ## Document history
 
 Earlier versions now have an on-demand paragraph comparison with the current document. The editor, undo protection and bounded comparison tests passed. Check packaged rendering separately. The comparison excludes formatting and pictures.
+
+## Version labels and signed build
+
+The signed TestFlight upload 222.17 succeeded in run 53268120547 from 4829e0a. Verify Apple processing and an in-place phone update separately. Version labels follow the exact stored revision in normal drives. Fourteen storage tests and sixteen editor tests passed. Verify the native drive build and all-platform publication from this revision. Keep the unresolved Sheets merge and experimental branches separate. Hardware, external accounts and remaining roadmap work are still open.

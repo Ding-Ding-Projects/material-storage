@@ -155,6 +155,14 @@ int main() {
   a.write("hello.txt", "hello"); a.write("Holidays/Japan/day 1.txt", "first day"); std::string big(20 << 20, 'x'); for (size_t i = 0; i < big.size(); i += 7) big[i] = char(i * 31 >> 3); a.write("big.bin", big); until("the first files go up", [&] { auto n = a.d->now(); return n["uploads"].empty() && a.disk->look("big.bin")->inSync && a.disk->look("hello.txt")->inSync; });
   // Only its date changes. The date goes up, and nothing else does.
   auto old = std::chrono::floor<std::chrono::seconds>(fs::last_write_time(a.root() / "hello.txt")) - std::chrono::hours(24 * 400); fs::last_write_time(a.root() / "hello.txt", old); a.d->lookAll(0); int64_t day = a.disk->look("hello.txt")->mtime; until("a new date goes up", [&] { auto id = a.d->call("drive.id", {{"path", "hello.txt"}})["id"]; auto x = a.d->call("item", {{"id", id}}); return std::abs(x["mtime"].get<int64_t>() - day) < 2000 && a.disk->look("hello.txt")->inSync; });
+  {
+    const auto fileId = a.d->call("drive.id", {{"path", "hello.txt"}})["id"];
+    const auto revision = a.d->call("item", {{"id", fileId}})["version"];
+    a.d->call("nameVersion", {{"id", fileId}, {"version", revision}, {"label", "First review"}});
+    OK(a.d->call("item", {{"id", fileId}})["history"][0]["label"] == "First review");
+    a.d->call("nameVersion", {{"id", fileId}, {"version", revision}, {"label", ""}});
+    OK(a.d->call("item", {{"id", fileId}})["history"][0]["label"] == "");
+  }
   a.d->call("drive.later", {{"paths", {"later.txt"}}}); a.write("later.txt", "only here"); until("it waits", [&] { auto u = a.d->now()["uploads"]; return u.size() == 1 && u[0]["state"] == "later"; }); OK(a.d->now()["safety"]["onlyHere"] == (h && !fb ? 1 : 4)); auto fr = a.d->call("drive.free", {{"paths", {"later.txt", "hello.txt"}}}); OK(fr["freed"] == 1 && fr["left"].size() == 1); OK(a.online("hello.txt")); OK(a.read("hello.txt") == "hello");
   // Desktop is backed up, one way.
   fs::create_directories(a.home / "Desktop/plans"); std::ofstream(a.home / "Desktop/plans/one.txt") << "plan one"; std::ofstream(a.home / "Desktop/list.txt") << "list"; a.d->call("drive.set", {{"backup", json::array({{{"name", "Desktop"}, {"path", (a.home / "Desktop").string()}, {"on", true}}})}}); until("the Desktop goes up", [&] { return a.has("Backups/Desk/Desktop/plans/one.txt") && a.has("Backups/Desk/Desktop/list.txt"); }); std::ofstream(a.home / "Desktop/list.txt") << "a longer list"; a.d->lookAll(0); until("a change follows", [&] { return a.read("Backups/Desk/Desktop/list.txt") == "a longer list"; }); until("all is up", [&] { auto n = a.d->now(); return n["sync"]["state"] == "idle" && n["backups"][0]["waiting"] == 0 && n["looked"].get<int64_t>() > 0; });

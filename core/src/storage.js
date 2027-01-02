@@ -745,8 +745,27 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
 
     // ---- Looking ----
     list: ({ id = ROOT } = {}) => { need(); const v = of(id), at = node(id); if (!v.item(at)) throw new Error('That folder is not there any more.'); return { folder: dress(v.item(at), v), path: path(id), items: v.list(at).map((x) => dress(x, v)), ...(v === vault ? {} : { in: NOOK }) }; },
+    async nameVersion({ id, version, label }) {
+      const owner = need(), source = of(id);
+      if (source !== vault || !source.versions(id).some(v => v.id === version)) throw new AccountError('gone', 'This version is not available here.');
+      if (typeof label !== 'string' || utf8(label).length > 120 || /[\u0000-\u001f\u007f]/.test(label)) throw new AccountError('refused', 'Use a shorter, single-line version name.');
+      const key = id + ':' + version;
+      await change(data => {
+        if (me !== owner || source !== vault) throw new AccountError('signed-out', 'The account changed.');
+        const labels = { ...data.versionLabels };
+        if (label) labels[key] = label;
+        else delete labels[key];
+        if (Object.keys(labels).length > 100) throw new AccountError('full', 'Remove a version name before adding another.');
+        return { ...data, versionLabels: labels };
+      });
+      return {};
+    },
     /** With `fresh`, as it is now, also when another window saved it a moment ago. */
-    item: async ({ id, fresh: now }) => { need(); if (now) await of(id).fresh().catch(() => {}); need(); const v = of(id), it = v.item(node(id)); if (!it) return null; return { ...dress(it, v), path: path(id), where: it.kind === 'file' ? { ...v.whereIs(id), each: eachPlace(id) } : undefined, inside: sizeOf(id), history: it.kind === 'file' ? v.versions(id).map((v) => ({ id: v.id, size: v.size, mtime: v.mtime, at: v.t[0], device: devices().find((d) => d.id === v.t[2])?.name, now: v.id === it.version })) : undefined }; },
+    item: async ({ id, fresh: now }) => { need(); if (now) await of(id).fresh().catch(() => {}); need(); const v = of(id), it = v.item(node(id)); if (!it) return null; return { ...dress(it, v), path: path(id), where: it.kind === 'file' ? { ...v.whereIs(id), each: eachPlace(id) } : undefined, inside: sizeOf(id), history: it.kind === 'file' ? v.versions(id).map((revision) => ({
+      id: revision.id, size: revision.size, mtime: revision.mtime, at: revision.t[0],
+      device: devices().find((d) => d.id === revision.t[2])?.name, now: revision.id === it.version,
+      ...(v === vault ? { label: me.data.versionLabels?.[id + ':' + revision.id] ?? '' } : {}),
+    })) : undefined }; },
     /** What many picked files and folders are together. */
     about: ({ ids }) => { need(); return together(ids); },
     /** Can the app go from this device without losing anything, and what is needed to get in again? */

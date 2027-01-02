@@ -26,3 +26,7 @@ The subsequent integration preserves file safety counts during scans, clears pen
 ## Drive startup recovery
 
 The title-only window was reported on a computer with 0.1.214 installed. The underlying native stall has not been reproduced. The startup view, delayed reply handling and desktop job-list independence landed in 913d290. The bridge also bounds unanswered status reads. Six drive tests and 96 related interface tests passed across these changes. Verify the packaged executable with a disposable test account, including delayed state, stalled drive details, lock and retry. Preserve pending transfers. Track under #4.
+
+## Release and editor progress
+
+Signed TestFlight 0.1.222 (222.17) uploaded successfully from 4829e0a in run 53268120547. It includes iPhone startup recovery. The unsigned download for 0.1.222 predates that fix. The installed Windows drive reported 0.1.222 after the upgrade. Keep issues 4 and 5 open for existing-profile and physical-device checks. The editor supports version labels in encrypted drive metadata, with the separate private vault excluded. Check the native drive tests and release built from the label change.

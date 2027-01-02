@@ -188,13 +188,28 @@ const control = (id: string) => document.querySelector<HTMLElement>(`.dx-head [d
 const page = () => document.querySelector<HTMLElement>('.dx-sheet:not([hidden]) .doc-text')!;
 
 describe('while an earlier version is shown', () => {
+  it('names the saved version without rewriting the document', async () => {
+    const id = await written('a named draft');
+    await vi.waitFor(() => expect(control('save').getAttribute('aria-disabled')).toBeNull());
+    control('save').click();
+    await vi.waitFor(async () => expect(await inFile(id)).toBe('a named draft'));
+    control('history').click();
+    await vi.waitFor(() => expect(dialogButton('Name version')).toBeTruthy());
+    dialogButton('Name version')!.click();
+    const box = document.querySelector<HTMLTextAreaElement>('.prompt-field textarea')!;
+    box.value = 'Before review';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    dialogButton('Save')!.click();
+    await vi.waitFor(() => expect(document.querySelector('.dx-side')?.textContent).toContain('Before review'));
+    expect(await inFile(id)).toBe('a named draft');
+  });
   it('nothing reaches the words behind it', async () => {
     const id = await written('first. ');
     await vi.waitFor(() => expect(control('save').getAttribute('aria-disabled')).toBeNull()); control('save').click();
     await vi.waitFor(async () => expect(await inFile(id)).toBe('first. '));
     control('history').click();
-    await vi.waitFor(() => expect(document.querySelectorAll('.dx-side li button').length).toBeGreaterThan(1));
-    [...document.querySelectorAll<HTMLElement>('.dx-side li button')][1].click();
+    await vi.waitFor(() => expect(document.querySelectorAll('.dx-side button[data-open-version]').length).toBeGreaterThan(1));
+    [...document.querySelectorAll<HTMLElement>('.dx-side button[data-open-version]')][1].click();
     await vi.waitFor(() => expect(document.body.textContent).toContain('You are looking at an earlier version'));
     const compare = document.querySelector<HTMLElement>('.dx-compare button, .dx-compare md-filled-tonal-button')!;
     compare.click();

@@ -18,7 +18,7 @@ export interface KeyNote { how: 'said' | 'typed'; at: number }
 /** One file at one place. */
 export interface AtPlace { parts: number; of: number; bytes: number; size: number; here: boolean; safe: boolean; known: boolean; since?: number; error?: PlaceError; why?: Why; /** The place that `why` is about. */ whyAt?: string }
 export interface Crumb { id: string; name: string }
-export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean }
+export interface Version { id: string; label?: string; size: number; mtime: number; at: number; device?: string; now: boolean }
 export interface Full extends Item { path: Crumb[]; where?: { packs: number; places: Record<string, number>; here: number; /** Damaged here, and no good one anywhere. */ hurt?: number; each?: Record<string, AtPlace> }; inside: { size: number; files: number; folders: number }; history?: Version[] }
 export interface PlaceError { message: string; code?: string; signIn?: boolean; again?: boolean; until?: number; full?: boolean; empty?: boolean; repo?: string; n?: number }
 /** What a place at a container registry is made of. `open` is whether anyone can read it, and unknown until that was tried. */

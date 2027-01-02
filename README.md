@@ -216,3 +216,5 @@ In a text document, use View > Read aloud for the selected text or the full docu
 ## Compare an earlier document
 
 Open Version history, select an earlier version, then select Compare with current text. The editor lists the first 100 added or removed paragraphs with their positions, showing up to 1,000 characters per paragraph. It compares text only and leaves both versions untouched. Very large rewrites may exceed the local comparison limit.
+
+In an editable document, use Name version beside a saved revision to label it. Clear the name to remove it. Names belong to the saved revision, so saving a later version does not move them. A drive can keep up to 100 single-line names of up to 120 UTF-8 bytes each in its encrypted record. The option is absent inside the separate private vault.

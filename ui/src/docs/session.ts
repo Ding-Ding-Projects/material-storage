@@ -11,7 +11,7 @@ import { claim, letGo, waiting } from './alive';
 
 export type Phase = 'opening' | 'ready' | 'failed';
 export interface Draft { key: string; id: string; parent?: string; name: string; base?: string; at: number }
-export interface Version { id: string; size: number; mtime: number; at: number; device?: string; now: boolean;
+export interface Version { id: string; label?: string; size: number; mtime: number; at: number; device?: string; now: boolean;
   /** The file it is a version of. A save can move the document to another file while the list is on screen. */
   file: string }
 export interface Why { message: string; got: boolean; size: number }
