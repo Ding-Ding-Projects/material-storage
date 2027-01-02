@@ -19,6 +19,11 @@ export async function openBook(name = 'material-storage') {
 const full = (e) => (e?.name === 'QuotaExceededError' ? new PlaceError('This device has no room left for the app.', { full: true, cause: e }) : e);
 /** One tab at a time for what has to be looked at and then written. Pages over plain http have no locks. */
 const turns = (vault) => (work) => (globalThis.navigator?.locks ? navigator.locks.request(`material-storage parts ${vault}`, work) : work());
+/** Each page or worker that has these files open holds a lock of its own, so one of them can tell whether it is the only one. */
+const company = (vault) => {
+  const name = `material-storage open ${vault}`, l = globalThis.navigator?.locks; let on; const held1 = new Promise((ok) => { on = ok; }); if (l) void l.request(name, { mode: 'shared' }, () => { on(true); return new Promise(() => {}); }).catch(() => on(false));
+  return async () => { if (!l?.query || !(await held1)) return false; const { held } = await l.query(); return new Set(held.filter((x) => x.name === name).map((x) => x.clientId)).size < 2; };
+};
 /** What one tab wrote is told to the others, so their lists of files are never older than the store. */
 const news = (vault) => {
   const line = typeof BroadcastChannel === 'function' ? new BroadcastChannel(`material-storage parts ${vault}`) : null; line?.unref?.();
@@ -28,7 +33,7 @@ const news = (vault) => {
 export function tableParts(book, vault) {
   const at = (n) => `${vault} ${n}`, range = IDBKeyRange.bound(`${vault} `, `${vault} \uffff`);
   return {
-    id: 'here', kind: 'table', alone: turns(vault), ...news(vault),
+    id: 'here', kind: 'table', alone: turns(vault), only: company(vault), ...news(vault),
     async list({ known } = {}) { const out = new Map(); for (const k of await book.keys('parts', range)) { const n = k.slice(vault.length + 1); if (isName(n) && !known?.has(n)) out.set(n, (await book.get('app', `size ${k}`)) ?? (await book.get('parts', k)).size); } return out; },
     async put(n, b) { try { await book.set('parts', at(n), new Blob([b])); } catch (e) { throw full(e); } },
     async get(n, from = 0, to = Infinity) { const b = await book.get('parts', at(n)); if (!b) throw new PlaceError('This part is not there.', { missing: true }); return new Uint8Array(await b.slice(from, Math.min(to, b.size)).arrayBuffer()); },
@@ -41,7 +46,7 @@ export async function fileParts(vault) {
   const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('files', { create: true }), dir = await root.getDirectoryHandle(vault, { create: true });
   const handle = async (n, create = false) => { try { return await dir.getFileHandle(n, { create }); } catch (e) { if (e.name === 'NotFoundError') throw new PlaceError('This part is not there.', { missing: true }); throw full(e); } };
   return {
-    id: 'here', kind: 'files', alone: turns(vault), ...news(vault),
+    id: 'here', kind: 'files', alone: turns(vault), only: company(vault), ...news(vault),
     /** Without what is `known`. Halves that a closed page left are cleared away only when everything is asked for: another tab may be writing one. */
     async list({ known } = {}) { const out = new Map(); for await (const [n, h] of dir.entries()) { if (known && (known.has(n) || !isName(n))) continue; if (isName(n)) { const s = (await h.getFile()).size; if (s) out.set(n, s); } else await dir.removeEntry(n).catch(() => {}); } return out; },
     async put(n, b) {

@@ -33,7 +33,7 @@ import { sshOps } from './ssh/ops.js';
 import { createVpn, near, newVpn, readVpnFile, vpnFacts } from './vpn.js';
 
 const plainError = (e) => ({ message: e?.message ?? String(e), code: e?.code, signIn: e?.signIn, again: e?.again, until: e?.until, full: e?.full, empty: e?.empty });
-const FIRST = 2_500, REST = 60_000;
+const FIRST = 2_500, REST = 60_000, JOIN = 20_000, TURN = 20 * 60_000;
 
 /**
  * `pool` keeps the storage places that several drives use together. `inner` makes this the engine of one more drive of an
@@ -235,7 +235,7 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   async function openIt() {
     // What a lock stopped may still be busy with its last file. It must not go on with the files that open now.
     let t; await Promise.race([ending, new Promise((ok) => { t = setTimeout(ok, 3000); })]); clearTimeout(t);
-    vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, book: damagedBook(me), ...(inner ? { make: inner.newName } : {}), emit: (e) => { if (e.type === 'changed') { changed(); if (!e.heard) soon(FIRST); } } });
+    vault = await openVault({ vk: me.vk, dev: device.id, local: await platform.parts(me.vault), now, book: damagedBook(me), mark: markOf(me.vault), ...(inner ? { make: inner.newName } : {}), emit: (e) => { if (e.type === 'changed') { changed(); if (!e.heard) soon(FIRST); } } });
     forgetCopies(heldVault !== me.vault); safeAt = (await seenSafe.get('places', true).catch(() => null)) ?? {}; usePlaces(); await nook.look().catch(() => {}); live = true; vpn.start(); tellState(); changed(); void goOn();
   }
   /** Changes the locked record at the host. Works again by itself when another device was first. */
@@ -318,7 +318,17 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
   }
 
   // ---- Keeping the places up to date ----
-  let going = null, again = false, stop = new AbortController();
+  /** The number of the last list that was offered to a place. Whatever came after it is known on this device only. */
+  const markOf = (v) => ({ get: () => kv.get(`offered ${v}`), set: (n) => kv.set(`offered ${v}`, n) });
+  /** One device at a time puts small parts together. It says so in the account, for a while, and only when there is something to do. */
+  let joinedAt = -Infinity; const pace = config.joinPace ?? JOIN;
+  async function joinSome() {
+    const far = platform.kind !== 'iPhone' && platform.kind !== 'Android'; if (!vault.loose(far)) return false; if (now() - joinedAt < pace) return true;
+    const mine = (d) => d.joining?.dev === device.id, busy = (d) => !!d.joining && !mine(d) && d.joining.until > now() && d.joining.until < now() + 2 * TURN;
+    if (busy(me.data)) return false; if (!mine(me.data) || me.data.joining.until < now() + TURN / 4) { await change((d) => (busy(d) ? d : { ...d, joining: { dev: device.id, until: now() + TURN } })); if (!mine(me.data)) return false; }
+    joinedAt = now(); return !!(await vault.join({ far })).joined;
+  }
+  let going = null, again = false, soonest = REST, stop = new AbortController();
   function soon(ms = FIRST) { clearTimeout(timer); if (!me || me.hold) return; timer = setTimeout(() => void syncNow().catch(() => {}), ms); timer.unref?.(); }
   async function syncNow() {
     need(); if (going) { again = true; return going; }
@@ -343,16 +353,18 @@ export async function createStorage(platform, { emit = () => {}, now = Date.now,
         // Then the files of the private vault. What is damaged on this device is not the fault of a place there either.
         const own = (await nook.sync({ signal: stop.signal })).filter((e) => e.error.code !== 'hurt'); for (const e of own) { if (!e.error.here && !trouble.has(e.place)) trouble.set(e.place, plainError(e.error)); sync.errors = [...sync.errors, ...told([e])]; sync.state = 'trouble'; }
         // A list that is damaged here is written anew from what is known, and so is one that names files that went into the private vault.
-        if (!rest.length) {
+        let more = false; if (!rest.length) {
           const t = await vault.tidy({ force: nook.rewrite || hurt.some((e) => e.part[0] === 'l') }).catch(() => null); if (t?.done && nook.rewrite) await nook.rewritten();
+          // Only when nothing else is to be done, and never at the cost of anything else: what does not work now is tried another time.
+          if (t?.done && newest && !r.sent && !r.more && !again && !trouble.size) more = await joinSome().catch(() => false);
         }
         await leftNotes().catch(() => {});
         for (const p of vault.places) if (p.settle && !trouble.has(p.id)) try { await p.settle({ signal: stop.signal }); } catch (e) { stop.signal.throwIfAborted(); trouble.set(p.id, plainError(e)); sync.errors = [...sync.errors, { place: p.id, ...plainError(e) }]; sync.state = 'trouble'; }
         // Images from before the restaurant get it a few at a time. It is a nicety, so trouble with it is nobody's trouble.
         for (const p of vault.places) if (p.dress && !trouble.has(p.id) && !dressed.has(p.id)) try { if (await kv.get(`dressed ${p.id}`)) dressed.add(p.id); else if (await p.dress({ signal: stop.signal })) { await p.introduce?.({ signal: stop.signal }); dressed.add(p.id); await kv.set(`dressed ${p.id}`, 'yes'); } } catch { stop.signal.throwIfAborted(); dressed.add(p.id); }
-        return { sent: r.sent, errors: [...sync.errors, ...told(hurt)] };
+        if (more) soonest = pace; return { sent: r.sent, errors: [...sync.errors, ...told(hurt)] };
       } catch (e) { if (stop.signal.aborted) { sync.state = 'idle'; return { stopped: true }; } sync.state = 'trouble'; sync.errors = [plainError(e)]; throw e; }
-      finally { going = null; sync.total = 0; Object.assign(sync, { stage: undefined, place: undefined, now: undefined }); if (vault) look(true); tellState(); const until = Math.max(0, ...vault?.places.map((p) => p.pausedUntil?.() ?? 0) ?? [0]); soon(again ? 50 : Math.max(REST, until - now())); again = false; }
+      finally { going = null; sync.total = 0; Object.assign(sync, { stage: undefined, place: undefined, now: undefined }); if (vault) look(true); tellState(); const until = Math.max(0, ...vault?.places.map((p) => p.pausedUntil?.() ?? 0) ?? [0]); soon(again ? 50 : Math.max(Math.min(REST, soonest), until - now())); again = false; soonest = REST; }
     })();
     return going;
   }
