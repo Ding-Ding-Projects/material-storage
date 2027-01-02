@@ -70,7 +70,7 @@ final class Touches: XCTestCase {
         picture("62-photos-picked"); let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done'")).firstMatch; if add.waitForExistence(timeout: 5) { let f = add.frame; at(f.midX, f.midY).tap() } else { wrong.append("the photo picker has no button to add") }
         rest(6); tap("tab-files"); rest(2); picture("63-photos-in"); if !any("IMG_").waitForExistence(timeout: 20) { wrong.append("the photos did not come in") }
         step("the picker for files"); app.buttons["add"].tap(); rest(1.4); at(size.width * 0.82, size.height * 0.38).tap(); rest(5); picture("64-files")
-        let off = app.buttons["Cancel"].exists ? app.buttons["Cancel"] : app.navigationBars.buttons.firstMatch; if off.exists { let f = off.frame; at(f.midX, f.midY).tap(); rest(1.5) } else { wrong.append("the picker for files did not open") }; picture("65-files-closed"); if !any("tab-files").isHittable { wrong.append("the picker for files did not close") }
+        let off = app.buttons.matching(NSPredicate(format: "label == 'Cancel' OR label == 'Close' OR label == 'close'")).firstMatch; if off.waitForExistence(timeout: 20) { let f = off.frame; at(f.midX, f.midY).tap(); rest(1.5) } else { wrong.append("the picker for files did not open") }; picture("65-files-closed"); if !any("tab-files").isHittable { wrong.append("the picker for files did not close") }
         for w in wrong { print("TOUCH WRONG \(w)") }; print("TOUCH DONE adding, \(wrong.count) wrong"); XCTAssert(wrong.isEmpty, wrong.joined(separator: "; "))
     }
 
